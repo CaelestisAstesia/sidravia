@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -18,9 +17,14 @@ import (
 // mixed generation. No per-client snapshot or cursor is retained by the daemon.
 func configurationPage(values []contract.ConfigurationResult, protection securefile.ProtectionStatus, cursor string) (json.RawMessage, error) {
 	digest := sha256.New()
-	fmt.Fprintln(digest, protection)
+	line := append([]byte(protection), '\n')
+	digest.Write(line)
 	for _, value := range values {
-		fmt.Fprintln(digest, value.ConfigurationID, value.Version)
+		line = append(line[:0], value.ConfigurationID...)
+		line = append(line, ' ')
+		line = append(line, value.Version...)
+		line = append(line, '\n')
+		digest.Write(line)
 	}
 	snapshot := hex.EncodeToString(digest.Sum(nil))
 	start := 0
@@ -38,17 +42,27 @@ func configurationPage(values []contract.ConfigurationResult, protection securef
 	// Leave room for the result and response envelopes. A single oversized
 	// legacy row still gets its own bounded configuration response.
 	const pageBudget = 48 * 1024
-	end, size := start, 0
-	for end < len(values) {
-		row, err := json.Marshal(values[end])
-		if err != nil {
-			return nil, err
+	end := len(values)
+	if end-start > 1 {
+		end = start
+		size := 0
+		var rowSize configurationRowSize
+		encoder := json.NewEncoder(&rowSize)
+		for end < len(values) {
+			rowSize = 0
+			if err := encoder.Encode(values[end]); err != nil {
+				return nil, err
+			}
+			// Encode writes a trailing newline, which accounts for the separator.
+			if end > start && size+int(rowSize) > pageBudget {
+				break
+			}
+			size += int(rowSize)
+			end++
+			if size >= pageBudget {
+				break
+			}
 		}
-		if end > start && size+len(row)+1 > pageBudget {
-			break
-		}
-		size += len(row) + 1
-		end++
 	}
 	result := contract.ConfigurationListResult{
 		StorageProtection: string(protection), Configurations: values[start:end],
@@ -57,4 +71,11 @@ func configurationPage(values []contract.ConfigurationResult, protection securef
 		result.NextCursor = snapshot + ":" + strconv.Itoa(end)
 	}
 	return contract.MarshalConfigurationListResult(result)
+}
+
+type configurationRowSize int
+
+func (size *configurationRowSize) Write(row []byte) (int, error) {
+	*size += configurationRowSize(len(row))
+	return len(row), nil
 }

@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -454,4 +455,42 @@ func TestConfigurationPaginationKeepsSnapshotAndBoundsFrames(t *testing.T) {
 	if err != nil || len(page.Configurations) != 1 || len(raw) <= contract.StateFrameLimit || len(raw) >= contract.ResponseFrameLimit(contract.MethodConfigurationList) {
 		t.Fatalf("large legacy configuration not isolated: %d bytes, %v", len(raw), err)
 	}
+}
+
+func TestConfigurationPageCountsEscapedRowBytesAndKeepsCursor(t *testing.T) {
+	first := toConfigurationResult(completeConfigurationResult())
+	first.ConfigurationID, first.Version, first.DisplayName = "first", "v1", ""
+	second := toConfigurationResult(completeConfigurationResult())
+	second.ConfigurationID, second.Version = "second", "v2"
+	rowSize := func(row contract.ConfigurationResult) int {
+		t.Helper()
+		data, err := json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(data) + 1
+	}
+	const pageBudget = 48 * 1024
+	remaining := pageBudget - rowSize(first) - rowSize(second)
+	first.DisplayName = strings.Repeat("<", remaining/6) + strings.Repeat("x", remaining%6)
+	if rowSize(first)+rowSize(second) != pageBudget {
+		t.Fatal("fixture does not reach the exact encoded budget")
+	}
+	digest := sha256.Sum256([]byte("protected\nfirst v1\nsecond v2\n"))
+	cursor := fmt.Sprintf("%x:1", digest)
+	verify := func(rows, wantRows []contract.ConfigurationResult, from, next string) {
+		t.Helper()
+		got, err := configurationPage(rows, securefile.ProtectionProtected, from)
+		want, marshalErr := json.Marshal(contract.ConfigurationListResult{
+			StorageProtection: "protected", Configurations: wantRows, NextCursor: next,
+		})
+		if err != nil || marshalErr != nil || string(got) != string(want) {
+			t.Fatalf("page bytes match=%t, got error=%v, expected encoding error=%v", string(got) == string(want), err, marshalErr)
+		}
+	}
+	rows := []contract.ConfigurationResult{first, second}
+	verify(rows, rows, "", "")
+	rows[0].DisplayName += "x"
+	verify(rows, rows[:1], "", cursor)
+	verify(rows, rows[1:], cursor, "")
 }

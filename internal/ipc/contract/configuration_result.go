@@ -3,6 +3,7 @@ package contract
 import (
 	"encoding/json"
 	"errors"
+	"unicode/utf8"
 )
 
 func (value *ConfigurationResult) UnmarshalJSON(data []byte) error {
@@ -14,27 +15,41 @@ func (value *ConfigurationResult) UnmarshalJSON(data []byte) error {
 	if err := decodeStrict(data, &wire); err != nil {
 		return err
 	}
-	if wire.ConfigurationID == "" || wire.InstitutionProfileID == "" || wire.Username == "" || !resultProtection(wire.StorageProtection) {
-		return errors.New("invalid configuration result")
-	}
-	if _, err := wire.NetworkBindingPolicy.Domain(); err != nil {
+	if err := ConfigurationResult(wire).validate(); err != nil {
 		return err
 	}
-	switch wire.RuntimeAvailability {
+	*value = ConfigurationResult(wire)
+	return nil
+}
+
+func (value ConfigurationResult) validate() error {
+	if value.ConfigurationID == "" || value.InstitutionProfileID == "" || value.Username == "" || !resultProtection(value.StorageProtection) {
+		return errors.New("invalid configuration result")
+	}
+	policy := value.NetworkBindingPolicy
+	if !utf8.ValidString(policy.InterfaceID) {
+		// encoding/json replaces each malformed byte with U+FFFD before
+		// the decoder checks the interface identifier and its byte length.
+		policy.InterfaceID = string([]rune(policy.InterfaceID))
+	}
+	if _, err := policy.Domain(); err != nil {
+		return err
+	}
+	switch value.RuntimeAvailability {
 	case "profile_unavailable":
-		if wire.InstitutionDisplayName != "" || wire.AuthenticationProtocolID != "" {
+		if value.InstitutionDisplayName != "" || value.AuthenticationProtocolID != "" {
 			return errors.New("unexpected unavailable Profile metadata")
 		}
 	case "available", "protocol_unavailable", "override_invalid":
-		if wire.InstitutionDisplayName == "" || wire.AuthenticationProtocolID == "" {
+		if value.InstitutionDisplayName == "" || value.AuthenticationProtocolID == "" {
 			return errors.New("missing known Profile metadata")
 		}
 	default:
 		return errors.New("invalid runtime availability")
 	}
-	*value = ConfigurationResult(wire)
 	return nil
 }
+
 func resultProtection(value string) bool { return value == "protected" || value == "unprotected" }
 func (value *ConfigurationListResult) UnmarshalJSON(data []byte) error {
 	if err := networkObject(data, []string{"storageProtection", "configurations"}, "nextCursor"); err != nil {
@@ -45,11 +60,22 @@ func (value *ConfigurationListResult) UnmarshalJSON(data []byte) error {
 	if err := decodeStrict(data, &wire); err != nil {
 		return err
 	}
-	if !resultProtection(wire.StorageProtection) || wire.Configurations == nil ||
-		len(wire.NextCursor) > 96 || wire.NextCursor != "" && len(wire.Configurations) == 0 {
-		return errors.New("invalid configuration list")
+	if err := ConfigurationListResult(wire).validatePage(); err != nil {
+		return err
 	}
 	*value = ConfigurationListResult(wire)
+	return nil
+}
+
+func (value ConfigurationListResult) validatePage() error {
+	cursor := value.NextCursor
+	if !utf8.ValidString(cursor) {
+		cursor = string([]rune(cursor))
+	}
+	if !resultProtection(value.StorageProtection) || value.Configurations == nil ||
+		len(cursor) > 96 || cursor != "" && len(value.Configurations) == 0 {
+		return errors.New("invalid configuration list")
+	}
 	return nil
 }
 func DecodeConfigurationResult(data []byte) (ConfigurationResult, error) {
@@ -67,14 +93,22 @@ func MarshalConfigurationResult(value ConfigurationResult) (json.RawMessage, err
 	if err != nil {
 		return nil, err
 	}
-	_, err = DecodeConfigurationResult(data)
-	return data, err
+	// The struct and its typed policy fix the wire shape. Only the value
+	// checks from the decoder apply to JSON produced by this encoder.
+	return data, value.validate()
 }
 func MarshalConfigurationListResult(value ConfigurationListResult) (json.RawMessage, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return nil, err
 	}
-	_, err = DecodeConfigurationListResult(data)
-	return data, err
+	if err := value.validatePage(); err != nil {
+		return data, err
+	}
+	for _, row := range value.Configurations {
+		if err := row.validate(); err != nil {
+			return data, err
+		}
+	}
+	return data, nil
 }
