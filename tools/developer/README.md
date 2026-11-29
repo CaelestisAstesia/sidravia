@@ -34,12 +34,22 @@ Run [actionlint](https://github.com/rhysd/actionlint) from the repository root
 after changing `.github/workflows/`. Verify uses the same Go/Python verifier
 as `dev.py verify`; its Windows GUI job runs native CMake policy tests, Flutter
 analysis and tests, then builds the runner.
-Package builds the Windows payload on its target architecture, then authors one
-MSI per architecture using the pinned Wixl toolchain in Fedora. The author
-checks the MSI database and payload before uploading it. Linux jobs run
-independently. Fix invalid dispatch inputs in a new dispatch.
-For a transient job failure with unchanged inputs, rerun failed jobs from
-the existing run to retain its successful checks and artifacts.
+For workflow-only edits, `dev.py check --recommend` points to actionlint and
+the affected hosted steps. Other changed files still select their own local
+product checks. A local suite does not exercise the hosted runner or artifact
+handoff.
+
+Package validates the shared version with the Go distribution producer before
+starting the build matrix. The preflight emits the Windows PE build number used
+by both Windows architectures. Native Windows payload construction, Wixl
+toolchain setup, MSI authoring, Linux portable assembly, and RPM or DEB assembly
+have separate step results. Fix invalid dispatch inputs in a new dispatch.
+
+For a transient job failure with unchanged inputs, rerun only failed jobs
+from the existing run. If a native acceptance fixture changed after packages
+were built, verify the intended source, architecture, and hashes of the
+retained packages and run only the affected scenarios. Rebuild the component
+whose source or build inputs changed.
 
 ## Windows desktop IPC acceptance
 
@@ -1031,10 +1041,20 @@ The native MSI lifecycle uses isolated data.
 
 ## Windows MSI lifecycle acceptance
 
-Use a disposable ordinary-user Windows desktop for each architecture. Install
-two real, same-architecture candidate versions and use only a test publisher
-and an isolated feed. Record the exact source, install composition and package
-hashes. Cover the following user-visible results.
+Use a disposable ordinary-user Windows desktop for each architecture. Before
+building or transferring two versions, run a harmless command via the same
+process launcher and desktop account planned for acceptance. Check the
+effective user, session, architecture and writable temporary directory. If
+the runner's per-user MSI policy is uncertain, first try the exact install
+and cleanup on that account. The policy can apply without a registry value.
+
+Use the existing VM entry and JSON argv stages for test programs. On hosted
+Windows, pass native test parameters as an argv array through Python
+subprocess. Check that the selected Go test actually ran. Before a two-version
+update, verify the package registration tables, architecture, exact file
+digests and increasing Windows file versions. Record the exact source,
+composition and package hashes. Use a test publisher and an isolated feed.
+Cover the following user-visible results.
 
 - First install offers GUI plus Core by default and a Core-only selection.
 - A confirmed update preserves composition. With the application running,
