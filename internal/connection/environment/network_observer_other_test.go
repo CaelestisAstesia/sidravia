@@ -16,7 +16,7 @@ func TestReadSystemHostInformationUnsupportedOffWindows(t *testing.T) {
 }
 
 func TestSystemObserverObserveUnsupportedOffWindows(t *testing.T) {
-	observer := NewSystemObserver()
+	observer := NewSystemObserver(nil)
 	output := make(chan Snapshot, 1)
 	err := observer.Observe(context.Background(), output)
 	if !errors.Is(err, ErrUnsupported) {

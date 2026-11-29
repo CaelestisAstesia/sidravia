@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 )
@@ -15,76 +16,129 @@ type Observer interface {
 }
 
 // NewSystemObserver returns the production network Observer for the current
-// platform. On Windows and Linux it polls real adapter facts at a fixed
-// interval. On other platforms Observe returns ErrUnsupported and publishes no
-// Snapshot.
-func NewSystemObserver() Observer {
-	return newSystemObserver()
+// platform. Linux reconciles on system notifications and while those are
+// unavailable. Windows periodically reconciles. Other platforms are unsupported.
+func NewSystemObserver(logger *slog.Logger) Observer {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return newSystemObserver(logger)
 }
 
-// networkCollector reads the current adapter facts and converts them into a
-// normalized, deterministically ordered interface slice. The production
-// implementation is platform-specific; deterministic package tests inject a
-// replacement through this private seam rather than a fake exported API.
 type networkCollector func() ([]NetworkInterface, error)
-
-// nowClock returns the collection completion time. Tests inject a deterministic
-// clock; production uses time.Now.
 type nowClock func() time.Time
 
+const (
+	networkChangeWindow = 25 * time.Millisecond
+	networkPollFallback = 2 * time.Second
+)
+
 type systemObserver struct {
-	collect  networkCollector
-	now      nowClock
-	interval time.Duration
+	collect       networkCollector
+	now           nowClock
+	interval      time.Duration
+	notifications []openNetworkNotifications
+	logger        *slog.Logger
 }
 
-// Observe runs a blocking polling loop on the caller's goroutine. It validates
-// its inputs, collects immediately, publishes revision 1, then polls every
-// interval and publishes a new revision only when normalized adapter facts
-// change. Context cancellation unblocks a pending send or timer wait and
-// returns nil. A collection or conversion failure stops the loop and returns an
-// error that preserves the cause. Observe never starts a goroutine.
-func (observer *systemObserver) Observe(ctx context.Context, output chan<- Snapshot) error {
+func (observer *systemObserver) Observe(ctx context.Context, output chan<- Snapshot) (result error) {
 	if ctx == nil {
 		return errors.New("network observer: nil context")
 	}
 	if output == nil {
 		return errors.New("network observer: nil output channel")
 	}
-	if err := ctx.Err(); err != nil {
+	if ctx.Err() != nil {
 		return nil
 	}
 
-	interfaces, err := observer.collect()
-	if err != nil {
-		return fmt.Errorf("network observer: collect network facts: %w", err)
-	}
-	lastFacts := interfaces
-	revision := uint64(1)
-	if canceled := observer.publish(ctx, output, revision, interfaces); canceled {
-		return nil
+	var notifications networkNotifications
+	if len(observer.notifications) != 0 {
+		notifications = watchNetworkNotifications(ctx, observer.logger, observer.notifications)
+		defer func() {
+			if err := notifications.stop(); err != nil {
+				result = errors.Join(result, err)
+			}
+		}()
 	}
 
-	ticker := time.NewTicker(observer.interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
+	var reconcile *time.Ticker
+	var reconcileTick <-chan time.Time
+	var currentInterval time.Duration
+	defer func() {
+		if reconcile != nil {
+			reconcile.Stop()
 		}
+	}()
+	updateReconciliation := func() {
+		interval := observer.interval
+		if notifications.degraded != nil && notifications.degraded() &&
+			(interval == 0 || interval > networkPollFallback) {
+			interval = networkPollFallback
+		}
+		if interval == currentInterval {
+			return
+		}
+		currentInterval = interval
+		if reconcile != nil {
+			reconcile.Stop()
+			reconcileTick = nil
+		}
+		if interval != 0 {
+			reconcile = time.NewTicker(interval)
+			reconcileTick = reconcile.C
+		}
+	}
 
+	var lastFacts []NetworkInterface
+	var revision uint64
+	var window *time.Timer
+	defer func() {
+		if window != nil {
+			window.Stop()
+		}
+	}()
+
+	for {
+		if ctx.Err() != nil {
+			return nil
+		}
+		updateReconciliation()
 		interfaces, err := observer.collect()
 		if err != nil {
 			return fmt.Errorf("network observer: collect network facts: %w", err)
 		}
-		if networkFactsEqual(lastFacts, interfaces) {
-			continue
+		if revision == 0 || !networkFactsEqual(lastFacts, interfaces) {
+			lastFacts = interfaces
+			revision++
+			if observer.publish(ctx, output, revision, interfaces) {
+				return nil
+			}
 		}
-		lastFacts = interfaces
-		revision++
-		if canceled := observer.publish(ctx, output, revision, interfaces); canceled {
+
+		// The first event starts a fixed window. Further events never extend
+		// it, so a steady stream cannot indefinitely postpone collection.
+		select {
+		case <-ctx.Done():
 			return nil
+		case <-reconcileTick:
+		case <-notifications.changed:
+			if window == nil {
+				window = time.NewTimer(networkChangeWindow)
+			} else {
+				window.Reset(networkChangeWindow)
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-window.C:
+			}
+			// Anything signaled before collection is covered by the upcoming
+			// read. Changes during collection stay queued for the next read.
+			select {
+			case <-notifications.changed:
+			default:
+			}
 		}
 	}
 }

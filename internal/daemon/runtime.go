@@ -214,7 +214,7 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 		return nil, fmt.Errorf("sidraviad: read host information: %w", err)
 	}
 
-	observer := environment.NewSystemObserver()
+	observer := environment.NewSystemObserver(logger)
 
 	token, err := host.GenerateToken()
 	if err != nil {

@@ -3,9 +3,12 @@ package environment
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/netip"
 	"runtime"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -368,4 +371,141 @@ func TestSystemObserverPublishesDescriptionChange(t *testing.T) {
 	if first.Interfaces()[0].Description != "Device A" {
 		t.Fatal("old immutable snapshot changed")
 	}
+}
+
+func TestSystemObserverCollectsChangesArrivingDuringInitialRead(t *testing.T) {
+	changed := make(chan struct{}, 1)
+	stopped := false
+	var subscribed bool
+	calls := 0
+	observer := &systemObserver{
+		now:      time.Now,
+		interval: time.Hour,
+		notifications: []openNetworkNotifications{func(context.Context) (networkChanges, error) {
+			subscribed = true
+			return networkChanges{changed: changed, stop: func() error {
+				stopped = true
+				return nil
+			}}, nil
+		}},
+		logger: slog.New(slog.DiscardHandler),
+		collect: func() ([]NetworkInterface, error) {
+			if !subscribed {
+				return nil, errors.New("initial read preceded subscription")
+			}
+			calls++
+			if calls == 1 {
+				for range 100 {
+					signalNetworkChange(changed)
+				}
+				return nil, nil
+			}
+			return []NetworkInterface{testInterface("eth0")}, nil
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	output := make(chan Snapshot)
+	done := make(chan error, 1)
+	go func() { done <- observer.Observe(ctx, output) }()
+
+	first := receiveSnapshot(t, output)
+	second := receiveSnapshot(t, output)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if first.Revision != 1 || second.Revision != 2 || !stopped || calls != 2 {
+		t.Fatalf("revisions %d, %d, stopped %t, collections %d", first.Revision, second.Revision, stopped, calls)
+	}
+}
+
+func TestSystemObserverPollsOnlyDuringNotificationOutage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		failed := make(chan error, 1)
+		linkChanges := make(chan struct{}, 1)
+		var facts, collects, stops, attempts atomic.Int32
+		var reconnect atomic.Bool
+		observer := &systemObserver{
+			now:    time.Now,
+			logger: slog.New(slog.DiscardHandler),
+			notifications: []openNetworkNotifications{
+				func(context.Context) (networkChanges, error) {
+					return networkChanges{changed: linkChanges}, nil
+				},
+				func(context.Context) (networkChanges, error) {
+					stop := func() error { stops.Add(1); return nil }
+					if attempts.Add(1) == 1 || reconnect.Load() {
+						return networkChanges{failed: failed, stop: stop}, nil
+					}
+					return networkChanges{stop: stop}, errors.New("partial subscription")
+				},
+			},
+			collect: func() ([]NetworkInterface, error) {
+				collects.Add(1)
+				switch facts.Load() {
+				case 1:
+					return []NetworkInterface{testInterface("eth0")}, nil
+				case 2:
+					return []NetworkInterface{testInterface("eth1")}, nil
+				default:
+					return nil, nil
+				}
+			},
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		output := make(chan Snapshot)
+		done := make(chan error, 1)
+		go func() { done <- observer.Observe(ctx, output) }()
+
+		first := receiveSnapshot(t, output)
+		time.Sleep(time.Minute)
+		if got := collects.Load(); got != 1 {
+			t.Fatalf("healthy period: got %d collections, want only the initial collection", got)
+		}
+		failed <- errors.New("lost subscription")
+		synctest.Wait()
+		time.Sleep(2 * networkChangeWindow)
+		facts.Store(1)
+		signalNetworkChange(linkChanges)
+		second := receiveSnapshot(t, output) // The other source kept running.
+		facts.Store(2)
+		select {
+		case third := <-output:
+			if third.Revision != 3 || third.Interfaces()[0].InterfaceID != "eth1" {
+				t.Fatalf("degraded periodic snapshot = %+v", third)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("degraded period did not poll")
+		}
+
+		facts.Store(0)
+		reconnect.Store(true)
+		select {
+		case recovered := <-output:
+			if recovered.Revision != 4 || len(recovered.Interfaces()) != 0 {
+				t.Fatalf("recovery snapshot = %+v", recovered)
+			}
+		case <-time.After(networkRetryMaximum + time.Second):
+			t.Fatal("no reconciliation after reconnect")
+		}
+		time.Sleep(networkRetryMaximum + networkPollFallback)
+		synctest.Wait()
+		steady := collects.Load()
+		time.Sleep(time.Minute)
+		if got := collects.Load(); got != steady {
+			t.Fatalf("polling continued after recovery: %d -> %d", steady, got)
+		}
+
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if first.Revision != 1 || second.Revision != 2 || second.Interfaces()[0].InterfaceID != "eth0" ||
+			stops.Load() != attempts.Load() || attempts.Load() < 3 {
+			t.Fatalf("revisions %d/%d, subscriptions %d, stops %d",
+				first.Revision, second.Revision, attempts.Load(), stops.Load())
+		}
+	})
 }

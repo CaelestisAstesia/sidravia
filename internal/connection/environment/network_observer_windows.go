@@ -4,6 +4,7 @@ package environment
 
 import (
 	"fmt"
+	"log/slog"
 	"runtime"
 	"slices"
 	"time"
@@ -13,11 +14,12 @@ import (
 
 const systemObserverPollInterval = 2 * time.Second
 
-func newSystemObserver() Observer {
+func newSystemObserver(logger *slog.Logger) Observer {
 	return &systemObserver{
 		collect:  readWindowsNetworkInterfaces,
 		now:      time.Now,
 		interval: systemObserverPollInterval,
+		logger:   logger,
 	}
 }
 

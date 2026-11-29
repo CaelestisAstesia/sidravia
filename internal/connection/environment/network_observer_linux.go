@@ -4,6 +4,7 @@ package environment
 
 import (
 	"fmt"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
@@ -58,11 +59,12 @@ func readLinuxInterfaces() ([]linuxInterfaceEntry, error) {
 	return entries, nil
 }
 
-func newSystemObserver() Observer {
+func newSystemObserver(logger *slog.Logger) Observer {
 	return &systemObserver{
-		collect:  func() ([]NetworkInterface, error) { return collectLinuxInterfaces(defaultLinuxSource, defaultStat) },
-		now:      time.Now,
-		interval: 2 * time.Second,
+		collect:       func() ([]NetworkInterface, error) { return collectLinuxInterfaces(defaultLinuxSource, defaultStat) },
+		now:           time.Now,
+		notifications: []openNetworkNotifications{subscribeLinuxNetworkChanges, subscribeLogindResume},
+		logger:        logger,
 	}
 }
 
