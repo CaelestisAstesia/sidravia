@@ -2,14 +2,10 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
-	"strings"
-	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -27,77 +23,6 @@ var (
 	errCommandUsage = errors.New(commandUsage)
 	errStatusMoved  = errors.New("命令已迁移，请使用 sidraviactl daemon status")
 )
-
-const (
-	guiBootstrapSchemaVersion = 1
-
-	guiBootstrapInvalidArgumentsCode = "invalid_arguments"
-	guiBootstrapInvalidIdentityCode  = "invalid_client_identity"
-	guiBootstrapUnsupportedCode      = "unsupported_platform"
-	guiBootstrapModeConflictCode     = "mode_conflict"
-	guiBootstrapIncompatibleCode     = "incompatible_build"
-	guiBootstrapUnconfirmedCode      = "startup_unconfirmed"
-	guiBootstrapFailedCode           = "bootstrap_failed"
-	guiBootstrapOutputFailedCode     = "output_failed"
-)
-
-type guiBootstrapFailure struct {
-	code     string
-	message  string
-	exitCode int
-	cause    error
-}
-
-func (err *guiBootstrapFailure) Error() string { return err.message }
-func (err *guiBootstrapFailure) Unwrap() error { return err.cause }
-
-type guiBootstrapFailureDocument struct {
-	SchemaVersion int `json:"schemaVersion"`
-	Error         struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
-}
-
-func newGUIBootstrapFailure(code, message string, exitCode int, cause error) error {
-	return &guiBootstrapFailure{code: code, message: message, exitCode: exitCode, cause: cause}
-}
-
-func invalidGUIBootstrapArguments(cause error) error {
-	return newGUIBootstrapFailure(guiBootstrapInvalidArgumentsCode, "GUI bootstrap 参数无效", 2, cause)
-}
-
-func classifyGUIBootstrapFailure(cause error) error {
-	var existing *guiBootstrapFailure
-	if errors.As(cause, &existing) {
-		return existing
-	}
-	if code := productlayout.Diagnostic(cause); code != "" {
-		return newGUIBootstrapFailure(code, "无法确认程序布局，请检查安装是否完整。", 15, cause)
-	}
-	switch {
-	case errors.Is(cause, daemonctl.ErrInvalidIdentity):
-		return newGUIBootstrapFailure(guiBootstrapInvalidIdentityCode, "GUI bootstrap 客户端身份无效", 10, cause)
-	case errors.Is(cause, daemonctl.ErrDesktopUnsupported):
-		return newGUIBootstrapFailure(guiBootstrapUnsupportedCode, "当前平台不支持 GUI bootstrap", 11, cause)
-	case errors.Is(cause, daemonctl.ErrModeConflict):
-		return newGUIBootstrapFailure(guiBootstrapModeConflictCode, "另一运行模式正在使用 daemon", 12, cause)
-	case errors.Is(cause, daemonctl.ErrIncompatibleGeneration):
-		return newGUIBootstrapFailure(guiBootstrapIncompatibleCode, "客户端与 daemon 构建不兼容", 13, cause)
-	case daemonctl.IsReadinessUnconfirmed(cause):
-		return newGUIBootstrapFailure(guiBootstrapUnconfirmedCode, "daemon 启动状态尚未确认", 14, cause)
-	default:
-		return newGUIBootstrapFailure(guiBootstrapFailedCode, "GUI bootstrap 失败", 15, cause)
-	}
-}
-
-func unconfirmedGUIBootstrap(cause error) error {
-	return newGUIBootstrapFailure(guiBootstrapUnconfirmedCode, "daemon 启动状态尚未确认", 14, cause)
-}
-
-func outputGUIBootstrapFailure(cause error) error {
-	return newGUIBootstrapFailure(guiBootstrapOutputFailedCode, "GUI bootstrap 结果输出失败", 16, cause)
-}
 
 // Run executes the CLI with the given arguments.
 func Run(args []string) error {
@@ -129,21 +54,7 @@ func WriteError(w io.Writer, err error) error {
 	}
 	var bootstrapFailure *guiBootstrapFailure
 	if errors.As(err, &bootstrapFailure) {
-		var document guiBootstrapFailureDocument
-		document.SchemaVersion = guiBootstrapSchemaVersion
-		document.Error.Code = bootstrapFailure.code
-		document.Error.Message = bootstrapFailure.message
-		encoded, marshalErr := json.Marshal(document)
-		if marshalErr != nil {
-			return marshalErr
-		}
-		encoded = append(encoded, '\n')
-		if n, writeErr := w.Write(encoded); writeErr != nil {
-			return writeErr
-		} else if n != len(encoded) {
-			return io.ErrShortWrite
-		}
-		return nil
+		return writeGUIBootstrapFailure(w, bootstrapFailure)
 	}
 	if code := productlayout.Diagnostic(err); code != "" {
 		err = fmt.Errorf("无法确认程序布局（%s）。请检查安装是否完整。", code)
@@ -260,41 +171,7 @@ func runCommand(args []string, deps commandDependencies) error {
 	if errors.Is(err, errStatusMoved) {
 		return errStatusMoved
 	}
-	return usageErrorFor(args)
-}
-
-func isGUIBootstrapPath(args []string) bool {
-	return len(args) >= 2 && args[0] == "gui" && (args[1] == "bootstrap" || args[1] == "restart")
-}
-
-// usageErrorFor uses only recognized static command tokens. It never includes
-// a caller-supplied value in output, while still pointing to the nearest help
-// page for a malformed command invocation.
-func usageErrorFor(args []string) error {
-	path := ""
-	if len(args) > 0 {
-		switch args[0] {
-		case "daemon", "auth", "profile", "config", "network", "diagnostics":
-			path = args[0]
-		}
-	}
-	if len(args) > 1 {
-		valid := map[string]map[string]bool{
-			"daemon":      {"status": true, "start": true, "stop": true, "restart": true},
-			"auth":        {"list": true, "start": true, "status": true, "stop": true, "restart": true, "remove": true, "watch": true},
-			"profile":     {"list": true},
-			"network":     {"interfaces": true},
-			"diagnostics": {"export": true},
-			"config":      {"list": true, "show": true, "create": true, "update": true, "set-password": true, "remove": true},
-		}
-		if valid[path][args[1]] {
-			path += " " + args[1]
-		}
-	}
-	if path == "" {
-		return errCommandUsage
-	}
-	return errors.New("用法错误，请运行 sidraviactl help " + path + " 查看帮助")
+	return usageErrorFor(root, args)
 }
 
 type commandOperationError struct {
@@ -323,105 +200,27 @@ func newRootCommand(deps commandDependencies, output io.Writer, helpErr *error) 
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		Args:          cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return wrapCommandOperation(renderHelpCompletion(cmd))
-		},
+		RunE:          showCommandHelp,
 	}
 	root.SetOut(output)
 	root.SetErr(io.Discard)
 	root.DisableSuggestions = true
 	root.CompletionOptions.DisableDefaultCmd = true
 
-	daemon := &cobra.Command{
-		Use:   "daemon",
-		Short: "管理本地 daemon 进程",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return wrapCommandOperation(renderHelpCompletion(cmd))
-		},
-	}
-	daemon.AddCommand(
-		&cobra.Command{
-			Use:   "status",
-			Short: "显示 daemon 状态",
-			Args:  cobra.NoArgs,
-			RunE: func(*cobra.Command, []string) error {
-				return wrapCommandOperation(daemonCommandError("status", deps.daemonStatus()))
-			},
-		},
-		newDaemonLogLevelCommand("start", "启动本地 daemon", func(level string) error {
-			return daemonCommandError("start", deps.daemonStart(level))
-		}),
-		newNoArgsCommand("stop", "停止本地 daemon", func() error {
-			return daemonCommandError("stop", deps.daemonStop())
-		}),
-		newDaemonLogLevelCommand("restart", "重启本地 daemon", func(level string) error {
-			return daemonCommandError("restart", deps.daemonRestart(level))
+	root.AddCommand(
+		newDaemonCommand(deps),
+		newAuthCommand(deps),
+		newProfileCommand(deps.profileList),
+		newNetworkCommand(deps.networkInterfaces),
+		newDiagnosticsCommand(deps.diagnosticsExport),
+		newConfigCommand(deps),
+		newRetiredStatusCommand(),
+		newGUICommand(deps.identity, output, deps.guiBootstrap),
+		newIntegrationCommand(output, invokeInstallationManager),
+		newUpdateCommand(output, func(ctx context.Context, args []string) ([]byte, error) {
+			return invokeUpdater(ctx, args, deps.identity)
 		}),
 	)
-
-	retiredStatus := &cobra.Command{
-		Use:    "status",
-		Hidden: true,
-		Args: func(_ *cobra.Command, args []string) error {
-			if len(args) != 0 {
-				return errCommandUsage
-			}
-			return nil
-		},
-		RunE: func(*cobra.Command, []string) error {
-			return errStatusMoved
-		},
-	}
-
-	auth := &cobra.Command{
-		Use:   "auth",
-		Short: "管理认证 Session",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return wrapCommandOperation(renderHelpCompletion(cmd))
-		},
-	}
-	auth.AddCommand(
-		newNoArgsCommand("list", "列出 Session", deps.authList),
-		newNoArgsCommand("watch", "持续查看已有 daemon 的最新 Session 与网络状态", func() error {
-			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			if deps.authWatch == nil {
-				return errors.New("状态监听不可用")
-			}
-			return deps.authWatch(ctx)
-		}),
-		newAuthStartCommand(deps),
-		newSessionCommand("status", "显示 Session 状态", deps.authStatus),
-		newSessionCommand("business", "显示服务器账户统计及最近文字通知（只读）", deps.authBusiness),
-		newSessionCommand("stop", "停止 Session", deps.authStop),
-		newSessionCommand("restart", "重启 Session", deps.authRestart),
-		newSessionCommand("remove", "删除 Session", deps.authRemove),
-	)
-
-	profile := &cobra.Command{
-		Use:   "profile",
-		Short: "查看机构 Profile",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return wrapCommandOperation(renderHelpCompletion(cmd))
-		},
-	}
-	profile.AddCommand(newNoArgsCommand("list", "列出机构 Profile", deps.profileList))
-	network := &cobra.Command{Use: "network", Short: "查看网络观察", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return wrapCommandOperation(renderHelpCompletion(cmd)) }}
-	network.AddCommand(newNoArgsCommand("interfaces", "列出已观察网卡", deps.networkInterfaces))
-	diagnostics := &cobra.Command{Use: "diagnostics", Short: "导出安全诊断摘要", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return wrapCommandOperation(renderHelpCompletion(cmd)) }}
-	diagnostics.AddCommand(newDiagnosticsExportCommand(deps.diagnosticsExport))
-	configCommand := newConfigCommand(deps)
-
-	bootstrap := deps.guiBootstrap
-	if bootstrap == nil {
-		bootstrap = defaultGUIBootstrap
-	}
-	root.AddCommand(daemon, auth, profile, network, diagnostics, configCommand, retiredStatus, newGUIBootstrapCommand(deps.identity, output, bootstrap), newIntegrationCommand(output, invokeInstallationManager), newUpdateCommand(output, func(ctx context.Context, args []string) ([]byte, error) {
-		return invokeUpdater(ctx, args, deps.identity)
-	}))
 	root.SetHelpCommand(newHelpCommand(root))
 	root.SetHelpFunc(func(c *cobra.Command, _ []string) {
 		p := terminal.NewPresentation(c.OutOrStdout())
@@ -440,57 +239,3 @@ func newNoArgsCommand(name string, description string, operation func() error) *
 		},
 	}
 }
-
-func newDaemonLogLevelCommand(name string, description string, operation func(logLevel string) error) *cobra.Command {
-	return &cobra.Command{
-		Use:                name,
-		Short:              description,
-		DisableFlagParsing: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if isHelpRequest(args) {
-				return wrapCommandOperation(renderHelpCompletion(cmd))
-			}
-			logLevel, err := parseDaemonLogLevel(args)
-			if err != nil {
-				return errCommandUsage
-			}
-			return wrapCommandOperation(operation(logLevel))
-		},
-	}
-}
-
-func parseDaemonLogLevel(args []string) (string, error) {
-	logLevel := ""
-	logLevelSet := false
-	for index := 0; index < len(args); {
-		switch args[index] {
-		case "--log-level":
-			if logLevelSet || index+1 >= len(args) || args[index+1] == "" || strings.HasPrefix(args[index+1], "-") {
-				return "", errCommandUsage
-			}
-			logLevel = args[index+1]
-			logLevelSet = true
-			index += 2
-		default:
-			return "", errCommandUsage
-		}
-	}
-	switch logLevel {
-	case "", "info", "debug", "trace":
-		return logLevel, nil
-	default:
-		return "", errCommandUsage
-	}
-}
-
-// isHelpRequest reports whether args is exactly a sole --help or -h token. A
-// help token combined with any other token is not a help request and remains
-// an invalid argument set handled by the private argument parser.
-func isHelpRequest(args []string) bool {
-	return len(args) == 1 && (args[0] == "--help" || args[0] == "-h")
-}
-
-// renderHelpCompletion renders the deterministic Chinese help block for cmd
-// through the terminal.Presentation completion path and wraps its write/restore error
-// with the safe help operation label. It is used by DisableFlagParsing leaves
-// whose --help/-h tokens bypass Cobra's help flag.

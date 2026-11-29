@@ -1,11 +1,24 @@
 package cli
 
 import (
+	"github.com/spf13/cobra"
+
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/cli/internal/daemonconn"
 	"sidravia/internal/cli/internal/terminal"
 	"sidravia/internal/ipc/contract"
 )
+
+func newProfileCommand(profileList func() error) *cobra.Command {
+	profile := &cobra.Command{
+		Use:   "profile",
+		Short: "查看机构 Profile",
+		Args:  cobra.NoArgs,
+		RunE:  showCommandHelp,
+	}
+	profile.AddCommand(newNoArgsCommand("list", "列出机构 Profile", profileList))
+	return profile
+}
 
 func profileList(identity daemonctl.Identity) error {
 	return runProfileList(defaultReadOnlyCommandDependencies(identity))
