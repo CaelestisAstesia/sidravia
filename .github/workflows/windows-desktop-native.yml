@@ -44,9 +44,13 @@ jobs:
           python-version: '3.14.4'
           architecture: ${{ matrix.native }}
       - name: Verify source, build Release Runner and prepare portable payload
+        id: build
         run: .github/scripts/windows-desktop-native/build.ps1 -Architecture ${{ matrix.arch }}
       - name: Exercise portable GUI and exact desktop owner
         run: python .github/scripts/windows-desktop-native/portable.py --arch ${{ matrix.arch }} --bundle desktop-portable --evidence desktop-evidence
+      - name: Exercise native announcement failure and browser dispatch
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python .github/scripts/windows-desktop-native/announcement.py --evidence desktop-evidence
       - name: Build and run native CTest policies
         if: ${{ !cancelled() }}
         run: |

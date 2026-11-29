@@ -68,7 +68,7 @@ class WindowsDesktop:
         if desktop:
             user.CloseDesktop(desktop)
 
-    def main_window(self, pid):
+    def window(self, pid, class_name):
         matching = []
 
         @self.callback
@@ -78,7 +78,7 @@ class WindowsDesktop:
             if owner.value == pid:
                 name = ct.create_unicode_buffer(128)
                 self.class_name(hwnd, name, len(name))
-                if name.value == 'FLUTTER_RUNNER_WIN32_WINDOW':
+                if name.value == class_name:
                     matching.append(hwnd)
             return True
 
@@ -218,7 +218,7 @@ def exercise(bundle, host, report):
                     require(unchanged.returncode == 0 and json.loads(unchanged.stdout)['daemonPid'] == record['pid'],
                             'owner_rejection_changed_daemon')
                     report['checks']['exactOwner'] = 'passed'
-                    hwnd = until(lambda: desktop.main_window(gui.pid), 'main_window_missing')
+                    hwnd = until(lambda: desktop.window(gui.pid, 'FLUTTER_RUNNER_WIN32_WINDOW'), 'main_window_missing')
                     until(lambda: desktop.visible(hwnd), 'main_window_never_visible')
                     if scenario == 'normal':
                         require(desktop.post(hwnd, 0x10, 0, 0), 'send_normal_close')
@@ -274,7 +274,6 @@ def main():
     parser.add_argument('--evidence', type=Path, required=True)
     args = parser.parse_args()
     report = {'status': 'failed', 'checks': {
-        'announcementBrowserRecovery': 'pending_interactive_browser_dispatch',
         'nativeMenuSelection': 'pending_real_tray_input',
         'explorerRebuildAndLoss': 'pending_real_shell_lifecycle',
         'actualDpiHitTesting': 'pending_native_dpi_session',

@@ -21,13 +21,16 @@ $sdk = Join-Path $env:RUNNER_TEMP 'flutter-desktop-native'
 git clone --depth 1 --branch 3.47.0 https://github.com/flutter/flutter.git $sdk
 if ((git -C $sdk rev-parse HEAD) -cne $framework) { throw 'Unexpected Flutter framework' }
 $flutter = Join-Path $sdk 'bin/flutter.bat'
+$fixture = (Resolve-Path '.github/scripts/windows-desktop-native/announcement.dart').Path
 Push-Location gui
 try {
     & $flutter pub get --enforce-lockfile
     & $flutter build windows --release --no-pub --target lib/main.dart --build-name 0.6.0 --build-number 1
     $runtime = (Resolve-Path "build/windows/$flutterArch/runner/Release").Path
+    Copy-Item -LiteralPath $runtime -Destination ../desktop-portable -Recurse
+    & $flutter build windows --release --no-pub --target $fixture --build-name 0.6.0 --build-number 1
+    Copy-Item -LiteralPath $runtime -Destination ../announcement-fixture -Recurse
 } finally { Pop-Location }
-Copy-Item -LiteralPath $runtime -Destination desktop-portable -Recurse
 $env:CGO_ENABLED = '0'
 $linker = "-X main.ProductVersion=0.6.0 -X main.BuildID=$env:SIDRAVIA_CANDIDATE"
 foreach ($executable in 'sidraviad','sidraviactl') {
