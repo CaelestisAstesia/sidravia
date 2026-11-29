@@ -42,10 +42,10 @@ function Read-Trace([string]$Log) {
     }
 }
 
-function Wait-Trace([string]$Log, [int]$Milliseconds, [scriptblock]$Matches) {
+function Wait-Trace([string]$Log, [int]$Milliseconds, [scriptblock]$Predicate) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     do {
-        $found = Read-Trace $Log | Where-Object $Matches | Select-Object -First 1
+        $found = Read-Trace $Log | Where-Object $Predicate | Select-Object -First 1
         if ($null -ne $found) { return $found }
         if ($probe.HasExited) { throw "Probe exited early with code $($probe.ExitCode)." }
         Start-Sleep -Milliseconds 50
@@ -88,7 +88,15 @@ try {
     $index = [uint32]$owned[0].InterfaceIndex
     $guid = [guid]$owned[0].GUID
     Assert-OwnedIsolatedAdapter
-    Write-Receipt 'owned_adapter' @{device=$id; guid=$guid; index=$index; default_routes=0}
+    $binding = @(Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceID -ieq $id })
+    if ($binding.Count -ne 1 -or $binding[0].IsSigned -ne $true -or
+        $binding[0].DriverProviderName -ine 'Microsoft' -or $binding[0].InfName -ine 'netloop.inf') {
+        throw 'Cannot verify an inbox Microsoft-signed driver for the exact owned adapter.'
+    }
+    Write-Receipt 'owned_adapter' @{
+        device=$id; guid=$guid; index=$index; default_routes=0
+        signed=$binding[0].IsSigned; provider=$binding[0].DriverProviderName; inf=$binding[0].InfName
+    }
     Set-DnsClient -InterfaceIndex $index -RegisterThisConnectionsAddress $false -UseSuffixWhenRegistering $false
     Set-NetIPInterface -InterfaceIndex $index -AddressFamily IPv4 -Dhcp Disabled -AutomaticMetric Disabled -InterfaceMetric 9999
     New-NetIPAddress -InterfaceIndex $index -IPAddress 192.0.2.40 -PrefixLength 24 -AddressFamily IPv4 -SkipAsSource $true -PolicyStore ActiveStore | Out-Null
