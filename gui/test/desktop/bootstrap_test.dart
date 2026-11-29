@@ -57,6 +57,29 @@ void main() {
     );
   });
 
+  test('accepts only the confirmed layout error envelope', () {
+    String document(String code, String message) => jsonEncode({
+      'schemaVersion': 1,
+      'error': {'code': code, 'message': message},
+    });
+    const message = '无法确认程序布局，请检查安装是否完整。';
+    expect(
+      decodeGuiBootstrapFailure(document('layout_conflict', message), 15).code,
+      'layout_conflict',
+    );
+    expect(
+      decodeGuiBootstrapFailure(document('layout_conflict', message), 14).code,
+      'bootstrap_failed',
+    );
+    expect(
+      decodeGuiBootstrapFailure(
+        document('layout_conflict', 'private path'),
+        15,
+      ).code,
+      'bootstrap_failed',
+    );
+  });
+
   test('uses sibling control executable, exact argv, and owner PID', () async {
     final child = _Process.completed(0, stdout: utf8.encode(valid));
     String? executable;
