@@ -325,6 +325,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     await widget.controller.exitAndDisconnect();
     await _announcements.close();
     await _systemNotifications.dispose();
+    await _appearance.settled;
     await desktop.destroy();
   }
 
@@ -389,6 +390,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
       await widget.controller.exitAndDisconnect();
       await _announcements.close();
       await _systemNotifications.dispose();
+      await _appearance.settled;
       await desktop.destroy();
     } finally {
       if (!begun) {
