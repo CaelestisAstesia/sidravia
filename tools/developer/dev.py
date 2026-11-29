@@ -211,7 +211,7 @@ def preview_command(args, env):
         font_define = "--dart-define=SIDRAVIA_DEMO_SYSTEM_FONT=" + font
         if args.check:
             run(["analyze", "--no-pub"])
-            run(["test", "--no-pub", "test/preview/offline_demo_test.dart", "test/preview/r51_adaptation_test.dart"])
+            run(["test", "--no-pub", "test/preview/offline_demo_test.dart", "test/preview/responsive_layout_test.dart"])
             run(["build", "web", "--no-pub", "--no-web-resources-cdn", "--target", target, font_define])
         else:
             print(f"Offline GUI preview: http://127.0.0.1:{args.port} (fictional in-memory data only)", flush=True)

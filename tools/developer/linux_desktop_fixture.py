@@ -295,7 +295,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             binary = package_root / 'sidravia_gui'
             dart = str(Path(flutter).resolve().with_name('dart'))
             def driver(operation):
-                command([dart,'run','tool/linux_portable_fixture.dart',operation,str(runtime)],'portable-'+operation)
+                command([dart,'run','tool/linux_desktop_contract_driver.dart',operation,str(runtime)],'portable-'+operation)
             # Refuse before the dynamic loader touches product runtime bytes.
             seal = package_root / 'sidravia.update'
             seal.write_text('synthetic-interrupted-update\n')
@@ -434,7 +434,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
 
         def clear_registration(operation):
             with (owned / (operation+'-finally.log')).open('w') as log:
-                subprocess.run([dart,'run','tool/linux_portable_fixture.dart',operation,str(runtime)],cwd=root/'gui',env=env,stdout=log,stderr=subprocess.STDOUT,timeout=30,check=True)
+                subprocess.run([dart,'run','tool/linux_desktop_contract_driver.dart',operation,str(runtime)],cwd=root/'gui',env=env,stdout=log,stderr=subprocess.STDOUT,timeout=30,check=True)
 
         def join_server():
             worker.join(timeout=3)

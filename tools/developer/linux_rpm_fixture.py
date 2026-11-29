@@ -162,7 +162,7 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
         return prefix
     driver_binary = owned / 'contract-driver'
     if not core:
-        command([dart, 'compile', 'exe', 'tool/linux_portable_fixture.dart', '-o', str(driver_binary)], 'compile-contract-driver')
+        command([dart, 'compile', 'exe', 'tool/linux_desktop_contract_driver.dart', '-o', str(driver_binary)], 'compile-contract-driver')
 
     def driver(operation):
         command(sandbox() + [str(driver_binary), operation, str(runtime), str(APP / 'sidravia_gui')], operation)

@@ -62,7 +62,7 @@ const fs = require("fs");
       }),
     ),
   );
-  const out = require("path").resolve(process.argv[3] || "test/candidates");
+  const out = require("path").resolve(process.argv[3] || "build/home-comparison");
   fs.mkdirSync(out, { recursive: true });
   await page
     .locator("#window")

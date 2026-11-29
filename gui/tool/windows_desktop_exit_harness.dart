@@ -85,7 +85,7 @@ Future<void> main() async {
     exit(1);
   } on Object {
     // Stable test diagnostic only: never print bootstrap result or exceptions.
-    stderr.writeln('R6 native lifecycle harness failed');
+    stderr.writeln('Windows desktop exit harness failed');
     exit(1);
   }
 }
