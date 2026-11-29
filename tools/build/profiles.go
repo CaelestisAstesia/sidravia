@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"sidravia/internal/connection/auth/supported"
+	"sidravia/internal/connection/auth"
 	profilecatalog "sidravia/internal/connection/profile/catalog"
 	"sidravia/internal/document/jsondoc"
 )
@@ -70,7 +70,7 @@ func loadOfficialProfileEntries(repoRoot string) ([]archiveEntry, error) {
 		return nil, fmt.Errorf("source directory contains no lowercase .json Profiles")
 	}
 
-	if _, err := profilecatalog.LoadCaptured(context.Background(), sources, supported.ValidateInstitution); err != nil {
+	if _, err := profilecatalog.LoadCaptured(context.Background(), sources, auth.ValidateInstitution); err != nil {
 		return nil, fmt.Errorf("validate complete Profile set: %w", err)
 	}
 

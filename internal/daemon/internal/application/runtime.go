@@ -7,8 +7,8 @@ import (
 	"fmt"
 
 	launchcontract "sidravia/internal/background/launch"
+	"sidravia/internal/connection/auth"
 	"sidravia/internal/connection/auth/protocol"
-	"sidravia/internal/connection/auth/supported"
 	"sidravia/internal/connection/environment"
 	profilecatalog "sidravia/internal/connection/profile/catalog"
 	"sidravia/internal/daemon/internal/application/internal/configstore"
@@ -44,7 +44,7 @@ func Open(
 	if err != nil {
 		return nil, fmt.Errorf("sidraviad: open catalog: %w", err)
 	}
-	profiles, err := profilecatalog.LoadProfileCatalogFromDirectory(ctx, paths.Profiles, supported.ValidateInstitution)
+	profiles, err := profilecatalog.LoadProfileCatalogFromDirectory(ctx, paths.Profiles, auth.ValidateInstitution)
 	if err != nil {
 		return nil, fmt.Errorf("sidraviad: load profiles: %w", err)
 	}

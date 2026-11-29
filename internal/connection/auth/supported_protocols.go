@@ -1,5 +1,5 @@
-// Package supported owns the set of protocol descriptions shipped by Sidravia.
-package supported
+// Package auth owns the set of protocol descriptions shipped by Sidravia.
+package auth
 
 import (
 	"fmt"

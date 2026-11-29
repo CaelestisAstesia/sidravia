@@ -11,9 +11,9 @@ import (
 	"sync"
 
 	launchcontract "sidravia/internal/background/launch"
+	"sidravia/internal/connection/auth"
 	d520 "sidravia/internal/connection/auth/d520/driver"
 	"sidravia/internal/connection/auth/protocol"
-	"sidravia/internal/connection/auth/supported"
 	"sidravia/internal/connection/environment"
 	app "sidravia/internal/daemon/internal/application"
 	"sidravia/internal/daemon/internal/desktopowner"
@@ -301,7 +301,7 @@ func composeObjectGraphWithLaunchOptions(
 	}
 
 	factory := d520.NewFactory()
-	if err := supported.CheckDrivers(factory.ProtocolID()); err != nil {
+	if err := auth.CheckDrivers(factory.ProtocolID()); err != nil {
 		return nil, fmt.Errorf("sidraviad: match protocol descriptions and drivers: %w", err)
 	}
 	registry, err := protocol.NewAuthenticationProtocolRegistry(factory)

@@ -1,4 +1,4 @@
-package supported
+package auth
 
 import (
 	"testing"

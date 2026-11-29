@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"sidravia/internal/connection/auth/supported"
+	"sidravia/internal/connection/auth"
 )
 
 // TestOfficialProfilesLoad proves the shipped official Profile directory loads
@@ -19,7 +19,7 @@ func TestOfficialProfilesLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Abs(profiles) error = %v", err)
 	}
-	catalog, err := LoadProfileCatalogFromDirectory(context.Background(), dir, supported.ValidateInstitution)
+	catalog, err := LoadProfileCatalogFromDirectory(context.Background(), dir, auth.ValidateInstitution)
 	if err != nil {
 		t.Fatalf("LoadProfileCatalogFromDirectory() error = %v", err)
 	}
