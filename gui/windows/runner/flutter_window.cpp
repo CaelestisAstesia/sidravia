@@ -7,7 +7,6 @@
 #include "../../native/frame_geometry.h"
 
 #include <cstdint>
-#include <cwchar>
 #include <optional>
 #include <string>
 
@@ -15,8 +14,6 @@
 #include "resource.h"
 
 namespace {
-constexpr UINT kTrayIconId = 1;
-constexpr UINT kTrayCallbackMessage = WM_APP + 1;
 constexpr UINT kVisibilityChangedMessage = WM_APP + 2;
 constexpr UINT_PTR kExitFallbackTimerId = 1;
 constexpr UINT kExitFallbackMilliseconds = 6000;
@@ -69,6 +66,7 @@ bool FlutterWindow::OnCreate() {
   exit_request_pending_ = false;
   visibility_message_queued_ = false;
   startup_hidden_.reset();
+  first_frame_received_ = false;
   last_published_visibility_.reset();
   maximize_hovered_ = false;
   maximize_pressed_ = false;
@@ -219,7 +217,6 @@ bool FlutterWindow::OnCreate() {
             return;
           }
           tray_presentation_ = *presentation;
-          if (tray_popover_window_) tray_popover_window_->Publish(tray_presentation_);
           result->Success();
           return;
         }
@@ -289,8 +286,13 @@ bool FlutterWindow::OnCreate() {
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    if (!(tray_available_ && startup_hidden_.value_or(false))) {
-      this->Show();
+    first_frame_received_ = true;
+    const bool requested_hidden = startup_hidden_.value_or(false);
+    if (requested_hidden && StartWatchingTray()) return;
+    this->Show();
+    if (requested_hidden) {
+      RecoverFromUnavailableTray();
+      PublishWindowState();
     }
   });
 
@@ -309,8 +311,6 @@ void FlutterWindow::OnDestroy() {
     ::KillTimer(GetHandle(), exit_fallback_timer_);
     exit_fallback_timer_ = 0;
   }
-  if (tray_popover_window_) tray_popover_window_->Destroy();
-  tray_popover_window_.reset();
   RemoveTrayIcon();
   ReleaseDesktopPresence();
   system_notification_.reset();
@@ -324,26 +324,6 @@ void FlutterWindow::OnDestroy() {
   }
 
   Win32Window::OnDestroy();
-}
-
-void FlutterWindow::CreateTrayIcon() {
-  HWND hwnd = GetHandle();
-  if (hwnd == nullptr) {
-    tray_available_ = false;
-    return;
-  }
-  NOTIFYICONDATAW nid{};
-  nid.cbSize = sizeof(NOTIFYICONDATAW);
-  nid.hWnd = hwnd;
-  nid.uID = kTrayIconId;
-  nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-  nid.uCallbackMessage = kTrayCallbackMessage;
-  nid.hIcon = ::LoadIcon(::GetModuleHandleW(nullptr), MAKEINTRESOURCE(IDI_APP_ICON));
-  wcscpy_s(nid.szTip, L"Sidravia");
-  tray_available_ = ::Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
-  if (!tray_available_) return;
-  nid.uVersion = NOTIFYICON_VERSION_4;
-  ::Shell_NotifyIconW(NIM_SETVERSION, &nid);
 }
 
 std::string FlutterWindow::InitializeDesktopPresence(
@@ -390,21 +370,10 @@ void FlutterWindow::CompleteExplicitExit() {
   ::PostMessageW(GetHandle(), WM_CLOSE, 0, 0);
 }
 
-void FlutterWindow::RemoveTrayIcon() {
-  tray_available_ = false;
-  HWND hwnd = GetHandle();
-  if (hwnd == nullptr) return;
-  NOTIFYICONDATAW nid{};
-  nid.cbSize = sizeof(NOTIFYICONDATAW);
-  nid.hWnd = hwnd;
-  nid.uID = kTrayIconId;
-  ::Shell_NotifyIconW(NIM_DELETE, &nid);
-}
-
 void FlutterWindow::RestoreWindow() {
   HWND hwnd = GetHandle();
   if (hwnd == nullptr) return;
-  ::ShowWindow(hwnd, SW_RESTORE);
+  ::ShowWindow(hwnd, ::IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
   if (!::SetForegroundWindow(hwnd)) {
     ::FlashWindow(hwnd, TRUE);
   }
@@ -437,79 +406,6 @@ void FlutterWindow::PublishVisibilityUpdate() {
       "visibilityChanged",
       std::make_unique<flutter::EncodableValue>(visible));
 }
-
-void FlutterWindow::ShowTrayPopover() {
-  HWND hwnd = GetHandle();
-  if (hwnd == nullptr || tray_presentation_.empty()) return;
-  NOTIFYICONIDENTIFIER identity{};
-  identity.cbSize = sizeof(identity);
-  identity.hWnd = hwnd;
-  identity.uID = kTrayIconId;
-  RECT anchor{};
-  if (FAILED(::Shell_NotifyIconGetRect(&identity, &anchor))) {
-    POINT cursor{};
-    ::GetCursorPos(&cursor);
-    anchor = {cursor.x, cursor.y, cursor.x + 1, cursor.y + 1};
-  }
-  if (!tray_popover_window_) {
-    tray_popover_window_ = std::make_unique<TrayPopoverWindow>(
-        project_, hwnd, [this](const auto& action) { HandleTrayAction(action); });
-  }
-  if (!tray_popover_window_->Open(anchor, tray_presentation_)) {
-    if (desktop_channel_) desktop_channel_->InvokeMethod("trayUnavailable", nullptr);
-    tray_popover_window_->Destroy();
-    tray_popover_window_.reset();
-  }
-}
-
-void FlutterWindow::HandleTrayAction(const flutter::EncodableMap& action) {
-  if (tray_popover_window_) tray_popover_window_->Hide();
-  const auto kind = action.find(flutter::EncodableValue("kind"));
-  const auto* value = kind == action.end()
-      ? nullptr : std::get_if<std::string>(&kind->second);
-  if (value == nullptr) return;
-  if (*value == "restoreMain") {
-    RestoreWindow();
-  } else if (*value == "exit") {
-    RequestExplicitExit();
-  } else if (desktop_channel_ && flutter_controller_) {
-    desktop_channel_->InvokeMethod(
-        "trayAction", std::make_unique<flutter::EncodableValue>(action));
-  }
-}
-
-void FlutterWindow::HandleTrayMessage(LPARAM lparam) {
-  const UINT event = LOWORD(static_cast<DWORD>(lparam));
-  switch (event) {
-    case WM_LBUTTONUP:
-      if (suppress_tray_button_up_) {
-        suppress_tray_button_up_ = false;
-        return;
-      }
-      ShowTrayPopover();
-      break;
-    case WM_LBUTTONDBLCLK:
-      suppress_tray_button_up_ = true;
-      if (tray_popover_window_) tray_popover_window_->Hide();
-      RestoreWindow();
-      break;
-    case NIN_BALLOONUSERCLICK:
-      RestoreWindow();
-      break;
-    case WM_RBUTTONUP:
-    case WM_CONTEXTMENU:
-    case NIN_KEYSELECT:
-      ShowTrayPopover();
-      break;
-    default:
-      break;
-  }
-}
-
-/*
-  The classic context menu is intentionally replaced by the shared Flutter
-  popover; keep lifecycle and notification handling in this owner.
-*/
 
 void FlutterWindow::RequestExplicitExit() {
   if (exit_request_pending_) return;
@@ -574,6 +470,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     visibility_message_queued_ = false;
     PublishVisibilityUpdate();
     return 0;
+  }
+  if (message == WM_SHOWWINDOW && wparam) {
+    ::KillTimer(hwnd, kTrayWatchTimer);
   }
   if (message == WM_SHOWWINDOW || message == WM_SIZE) {
     ScheduleVisibilityUpdate();
@@ -640,6 +539,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (taskbar_created_message_ != 0 && message == taskbar_created_message_) {
     if (desktop_presence_initialized_) {
       CreateTrayIcon();
+      if (!tray_available_ && first_frame_received_) {
+        RecoverFromUnavailableTray();
+      }
       PublishWindowState();
     }
     return 0;
@@ -648,22 +550,32 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case WM_CLOSE:
       if (desktop_presence_initialized_ && !exit_armed_) {
-        if (tray_available_ && close_to_tray_) {
+        if (close_to_tray_ && StartWatchingTray()) {
           ShowWindow(hwnd, SW_HIDE);
         } else {
+          PublishWindowState();
           RequestExplicitExit();
         }
         return 0;
       }
       break;
     case WM_TIMER:
+      if (wparam == kTrayWatchTimer) {
+        if (::IsWindowVisible(hwnd)) {
+          ::KillTimer(hwnd, kTrayWatchTimer);
+        } else if (!CheckTrayIcon()) {
+          RecoverFromUnavailableTray();
+          PublishWindowState();
+        }
+        return 0;
+      }
       if (wparam == kExitFallbackTimerId && exit_fallback_timer_ != 0 && exit_request_pending_) {
         CompleteExplicitExit();
         return 0;
       }
       break;
     case kTrayCallbackMessage:
-      HandleTrayMessage(lparam);
+      HandleTrayMessage(wparam, lparam);
       return 0;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
@@ -695,6 +607,7 @@ flutter::EncodableMap FlutterWindow::WindowState() {
         EncodableValue(static_cast<int>(r.right-r.left)),
         EncodableValue(static_cast<int>(r.bottom-r.top))});
   };
+  const double top = custom_frame_enabled() ? sidravia_frame::kTop : 0.0;
   return {
     {EncodableValue("maximized"), EncodableValue(IsZoomed(hwnd) != FALSE)},
     {EncodableValue("active"), EncodableValue(GetForegroundWindow() == hwnd)},
@@ -707,9 +620,9 @@ flutter::EncodableMap FlutterWindow::WindowState() {
     {EncodableValue("clientPhysical"), rectangle(client)},
     {EncodableValue("clientLogicalWidth"), EncodableValue(client.right/scale)},
     {EncodableValue("clientLogicalHeight"), EncodableValue(client.bottom/scale)},
-    {EncodableValue("topLogical"), EncodableValue(custom_frame_enabled() ? 46.0 : 0.0)},
+    {EncodableValue("topLogical"), EncodableValue(top)},
     {EncodableValue("contentLogicalHeight"), EncodableValue(
-        client.bottom/scale - (custom_frame_enabled() ? 46.0 : 0.0))},
+        client.bottom / scale - top)},
     {EncodableValue("customFrame"), EncodableValue(custom_frame_enabled())},
     {EncodableValue("darkFrame"), EncodableValue(frame_dark_mode())},
     {EncodableValue("cornerHRESULT"), EncodableValue(static_cast<int>(corner_result()))},

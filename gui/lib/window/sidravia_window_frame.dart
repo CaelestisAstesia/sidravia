@@ -50,11 +50,17 @@ class SidraviaWindowFrame extends StatefulWidget {
 }
 
 class _SidraviaWindowFrameState extends State<SidraviaWindowFrame> {
-  static const double _controlTop = 10;
-  static const double _controlHeight = 32;
-  static const double _controlOuterInset = 10;
+  // The native hit regions in gui/native/frame_geometry.h use the same geometry.
+  static const double _topHeight = 46;
+  static const double _controlWidth = 36;
+  static const Size _controlSize = Size(_controlWidth, 32);
+  static const double _controlGap = 2;
+  static const double _controlInset = 10;
   // The painted X ends 14 logical pixels inside its 36-pixel button.
-  static const double _titleInset = _controlOuterInset + 14;
+  static const double _titleInset = _controlInset + 14;
+  // The title ends 6 logical pixels before the three caption controls.
+  static const double _titleRightInset =
+      _controlInset + 3 * _controlWidth + 2 * _controlGap + 6;
 
   bool _maximized = false, _hovered = false, _pressed = false;
   String? _error;
@@ -182,13 +188,13 @@ class _SidraviaWindowFrameState extends State<SidraviaWindowFrame> {
         children: [
           SizedBox(
             key: const ValueKey('window-top'),
-            height: 46,
+            height: _topHeight,
             child: Stack(
               children: [
                 // Native hit testing owns drag, resize, and double-click.
                 Positioned(
-                  top: _controlTop,
-                  right: _controlOuterInset,
+                  top: _controlInset,
+                  right: _controlInset,
                   child: Row(
                     children: [
                       _control(
@@ -196,7 +202,7 @@ class _SidraviaWindowFrameState extends State<SidraviaWindowFrame> {
                         Icons.remove,
                         SidraviaWindowCommands.minimize,
                       ),
-                      const SizedBox(width: 2),
+                      const SizedBox(width: _controlGap),
                       _control(
                         _maximized ? '还原' : '最大化',
                         _maximized ? Icons.filter_none : Icons.crop_square,
@@ -205,7 +211,7 @@ class _SidraviaWindowFrameState extends State<SidraviaWindowFrame> {
                         hovered: _hovered,
                         pressed: _pressed,
                       ),
-                      const SizedBox(width: 2),
+                      const SizedBox(width: _controlGap),
                       _control(
                         '关闭',
                         Icons.close,
@@ -218,9 +224,9 @@ class _SidraviaWindowFrameState extends State<SidraviaWindowFrame> {
                 if (_error == null)
                   Positioned(
                     left: _titleInset,
-                    right: 128,
-                    top: _controlTop,
-                    height: _controlHeight,
+                    right: _titleRightInset,
+                    top: _controlInset,
+                    height: _controlSize.height,
                     child: IgnorePointer(
                       child: Align(
                         alignment: Alignment.centerLeft,
@@ -241,7 +247,7 @@ class _SidraviaWindowFrameState extends State<SidraviaWindowFrame> {
                   Positioned(
                     left: 8,
                     top: 4,
-                    right: 128,
+                    right: _titleRightInset,
                     child: Text(
                       _error!,
                       maxLines: 2,
@@ -371,8 +377,8 @@ class _SidraviaWindowFrameState extends State<SidraviaWindowFrame> {
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-        minimumSize: const WidgetStatePropertyAll(Size(36, _controlHeight)),
-        maximumSize: const WidgetStatePropertyAll(Size(36, _controlHeight)),
+        minimumSize: const WidgetStatePropertyAll(_controlSize),
+        maximumSize: const WidgetStatePropertyAll(_controlSize),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),

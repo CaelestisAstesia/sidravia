@@ -211,7 +211,7 @@ class DesktopPresence extends ChangeNotifier {
 
   Future<Object?> _onNativeCall(MethodCall call) async {
     if (call.method == 'trayUnavailable' && !_disposed) {
-      _feedback = '托盘界面暂不可用，可双击图标打开主界面';
+      _feedback = '托盘暂不可用，请在主界面继续操作';
       notifyListeners();
       onTrayUnavailable?.call();
     } else if (call.method == 'exitRequested') {

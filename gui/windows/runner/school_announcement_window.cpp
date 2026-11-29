@@ -23,11 +23,14 @@ constexpr wchar_t kWindowClass[] = L"Sidravia.SchoolAnnouncement";
 constexpr wchar_t kTitle[] = L"\u6821\u56ed\u7f51\u516c\u544a";
 constexpr wchar_t kLoading[] = L"\u6b63\u5728\u52a0\u8f7d\u516c\u544a\u2026";
 constexpr wchar_t kFailed[] = L"\u516c\u544a\u52a0\u8f7d\u5931\u8d25";
+constexpr wchar_t kOpenSchoolPage[] =
+    L"\u5728\u6d4f\u89c8\u5668\u4e2d\u6253\u5f00\u5b66\u6821\u9875\u9762";
 constexpr DWORD kStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU |
                          WS_MINIMIZEBOX;
 constexpr UINT_PTR kLoadTimer = 1;
 constexpr UINT kLoadTimeout = 30000;
 constexpr UINT kOpenExternalLink = WM_APP + 42;
+constexpr UINT kShowRecoveryPrompt = WM_APP + 43;
 constexpr wchar_t kLinkFailed[] = L"\u65e0\u6cd5\u6253\u5f00\u94fe\u63a5\uff0c\u8bf7\u68c0\u67e5\u9ed8\u8ba4\u6d4f\u89c8\u5668\u8bbe\u7f6e";
 
 bool ConvertUtf8(const std::string& source, std::wstring* target) {
@@ -139,6 +142,7 @@ bool Dimension(const flutter::EncodableValue* value, int* result) {
 
 struct SchoolAnnouncementWindow::State {
   HWND window = nullptr;
+  HWND recovery_button = nullptr;
   int width = 0, height = 0;
   bool active = true, failed = false, loading = true;
   bool dark = false;
@@ -202,17 +206,38 @@ struct SchoolAnnouncementWindow::State {
     while (Live() && !external_links.empty()) {
       const auto link = std::move(external_links.front());
       external_links.pop_front();
-      SHELLEXECUTEINFOW info{};
-      info.cbSize = sizeof(info);
-      info.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_ASYNCOK;
-      info.hwnd = window;
-      info.lpVerb = L"open";
-      info.lpFile = link.c_str();
-      info.nShow = SW_SHOWNORMAL;
-      if (!ShellExecuteExW(&info) && Live()) {
-        MessageBoxW(window, kLinkFailed, kTitle, MB_OK | MB_ICONWARNING);
-      }
+      OpenInBrowser(link);
     }
+  }
+
+  void OpenInBrowser(const std::wstring& link) {
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_ASYNCOK;
+    info.hwnd = window;
+    info.lpVerb = L"open";
+    info.lpFile = link.c_str();
+    info.nShow = SW_SHOWNORMAL;
+    if (!ShellExecuteExW(&info) && active && window) {
+      MessageBoxW(window, kLinkFailed, kTitle, MB_OK | MB_ICONWARNING);
+    }
+  }
+
+  int RecoveryTop(const RECT& client) const {
+    const int height = MulDiv(34, GetDpiForWindow(window), 96);
+    return std::max(0, (static_cast<int>(client.bottom) - height) / 2);
+  }
+
+  void LayoutRecoveryButton() {
+    if (!recovery_button) return;
+    RECT client{};
+    if (!GetClientRect(window, &client)) return;
+    const UINT dpi = GetDpiForWindow(window);
+    const int button_width = std::min(static_cast<int>(client.right),
+                                      MulDiv(260, dpi, 96));
+    SetWindowPos(recovery_button, nullptr, (client.right - button_width) / 2,
+                 RecoveryTop(client), button_width, MulDiv(34, dpi, 96),
+                 SWP_NOZORDER | SWP_NOACTIVATE);
   }
 
   void CancelTimer() {
@@ -244,7 +269,23 @@ struct SchoolAnnouncementWindow::State {
     loading = false;
     CancelTimer();
     ReleaseBrowser();
-    if (window) InvalidateRect(window, nullptr, TRUE);
+    if (!window) return;
+    // Keep institution-configured client dimensions. An unusually small
+    // window cannot fit both the failure text and a usable recovery control.
+    if (width >= 220 && height >= 80) {
+      recovery_button = CreateWindowExW(0, L"BUTTON", kOpenSchoolPage,
+          WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | BS_MULTILINE,
+          0, 0, 0, 0, window, nullptr, GetModuleHandleW(nullptr), nullptr);
+    }
+    if (!recovery_button) {
+      // Present the prompt outside WebView2 callbacks.
+      PostMessageW(window, kShowRecoveryPrompt, 0, 0);
+    }
+    LayoutRecoveryButton();
+    if (recovery_button && GetForegroundWindow() == window) {
+      SetFocus(recovery_button);
+    }
+    InvalidateRect(window, nullptr, TRUE);
   }
 
   void Deactivate() {
@@ -541,6 +582,31 @@ LRESULT CALLBACK SchoolAnnouncementWindow::WindowProc(HWND window, UINT message,
     case kOpenExternalLink:
       state->OpenQueuedLinks();
       return 0;
+    case kShowRecoveryPrompt:
+      if (state->active && state->failed && !state->recovery_button) {
+        const std::wstring question = std::wstring(kFailed) + L"\n\n" +
+            kOpenSchoolPage + L"\uff1f";
+        if (MessageBoxW(window, question.c_str(), kTitle,
+                        MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) == IDYES &&
+            state->active && state->window == window) {
+          state->OpenInBrowser(state->url);
+        }
+      }
+      return 0;
+    case WM_COMMAND:
+      if (state->active && state->failed && state->recovery_button &&
+          reinterpret_cast<HWND>(lparam) == state->recovery_button &&
+          HIWORD(wparam) == BN_CLICKED) {
+        state->OpenInBrowser(state->url);
+        return 0;
+      }
+      break;
+    case WM_SETFOCUS:
+      if (state->active && state->recovery_button) {
+        SetFocus(state->recovery_button);
+        return 0;
+      }
+      break;
     case WM_CLOSE:
       state->Deactivate();
       DestroyWindow(window);
@@ -556,12 +622,14 @@ LRESULT CALLBACK SchoolAnnouncementWindow::WindowProc(HWND window, UINT message,
       break;
     case WM_SIZE:
       if (state->Live() && !state->Bounds()) state->Fail();
+      state->LayoutRecoveryButton();
       return 0;
     case WM_DPICHANGED: {
       const auto* suggested = reinterpret_cast<RECT*>(lparam);
       if (!state->Place(HIWORD(wparam),
           MonitorFromRect(suggested, MONITOR_DEFAULTTONEAREST), false,
           suggested->left, suggested->top)) state->Fail();
+      state->LayoutRecoveryButton();
       return 0;
     }
     case WM_PAINT: {
@@ -574,6 +642,11 @@ LRESULT CALLBACK SchoolAnnouncementWindow::WindowProc(HWND window, UINT message,
       DeleteObject(background);
       SetTextColor(dc, state->dark ? RGB(242, 245, 247) : RGB(24, 33, 43));
       if (state->failed || state->loading) {
+        if (state->recovery_button) {
+          const int line_height = MulDiv(32, GetDpiForWindow(window), 96);
+          client.bottom = state->RecoveryTop(client);
+          client.top = std::max(0L, client.bottom - line_height);
+        }
         SetBkMode(dc, TRANSPARENT);
         DrawTextW(dc, state->failed ? kFailed : kLoading, -1, &client,
                   DT_CENTER | DT_VCENTER | DT_SINGLELINE);

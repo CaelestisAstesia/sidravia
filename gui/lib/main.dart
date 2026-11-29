@@ -17,10 +17,6 @@ import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/desktop/system_notifications.dart';
 import 'package:sidravia_gui/platform/paths/product_namespace.dart';
 import 'package:sidravia_gui/platform/sidravia_platform.dart';
-import 'package:sidravia_gui/desktop/tray_entrypoint.dart';
-
-@pragma('vm:entry-point')
-void trayMain() => runTrayPopover();
 
 Future<void> main([List<String> args = const []]) async {
   if (args.any(

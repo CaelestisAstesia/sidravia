@@ -4,6 +4,7 @@
 
 #include <vector>
 
+#include "../../native/frame_geometry.h"
 #include "flutter_window.h"
 #include "utils.h"
 #include "installation_gate.h"
@@ -34,7 +35,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   // Logical outer frame, including the custom caption and native resize borders.
-  Win32Window::Size size(400, 690);
+  Win32Window::Size size(sidravia_frame::kMinimumWindowWidth,
+                         sidravia_frame::kMinimumWindowHeight);
   if (!window.Create(L"Sidravia", origin, size, true)) {
     return EXIT_FAILURE;
   }
