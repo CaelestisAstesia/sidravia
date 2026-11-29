@@ -1,0 +1,143 @@
+name: MSI native acceptance
+
+on:
+  push:
+    branches: [codex/msi-native-acceptance]
+    paths: [.github/workflows/msi-native-acceptance.yml]
+
+permissions:
+  contents: read
+
+env:
+  MSI_CANDIDATE: 5919caa9136a774d11d7a24fb88015d03f8450aa
+  PYTHONUTF8: '1'
+
+jobs:
+  gui:
+    name: Native Flutter (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, os: windows-2025}
+          - {arch: arm64, os: windows-11-arm}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build two native Flutter payloads
+        shell: pwsh
+        run: .github/scripts/msi-native/build-gui.ps1 -Architecture ${{ matrix.arch }} -Output msi-gui
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: msi-gui-${{ matrix.arch }}
+          path: msi-gui/
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    name: Test-publisher MSI (${{ matrix.arch }})
+    needs: gui
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: msi-gui-${{ matrix.arch }}
+          path: msi-gui
+      - name: Verify Fedora tool packages and build the exact candidate
+        shell: bash
+        env:
+          VIEW_ARCH: ${{ matrix.arch }}
+          FEDORA_BUILDER: registry.fedoraproject.org/fedora@sha256:79a29f94101a104e1710b8b512df2b31121d9b2fa3963f925e0a939fd9154800
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$MSI_CANDIDATE" HEAD -- . ':(exclude).github/scripts/msi-native' ':(exclude).github/workflows/msi-native-acceptance.yml'
+          mkdir msi-rpms
+          root=https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/Packages
+          while read -r digest path; do
+            file="msi-rpms/${path##*/}"
+            curl --fail --silent --show-error --retry 3 --location "$root/$path" --output "$file"
+            printf '%s  %s\n' "$digest" "$file" | sha256sum --check --strict
+          done <<'EOF'
+          fc59b5bb17270361ae027c82d064d7a5486a7a7b4846e4ea29206928c23fd887 m/msitools-0.106.73-1.fc45.x86_64.rpm
+          7b0a7736e8ed3e57e44bf2a1c79c270636711d514fc68dff3d34e92ce72eab8e l/libmsi1-0.106.73-1.fc45.x86_64.rpm
+          8a152d32abbea365f93381fb1d5e6b3694330ba9425ef09307a1a37b9c8234f1 l/libgcab1-1.6-12.fc45.x86_64.rpm
+          EOF
+          docker run --rm --volume "$PWD:/workspace" --volume "$(go env GOROOT):/go-sdk:ro" \
+            --workdir /workspace --env VIEW_ARCH "$FEDORA_BUILDER" bash -ec '
+              rpm -Kv msi-rpms/*.rpm
+              dnf -y install python3 openssl msi-rpms/*.rpm
+              export PATH=/go-sdk/bin:$PATH
+              export GOTOOLCHAIN=local
+              test "$(wixl --version)" = 0.106.73-e451
+              python3 .github/scripts/msi-native/prepare.py --gui msi-gui --out msi-fixtures --arch "$VIEW_ARCH"
+              chown -R --reference=msi-gui msi-fixtures
+            '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: msi-fixtures-${{ matrix.arch }}
+          path: msi-fixtures/
+          if-no-files-found: error
+          retention-days: 7
+
+  acceptance:
+    name: Standard-user MSI lifecycle (${{ matrix.arch }})
+    needs: package
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, python: x64, os: windows-2025}
+          - {arch: arm64, python: arm64, os: windows-11-arm}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14.4'
+          architecture: ${{ matrix.python }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: msi-fixtures-${{ matrix.arch }}
+          path: msi-fixtures
+      - name: Check the exact branch candidate and native Python
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          git diff --exit-code $env:MSI_CANDIDATE HEAD -- . ':(exclude).github/scripts/msi-native' ':(exclude).github/workflows/msi-native-acceptance.yml'
+          python -c "import platform; assert platform.machine().lower() == {'amd64':'amd64','arm64':'arm64'}['${{ matrix.arch }}']"
+      - name: Run both feature selections and recovery paths
+        shell: pwsh
+        run: .github/scripts/msi-native/accept-standard-user.ps1 -Architecture ${{ matrix.arch }} -Fixtures msi-fixtures -Evidence msi-evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: msi-evidence-${{ matrix.arch }}
+          path: |
+            msi-evidence/
+            msi-fixtures/formal-gate-metadata.json
+          if-no-files-found: warn
+          retention-days: 7
