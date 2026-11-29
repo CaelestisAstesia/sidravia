@@ -108,96 +108,57 @@ void main() {
     expect(flutterWindow, contains('SW_HIDE'));
     expect(flutterWindow, contains('exit_armed_'));
 
-    // Tray creation, recreation and deletion.
-    expect(flutterWindow, contains('Shell_NotifyIconW'));
-    expect(flutterWindow, contains('NIM_ADD'));
-    expect(flutterWindow, contains('NIM_DELETE'));
-    expect(flutterWindow, isNot(contains('NIF_INFO')));
+    // Tray registration and menu dispatch use one native owner.
+    final tray = File('windows/runner/tray_menu.cpp').readAsStringSync();
+    expect(cmake, contains('"tray_menu.cpp"'));
+    expect(tray, contains('Shell_NotifyIconW'));
+    expect(tray, contains('NIM_ADD'));
+    expect(tray, contains('NIM_SETVERSION'));
+    expect(tray, contains('NIM_DELETE'));
+    expect(tray, contains('NIM_SETFOCUS'));
     expect(
       File('windows/runner/flutter_content_channels.cpp').readAsStringSync(),
       contains('sidravia/system-notifications'),
     );
     expect(flutterWindow, contains('TaskbarCreated'));
+    final taskbarRebuild = flutterWindow
+        .split('message == taskbar_created_message_')
+        .last
+        .split('switch (message)')
+        .first;
     expect(
-      flutterWindow,
+      taskbarRebuild,
       matches(
         RegExp(
-          r'if\s*\(taskbar_created_message_\s*!=\s*0\s*&&\s*'
-          r'message\s*==\s*taskbar_created_message_\)\s*\{\s*'
-          r'if\s*\(desktop_presence_initialized_\)\s*\{\s*'
-          r'CreateTrayIcon\(\);\s*PublishWindowState\(\);',
+          r'CreateTrayIcon\(\)[\s\S]*RecoverFromUnavailableTray\(\)[\s\S]*PublishWindowState\(\)',
         ),
       ),
     );
-    expect(flutterWindow, contains('WM_LBUTTONUP'));
-    expect(flutterWindow, contains('WM_RBUTTONUP'));
-    expect(flutterWindow, contains('NIN_BALLOONUSERCLICK'));
+    final recovery = tray
+        .split('void FlutterWindow::RecoverFromUnavailableTray()')
+        .last
+        .split('void FlutterWindow::ShowTrayMenu')
+        .first;
+    expect(recovery, contains('if (!IsWindowVisible(window)) RestoreWindow()'));
+    expect(recovery, contains('"trayUnavailable"'));
     final destruction = flutterWindow
         .split('void FlutterWindow::OnDestroy()')
         .last;
     expect(
-      destruction.indexOf('tray_popover_window_.reset()'),
-      lessThan(destruction.indexOf('flutter_controller_ = nullptr')),
+      destruction,
+      matches(
+        RegExp(r'RemoveTrayIcon\(\)[\s\S]*flutter_controller_ = nullptr'),
+      ),
     );
-
-    expect(flutterWindow, contains('ShowTrayPopover'));
+    expect(tray, contains('TrackPopupMenu'));
+    expect(tray, contains('TPM_RETURNCMD'));
+    expect(tray, contains('case WM_CONTEXTMENU:'));
+    expect(tray, contains('case NIN_KEYSELECT:'));
+    expect(tray, contains('case NIN_BALLOONUSERCLICK:'));
+    expect(tray, contains('"trayAction"'));
+    expect(tray, contains('RequestExplicitExit()'));
     expect(flutterWindow, contains('"publishTray"'));
     expect(flutterWindow, contains('"restoreMain"'));
-    expect(header, contains('std::unique_ptr<TrayPopoverWindow>'));
-    final tray = File('windows/runner/tray_popover_window.cpp')
-        .readAsStringSync();
-    final trayHeader = File('windows/runner/tray_popover_window.h')
-        .readAsStringSync();
-    expect(tray, contains('set_dart_entrypoint("trayMain")'));
-    expect(tray, contains('HandleTopLevelWindowProc'));
-    expect(tray, contains('resizeToContent'));
-    expect(tray, contains('WM_DPICHANGED'));
-    expect(tray, contains('GetDpiForMonitor'));
-    expect(
-      tray,
-      contains('MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST)'),
-    );
-    expect(tray, contains('HIWORD(wparam)'));
-    expect(tray, contains('IsChild(window, next_focus)'));
-    expect(tray, contains('case WM_ACTIVATE:'));
-    expect(tray, contains('LOWORD(wparam) == WA_INACTIVE'));
-    expect(tray, contains('right - left'));
-    expect(tray, contains('bottom - top'));
-    expect(tray, contains('message == WM_NCDESTROY'));
-    expect(
-      tray,
-      contains('self->HandleMessage(window, message, wparam, lparam)'),
-    );
-    expect(tray, contains('SetWindowLongPtrW(window, GWLP_USERDATA, 0)'));
-    expect(tray, contains('controller_->HandleTopLevelWindowProc'));
-    expect(trayHeader, contains('bool handling_dpi_change_'));
-    final singleClick = flutterWindow
-        .split('case WM_LBUTTONUP:')
-        .last
-        .split('case WM_LBUTTONDBLCLK:')
-        .first;
-    expect(singleClick, contains('ShowTrayPopover();'));
-    expect(singleClick, contains('suppress_tray_button_up_ = false;'));
-    expect(
-      singleClick.indexOf('return;'),
-      lessThan(singleClick.indexOf('ShowTrayPopover();')),
-    );
-    expect(singleClick, isNot(contains('SetTimer')));
-    expect(flutterWindow, isNot(contains('GetDoubleClickTime')));
-    expect(flutterWindow, isNot(contains('tray_single_click_timer_')));
-    expect(header, isNot(contains('tray_single_click_timer_')));
-    final doubleClick = flutterWindow
-        .split('case WM_LBUTTONDBLCLK:')
-        .last
-        .split('case NIN_BALLOONUSERCLICK:')
-        .first;
-    expect(doubleClick, contains('suppress_tray_button_up_ = true;'));
-    expect(doubleClick, contains('tray_popover_window_->Hide();'));
-    expect(doubleClick, contains('RestoreWindow();'));
-    expect(doubleClick, isNot(contains('ShowTrayPopover')));
-    expect(flutterWindow, contains('WM_LBUTTONDBLCLK'));
-    expect(flutterWindow, contains('suppress_tray_button_up_'));
-    expect(flutterWindow, isNot(contains('TrackPopupMenu')));
 
     // Explicit exit flows through Dart before native destruction.
     expect(flutterWindow, contains('"sidravia/desktop"'));
@@ -244,9 +205,7 @@ void main() {
     );
     expect(
       flutterWindow,
-      contains(
-        'if (!(tray_available_ && startup_hidden_.value_or(false)))',
-      ),
+      contains('if (!(tray_available_ && startup_hidden_.value_or(false)))'),
     );
     expect(flutterWindow, contains('if (!startup_hidden_.has_value())'));
 

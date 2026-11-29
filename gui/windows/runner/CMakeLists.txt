@@ -12,7 +12,7 @@ add_executable(${BINARY_NAME} WIN32
   "school_announcement_window.cpp"
   "announcement_link_policy.cpp"
   "system_notification.cpp"
-  "tray_popover_window.cpp"
+  "tray_menu.cpp"
   "main.cpp"
   "installation_gate.cpp"
   "utils.cpp"
