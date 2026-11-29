@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sidravia_gui/application/preferences/gui_settings.dart';
 
@@ -7,12 +10,20 @@ import 'gui_settings_storage_stub.dart'
 
 Future<GuiSettingsStore> productionGuiSettingsStore({
   String namespace = '',
-}) async => platform.createPlatformGuiSettingsStore(
-  namespace: namespace,
-  privateDirectory: platform.needsPrivateGuiDirectory
-      ? (await getApplicationSupportDirectory()).path
-      : null,
-);
+}) async {
+  final description = platform.usesDesktopLayoutDescription
+      ? await const MethodChannel('sidravia/desktop')
+            .invokeMethod<Uint8List>('readLayoutDescription')
+      : null;
+  return platform.createPlatformGuiSettingsStore(
+    namespace: namespace,
+    desktopDescription: description == null ? null : ascii.decode(description),
+    privateDirectory: platform.needsPrivateGuiDirectory
+        ? (await getApplicationSupportDirectory()).path
+        : null,
+  );
+}
+
 GuiSettingsStore isolatedDemoGuiSettingsStore(String directory) =>
     platform.createIsolatedGuiSettingsStore(directory);
 

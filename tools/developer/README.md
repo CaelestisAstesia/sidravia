@@ -20,6 +20,14 @@ Choose one existing entry for the scenario; there is no new mandatory sequence:
 | Local release candidate | `release prepare` / `release verify` | Exact local payload and signature checks |
 | Public asset verification | `release download` | Explicit URL bytes, signature scope and unsigned extras |
 
+For a local Go source run without an assembled bundle, use
+`SIDRAVIA_DEVELOPMENT=1 go run ./cmd/sidraviactl ...` and select an isolated
+`SIDRAVIA_NAMESPACE` for private test data. Assembled Linux development GUI
+bundles carry a development description and build the private helper using
+the same libsecret development headers as packaging. The environment shortcut is disabled
+in distribution binaries, and a development layout provides no release update
+candidate.
+
 ## GitHub workflow checks
 
 Run [actionlint](https://github.com/rhysd/actionlint) from the repository root
@@ -344,7 +352,7 @@ and nonblocking interprocess maintenance locking.
 
 RPM tools are system RPMs (`rpm-build`, `desktop-file-utils`, `bubblewrap`), not
 project-downloaded replacements. Build the verified clean-source GUI portable
-first, then wrap that exact payload. The RPM excludes the portable marker and portable file inventory. CTL checks GitHub Releases metadata and reports package-manager ownership for downloads and installation. The RPM uses `/usr/lib64/sidravia` plus package-owned `/usr/bin` links, desktop entry,
+first, then wrap that exact payload. The RPM replaces the portable layout description with the installed declaration and excludes the portable file inventory. CTL checks GitHub Releases metadata and reports package-manager ownership for downloads and installation. The RPM uses `/usr/lib64/sidravia` plus package-owned `/usr/bin` links, desktop entry,
 and icon. Reviewed Python pre/preun scriptlets coordinate only this installation;
 no account scan or automatic autostart registration is performed. Initial support
 and user-data/upgrade rules: [linux-rpm.md](../../docs/linux-rpm.md).

@@ -5,11 +5,13 @@
 #include <dwmapi.h>
 #include <windowsx.h>
 #include "../../native/frame_geometry.h"
+#include "../../native/layout_description.h"
 
 #include <cstdint>
 #include <cwchar>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
 #include "resource.h"
@@ -168,6 +170,16 @@ bool FlutterWindow::OnCreate() {
           &flutter::StandardMethodCodec::GetInstance());
   desktop_channel_->SetMethodCallHandler(
       [this](const auto& call, auto result) {
+        if (call.method_name() == "readLayoutDescription") {
+          std::string description;
+          if (const char* code = ReadLayoutDescription(description)) {
+            result->Error(code, "Cannot read installation layout.");
+          } else {
+            result->Success(flutter::EncodableValue(
+                std::vector<uint8_t>(description.begin(), description.end())));
+          }
+          return;
+        }
         if (call.method_name() == "initialize") {
           const auto* namespace_value =
               std::get_if<std::string>(call.arguments());

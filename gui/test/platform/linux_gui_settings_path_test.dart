@@ -5,22 +5,14 @@ import 'package:sidravia_gui/platform/settings/gui_settings_storage_io.dart';
 
 void main() {
   group('Linux product paths', () {
-    test('packaged settings use root marker and existing namespace data', () {
-      final inspected = <String>[];
+    test('packaged preferences follow the executable root and namespace', () {
       final location = resolveLinuxGuiSettings(
-        executable: '/tmp/app/gui-runtime/sidravia_gui',
+        executable: '/tmp/app/sidravia_gui',
         environment: {'HOME': '/tmp/home'},
         namespace: 'fixture',
-        inspectMarker: (path) {
-          inspected.add(path);
-          return FileSystemEntityType.file;
-        },
+        description: 'sidravia-layout-v1 portable gui\n',
       );
-      expect(inspected, ['/tmp/app/gui-runtime/sidravia.portable']);
-      expect(
-        location.path,
-        '/tmp/app/gui-runtime/namespaces/fixture/gui-settings.json',
-      );
+      expect(location.path, '/tmp/app/namespaces/fixture/gui-settings.json');
     });
   }, skip: !Platform.isLinux);
 }

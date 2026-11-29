@@ -89,7 +89,6 @@ class DistributionFixture:
         contents = {
             'LICENSE': b'LICENSE',
             'THIRD-PARTY-NOTICES.txt': b'THIRD-PARTY-NOTICES.txt',
-            'sidravia.portable': b'',
             'institution-profiles/jlu.json': b'internal/connection/profile/data/jlu.json',
             'BUILD-INFO.txt': (
                 f'ProductVersion: {VERSION}\nBuildID: {SHA}\n'
@@ -100,6 +99,7 @@ class DistributionFixture:
         os_name, arch = target.split('-')
         windows = os_name == 'windows'
         gui = gui and windows
+        contents['sidravia.layout'] = b'sidravia-layout-v1 portable ' + (b'gui' if gui else b'core') + b'\n'
         if windows:
             programs = {name + '.exe': pe(arch, data) for name, data in programs.items()}
             programs['sidraviamanager.exe'] = pe(arch, b'manager')
@@ -129,7 +129,7 @@ class DistributionFixture:
                 'mode': 0o755 if os_name == 'linux' and name in LINUX_EXECUTABLES else 0o644,
             }
             for name, data in sorted(contents.items())
-            if name not in ('sidravia.portable', 'sidravia-files.json')
+            if name != 'sidravia-files.json'
         ]
         return json.dumps({
             'schemaVersion': 1,

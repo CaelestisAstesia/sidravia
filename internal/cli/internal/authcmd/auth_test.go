@@ -735,7 +735,7 @@ func TestReadOnlyConnectionFailureUsesFixedGuidanceAndNoSuccessOutput(t *testing
 		return nil, errors.New("private-runtime-marker")
 	}
 	err := runAuthStatus("session-1", deps)
-	if err == nil || err.Error() != "无法连接 sidraviad（请确认 daemon 已启动；若刚增删过 sidravia.portable 标记，请先停止并重启 daemon）" {
+	if err == nil || err.Error() != "无法连接 sidraviad（请确认当前安装完整且 daemon 已启动）" {
 		t.Fatalf("error=%q", clitest.ErrorString(err))
 	}
 	if output.Len() != 0 || strings.Contains(err.Error(), "private-runtime-marker") {

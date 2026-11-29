@@ -18,6 +18,7 @@ func TestArgumentsAndJSON(t *testing.T) {
 		exit int
 	}{
 		{[]string{"status"}, shellintegration.Status, 0},
+		{[]string{"status", "--layout"}, shellintegration.LayoutStatus, 0},
 		{[]string{"path", "enable"}, shellintegration.EnablePath, 0},
 		{[]string{"path", "disable"}, shellintegration.DisablePath, 0},
 		{[]string{"path", "remove-unowned", strings.Repeat("a", 64)}, shellintegration.RemoveUnownedPath, 0},

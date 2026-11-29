@@ -38,18 +38,21 @@ func invokeUpdater(ctx context.Context, args []string, identity daemonctl.Identi
 		query.Run(ctx, args[1:], identity.ProductVersion, &output)
 		return output.data, nil
 	}
-	layout, err := productlayout.Resolve()
+	facts, err := productlayout.CurrentInstallation()
 	if err != nil {
-		return nil, err
+		return json.Marshal(map[string]any{"schemaVersion": 1, "ok": false, "code": productlayout.ErrorCode(err), "message": "无法确认当前程序布局。请检查安装是否完整。"})
 	}
-	if manager, _ := productlayout.SystemPackage(layout); manager != "" {
-		return systemPackageUpdateOutput(args, identity, manager)
+	if facts.UpdateMethod == "system" {
+		return systemPackageUpdateOutput(args, identity, facts.Package)
 	}
-	if layout.Mode == productlayout.ModePortable {
+	if facts.UpdateMethod != "application" {
 		if len(args) == 1 && args[0] == "version" {
 			return json.Marshal(map[string]any{"schemaVersion": 1, "ok": true, "code": "ok", "result": map[string]string{"productVersion": identity.ProductVersion, "buildId": identity.BuildID}})
 		}
-		code, message := query.PortableDownloadOnly()
+		code, message := "apply_unavailable", "当前布局没有适用的发行更新。"
+		if facts.UpdateMethod == "manual" {
+			code, message = query.PortableDownloadOnly()
+		}
 		return json.Marshal(map[string]any{"schemaVersion": 1, "ok": false, "code": code, "message": message})
 	}
 	path, err := siblingExecutable("sidraviaupdater")

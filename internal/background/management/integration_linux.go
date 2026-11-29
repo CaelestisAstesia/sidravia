@@ -17,10 +17,18 @@ import (
 func RunIntegration(ctx context.Context, directory string, action shellintegration.Operation, _ string) (shellintegration.Result, error) {
 	release, err := startgate.AcquireRun()
 	if err != nil {
+		code := productlayout.Diagnostic(err)
+		if code == "" {
+			code = "installation_busy"
+		}
 		return shellintegration.Result{Version: 1, Capabilities: []string{}},
-			&shellintegration.Failure{Code: "installation_busy", Cause: err}
+			&shellintegration.Failure{Code: code, Cause: err}
 	}
 	defer release()
+
+	if action == shellintegration.LayoutStatus {
+		return installationStatus(directory)
+	}
 
 	r := shellintegration.Result{
 		Version: 1, Directory: directory, Code: "ok",
@@ -34,10 +42,14 @@ func RunIntegration(ctx context.Context, directory string, action shellintegrati
 	if err != nil {
 		return fail(err)
 	}
-	layout, err := productlayout.ResolveTarget(directory, ns)
+	layout, facts, err := productlayout.ResolveTargetInstallation(directory, ns)
 	if err != nil {
+		if code := productlayout.Diagnostic(err); code != "" {
+			err = &shellintegration.Failure{Code: code, Cause: err}
+		}
 		return fail(err)
 	}
+	r.Installation = &facts
 	startup, err := shellintegration.NewDesktopStartup(layout)
 	if err != nil {
 		return fail(err)

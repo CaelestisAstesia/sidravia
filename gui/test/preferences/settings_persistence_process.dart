@@ -13,16 +13,21 @@ Future<void> main(List<String> args) async {
         '${root.path}${Platform.pathSeparator}program${Platform.pathSeparator}Sidravia.exe';
     await File(executable).parent.create(recursive: true);
     final marker = File(
-      '${File(executable).parent.path}${Platform.pathSeparator}sidravia.portable',
+      '${File(executable).parent.path}${Platform.pathSeparator}sidravia.layout',
     );
     final records = <Map<String, String>>[];
     for (final portable in [false, true]) {
-      if (portable) await marker.writeAsString('');
+      await marker.writeAsString(
+        portable
+            ? 'sidravia-layout-v1 portable gui\n'
+            : 'sidravia-layout-v1 installed\n',
+      );
       for (final namespace in ['', 'review-isolated']) {
         final result = resolveWindowsGuiSettings(
           executable: executable,
           userConfigRoot: '${root.path}${Platform.pathSeparator}user-config',
           namespace: namespace,
+          description: await marker.readAsString(),
         );
         records.add({
           'mode': result.mode,
@@ -32,18 +37,18 @@ Future<void> main(List<String> args) async {
         });
       }
     }
-    await marker.delete();
-    await Directory(marker.path).create();
+    await marker.writeAsString('sidravia-layout-v2 installed\n');
     var rejected = false;
     try {
       resolveWindowsGuiSettings(
         executable: executable,
         userConfigRoot: root.path,
+        description: await marker.readAsString(),
       );
     } on FormatException {
       rejected = true;
     }
-    if (!rejected) throw StateError('Invalid marker incorrectly accepted');
+    if (!rejected) throw StateError('Invalid layout incorrectly accepted');
     stdout.writeln(
       jsonEncode({'layouts': records, 'invalidDirectoryRejected': rejected}),
     );

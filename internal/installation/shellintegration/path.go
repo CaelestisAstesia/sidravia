@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"strings"
 
+	"sidravia/internal/installation/layout"
 	"sidravia/internal/installation/userservice"
 )
 
 // Result is the versioned, safe machine-readable manager response.
 type Result struct {
+	Installation             *layout.Installation      `json:"installation,omitempty"`
 	Version                  int                       `json:"version"`
 	OK                       bool                      `json:"ok"`
 	Code                     string                    `json:"code"`
@@ -35,6 +37,7 @@ type Operation string
 
 const (
 	Status             Operation = "status"
+	LayoutStatus       Operation = "status --layout"
 	EnablePath         Operation = "path enable"
 	DisablePath        Operation = "path disable"
 	RemoveUnownedPath  Operation = "path remove-unowned"

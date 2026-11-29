@@ -151,6 +151,19 @@ endif()
 # bundle install owns these copies; no runtime path points into the source tree.
 set(SIDRAVIA_CORE_DIRECTORY "$ENV{SIDRAVIA_CORE_DIRECTORY}")
 if(SIDRAVIA_CORE_DIRECTORY)
+  pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1)
+  set(CREDENTIAL_HELPER_SOURCE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../internal/daemon/internal/application/internal/configstore/credentialstore/libsecret")
+  add_executable(sidravia-credential-helper
+    "${CREDENTIAL_HELPER_SOURCE}/main.c"
+    "${CREDENTIAL_HELPER_SOURCE}/protocol.c"
+    "${CREDENTIAL_HELPER_SOURCE}/wallet.c"
+    "${CREDENTIAL_HELPER_SOURCE}/watch.c")
+  target_link_libraries(sidravia-credential-helper PRIVATE PkgConfig::LIBSECRET)
+  install(TARGETS sidravia-credential-helper
+    RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}/libexec" COMPONENT Runtime)
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/sidravia.layout" "sidravia-layout-v1 development\n")
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/sidravia.layout" DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
   install(PROGRAMS "${SIDRAVIA_CORE_DIRECTORY}/sidraviactl"
     "${SIDRAVIA_CORE_DIRECTORY}/sidraviad"
     "${SIDRAVIA_CORE_DIRECTORY}/sidraviamanager"

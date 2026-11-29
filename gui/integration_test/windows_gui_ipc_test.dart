@@ -24,7 +24,7 @@ void main() {
     final namespace = Platform.environment['SIDRAVIA_NAMESPACE'];
     expect(namespace, 'r6-local-20261006');
     final root = File(Platform.resolvedExecutable).parent;
-    expect(File('${root.path}/sidravia.portable').existsSync(), isTrue);
+    expect(File('${root.path}/sidravia.layout').existsSync(), isTrue);
     final directory = Directory('${root.path}/namespaces/$namespace');
     final runtime = File('${directory.path}/runtime.json');
     final events = <String>[];

@@ -2,6 +2,7 @@
 #include "wayland_window_icon.h"
 #include "announcement_window.h"
 #include "../../native/frame_geometry.h"
+#include "../../native/layout_description.h"
 
 #include <libayatana-appindicator/app-indicator.h>
 #include <webkit2/webkit2.h>
@@ -178,7 +179,16 @@ static void desktop_call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
   auto* s = static_cast<DesktopShell*>(data);
   const char* method = fl_method_call_get_name(call);
   auto* args = fl_method_call_get_args(call);
-  if (g_str_equal(method, "initialize")) {
+  if (g_str_equal(method, "readLayoutDescription")) {
+    std::string description;
+    if (const char* code = ReadLayoutDescription(description)) {
+      fl_method_call_respond_error(call, code, nullptr, nullptr, nullptr);
+    } else {
+      g_autoptr(FlValue) value = fl_value_new_uint8_list(
+          reinterpret_cast<const uint8_t*>(description.data()), description.size());
+      reply(call, value);
+    }
+  } else if (g_str_equal(method, "initialize")) {
     g_autoptr(FlValue) value = fl_value_new_string("primary"); reply(call, value);
   } else if (g_str_equal(method, "getOwnerIdentity")) {
     g_autoptr(FlValue) identity = desktop_owner_identity();

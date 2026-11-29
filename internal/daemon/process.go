@@ -20,10 +20,18 @@ import (
 func Run(productVersion, buildID string) (code int) {
 	releaseStart, startErr := startgate.AcquireRun()
 	if startErr != nil {
-		fmt.Fprintln(os.Stderr, "安装或更新正在进行，后台未启动。")
+		if code := productlayout.Diagnostic(startErr); code != "" {
+			fmt.Fprintf(os.Stderr, "无法确认程序布局（%s）。请检查安装是否完整。\n", code)
+		} else {
+			fmt.Fprintln(os.Stderr, "安装或更新正在进行，后台未启动。")
+		}
 		return 1
 	}
 	defer releaseStart()
+	if _, err := productlayout.CurrentInstallation(); err != nil {
+		fmt.Fprintf(os.Stderr, "无法确认程序布局（%s）。请检查安装是否完整。\n", productlayout.ErrorCode(err))
+		return 1
+	}
 	releaseInstance, err := acquireUserInstance()
 	if errors.Is(err, host.ErrAlreadyRunning) {
 		return launchcontract.ExitSingletonContention

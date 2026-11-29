@@ -1,4 +1,5 @@
 #include "installation_gate.h"
+#include "layout_description.h"
 
 #include <glib.h>
 #include <sys/file.h>
@@ -18,12 +19,14 @@ bool sidravia_can_start() {
     g_autofree gchar* seal_path = g_build_filename(directory, "sidravia.update", nullptr);
     return lstat(seal_path, &seal) < 0 && errno == ENOENT;
   }
-  g_autofree gchar* marker = nullptr;
-  g_autoptr(GError) error = nullptr;
-  g_autofree gchar* marker_path = g_build_filename(directory, deb ? "sidravia.deb" : "sidravia.rpm", nullptr);
-  if (!g_file_get_contents(marker_path, &marker, nullptr, &error)) {
-    if (deb || !g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_NOENT)) return false;
-  } else if (strcmp(marker, deb ? "sidravia-deb-v1\n" : "sidravia-rpm-v1\n") != 0) return false;
+  std::string marker;
+  const char* failure = ReadInstallationMetadata(
+      directory, deb ? "sidravia.deb" : "sidravia.rpm", marker);
+  if (failure) {
+    if (deb || strcmp(failure, "layout_missing") != 0) return false;
+  } else if (marker != (deb ? "sidravia-deb-v1\n" : "sidravia-rpm-v1\n")) {
+    return false;
+  }
   const char* gate_directory = deb ? "/var/lib/sidravia/deb-maintenance" : "/run/sidravia";
   g_autofree gchar* gate = g_build_filename(gate_directory, deb ? "lock" : "rpm.lock", nullptr);
   int fd = open(gate, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);

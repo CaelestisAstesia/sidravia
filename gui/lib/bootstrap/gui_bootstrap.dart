@@ -217,7 +217,20 @@ GuiBootstrapFailure decodeGuiBootstrapFailure(String source, int exitCode) {
         return GuiBootstrapFailure('service_restart_unconfirmed', message);
       }
     }
-    final mapped = guiBootstrapFailures[error['code']];
+    final code = error['code'] as String;
+    const layoutMessage = '无法确认程序布局，请检查安装是否完整。';
+    if (exitCode == 15 &&
+        error['message'] == layoutMessage &&
+        const {
+          'layout_missing',
+          'layout_invalid',
+          'layout_read_failed',
+          'layout_conflict',
+          'layout_legacy_portable',
+        }.contains(code)) {
+      return GuiBootstrapFailure(code, layoutMessage);
+    }
+    final mapped = guiBootstrapFailures[code];
     if (mapped == null ||
         mapped.message != error['message'] ||
         _exitFor(mapped.code) != exitCode) {

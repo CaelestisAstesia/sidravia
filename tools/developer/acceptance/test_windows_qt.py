@@ -500,7 +500,7 @@ def test_windows_qt_check_requires_offline_repair_when_registration_is_missing(q
         code, log = invoke(tmp_path, "update-check-without-qt-registration",
                            target / "sidraviactl.exe", ["update", "check"], separate_stderr=True)
         assert code != 0
-        assert json.loads(log.read_bytes())["code"] == "invalid_target"
+        assert json.loads(log.read_bytes())["code"] == "layout_conflict"
     finally:
         for saved, source in moved:
             saved.rename(source)
