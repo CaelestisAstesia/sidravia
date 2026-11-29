@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"sidravia/internal/connection/environment"
+	app "sidravia/internal/daemon/internal/application"
 	host "sidravia/internal/daemon/internal/endpoint"
 )
 
@@ -20,7 +21,7 @@ type countingAutomaticLoginPerformer struct {
 	err   error
 }
 
-func (p *countingAutomaticLoginPerformer) PerformAutomaticLogin(context.Context) error {
+func (p *countingAutomaticLoginPerformer) PerformAutomaticLogin(context.Context, func(app.AutomaticLoginCredentialEvent)) error {
 	p.mu.Lock()
 	p.count++
 	err := p.err

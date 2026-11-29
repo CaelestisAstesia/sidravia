@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"sidravia/internal/connection/environment"
+	app "sidravia/internal/daemon/internal/application"
 	host "sidravia/internal/daemon/internal/endpoint"
 	"sidravia/internal/document/securefile"
 )
@@ -338,7 +339,9 @@ func (shutdown *fakeShutdown) Wait() {
 // that do not exercise automatic login behavior.
 type fakeAutomaticLoginPerformer struct{}
 
-func (*fakeAutomaticLoginPerformer) PerformAutomaticLogin(context.Context) error { return nil }
+func (*fakeAutomaticLoginPerformer) PerformAutomaticLogin(context.Context, func(app.AutomaticLoginCredentialEvent)) error {
+	return nil
+}
 
 func newLifecycleRuntime(
 	observer *fakeObserver,

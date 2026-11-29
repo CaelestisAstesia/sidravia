@@ -1,3 +1,7 @@
+// The packaged C helper handles the libsecret interaction. Go submits one
+// bounded versioned frame over stdin, reads a bounded reply from stdout, and
+// owns cancellation and process reaping. Credentials are never command-line
+// arguments or environment variables.
 package credentialstore
 
 import (

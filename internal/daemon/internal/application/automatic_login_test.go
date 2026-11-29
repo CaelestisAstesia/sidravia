@@ -10,6 +10,7 @@ import (
 
 	connectionconfig "sidravia/internal/connection/config"
 	config "sidravia/internal/daemon/internal/application/internal/configstore"
+	"sidravia/internal/daemon/internal/application/internal/configstore/credentialstore"
 	"sidravia/internal/document"
 )
 
@@ -17,7 +18,7 @@ func TestPerformAutomaticLoginNoConfigurationReturnsNil(t *testing.T) {
 	setup := newApplicationTestSetup(t)
 	defer setup.cleanup()
 	ctx := context.Background()
-	if _, err := setup.application.attemptAutomaticLogin(ctx, nil); err != nil {
+	if _, _, err := setup.application.attemptAutomaticLogin(ctx, nil); err != nil {
 		t.Fatalf("PerformAutomaticLogin() error = %v", err)
 	}
 	if sessions, err := setup.application.ListSessions(ctx); err != nil || len(sessions) != 0 {
@@ -33,7 +34,7 @@ func TestPerformAutomaticLoginStartsAutoLoginConfiguration(t *testing.T) {
 	if _, err := setup.application.UpdateConfiguration(ctx, "configuration-1", config.Update{Patch: connectionconfig.Patch{AutoLogin: &enable}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := setup.application.attemptAutomaticLogin(ctx, nil); err != nil {
+	if _, _, err := setup.application.attemptAutomaticLogin(ctx, nil); err != nil {
 		t.Fatalf("PerformAutomaticLogin() error = %v", err)
 	}
 	setup.application.sessionIndexMu.Lock()
@@ -55,7 +56,7 @@ func TestPerformAutomaticLoginFailureReturnsSafeError(t *testing.T) {
 		t.Fatal(err)
 	}
 	setup.supervisor.Wait()
-	_, err := setup.application.attemptAutomaticLogin(ctx, nil)
+	_, _, err := setup.application.attemptAutomaticLogin(ctx, nil)
 	if err == nil {
 		t.Fatal("PerformAutomaticLogin() unexpectedly succeeded")
 	}
@@ -110,7 +111,7 @@ func TestAutomaticLoginSerializesSelection(t *testing.T) {
 	autoctx := &automaticSelectionContext{Context: ctx, entered: make(chan struct{}), release: make(chan struct{})}
 	autodone := make(chan error, 1)
 	go func() {
-		_, err := setup.application.attemptAutomaticLogin(autoctx, nil)
+		_, _, err := setup.application.attemptAutomaticLogin(autoctx, nil)
 		autodone <- err
 	}()
 	select {
@@ -165,7 +166,7 @@ func TestAutomaticLoginUsesCommittedChoice(t *testing.T) {
 	if _, e := setup.application.UpdateConfiguration(ctx, "configuration-1", config.Update{Patch: connectionconfig.Patch{AutoLogin: &off, Username: &user}, Password: &password}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := setup.application.attemptAutomaticLogin(ctx, nil); e != nil {
+	if _, _, e := setup.application.attemptAutomaticLogin(ctx, nil); e != nil {
 		t.Fatal(e)
 	}
 	sessions, e := setup.application.ListSessions(ctx)
@@ -177,7 +178,7 @@ func TestAutomaticLoginUsesCommittedChoice(t *testing.T) {
 	if _, e := setup.application.CreateConfiguration(ctx, b, "b-password", false); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := setup.application.attemptAutomaticLogin(ctx, nil); e != nil {
+	if _, _, e := setup.application.attemptAutomaticLogin(ctx, nil); e != nil {
 		t.Fatal(e)
 	}
 	sessions, e = setup.application.ListSessions(ctx)
@@ -220,7 +221,7 @@ func TestAutomaticLoginRetainsListAndStartCausesWithSafeText(t *testing.T) {
 			}
 			cause := errors.New("account-marker password-marker /private/path cause-marker")
 			ctx := &automaticFailureContext{Context: context.Background(), failAt: tc.failAt, cause: cause}
-			_, err := setup.application.attemptAutomaticLogin(ctx, nil)
+			_, _, err := setup.application.attemptAutomaticLogin(ctx, nil)
 			if err == nil || err.Error() != "automatic_login_failed" {
 				t.Fatalf("unsafe failure: %v", err)
 			}
@@ -249,5 +250,113 @@ func TestAutomaticLoginFailureUnwrapPreservesSentinelIdentity(t *testing.T) {
 	err := &automaticLoginFailure{cause: cause}
 	if err.Unwrap() != cause || !errors.Is(err, cause) || err.Error() != "automatic_login_failed" {
 		t.Fatal("safe wrapper lost identity or echoed cause")
+	}
+}
+
+type automaticLoginTestWallet struct {
+	locked atomic.Bool
+	change chan struct{}
+	secret []byte
+}
+
+func (w *automaticLoginTestWallet) Put(_ context.Context, _ credentialstore.Reference, secret []byte) error {
+	w.secret = append([]byte(nil), secret...)
+	return nil
+}
+func (w *automaticLoginTestWallet) Read(context.Context, credentialstore.Reference) ([]byte, error) {
+	if w.locked.Load() {
+		return nil, errors.Join(credentialstore.Code("private provider diagnostic marker"), credentialstore.CodeLocked)
+	}
+	return append([]byte(nil), w.secret...), nil
+}
+func (*automaticLoginTestWallet) Delete(context.Context, credentialstore.Reference) error { return nil }
+func (w *automaticLoginTestWallet) Unlock(context.Context, credentialstore.Reference) error {
+	w.locked.Store(false)
+	close(w.change)
+	return nil
+}
+func (w *automaticLoginTestWallet) WaitForChange(ctx context.Context, _ credentialstore.Reference) error {
+	select {
+	case <-w.change:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestAutomaticLoginReportsWalletWaitAndOnlyResubmitsCurrentIntent(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		edit          bool
+		startManually bool
+		want          AutomaticLoginCredentialEvent
+		wantSessions  int
+	}{
+		{"same intent", false, false, AutomaticLoginCredentialEvent{Phase: "resubmitted"}, 1},
+		{"edited intent", true, false, AutomaticLoginCredentialEvent{Phase: "abandoned", ReasonCode: "configuration_changed"}, 0},
+		{"started manually", false, true, AutomaticLoginCredentialEvent{Phase: "already_running"}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wallet := &automaticLoginTestWallet{change: make(chan struct{})}
+			setup := newApplicationTestSetupWithWallet(t, wallet)
+			defer setup.cleanup()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			enable := true
+			if _, err := setup.application.UpdateConfiguration(ctx, "configuration-1", config.Update{Patch: connectionconfig.Patch{AutoLogin: &enable}}); err != nil {
+				t.Fatal(err)
+			}
+			wallet.locked.Store(true)
+			events := make(chan AutomaticLoginCredentialEvent, 2)
+			done := make(chan error, 1)
+			runtime := &Runtime{application: setup.application}
+			go func() {
+				done <- runtime.PerformAutomaticLogin(ctx, func(event AutomaticLoginCredentialEvent) { events <- event })
+			}()
+			await := func(want AutomaticLoginCredentialEvent) {
+				t.Helper()
+				select {
+				case got := <-events:
+					if got != want {
+						t.Fatalf("credential event = %+v, want %+v", got, want)
+					}
+				case <-ctx.Done():
+					t.Fatal("credential event not delivered")
+				}
+			}
+			await(AutomaticLoginCredentialEvent{Phase: "waiting", ReasonCode: "credential_locked"})
+			if sessions, err := setup.application.ListSessions(ctx); err != nil || len(sessions) != 0 {
+				t.Fatalf("wallet is locked but created a session: %d, %v", len(sessions), err)
+			}
+			if tc.edit {
+				enable = false
+				if _, err := setup.application.UpdateConfiguration(ctx, "configuration-1", config.Update{Patch: connectionconfig.Patch{AutoLogin: &enable}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.startManually {
+				// Permit the explicit read before notifying the automatic waiter.
+				wallet.locked.Store(false)
+				result, err := setup.application.StartConfigurationAuthentication(ctx, "configuration-1")
+				if err != nil || result.Outcome != SessionStartCreated {
+					t.Fatalf("manual start = %q, %v", result.Outcome, err)
+				}
+			}
+			if err := wallet.Unlock(ctx, ""); err != nil {
+				t.Fatal(err)
+			}
+			await(tc.want)
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-ctx.Done():
+				t.Fatal("automatic login did not return")
+			}
+			if sessions, err := setup.application.ListSessions(ctx); err != nil || len(sessions) != tc.wantSessions {
+				t.Fatalf("sessions = %d, want %d, error = %v", len(sessions), tc.wantSessions, err)
+			}
+		})
 	}
 }

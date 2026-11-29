@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
@@ -95,4 +96,31 @@ func recordDecision(d protocol.AuthenticationProtocolDiagnostics, decision strin
 	if sink, ok := d.(protocol.AuthenticationProtocolDecisionDiagnostics); ok {
 		sink.DecisionEvent(decision, value)
 	}
+}
+
+// These fixed values describe observability, not whether the server requires
+// or accepts a capability. The default parser only recognizes the base reply.
+const (
+	challengeFeatureUnreadable = iota
+	challengeFeatureClear
+	challengeFeatureSet
+)
+
+func (exec *execution) recordChallengeFeatures(accepted []byte) {
+	passwordExtension, challengePing := challengeFeatureUnreadable, challengeFeatureUnreadable
+	if exec.definition.cfg.JluExperimental {
+		// The experimental classifier has accepted the 24-byte minimum.
+		passwordExtension = challengeFeatureClear
+		if binary.LittleEndian.Uint16(accepted[8:10]) != 0 {
+			passwordExtension = challengeFeatureSet
+		}
+		if len(accepted) >= 44 {
+			challengePing = challengeFeatureClear
+			if exec.experimental.challengePing {
+				challengePing = challengeFeatureSet
+			}
+		}
+	}
+	recordDecision(exec.diagnostics, "challenge_password_extension_indicator", passwordExtension)
+	recordDecision(exec.diagnostics, "challenge_ping_indicator", challengePing)
 }

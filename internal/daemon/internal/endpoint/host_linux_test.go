@@ -268,6 +268,9 @@ func TestLinuxHostListenerCauseReachable(t *testing.T) {
 	if !strings.Contains(err.Error(), "host: listen") {
 		t.Errorf("error = %v, want listen label", err)
 	}
+	if got := FailureStage(err); got != "ipc_listen" {
+		t.Errorf("failure phase = %q, want ipc_listen", got)
+	}
 }
 
 func TestLinuxHostShutdownCauseReachable(t *testing.T) {

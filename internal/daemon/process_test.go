@@ -3,8 +3,10 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 
@@ -177,5 +179,21 @@ func TestSingletonProcessExitContract(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "private-marker") {
 		t.Fatal("private singleton cause logged")
+	}
+}
+
+func TestProcessFailureUsesReasonFromTheOwningPhase(t *testing.T) {
+	var logs bytes.Buffer
+	logger := newDaemonLogger(&logs, slog.LevelInfo)
+	primary := &runtimeFailure{"parse_launch", fmt.Errorf("private-launch-value: %w", os.ErrPermission)}
+	secondary := &runtimeFailure{"close_supervisor", fmt.Errorf("private-cleanup-value: %w", context.DeadlineExceeded)}
+	exit := runMainWith(logger, func(context.Context, *slog.Logger) (runtimeLike, error) {
+		return nil, errors.Join(primary, secondary)
+	})
+	out := logs.String()
+	if exit != 1 || strings.Count(out, "event=daemon_start_failed") != 1 ||
+		!strings.Contains(out, "phase=parse_launch reason_code=permission_denied") ||
+		strings.Contains(out, "private-") {
+		t.Fatalf("exit=%d, log=%s", exit, out)
 	}
 }

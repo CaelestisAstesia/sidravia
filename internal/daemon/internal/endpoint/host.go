@@ -16,6 +16,24 @@ import (
 // ErrAlreadyRunning reports singleton contention, never typed readiness.
 var ErrAlreadyRunning = errors.New("sidraviad is already running in this user session")
 
+// startupFailure preserves the endpoint cause and the stage that owned it.
+type startupFailure struct {
+	stage string
+	cause error
+}
+
+func (e *startupFailure) Error() string { return e.cause.Error() }
+func (e *startupFailure) Unwrap() error { return e.cause }
+
+// FailureStage returns the fixed stage of a listener or publication failure.
+func FailureStage(err error) string {
+	var failure *startupFailure
+	if errors.As(err, &failure) {
+		return failure.stage
+	}
+	return ""
+}
+
 // Config holds the parameters needed to start the daemon host.
 type Config struct {
 	ProductVersion                     string

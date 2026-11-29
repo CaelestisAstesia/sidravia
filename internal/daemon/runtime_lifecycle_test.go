@@ -1,13 +1,21 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"sidravia/internal/connection/environment"
+	app "sidravia/internal/daemon/internal/application"
+	host "sidravia/internal/daemon/internal/endpoint"
 )
 
 func TestRuntimeLifecycleHostReturnsNilAfterOrderedSnapshotDelivery(t *testing.T) {
@@ -220,4 +228,153 @@ func TestRuntimeLifecycleJoinsIPCShutdownFailure(t *testing.T) {
 		t.Fatalf("run() error = %v, want host and IPC shutdown sentinels", err)
 	}
 	waitForSignal(t, ipc.called, "IPC shutdown completion")
+}
+
+func TestRuntimeReportsIPCPublicationFailureAndRecoveryWithoutPrivateDetails(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses the Linux secure runtime-info publication fixture")
+	}
+	var logs bytes.Buffer
+	logger := newDaemonLogger(&logs, slog.LevelDebug)
+	fixture := composeRuntimeWithJLUProfile(t, logger)
+	fixture.runtime.hostRunner = host.Run
+	const tokenMarker = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	fixture.runtime.hostCfg.Token = tokenMarker
+	runtimeInfo := fixture.paths.runtimeInfo
+	if err := os.Mkdir(runtimeInfo, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if code := runMainWith(logger, func(context.Context, *slog.Logger) (runtimeLike, error) {
+		return fixture.runtime, nil
+	}); code != 1 {
+		t.Fatalf("failed publication exit = %d", code)
+	}
+	failed := logs.String()
+	if strings.Count(failed, "event=daemon_runtime_failed") != 1 ||
+		!strings.Contains(failed, "phase=ipc_publish reason_code=operation_failed") ||
+		strings.Contains(failed, "event=daemon_runtime_stopped") {
+		t.Fatalf("unexpected failed publication events: %s", failed)
+	}
+	if err := os.Remove(runtimeInfo); err != nil {
+		t.Fatal(err)
+	}
+	logs.Reset()
+	retry := composeRuntimeWithJLUProfile(t, logger).runtime
+	retry.hostRunner = host.Run
+	retry.hostCfg.RuntimeInfoPath = runtimeInfo
+	retry.hostCfg.Token = tokenMarker
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	done := runRuntime(retry, ctx)
+	for {
+		if _, err := os.Stat(runtimeInfo); err == nil {
+			retry.stopCh <- struct{}{}
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatal("runtime publication did not recover")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := waitForRuntimeResult(t, done); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(runtimeInfo); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("runtime file survived shutdown: %v", err)
+	}
+	finished := logs.String()
+	if !strings.Contains(finished, "event=daemon_runtime_stopped ipc_published=true") {
+		t.Fatalf("unexpected recovered publication events: %s", finished)
+	}
+	for _, marker := range []string{runtimeInfo, tokenMarker, "127.0.0.1", "host: write runtime info"} {
+		if strings.Contains(failed, marker) || strings.Contains(finished, marker) {
+			t.Fatal("private endpoint detail appeared in runtime events")
+		}
+	}
+}
+
+type blockedTerminalLog struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (w blockedTerminalLog) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("event=daemon_runtime_stopped ipc_published=true automatic_login_wait_reason=credential_locked automatic_login_credential_outcome=abandoned automatic_login_end_reason=canceled")) {
+		close(w.entered)
+		<-w.release
+	}
+	return len(p), nil
+}
+
+type waitingCredentialPerformer struct {
+	waiting  chan struct{}
+	returned chan struct{}
+}
+
+func (p waitingCredentialPerformer) PerformAutomaticLogin(ctx context.Context, observe func(app.AutomaticLoginCredentialEvent)) error {
+	defer close(p.returned)
+	observe(app.AutomaticLoginCredentialEvent{Phase: "waiting", ReasonCode: "credential_locked"})
+	close(p.waiting)
+	<-ctx.Done()
+	observe(app.AutomaticLoginCredentialEvent{Phase: "abandoned", ReasonCode: "canceled"})
+	return nil
+}
+
+func TestRuntimeClosesIPCAndWalletWaitBeforeWritingTerminalLog(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses the Linux secure runtime-info publication fixture")
+	}
+	output := blockedTerminalLog{entered: make(chan struct{}), release: make(chan struct{})}
+	fixture := composeRuntimeWithJLUProfile(t, newDaemonLogger(output, slog.LevelDebug))
+	rt := fixture.runtime
+	rt.hostRunner = host.Run
+	rt.hostCfg.Token = strings.Repeat("b", 64)
+	rt.hostCfg.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	wallet := waitingCredentialPerformer{waiting: make(chan struct{}), returned: make(chan struct{})}
+	rt.automaticLogin = wallet
+	fixture.observer.addSnapshot(environment.NewSnapshot(1, time.Unix(100, 0), nil))
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	done := runRuntime(rt, ctx)
+	defer func() {
+		close(output.release)
+		cancel()
+		if err := waitForRuntimeResult(t, done); err != nil {
+			t.Error(err)
+		}
+	}()
+	var wire []byte
+	for {
+		var err error
+		wire, err = os.ReadFile(fixture.paths.runtimeInfo)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, os.ErrNotExist) || ctx.Err() != nil {
+			t.Fatalf("read runtime info: %v", err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	var info struct{ Endpoint string }
+	if err := json.Unmarshal(wire, &info); err != nil || !strings.HasPrefix(info.Endpoint, "ws://127.0.0.1:") {
+		t.Fatal("invalid local test endpoint")
+	}
+	client := http.Client{Timeout: time.Second}
+	response, err := client.Get("http" + strings.TrimPrefix(info.Endpoint, "ws"))
+	if err != nil {
+		t.Fatalf("IPC probe did not reach the published endpoint: %v", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		t.Fatalf("IPC probe returned %d", response.StatusCode)
+	}
+	waitForSignal(t, wallet.waiting, "wallet waiting")
+	cancel()
+	waitForSignal(t, output.entered, "blocked terminal log")
+	waitForSignal(t, wallet.returned, "wallet worker exit")
+	if _, err := os.Stat(fixture.paths.runtimeInfo); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("runtime info still exists before terminal log completes: %v", err)
+	}
+	if _, err := client.Get("http" + strings.TrimPrefix(info.Endpoint, "ws")); err == nil {
+		t.Fatal("endpoint still serving before terminal log completes")
+	}
 }
