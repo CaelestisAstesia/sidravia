@@ -37,9 +37,7 @@ func serviceLayout(ns productlayout.Namespace) (productlayout.Layout, bool, erro
 
 // ProbeRegisteredService observes the daemon for a specific systemd registration.
 func ProbeRegisteredService(ctx context.Context, identity Identity, layout productlayout.Layout) (ProbeResult, error) {
-	deps := defaultDependencies()
-	deps.runtimeInfoPath = func(productlayout.Namespace) (string, error) { return layout.RuntimeInfoPath, nil }
-	result, err := probeInContext(ctx, identity, productlayout.Namespace{}, deps)
+	result, err := ProbeApplicationAt(ctx, identity, layout)
 	if err != nil {
 		return result, err
 	}

@@ -91,8 +91,12 @@ func (tx *msiTransaction) resume(directory string) error {
 	if err != nil {
 		return err
 	}
+	target, err := layout.ResolveTarget(directory, ns)
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	probe, err := daemonctl.ProbeApplication(ctx, identity, ns)
+	probe, err := daemonctl.ProbeApplicationAt(ctx, identity, target)
 	cancel()
 	if err != nil {
 		return err

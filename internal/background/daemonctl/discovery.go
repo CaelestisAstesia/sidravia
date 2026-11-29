@@ -242,6 +242,14 @@ func ProbeApplication(ctx context.Context, identity Identity, ns productlayout.N
 	return probeInContext(ctx, identity, ns, defaultDependencies())
 }
 
+// ProbeApplicationAt observes the resolved installation rather than the
+// current executable, for callers that legitimately run outside the product.
+func ProbeApplicationAt(ctx context.Context, identity Identity, target productlayout.Layout) (ProbeResult, error) {
+	deps := defaultDependencies()
+	deps.runtimeInfoPath = func(productlayout.Namespace) (string, error) { return target.RuntimeInfoPath, nil }
+	return probeInContext(ctx, identity, target.Namespace, deps)
+}
+
 // ReadRuntimeInfo decodes the generation published at a known registration path.
 func ReadRuntimeInfo(path string) (contract.RuntimeInfo, error) {
 	data, err := os.ReadFile(path)
