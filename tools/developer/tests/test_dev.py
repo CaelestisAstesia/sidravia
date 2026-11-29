@@ -122,7 +122,6 @@ class DeveloperCommands(unittest.TestCase):
                     self.assertEqual(command[command.index("--target") + 1], target)
                     self.assertEqual(command[command.index("--build-id") + 1], "a" * 40)
                     self.assertNotIn('--gui-directory', command)
-                    self.assertNotIn('--ifw', command)
                 self.assertNotIn("--smoke", commands[1])
 
     def test_parallel_cross_preserves_checks_and_failure(self):

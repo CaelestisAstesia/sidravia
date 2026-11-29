@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <Fragment>
+        <UI Id="SidraviaFirstInstall">
+            <Dialog Id="SidraviaInstallChoice" Width="320" Height="116" Title="[ProductName] Setup">
+                <Control Id="Description" Type="Text" X="18" Y="15" Width="284" Height="24"
+                         Text="The standard installation includes the desktop app and Core." />
+                <Control Id="CoreOnly" Type="CheckBox" X="18" Y="46" Width="284" Height="18"
+                         Property="SIDRAVIACOREONLY" CheckBoxValue="1" Text="Install &amp;Core only" />
+                <Control Id="Install" Type="PushButton" X="175" Y="81" Width="62" Height="19" Default="yes" Text="&amp;Install">
+                    <Publish Event="EndDialog" Value="Return">1</Publish>
+                </Control>
+                <Control Id="Cancel" Type="PushButton" X="243" Y="81" Width="62" Height="19" Cancel="yes" Text="Cancel">
+                    <Publish Event="EndDialog" Value="Exit">1</Publish>
+                </Control>
+            </Dialog>
+            <InstallUISequence>
+                <Show Dialog="SidraviaInstallChoice" Sequence="750"
+                      Condition="UILevel &gt;= 5 AND NOT Installed AND NOT SIDRAVIA_REPLACED_PRODUCTS AND NOT Preselected" />
+            </InstallUISequence>
+        </UI>
+    </Fragment>
+</Wix>

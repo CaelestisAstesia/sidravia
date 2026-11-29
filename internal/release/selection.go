@@ -44,23 +44,7 @@ type CheckResult struct {
 	PublisherVerified bool `json:"-"`
 }
 
-const (
-	QtOfflineInstaller = "qt-setup"
-	QtCoreRepository   = "qt-core-repository"
-	QtGUIRepository    = "qt-gui-repository"
-	MSIInstaller       = "msi"
-)
-
-func QtRepositoryProfile(kind string) string {
-	switch kind {
-	case QtCoreRepository:
-		return "core"
-	case QtGUIRepository:
-		return "gui"
-	default:
-		return ""
-	}
-}
+const MSIInstaller = "msi"
 
 func DesktopArchitecture(arch string) bool { return arch == "amd64" || arch == "arm64" }
 
@@ -77,11 +61,7 @@ func PackageSuffix(s Selection) (string, error) {
 		if s.OS == "windows" {
 			return "setup.msi", nil
 		}
-	case QtCoreRepository, QtGUIRepository:
-		if s.OS == "windows" {
-			return s.Kind + ".zip", nil
-		}
-	case "setup", QtOfflineInstaller:
+	case "setup":
 		if s.OS == "windows" {
 			return s.Kind + ".exe", nil
 		}

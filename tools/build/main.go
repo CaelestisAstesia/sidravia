@@ -20,11 +20,13 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 2 && args[0] == "--validate-qt-version" {
-		if err := validateQtCandidateVersion(args[1]); err != nil {
+	if len(args) == 2 && args[0] == "--windows-build-number" {
+		_, number, err := windowsInstallerVersion(args[1])
+		if err != nil {
 			fmt.Fprintln(stderr, "sidravia-build:", err)
 			return 2
 		}
+		fmt.Fprintln(stdout, number)
 		return 0
 	}
 	cfg, err := parseFlags(args)
@@ -65,21 +67,21 @@ type config struct {
 	goBin        string
 	target       string
 	guiDirectory string
-	ifw          string
+	installer    bool
 	compression  string
 	help         bool
 }
 
 var knownValueFlags = map[string]bool{
-	"--version":       true,
-	"--build-id":      true,
-	"--output":        true,
-	"--go":            true,
-	"--artifact":      true,
-	"--target":        true,
-	"--gui-directory": true,
-	"--ifw":           true,
-	"--compression":   true,
+	"--version":         true,
+	"--build-id":        true,
+	"--output":          true,
+	"--go":              true,
+	"--artifact":        true,
+	"--target":          true,
+	"--gui-directory":   true,
+	"--installer-input": true,
+	"--compression":     true,
 }
 
 // parseFlags parses the strict flag grammar. It rejects positional arguments,
@@ -144,8 +146,11 @@ func parseFlags(args []string) (config, error) {
 			c.target = val
 		case "--gui-directory":
 			c.guiDirectory = val
-		case "--ifw":
-			c.ifw = val
+		case "--installer-input":
+			if val != "msi" {
+				return c, errors.New("installer input must be msi")
+			}
+			c.installer = true
 		case "--compression":
 			c.compression = val
 		}
@@ -168,14 +173,12 @@ func parseFlags(args []string) (config, error) {
 	if c.target != "windows-amd64" && c.target != "linux-amd64" && c.target != "windows-arm64" && c.target != "linux-arm64" {
 		return c, errors.New("distribution requires --target windows-amd64, linux-amd64, windows-arm64 or linux-arm64")
 	}
-	if !strings.HasPrefix(c.target, "windows-") && c.ifw != "" {
-		return c, errors.New("installer requires a Windows target")
-	}
-	if c.ifw != "" && (c.guiDirectory == "" || !filepath.IsAbs(c.ifw)) {
-		return c, errors.New("Qt packaging requires an absolute toolchain directory and the native GUI payload")
-	}
-	if c.ifw != "" {
-		return c, validateQtCandidateVersion(c.version)
+	if c.installer {
+		if !strings.HasPrefix(c.target, "windows-") || c.guiDirectory == "" {
+			return c, errors.New("MSI input requires a Windows target and the native GUI payload")
+		}
+		_, _, err := windowsInstallerVersion(c.version)
+		return c, err
 	}
 	return c, nil
 }
@@ -183,7 +186,7 @@ func parseFlags(args []string) (config, error) {
 func printHelp(w io.Writer) {
 	fmt.Fprint(w, `Usage: go run ./tools/build --version <version> --build-id <build-id> --output <dir> [--go <go>] [--artifact <kind>]
 
-       go run ./tools/build --validate-qt-version <version>
+       go run ./tools/build --windows-build-number <version>
 
 Builds reproducible Sidravia packages using the fixed Go toolchain and shared
 project ownership codec.
@@ -200,12 +203,12 @@ Optional flags:
   --artifact   optional explicit distribution selection
   --compression  Linux distribution only: gzip (default) or xz; xz requires XZ Utils 5.8.3
   --gui-directory  optional fresh Flutter Release directory for the chosen target
-  --ifw        optional absolute directory of the Qt installer toolchain
+  --installer-input msi  also stage the common Core and Desktop MSI payload
   --help       show this help and exit without building
 
 The builder creates the target's core tools, optional native GUI payload,
-and Windows installer when requested. With --ifw, portable/ contains the GUI
-archive, and qt/ contains the installer and unsigned update repositories.
+and Windows installer input when requested. The MSI input includes its payload
+in msi-input/ and leaves the separate GUI archive in portable/.
 Archives include the selected version and build identifier.
 
 Every build writes SHA256SUMS.txt. Signing and publication are separate.

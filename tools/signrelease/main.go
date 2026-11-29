@@ -19,12 +19,6 @@ import (
 
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 func run(args []string, input io.Reader, out, stderr io.Writer) int {
-	if len(args) > 0 && args[0] == "qt-manifest" {
-		return prepareQtManifest(args[1:], out, stderr)
-	}
-	if len(args) > 0 && args[0] == "qt-repository" {
-		return signQtRepository(args[1:], input, out, stderr)
-	}
 	if len(args) > 0 && (args[0] == "inspect" || args[0] == "verify") {
 		return publicRun(args[0], args[1:], out, stderr)
 	}
@@ -85,7 +79,7 @@ func run(args []string, input io.Reader, out, stderr io.Writer) int {
 	}
 	name, sigName := filepath.Base(*manifest), filepath.Base(*output)
 	switch name {
-	case release.ReleaseManifestName, release.XZReleaseManifestName, release.ExtendedReleaseManifestName, release.QtReleaseManifestName:
+	case release.ReleaseManifestName, release.XZReleaseManifestName, release.ExtendedReleaseManifestName, release.MSIReleaseManifestName:
 		if proof.ValidateLocation(name) != nil {
 			return fail("release manifest assets do not belong at that published name")
 		}
@@ -93,8 +87,8 @@ func run(args []string, input io.Reader, out, stderr io.Writer) int {
 	if name == release.ExtendedReleaseManifestName && sigName != release.ExtendedReleaseSignatureName {
 		return fail("extended release signature requires its published name")
 	}
-	if name == release.QtReleaseManifestName && sigName != release.QtReleaseSignatureName {
-		return fail("Qt release signature requires its published name")
+	if name == release.MSIReleaseManifestName && sigName != release.MSIReleaseSignatureName {
+		return fail("MSI release signature requires its published name")
 	}
 	destination, err := os.OpenFile(*output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if err != nil {

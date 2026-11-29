@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"sidravia/internal/installation/layout"
 	packagefiles "sidravia/internal/release/files"
 )
 
@@ -17,8 +18,8 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	if err := verifyRepoInputs(t.repoRoot); err != nil {
 		return err
 	}
-	if t.cfg.ifw != "" && runtime.GOOS != "windows" {
-		return fmt.Errorf("installer compilation requires a native Windows build host")
+	if t.cfg.installer && (runtime.GOOS != "windows" || t.cfg.target != "windows-"+runtime.GOARCH) {
+		return fmt.Errorf("MSI input requires a matching native Windows build host")
 	}
 	profiles, err := loadOfficialProfileEntries(t.repoRoot)
 	if err != nil {
@@ -94,14 +95,9 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 		suffix = ""
 	}
 	programs := []string{"sidraviactl", "sidraviad", "sidraviamanager"}
-	var qtTemplate []byte
-	var qtSymbols []string
-	if t.cfg.ifw != "" {
-		qtTemplate, err = os.ReadFile(filepath.Join(t.cfg.ifw, "installerbase.exe"))
-		if err != nil {
-			return fmt.Errorf("read Qt maintenance image: %w", err)
-		}
-		qtSymbols = []string{"sidravia/internal/update/internal/request.QtMaintenanceDigest=" + sha256Hex(qtTemplate)}
+	if t.cfg.installer {
+		programs = append(programs, "sidraviaupdater")
+		entries = append(entries, archiveEntry{layout.DescriptionName, []byte(layout.InstalledDescription), 0644})
 	}
 	var binarySums strings.Builder
 	for _, program := range programs {
@@ -121,15 +117,6 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 		}
 		entries = append(entries, archiveEntry{linuxCredentialHelper, data, 0755})
 		fmt.Fprintf(&binarySums, "BinarySHA256: %s  %s\n", sha256Hex(data), linuxCredentialHelper)
-	}
-	if t.cfg.ifw != "" {
-		const updater = "sidraviaupdater.exe"
-		fmt.Fprintln(stderr, "building", updater)
-		data, err := t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, updater), "./cmd/sidraviaupdater", t.cfg.version, t.cfg.buildID, qtSymbols...))
-		if err != nil {
-			return err
-		}
-		entries = append(entries, archiveEntry{updater, data, 0755})
 	}
 	entries[buildInfoIndex].data = append(entries[buildInfoIndex].data, []byte(binarySums.String())...)
 	// The ownership index describes product bytes. The portable producer
@@ -177,16 +164,9 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 		return err
 	}
 	outputs := []string{archive}
-	var qtOutputs []string
-	if t.cfg.ifw != "" {
-		qtOutputs, err = buildQtDistribution(t.cfg, stage, base, qtTemplate, entries, gui, stderr)
-		if err != nil {
-			return err
-		}
-	}
 	final := filepath.Join(stage, "output")
 	portableDirectory := final
-	if len(qtOutputs) > 0 {
+	if t.cfg.installer {
 		if err := os.Mkdir(final, 0755); err != nil {
 			return err
 		}
@@ -196,8 +176,8 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if len(qtOutputs) > 0 {
-		if _, err := writeDistributionFiles(stage, filepath.Join(final, "qt"), qtOutputs); err != nil {
+	if t.cfg.installer {
+		if err := writeMSIInput(filepath.Join(final, "msi-input"), t.cfg, entries, gui); err != nil {
 			return err
 		}
 	}

@@ -20,8 +20,7 @@ import verify_distribution as distribution
 
 
 WINDOWS_ARCHITECTURES = ('amd64', 'arm64')
-QT_MANIFEST = 'sidravia-release-qt.json'
-QT_SIGNATURE = 'sidravia-release-qt.sig'
+MSI_MANIFEST = 'sidravia-release-msi.json'
 
 
 class ReleaseError(ValueError):
@@ -142,7 +141,7 @@ def collect(repo, request_path, public_key, go, *, request_snapshot=None):
 
 
 def public_check(repo, go, mode, manifest_data, public_data, signature_data=None, *,
-                 published_names=None, qt_artifacts=None, qt_maintenance=None, after_version=None):
+                 published_names=None, after_version=None):
     # Go verifies these exact captured bytes, never a second lookup of mutable
     # source paths. The private temporary directory contains public data only.
     with tempfile.TemporaryDirectory(prefix='sidravia-release-public-') as temporary:
@@ -164,8 +163,6 @@ def public_check(repo, go, mode, manifest_data, public_data, signature_data=None
             command += ['--signature', str(signature)]
             if published_names is not None:
                 command.append('--published')
-        if qt_artifacts is not None:
-            command += ['--qt-artifacts', str(qt_artifacts), '--qt-maintenance', str(qt_maintenance)]
         if after_version is not None:
             command += ['--after-version', after_version]
         result = subprocess.run(command, cwd=repo, env=dict(os.environ, GOTOOLCHAIN='local'), capture_output=True, encoding='utf-8', timeout=120)

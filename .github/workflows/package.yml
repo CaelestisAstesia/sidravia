@@ -7,18 +7,6 @@ on:
         description: 'Canonical product version, no leading v'
         required: true
         type: string
-      qt_toolkit_run:
-        description: 'Run ID with reviewed Qt toolkits for both Windows targets'
-        required: true
-        type: string
-      qt_toolkit_amd64_sha256:
-        description: 'Approved SHA-256 of the Windows x64 Qt toolkit ZIP'
-        required: true
-        type: string
-      qt_toolkit_arm64_sha256:
-        description: 'Approved SHA-256 of the Windows ARM64-target Qt toolkit ZIP'
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -28,52 +16,7 @@ env:
   FLUTTER_FRAMEWORK_SHA: '4cf24164269a5ebf0c16a028a00727d0e77bbb05'
 
 jobs:
-  windows-preflight:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - name: Check toolkit inputs and artifact availability
-        env:
-          GH_TOKEN: ${{ github.token }}
-          QT_TOOLKIT_RUN: ${{ inputs.qt_toolkit_run }}
-          QT_TOOLKIT_AMD64_SHA256: ${{ inputs.qt_toolkit_amd64_sha256 }}
-          QT_TOOLKIT_ARM64_SHA256: ${{ inputs.qt_toolkit_arm64_sha256 }}
-        run: |
-          if [[ ! "$QT_TOOLKIT_RUN" =~ ^[1-9][0-9]*$ ]]; then
-            echo '::error::qt_toolkit_run must be a positive GitHub Actions run ID'
-            exit 1
-          fi
-          for input in QT_TOOLKIT_AMD64_SHA256 QT_TOOLKIT_ARM64_SHA256; do
-            if [[ ! "${!input}" =~ ^[0-9a-f]{64}$ ]]; then
-              echo "::error::$input must contain 64 lowercase hex digits"
-              exit 1
-            fi
-          done
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$QT_TOOLKIT_RUN/artifacts" \
-            --jq '.artifacts[] | select(.expired == false) | .name' > toolkit-artifacts.txt
-          for target in windows-amd64 windows-arm64; do
-            if ! grep -Fxq "sidravia-ifw-$target" toolkit-artifacts.txt; then
-              echo "::error::Run $QT_TOOLKIT_RUN has no downloadable sidravia-ifw-$target artifact"
-              exit 1
-            fi
-          done
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
-      - name: Validate Windows Qt candidate version
-        env:
-          BUILD_VERSION: ${{ inputs.version }}
-        run: go run ./tools/build --validate-qt-version "$BUILD_VERSION"
-
   windows:
-    needs: windows-preflight
     permissions:
       contents: read
       actions: read
@@ -94,49 +37,10 @@ jobs:
       BUILD_ID: ${{ github.sha }}
       BUILD_TARGET: ${{ matrix.target }}
       FLUTTER_ARCH: ${{ matrix.flutterArch }}
-      QT_TOOLKIT_RUN: ${{ inputs.qt_toolkit_run }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Retrieve reviewed Qt toolkit for the target
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: sidravia-ifw-${{ matrix.target }}
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.qt_toolkit_run }}
-          path: qt-toolkit-input
-      - name: Verify the reviewed toolkit before using it
-        shell: pwsh
-        env:
-          QT_TOOLKIT_AMD64_SHA256: ${{ inputs.qt_toolkit_amd64_sha256 }}
-          QT_TOOLKIT_ARM64_SHA256: ${{ inputs.qt_toolkit_arm64_sha256 }}
-        run: |
-          $zip = 'qt-toolkit-input/qt-toolkit.zip'
-          $expected = if ($env:BUILD_TARGET -ceq 'windows-arm64') { $env:QT_TOOLKIT_ARM64_SHA256 } else { $env:QT_TOOLKIT_AMD64_SHA256 }
-          if ($expected -cnotmatch '^[0-9a-f]{64}$' -or
-              (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected) {
-            throw 'qt_toolkit_checksum_mismatch'
-          }
-          Expand-Archive -LiteralPath $zip -DestinationPath qt-toolkit
-          $files = Get-ChildItem -LiteralPath qt-toolkit -Force
-          if (($files | Where-Object { $_.PSIsContainer -or $_.Length -eq 0 }) -or
-              (Compare-Object @('binarycreator.exe','installerbase.exe','repogen.exe') @($files.Name))) {
-            throw 'qt_toolkit_file_set_mismatch'
-          }
-          $build = Get-Content -Raw -LiteralPath qt-toolkit-input/toolkit-build.json | ConvertFrom-Json
-          $imageDigest = (Get-FileHash -LiteralPath qt-toolkit/installerbase.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($build.target -cne $env:BUILD_TARGET -or $build.archiveSHA256 -cne $expected -or
-              $build.maintenanceSHA256 -cne $imageDigest -or $build.publisherPublicKey -cnotmatch '^[0-9a-f]{64}$') {
-            throw 'qt_toolkit_build_receipt_mismatch'
-          }
-          @{
-            target = $env:BUILD_TARGET
-            runId = $env:QT_TOOLKIT_RUN
-            archiveSHA256 = $expected
-            maintenanceSHA256 = $imageDigest
-            publisherPublicKey = $build.publisherPublicKey
-          } | ConvertTo-Json | Set-Content -LiteralPath qt-toolkit.json -Encoding utf8NoBOM
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
@@ -167,22 +71,27 @@ jobs:
           git clone --depth 1 --branch 3.47.0 https://github.com/flutter/flutter.git $sdk
           if ($LASTEXITCODE -ne 0 -or (git -C $sdk rev-parse HEAD) -cne $env:FLUTTER_FRAMEWORK_SHA) { throw 'flutter_source_mismatch' }
           (Join-Path $sdk 'bin') >> $env:GITHUB_PATH
+      - name: Resolve the Windows file build number
+        shell: pwsh
+        run: |
+          $number = go run -mod=readonly ./tools/build --windows-build-number $env:BUILD_VERSION
+          if ($LASTEXITCODE -ne 0 -or $number -cnotmatch '^[0-9]+$') { throw 'windows_version_invalid' }
+          "WINDOWS_BUILD_NUMBER=$number" >> $env:GITHUB_ENV
       - name: Build fresh Windows GUI Release
         shell: pwsh
         working-directory: gui
         run: |
           flutter pub get --enforce-lockfile
           if ($LASTEXITCODE -ne 0) { throw 'flutter_dependencies_failed' }
-          flutter build windows --release --no-pub --target lib/main.dart --build-name $env:BUILD_VERSION --build-number 1
+          flutter build windows --release --no-pub --target lib/main.dart --build-name $env:BUILD_VERSION --build-number $env:WINDOWS_BUILD_NUMBER
           if ($LASTEXITCODE -ne 0) { throw 'flutter_release_failed' }
           $actual = (Get-Item ("build/windows/$env:FLUTTER_ARCH/runner/Release/Sidravia.exe")).VersionInfo.ProductVersion
-          if ($actual -cne ($env:BUILD_VERSION + '+1')) { throw 'gui_version_mismatch' }
+          if ($actual -cne ($env:BUILD_VERSION + '+' + $env:WINDOWS_BUILD_NUMBER)) { throw 'gui_version_mismatch' }
       - name: Build Windows distribution
         shell: pwsh
         run: |
           $gui = (Resolve-Path ("gui/build/windows/$env:FLUTTER_ARCH/runner/Release")).Path
-          $ifw = (Resolve-Path -LiteralPath qt-toolkit).Path
-          go run -mod=readonly ./tools/build --version $env:BUILD_VERSION --build-id $env:BUILD_ID --artifact distribution --target $env:BUILD_TARGET --output dist --go go --gui-directory $gui --ifw $ifw
+          go run -mod=readonly ./tools/build --version $env:BUILD_VERSION --build-id $env:BUILD_ID --artifact distribution --target $env:BUILD_TARGET --output dist --go go --gui-directory $gui --installer-input msi
           if ($LASTEXITCODE -ne 0) { throw 'windows_distribution_failed' }
           go run -mod=readonly ./tools/build --version $env:BUILD_VERSION --build-id $env:BUILD_ID --artifact distribution --target $env:BUILD_TARGET --output dist-core --go go
           if ($LASTEXITCODE -ne 0) { throw 'windows_core_distribution_failed' }
@@ -230,14 +139,13 @@ jobs:
             cat core-verification.json >> "$GITHUB_STEP_SUMMARY"
           fi
           printf '\n```\n' >> "$GITHUB_STEP_SUMMARY"
-      - name: Stage verified portable archives and Qt signing inputs
+      - name: Stage verified portable archives and native MSI inputs
         shell: pwsh
         run: |
           $base = "sidravia-v$env:BUILD_VERSION-$env:BUILD_TARGET"
           foreach ($file in @("dist/portable/$base-gui-portable.zip", 'dist/portable/SHA256SUMS.txt',
                               "dist-core/$base-core-portable.zip", 'dist-core/SHA256SUMS.txt',
-                              "dist/qt/$base-qt-setup.exe", "dist/qt/$base-qt-core-repository.zip",
-                              "dist/qt/$base-qt-gui-repository.zip", 'dist/qt/SHA256SUMS.txt',
+                              'dist/msi-input/installer.json', 'dist/msi-input/payload/sidravia-files.json',
                               'verification.json', 'core-verification.json')) {
             $item = Get-Item -LiteralPath $file
             if ($item.PSIsContainer -or $item.Length -eq 0) { throw "Missing Windows artifact: $file" }
@@ -245,12 +153,56 @@ jobs:
           New-Item -ItemType Directory -Path windows-candidate | Out-Null
           Move-Item -LiteralPath dist/portable -Destination windows-candidate/gui
           Move-Item -LiteralPath dist-core -Destination windows-candidate/core
-          Move-Item -LiteralPath dist/qt -Destination windows-candidate/qt
-          Copy-Item -LiteralPath qt-toolkit/installerbase.exe -Destination windows-candidate/installerbase.exe
-          Move-Item -LiteralPath qt-toolkit.json -Destination windows-candidate/
+          Move-Item -LiteralPath dist/msi-input -Destination windows-candidate/msi-input
           Move-Item -LiteralPath verification.json -Destination windows-candidate/
           Move-Item -LiteralPath core-verification.json -Destination windows-candidate/
           Move-Item -LiteralPath "gui/build/windows/$env:FLUTTER_ARCH/runner/Release" -Destination windows-candidate/gui-input
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sidravia-windows-input-${{ matrix.target }}
+          path: windows-candidate
+          include-hidden-files: true
+          if-no-files-found: error
+
+  windows-msi:
+    needs: windows
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora@sha256:79a29f94101a104e1710b8b512df2b31121d9b2fa3963f925e0a939fd9154800
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [windows-amd64, windows-arm64]
+    defaults:
+      run:
+        shell: bash
+    env:
+      BUILD_VERSION: ${{ inputs.version }}
+      BUILD_TARGET: ${{ matrix.target }}
+      BUILD_ID: ${{ github.sha }}
+    steps:
+      - name: Install native MSI authoring and verification dependencies
+        run: |
+          dnf -y --setopt=install_weak_deps=False install git curl ca-certificates python3 gcc glib2-devel \
+            'pkgconfig(libgcab-1.0)' libxml2-devel libgsf-devel vala meson bison perl-interpreter gettext
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sidravia-windows-input-${{ matrix.target }}
+          path: windows-candidate
+      - name: Author and verify the unsigned Windows Installer package
+        run: |
+          bash packaging/windows/msi/build-toolchain.sh msi-tools
+          mkdir windows-candidate/msi
+          tools="$PWD/msi-tools/build/tools"
+          base="sidravia-v$BUILD_VERSION-$BUILD_TARGET-setup.msi"
+          python3 packaging/windows/msi/build.py --wixl "$tools/wixl/wixl" --msiinfo "$tools/msiinfo" \
+            --msibuild "$tools/msibuild" --msiextract "$tools/msiextract" --wixl-extensions msi-tools/source/data/ext \
+            --input windows-candidate/msi-input --output "windows-candidate/msi/$base" \
+            --receipt "windows-candidate/msi/$base.json" --build-id "$BUILD_ID"
+          rm -r windows-candidate/msi-input
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: sidravia-v${{ inputs.version }}-${{ matrix.target }}

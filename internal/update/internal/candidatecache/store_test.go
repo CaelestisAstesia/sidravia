@@ -61,7 +61,7 @@ func TestMutationPreservesVerifiedDownloadAndRetiresSupersededPackage(t *testing
 	t.Setenv("HOME", home)
 	ctx := context.Background()
 	directory := t.TempDir()
-	selection := release.Selection{Kind: release.QtCoreRepository, Channel: "stable", CurrentVersion: "1.0.0"}
+	selection := release.Selection{Kind: release.MSIInstaller, Channel: "stable", CurrentVersion: "1.0.0"}
 	store, failure := Open(directory, selection)
 	if failure != nil {
 		t.Fatal(failure)
@@ -73,8 +73,8 @@ func TestMutationPreservesVerifiedDownloadAndRetiresSupersededPackage(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		name := "qt-core-repository.zip"
-		content := []byte("repository fixture for " + version)
+		name := "setup.msi"
+		content := []byte("installer fixture for " + version)
 		path := filepath.Join(packageDir, name)
 		if err := os.WriteFile(path, content, 0600); err != nil {
 			t.Fatal(err)
@@ -138,7 +138,7 @@ func TestMutationPreservesVerifiedDownloadAndRetiresSupersededPackage(t *testing
 		t.Fatalf("superseded package directory was retained: %v", err)
 	}
 
-	if err := os.WriteFile(nextPath, []byte("repository fixture for 1.2.x"), 0600); err != nil {
+	if err := os.WriteFile(nextPath, []byte("installer fixture for 1.2.x"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	out := store.WithMutation(ctx, func(m Mutation) request.Outcome {
