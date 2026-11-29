@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/platform/desktop_process.dart';
@@ -11,6 +12,7 @@ Future<DesktopOwnerIdentity> _owner() async =>
     (pid: 77, start: '133800000000000001');
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   const valid =
       '{"schemaVersion":1,"endpoint":"ws://127.0.0.1:4711/ipc","token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","productVersion":"0.2.0-dev","buildId":"fixture","daemonPid":42,"mode":"desktop"}';
 
@@ -84,6 +86,32 @@ void main() {
     expect(File(executable!).uri.pathSegments.last, 'sidraviactl.exe');
     expect(arguments, ['gui', 'bootstrap', '--owner-pid', '77']);
   });
+
+  test(
+    'native identity channel transports an exact integer generation',
+    () async {
+      const channel = MethodChannel('sidravia/desktop');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'getOwnerIdentity');
+        return {'pid': 77, 'start': '133800000000000001'};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      expect(await nativeDesktopOwnerIdentity(), await _owner());
+      messenger.setMockMethodCallHandler(channel, (_) async => {'pid': 77});
+      var launched = false;
+      final result = await ProcessGuiBootstrap(
+        isWindows: () => true,
+        launch: (_, _, _) async {
+          launched = true;
+          return _Process.completed(0, stdout: utf8.encode(valid));
+        },
+      ).bootstrap();
+      expect(result.failure?.code, 'bootstrap_failed');
+      expect(launched, isFalse);
+    },
+  );
 
   test('Linux bootstrap uses the native sibling name and owner', () async {
     String? path;
