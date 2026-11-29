@@ -1,0 +1,60 @@
+name: Repeat only ARM64 GUI recovery against the accepted package bytes
+
+on:
+  push:
+    branches: [codex/msi-production-runtime-recheck]
+    paths: [.github/workflows/msi-production-gui-recovery.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  gui-recovery:
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14.4'
+          architecture: arm64
+      - name: Download the exact signed installer fixtures
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: msi-fixtures-arm64
+          run-id: 46250382859
+          github-token: ${{ github.token }}
+          path: msi-fixtures
+      - name: Verify the source and five exact inputs
+        shell: pwsh
+        env:
+          EXPECTED_SHA256: '{"good/0.6.0-rc.1/sidravia-v0.6.0-rc.1-windows-arm64-setup.msi":"f9467cba5007596764162677fec127fa65063d5b6e0bfc73c03a8e4684b77d61","good/0.6.0/sidravia-v0.6.0-windows-arm64-setup.msi":"dffc2ca083f342748ac508f48b55fce8ccfdd3768fb4473701d10776f6364498","rollback/0.6.0/sidravia-v0.6.0-windows-arm64-setup.msi":"d4d2a120dcdd4223ba3a21c9af04950393e8054ba4e53600524f519ce5a30579","msi-lock.test.exe":"fdf5741e5cdc9f7b1a005a70c857d0deacaca5fffb5edec9e83174b336d80496","msi-handoff.test.exe":"12be4150d719a399eb36ea72e83b9f4a234cd8c287c0fb753576098d7da0efe8"}'
+          CANDIDATE: ddc0f4a5334c4207aa687e55dc736918809001cc
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          git diff --exit-code $env:CANDIDATE HEAD -- . ':(exclude).github/scripts/msi-native' ':(exclude).github/workflows/msi-production*.yml'
+          $metadata = Get-Content -Raw -LiteralPath msi-fixtures/formal-gate-metadata.json | ConvertFrom-Json
+          if ($metadata.source -cne $env:CANDIDATE -or $metadata.arch -cne 'arm64') { throw 'Fixture identity mismatch' }
+          $expected = $env:EXPECTED_SHA256 | ConvertFrom-Json -AsHashtable
+          foreach ($leaf in $expected.Keys) {
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path msi-fixtures $leaf)).Hash.ToLowerInvariant() -cne $expected[$leaf]) {
+              throw "Fixture digest mismatch: $leaf"
+            }
+          }
+      - name: Recheck native locks, rollback, cleanup and repeated recovery
+        shell: pwsh
+        run: .github/scripts/msi-native/accept-standard-user.ps1 -Architecture arm64 -Fixtures msi-fixtures -Evidence msi-evidence -GuiRecoveryOnly
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: msi-evidence-arm64-gui-recovery
+          path: |
+            msi-evidence/
+            msi-fixtures/formal-gate-metadata.json
+          if-no-files-found: warn
+          retention-days: 7

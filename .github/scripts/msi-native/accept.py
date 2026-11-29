@@ -380,6 +380,19 @@ class FeatureFixture(Fixture):
             shutil.copytree(self.state, self.evidence / "preserved-state", dirs_exist_ok=True)
 
 
+def native_go_tests(fixtures, evidence):
+    for executable, name in (
+        ("msi-lock.test.exe", "TestMSIReceiptWaitDoesNotBlockApplicationStartup"),
+        ("msi-handoff.test.exe", "TestMSIWorkerDecision"),
+    ):
+        invocation = [str(fixtures / executable), f"-test.run=^{name}$", "-test.v"]
+        actual = subprocess.run(invocation, capture_output=True, timeout=25)
+        (evidence / f"{name}.log").write_bytes(actual.stdout + actual.stderr)
+        assert actual.returncode == 0 and f"--- PASS: {name}".encode() in actual.stdout, (
+            executable, actual.returncode, actual.stdout, actual.stderr
+        )
+
+
 if __name__ == "__main__":
     assert os.name == "nt" and os.environ.get("SIDRAVIA_MSI_ISOLATED") == "1"
     root, evidence = (Path(value).resolve() for value in sys.argv[1:3])
@@ -397,6 +410,8 @@ if __name__ == "__main__":
             raise ValueError(f"MSI fixture has changed: {file}")
     scenario = sys.argv[4] if len(sys.argv) > 4 else "recovery"
     assert scenario in ("direct", "recovery", "official", "reinstall")
+    if composition == "gui" and scenario == "recovery":
+        native_go_tests(root, evidence)
     fixture = FeatureFixture(root, evidence, composition, metadata, scenario)
     try:
         if scenario == "official":

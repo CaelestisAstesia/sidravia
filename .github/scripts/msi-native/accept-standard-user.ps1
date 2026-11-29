@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Architecture,
     [Parameter(Mandatory)][string]$Fixtures,
-    [Parameter(Mandatory)][string]$Evidence
+    [Parameter(Mandatory)][string]$Evidence,
+    [switch]$GuiRecoveryOnly
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -19,6 +20,7 @@ $failed = $false
 
 foreach ($composition in 'gui','core') {
     foreach ($scenario in 'direct','recovery','official','reinstall') {
+        if ($GuiRecoveryOnly -and ($composition -ne 'gui' -or $scenario -ne 'recovery')) { continue }
         if ($scenario -eq 'official' -and $composition -ne 'gui') { continue }
         if ($scenario -eq 'reinstall' -and $composition -ne 'core') { continue }
         $id = [Guid]::NewGuid().ToString('N')
@@ -82,12 +84,6 @@ try {
         case = 'MSI_TEST_CASE'
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'runner-context.json') -Encoding UTF8
     $workspace = Split-Path -Parent $PSScriptRoot
-    if ('MSI_TEST_CASE' -eq 'gui-recovery') {
-        & (Join-Path $workspace 'fixtures/msi-lock.test.exe') -test.run '^TestMSIReceiptWaitDoesNotBlockApplicationStartup$' -test.v
-        if ($LASTEXITCODE -ne 0) { throw 'Native MSI receipt mutex regression test failed' }
-        & (Join-Path $workspace 'fixtures/msi-handoff.test.exe') '-test.run=^TestMSIWorkerDecision$' '-test.v'
-        if ($LASTEXITCODE -ne 0) { throw 'Native MSI handoff decision test failed' }
-    }
     $arguments = @((Join-Path $workspace 'accept.py'), (Join-Path $workspace 'fixtures'), $PSScriptRoot, 'MSI_COMPOSITION')
     $arguments += 'MSI_SCENARIO'
     & 'NATIVE_PYTHON' @arguments
