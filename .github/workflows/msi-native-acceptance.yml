@@ -14,93 +14,11 @@ env:
   PYTHONUTF8: '1'
 
 jobs:
-  package:
-    name: Test-publisher MSI (arm64)
-    permissions:
-      contents: read
-      actions: read
-    runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: '1.26.11'
-          cache: false
-      - name: Verify and reuse both exact ARM64 Flutter builds
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          repo=CaelestisAstesia/sidravia
-          test "$GITHUB_REPOSITORY" = "$repo"
-          git diff --exit-code "$GUI_SOURCE" "$MSI_CANDIDATE" -- gui
-          mkdir msi-gui
-          reuse_gui() {
-            local run=$1 run_commit=$2 artifact=$3 label=$4 digest=$5 version=$6
-            gh api "repos/$repo/actions/runs/$run" |
-              jq -e --arg repo "$repo" --arg sha "$run_commit" '.repository.full_name == $repo and .head_sha == $sha and .run_attempt == 1' >/dev/null
-            gh api "repos/$repo/actions/runs/$run/artifacts" |
-              jq -e --argjson id "$artifact" --arg label "$label" --arg hash "sha256:$digest" '.artifacts | any(.id == $id and .name == $label and .expired == false and .digest == $hash)' >/dev/null
-            gh api "repos/$repo/actions/artifacts/$artifact/zip" > "$label.zip"
-            printf '%s  %s\n' "$digest" "$label.zip" | sha256sum --check --strict
-            test "$(unzip -p "$label.zip" source-commit.txt | tr -d '\r\n')" = "$GUI_SOURCE"
-            unzip -q "$label.zip" "$version/*" -d msi-gui
-          }
-          reuse_gui 46238855164 510c02a128fd5768659cacedbf4ec5595ec63e13 15300379742 msi-gui-arm64 30d1c3a2a69eef8cd119567d8f469ea394698fa645f86c9237150f82ddce99a9 0.6.0-rc.1
-          reuse_gui 46242199168 d727ebcb7cb49072343be0760175a82ca76be8e3 15301764468 msi-gui-next-arm64 17245f5389389f167db19d0e560de1ac7e79aeda504208aefc320074835bb979 0.6.0
-          printf '%s\n' "$GUI_SOURCE" > msi-gui/source-commit.txt
-
-      - name: Build the pinned MSI authoring tools and exact candidate
-        shell: bash
-        env:
-          VIEW_ARCH: arm64
-          FEDORA_BUILDER: registry.fedoraproject.org/fedora@sha256:79a29f94101a104e1710b8b512df2b31121d9b2fa3963f925e0a939fd9154800
-          MSITOOLS_SOURCE: fa7662a9fb5d2c5e93c9710c68f1a7f03affcfe8
-          BATS_SOURCE: ce5ca2802fabe5dc38393240cd40e20f8928d3b0
-        run: |
-          set -euo pipefail
-          git diff --exit-code "$MSI_CANDIDATE" HEAD -- . ':(exclude).github/scripts/msi-native' ':(exclude).github/workflows/msi-native-acceptance.yml'
-          curl --fail --silent --show-error --retry 3 --location \
-            "https://codeload.github.com/GNOME/msitools/tar.gz/$MSITOOLS_SOURCE" --output msitools.tar.gz
-          curl --fail --silent --show-error --retry 3 --location \
-            "https://codeload.github.com/bats-core/bats-core/tar.gz/$BATS_SOURCE" --output bats.tar.gz
-          sha256sum --check --strict <<'EOF'
-          94b8acfc0cb47f948809b4fde1a88f8c0dd76fff247152307962bb4e2df8d42e  msitools.tar.gz
-          b2dafb434d40f21ba75e0f34e75594aef1441f5458e3d38373a46dbb12bc11d3  bats.tar.gz
-          EOF
-          mkdir msi-tools
-          tar -xzf msitools.tar.gz --strip-components=1 -C msi-tools
-          mkdir -p msi-tools/subprojects/bats-core
-          tar -xzf bats.tar.gz --strip-components=1 -C msi-tools/subprojects/bats-core
-          printf '%s\n' "0.106-${MSITOOLS_SOURCE:0:7}" > msi-tools/.tarball-version
-          docker run --rm --volume "$PWD:/workspace" --volume "$(go env GOROOT):/go-sdk:ro" \
-            --workdir /workspace --env VIEW_ARCH "$FEDORA_BUILDER" bash -ec '
-              dnf -y --setopt=install_weak_deps=False install python3 openssl gcc glib2-devel \
-                "pkgconfig(libgcab-1.0)" libxml2-devel libgsf-devel vala meson bison perl-interpreter gettext
-              meson setup msi-tools/build msi-tools
-              meson compile -C msi-tools/build wixl msiinfo msibuild
-              export PATH="/workspace/msi-tools/build/tools/wixl:/workspace/msi-tools/build/tools:/go-sdk/bin:$PATH"
-              export GOTOOLCHAIN=local
-              test "$(wixl --version)" = 0.106-fa7662a
-              python3 .github/scripts/msi-native/prepare.py --gui msi-gui --out msi-fixtures --arch "$VIEW_ARCH"
-              GOOS=windows GOARCH=arm64 go test -c -o msi-fixtures/msi-lock.test.exe ./internal/update/internal/msi
-              chown -R --reference=msi-gui msi-fixtures
-            '
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: msi-fixtures-arm64
-          path: msi-fixtures/
-          if-no-files-found: error
-          retention-days: 7
-
   acceptance:
-    name: Standard-user MSI lifecycle (arm64)
-    needs: package
+    name: ARM64 standard-user desktop recovery
+    permissions:
+      actions: read
+      contents: read
     runs-on: windows-11-arm
     timeout-minutes: 20
     steps:
@@ -112,10 +30,31 @@ jobs:
         with:
           python-version: '3.14.4'
           architecture: arm64
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: msi-fixtures-arm64
-          path: msi-fixtures
+      - name: Reuse the exact signed test-publisher MSI artifacts
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $repo = 'CaelestisAstesia/sidravia'
+          $run = 46244754167
+          $id = 15303537636
+          $digest = 'f4acea5a82fb8724832ddde765be86f33b791abdc07f461fd34747807bb844ec'
+          $source = gh api "repos/$repo/actions/runs/$run" | ConvertFrom-Json
+          $artifacts = gh api "repos/$repo/actions/runs/$run/artifacts" | ConvertFrom-Json
+          $fixture = @($artifacts.artifacts | Where-Object { $_.id -eq $id -and $_.name -ceq 'msi-fixtures-arm64' })
+          if ($env:GITHUB_REPOSITORY -cne $repo -or $source.repository.full_name -cne $repo -or
+              $source.head_sha -cne '9abac072b0f8f8b3a7311e1dd19e20bcdaab8791' -or $source.run_attempt -ne 1 -or
+              $fixture.Count -ne 1 -or $fixture[0].expired -or $fixture[0].digest -cne "sha256:$digest") {
+              throw 'Unexpected signed fixture archive source'
+          }
+          $headers = @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github+json'}
+          Invoke-WebRequest -Uri "https://api.github.com/repos/$repo/actions/artifacts/$id/zip" -OutFile 'fixtures.zip' -Headers $headers
+          if ((Get-FileHash -LiteralPath fixtures.zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest) {
+              throw 'ARM64 signed fixture archive digest mismatch'
+          }
+          Expand-Archive -LiteralPath fixtures.zip -DestinationPath msi-fixtures
       - name: Check the exact branch candidate and native Python
         shell: pwsh
         run: |
@@ -123,7 +62,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           git diff --exit-code $env:MSI_CANDIDATE HEAD -- . ':(exclude).github/scripts/msi-native' ':(exclude).github/workflows/msi-native-acceptance.yml'
           python -c "import platform; assert platform.machine().lower() == 'arm64'"
-      - name: Run both ordinary-user recovery scenarios
+      - name: Run the native receipt test and desktop recovery path
         shell: pwsh
         run: .github/scripts/msi-native/accept-standard-user.ps1 -Architecture arm64 -Fixtures msi-fixtures -Evidence msi-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

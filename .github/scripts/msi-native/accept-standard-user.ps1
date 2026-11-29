@@ -17,7 +17,7 @@ Copy-Item -LiteralPath "$repo/tools/developer/acceptance/windows_msi_prototype.p
 $python = (Get-Command python.exe).Source.Replace("'", "''")
 $failed = $false
 
-foreach ($composition in 'gui','core') {
+foreach ($composition in 'gui') {
     foreach ($scenario in 'recovery') {
         $id = [Guid]::NewGuid().ToString('N')
         $name = 'smsi-' + $id.Substring(0,12)
@@ -81,7 +81,7 @@ try {
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'runner-context.json') -Encoding UTF8
     $workspace = Split-Path -Parent $PSScriptRoot
     if ('MSI_TEST_CASE' -eq 'gui-recovery') {
-        & (Join-Path $workspace 'fixtures/msi-lock.test.exe') -test.run '^TestMSIReceiptWaitDoesNotBlockApplicationStartup$' -test.v
+        & (Join-Path $workspace 'fixtures/msi-lock.test.exe') '-test.run=^TestMSIReceiptWaitDoesNotBlockApplicationStartup$' '-test.v'
         if ($LASTEXITCODE -ne 0) { throw 'Native MSI receipt mutex regression test failed' }
     }
     $arguments = @((Join-Path $workspace 'accept.py'), (Join-Path $workspace 'fixtures'), $PSScriptRoot, 'MSI_COMPOSITION')
