@@ -48,16 +48,13 @@ func(f fixtureTransport)RoundTrip(r *http.Request)(*http.Response,error){
 // BuildProduct builds the same four entry points for each fixture image.
 func (o *WindowsOverlay) BuildProduct(overlayPath, target, version, build string) {
 	o.t.Helper()
-	o.BuildCommands(overlayPath, target, version, build, "", "sidraviactl", "sidraviad", "sidraviaupdater", "sidraviamanager")
+	o.BuildCommands(overlayPath, target, version, build, "sidraviactl", "sidraviad", "sidraviaupdater", "sidraviamanager")
 }
 
-// BuildCommands builds selected entry points with the release's maintenance identity.
-func (o *WindowsOverlay) BuildCommands(overlayPath, target, version, build, maintenanceDigest string, roles ...string) {
+// BuildCommands builds selected entry points with synthetic publisher and download inputs.
+func (o *WindowsOverlay) BuildCommands(overlayPath, target, version, build string, roles ...string) {
 	o.t.Helper()
 	ldflags := "-X main.ProductVersion=" + version + " -X main.BuildID=" + build
-	if maintenanceDigest != "" {
-		ldflags += " -X sidravia/internal/update/internal/request.QtMaintenanceDigest=" + maintenanceDigest
-	}
 	for _, role := range roles {
 		cmd := exec.Command(filepath.Join(runtime.GOROOT(), "bin/go.exe"),
 			"build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-overlay", overlayPath,

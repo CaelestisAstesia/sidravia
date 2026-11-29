@@ -1,4 +1,4 @@
-"""Assemble a bridge release from the verified Package workflow artifacts."""
+"""Assemble a release candidate from the verified Package workflow artifacts."""
 
 import argparse
 import hashlib
@@ -9,61 +9,23 @@ import tempfile
 from pathlib import Path
 
 from release_artifacts import (
-    QT_MANIFEST, QT_SIGNATURE, WINDOWS_ARCHITECTURES, document, plain_path,
-    public_check, public_identity_bytes, read_public, require, unique_object,
+    MSI_MANIFEST, WINDOWS_ARCHITECTURES, document, plain_path,
+    public_check, public_identity_bytes, read_public, require,
 )
 
 
 SOURCE = Path(__file__).resolve().parents[2]
 
 
-def add_qt_release(lane, assets, version, build_id, architectures, publisher_key, go, add_package):
-    source = plain_path(lane / 'assets', directory=True)
-    toolchains = plain_path(lane / 'toolchains', directory=True)
-    manifest_data = read_public(source / QT_MANIFEST, 256 << 10)
-    signature_data = read_public(source / QT_SIGNATURE, 64)
-    public_data = read_public(publisher_key, 256)
-    publisher_id = public_identity_bytes(public_data)
-    for arch in architectures:
-        target = f'windows-{arch}'
-        receipt_path = lane.parent / f'sidravia-v{version}-{target}' / 'qt-toolkit.json'
-        receipt = document(receipt_path)
-        require(isinstance(receipt, dict), f'invalid_qt_toolkit_receipt: {target}')
-        image = plain_path(toolchains / target / 'installerbase.exe')
-        key = receipt.get('publisherPublicKey', '')
-        require(receipt.get('target') == target and isinstance(key, str) and re.fullmatch(r'[0-9a-f]{64}', key)
-                and hashlib.sha256(bytes.fromhex(key)).hexdigest() == publisher_id,
-                f'qt_toolkit_publisher_mismatch: {target}')
-        with image.open('rb') as handle:
-            require(hashlib.file_digest(handle, 'sha256').hexdigest() == receipt.get('maintenanceSHA256'),
-                    f'qt_toolkit_maintenance_mismatch: {target}')
-    manifest = json.loads(manifest_data, object_pairs_hook=unique_object)
-    require((manifest['version'], manifest['buildId']) == (version, build_id), 'qt_release_identity_mismatch')
-    expected = {
-        f'sidravia-v{version}-windows-{arch}-{suffix}'
-        for arch in architectures
-        for suffix in ('qt-setup.exe', 'qt-core-repository.zip', 'qt-gui-repository.zip')
-    }
-    signed = manifest['assets']
-    require(len(signed) == len(expected) and {item['name'] for item in signed} == expected,
-            'qt_release_assets_mismatch')
-    for item in signed:
-        add_package(source / item['name'], item['sha256'])
-    report = public_check(SOURCE, go, 'verify', manifest_data, public_data, signature_data,
-                          published_names=(QT_MANIFEST, QT_SIGNATURE),
-                          qt_artifacts=assets, qt_maintenance=toolchains)
-    require(report.get('artifactBytes') == report.get('installerBytes') == 'passed',
-            'qt_release_artifact_verification_incomplete')
-    (assets / QT_MANIFEST).write_bytes(manifest_data)
-    (assets / QT_SIGNATURE).write_bytes(signature_data)
-
-
-def stage(directory, version, build_id, *, qt_publisher_key, go='go'):
+def stage(directory, version, build_id, *, publisher_key, go='go'):
     require(re.fullmatch(r'[0-9][0-9A-Za-z.+-]*', version), 'invalid_version')
     require(re.fullmatch(r'[0-9a-f]{40}', build_id), 'invalid_build_commit')
     inputs = plain_path(directory / 'inputs', directory=True)
     require(not any((directory / name).exists() for name in ('assets', 'requests')),
             'candidate_output_already_exists')
+    public_data = read_public(publisher_key, 256)
+    installer_manifest = dict(schemaVersion=2, keyId=public_identity_bytes(public_data),
+                              version=version, buildId=build_id, minimumProtocol=1, assets=[])
     hashes = {}
     requests = {
         name: dict(schemaVersion=1, version=version, buildId=build_id,
@@ -122,8 +84,6 @@ def stage(directory, version, build_id, *, qt_publisher_key, go='go'):
         assets.mkdir()
         request_dir = Path(temporary) / 'requests'
         request_dir.mkdir()
-        add_qt_release(inputs / 'qt-release', assets, version, build_id, WINDOWS_ARCHITECTURES,
-                       qt_publisher_key, go, add_package)
         for arch in WINDOWS_ARCHITECTURES:
             target = f'windows-{arch}'
             base = f'sidravia-v{version}-{target}'
@@ -131,6 +91,21 @@ def stage(directory, version, build_id, *, qt_publisher_key, go='go'):
             add_distribution(lane, target, 'gui', [f'{base}-gui-portable.zip'],
                              'sidravia-release-extended' if arch == 'arm64' else 'sidravia-release')
             add_distribution(lane, target, 'core', [f'{base}-core-portable.zip'], 'sidravia-release')
+            msi = plain_path(lane / 'msi', directory=True)
+            name = f'{base}-setup.msi'
+            require({item.name for item in msi.iterdir()} == {name, name + '.json'}, f'msi_artifact_set: {target}')
+            receipt = document(msi / (name + '.json'))
+            require((receipt.get('schemaVersion'), receipt.get('version'), receipt.get('buildId'),
+                     receipt.get('target'), receipt.get('name')) == (1, version, build_id, target, name),
+                    f'msi_identity_mismatch: {target}')
+            add_package(msi / name, receipt['sha256'])
+            size = (assets / name).stat().st_size
+            require(type(receipt['size']) is int and size == receipt['size']
+                    and re.fullmatch('[0-9a-f]{64}', receipt['filesSha256']),
+                    f'msi_ownership_mismatch: {target}')
+            installer_manifest['assets'].append(dict(os='windows', arch=arch, kind='msi', name=name, size=size,
+                                                     sha256=hashes[name], filesSha256=receipt['filesSha256'],
+                                                     payloadKind='gui'))
             target = f'linux-{arch}'
             base = f'sidravia-v{version}-{target}'
             lane = inputs / (base + '-portable')
@@ -150,6 +125,9 @@ def stage(directory, version, build_id, *, qt_publisher_key, go='go'):
         for name, request in requests.items():
             (request_dir / (name + '.request.json')).write_text(
                 json.dumps(request, indent=2) + '\n', encoding='utf-8')
+        manifest_data = (json.dumps(installer_manifest, separators=(',', ':')) + '\n').encode()
+        public_check(SOURCE, go, 'inspect', manifest_data, public_data)
+        (request_dir / MSI_MANIFEST).write_bytes(manifest_data)
         assets.rename(directory / 'assets')
         request_dir.rename(directory / 'requests')
     return len(hashes)
@@ -160,16 +138,16 @@ def main():
     parser.add_argument('--directory', type=Path, required=True)
     parser.add_argument('--version', required=True)
     parser.add_argument('--build-id', required=True)
-    parser.add_argument('--qt-publisher-key', type=Path, required=True,
-                        help='verify and stage the signed Qt lane using this trusted public key')
+    parser.add_argument('--publisher-key', type=Path, required=True,
+                        help='trusted public key for offline MSI manifest preparation')
     parser.add_argument('--go', default='go')
     args = parser.parse_args()
     try:
-        count = stage(args.directory, args.version, args.build_id, qt_publisher_key=args.qt_publisher_key, go=args.go)
+        count = stage(args.directory, args.version, args.build_id, publisher_key=args.publisher_key, go=args.go)
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(1, f'release candidate assembly failed: {error}\n')
     print(f'Assembled {count} verified packages and three unsigned manifest requests.')
-    print('Included a verified Qt manifest and signature.')
+    print('Prepared the MSI manifest for offline signing.')
 
 
 if __name__ == '__main__':

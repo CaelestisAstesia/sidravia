@@ -64,17 +64,17 @@ void main() {
     );
   });
 
-  test('a maintenance engine change directs users to an offline installer', () {
+  test('a missing source proof directs users to a verified release', () {
     const output =
         '{"schemaVersion":1,"ok":false,'
-        '"code":"maintenance_image_requires_reinstall"}';
+        '"code":"source_proof_unavailable"}';
     expect(
       () => requireUpdateOperationResponse(1, output, installing: true),
       throwsA(
         isA<IntegrationFailure>().having(
           (failure) => failure.message,
           'message',
-          '此版本需要更换维护工具，请从发行页下载完整安装包',
+          '无法验证当前安装，请从发行页手动更新。',
         ),
       ),
     );

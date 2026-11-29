@@ -24,14 +24,13 @@ func TestSeparatedReleaseChannelsUseOnlyTheirSignedMetadata(t *testing.T) {
 		{"linux", "gui-portable", "gui-portable.tar.xz"},
 		{"windows", "gui-portable", "gui-portable.zip"},
 		{"windows", "setup", "setup.exe"},
-		{"windows", release.QtCoreRepository, "qt-core-repository.zip"},
-		{"windows", release.QtGUIRepository, "qt-gui-repository.zip"},
+		{"windows", release.MSIInstaller, "setup.msi"},
 	} {
 		t.Run(target.os+"/"+target.suffix, func(t *testing.T) {
 			key, m, c, _ := signedReleaseFixture(t)
-			profile := release.QtRepositoryProfile(target.kind)
+			installer := target.kind == release.MSIInstaller
 			payload := []byte("repository bytes for " + target.kind)
-			if profile != "" {
+			if installer {
 				c.Size = int64(len(payload))
 				c.SHA256 = fmt.Sprintf("%x", sha256.Sum256(payload))
 				m.Assets[0].Size, m.Assets[0].SHA256 = c.Size, c.SHA256
@@ -49,30 +48,13 @@ func TestSeparatedReleaseChannelsUseOnlyTheirSignedMetadata(t *testing.T) {
 			m.Assets[0].OS, m.Assets[0].Arch, m.Assets[0].Kind = target.os, "arm64", target.kind
 			m.Assets[0].Name, m.Assets[0].PayloadKind = name, "gui"
 			manifestName, signatureName := release.ExtendedReleaseManifestName, release.ExtendedReleaseSignatureName
-			if profile != "" {
-				m.Assets[0].PayloadKind = profile
-				manifestName, signatureName = release.QtReleaseManifestName, release.QtReleaseSignatureName
-				for _, competitor := range []struct{ kind, suffix string }{
-					{release.QtCoreRepository, "qt-core-repository.zip"},
-					{release.QtGUIRepository, "qt-gui-repository.zip"},
-					{release.QtOfflineInstaller, "qt-setup.exe"},
-				} {
-					if competitor.kind == target.kind {
-						continue
-					}
-					competing := a
-					competing.ID = int64(len(item.Assets) + 10)
-					competing.Name = strings.TrimSuffix(name, target.suffix) + competitor.suffix
-					competing.URL = strings.TrimSuffix(a.URL, target.suffix) + competitor.suffix
-					item.Assets = append([]asset{competing}, item.Assets...)
-					entry := m.Assets[0]
-					entry.Kind, entry.Name = competitor.kind, competing.Name
-					entry.PayloadKind = "gui"
-					if competitor.kind == release.QtCoreRepository {
-						entry.PayloadKind = "core"
-					}
-					m.Assets = append(m.Assets, entry)
-				}
+			if installer {
+				manifestName, signatureName = release.MSIReleaseManifestName, release.MSIReleaseSignatureName
+				competing := a
+				competing.ID += 10
+				competing.Name = strings.TrimSuffix(name, target.suffix) + "gui-portable.zip"
+				competing.URL = strings.TrimSuffix(a.URL, target.suffix) + "gui-portable.zip"
+				item.Assets = append([]asset{competing}, item.Assets...)
 			}
 			page, _ := json.Marshal([]githubRelease{item})
 			data, _ := json.Marshal(m)
@@ -94,7 +76,7 @@ func TestSeparatedReleaseChannelsUseOnlyTheirSignedMetadata(t *testing.T) {
 						manifest, _ = json.Marshal(changed)
 						signature = ed25519.Sign(key, manifest)
 						wantErr = release.ErrMetadata
-						if profile != "" {
+						if installer {
 							wantErr = release.ErrUntrusted
 						}
 					}
@@ -112,7 +94,7 @@ func TestSeparatedReleaseChannelsUseOnlyTheirSignedMetadata(t *testing.T) {
 							} else {
 								body = signature
 							}
-						case profile != "" && mode == "valid" && req.URL.String() == a.URL:
+						case installer && mode == "valid" && req.URL.String() == a.URL:
 							body = payload
 						default:
 							t.Fatalf("unexpected metadata fallback: %s", req.URL)
@@ -130,7 +112,7 @@ func TestSeparatedReleaseChannelsUseOnlyTheirSignedMetadata(t *testing.T) {
 						}
 					} else if got.Candidate == nil || got.Candidate.Name != name || !got.PublisherVerified {
 						t.Fatalf("unexpected candidate: %+v", got)
-					} else if profile != "" {
+					} else if installer {
 						cache := t.TempDir()
 						path, err := Download(context.Background(), source.client, *got.Candidate, cache)
 						if err != nil {
@@ -138,7 +120,7 @@ func TestSeparatedReleaseChannelsUseOnlyTheirSignedMetadata(t *testing.T) {
 						}
 						gotBytes, err := os.ReadFile(path)
 						if err != nil || filepath.Base(path) != name || !bytes.Equal(gotBytes, payload) {
-							t.Fatalf("wrong repository downloaded: %s, %v", path, err)
+							t.Fatalf("wrong installer downloaded: %s, %v", path, err)
 						}
 					}
 				})

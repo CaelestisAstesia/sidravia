@@ -30,16 +30,11 @@ func (g *GitHub) AuthenticateCandidate(ctx context.Context, c release.Candidate)
 		return release.VerifiedRelease{}, release.ErrUntrusted
 	}
 
-	// ValidateCandidate guarantees the exact version prefix, so prerelease
-	// components cannot be interpreted as part of the target.
-	target := strings.TrimPrefix(c.Name, "sidravia-v"+c.Version+"-")
-	osName, target, _ := strings.Cut(target, "-")
-	arch, suffix, _ := strings.Cut(target, "-")
-	kind, _, _ := strings.Cut(suffix, ".")
-	if !release.AssetNameValid(c.Version, release.Selection{OS: osName, Arch: arch, Kind: kind, Channel: "preview"}, c.Name) {
-		return release.VerifiedRelease{}, release.ErrMetadata
+	selection, err := release.AssetSelection(c.Version, c.Name)
+	if err != nil {
+		return release.VerifiedRelease{}, err
 	}
-	manifest, signature := release.ManifestNames(arch, kind, strings.HasSuffix(suffix, ".tar.xz"))
+	manifest, signature := release.ManifestNames(selection.Arch, selection.Kind, strings.HasSuffix(c.Name, ".tar.xz"))
 	verified, err := g.authenticateVersion(ctx, c.Version, manifest, signature)
 	if err != nil {
 		return release.VerifiedRelease{}, err
@@ -78,7 +73,7 @@ func (g *GitHub) authenticateVersion(ctx context.Context, version, manifestName,
 }
 
 func metadataError(err error, manifestName string) error {
-	if (manifestName == release.ExtendedReleaseManifestName || manifestName == release.QtReleaseManifestName) && errors.Is(err, ErrSignatureMissing) {
+	if (manifestName == release.ExtendedReleaseManifestName || manifestName == release.MSIReleaseManifestName) && errors.Is(err, ErrSignatureMissing) {
 		return errors.Join(release.ErrUntrusted, err)
 	}
 	return err

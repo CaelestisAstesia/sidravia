@@ -64,7 +64,9 @@ func Run(directory string, operation Operation, confirmation string) (Result, er
 	gui, guiErr := os.Stat(filepath.Join(directory, "Sidravia.exe"))
 	guiAvailable := guiErr == nil && gui.Mode().IsRegular()
 	var result Result
-	if operation == Status || operation == EnablePath || operation == DisablePath || operation == RemoveUnownedPath {
+	if operation == RemoveMSIIntegration {
+		result, err = removeMSIIntegration(directory)
+	} else if operation == Status || operation == EnablePath || operation == DisablePath || operation == RemoveUnownedPath {
 		result, err = operate(registryPath{}, directory, operation, confirmation)
 		if err == nil && operation == Status {
 			state, taskErr := taskOperation(directory, Status)

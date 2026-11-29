@@ -148,7 +148,7 @@ func TestDistributionFlags(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, tail := range [][]string{{"--target", "unsupported"}, {"--artifact", "distribution"}, {"--artifact", "distribution", "--target", "linux-arm64", "--ifw", "x"}} {
+	for _, tail := range [][]string{{"--target", "unsupported"}, {"--artifact", "distribution"}, {"--artifact", "distribution", "--target", "linux-arm64", "--installer-input", "msi"}} {
 		if _, err := parseFlags(append(append([]string(nil), base...), tail...)); err == nil {
 			t.Fatal("accepted invalid target combination")
 		}

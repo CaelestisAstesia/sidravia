@@ -5,7 +5,6 @@ param(
     [Parameter(Mandatory=$true)][string]$Flutter,
     [Parameter(Mandatory=$true)][string]$Go,
     [string]$Python = '',
-    [string]$IFW = '',
     [string]$Version = '0.5.0-alpha.1',
     [switch]$Package,
     [switch]$CheckGUI,
@@ -161,7 +160,6 @@ try {
     $report.manifest_sha256 = (Get-FileHash -LiteralPath $ManifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
     foreach ($tool in @($Flutter, $Go)) { if (!(Test-Path -LiteralPath $tool -PathType Leaf)) { throw ('Tool not found: ' + $tool) } }
     if ($Package -and (!$Python -or !(Test-Path -LiteralPath $Python -PathType Leaf))) { throw ('Package tool not found: ' + $Python) }
-    if ($IFW -and (!$Package -or !(Test-Path -LiteralPath $IFW -PathType Container))) { throw 'IFW requires -Package and an existing toolkit directory' }
     $sync = [Diagnostics.Stopwatch]::StartNew()
     $owned = Join-Path $Workspace 'source-manifest.json'
     $next = @{}
@@ -239,6 +237,14 @@ try {
             throw ('Flutter Dart SDK does not match ' + $payloadTarget)
         }
     } finally { $reader.Dispose() }
+    $buildNumber = '1'
+    if ($Package) {
+        Push-Location $repo
+        try {
+            $buildNumber = & $Go run -mod=readonly ./tools/build --windows-build-number $Version
+            if ($LASTEXITCODE -ne 0 -or $buildNumber -cnotmatch '^[0-9]+$') { throw 'Windows installer version invalid' }
+        } finally { Pop-Location }
+    }
     Push-Location (Join-Path $repo 'gui')
     try {
         Invoke-Stage 'dependencies' $Flutter @('pub','get','--enforce-lockfile')
@@ -246,12 +252,12 @@ try {
             Invoke-Stage 'analyze' $Flutter @('analyze','--no-pub')
             Invoke-Stage 'tests' $Flutter @('test','--no-pub')
         }
-        Invoke-Stage 'gui-release' $Flutter @('build','windows','--release','--no-pub','--target','lib/main.dart','--build-name',$Version,'--build-number','1')
+        Invoke-Stage 'gui-release' $Flutter @('build','windows','--release','--no-pub','--target','lib/main.dart','--build-name',$Version,'--build-number',$buildNumber)
     } finally { Pop-Location }
     $gui = Join-Path $repo ('gui\build\windows\' + $flutterArch + '\runner\Release')
     $exe = Join-Path $gui 'Sidravia.exe'
     if (!(Test-Path -LiteralPath $exe)) { throw 'GUI executable missing after successful build' }
-    if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -cne ($Version + '+1')) { throw 'GUI product version mismatch' }
+    if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -cne ($Version + '+' + $buildNumber)) { throw 'GUI product version mismatch' }
     $report.gui_directory = $gui
     $report.gui_sha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($Package) {
@@ -264,11 +270,8 @@ try {
         Push-Location $repo
         try {
             $packageArgs = @('run','-mod=readonly','./tools/build','--version',$Version,'--build-id',$manifest.source_commit,'--artifact','distribution','--target',$payloadTarget,'--output',$out,'--go',$Go,'--gui-directory',$gui)
-            $portableOut = $out
-            if ($IFW) {
-                $packageArgs += @('--ifw',(Resolve-Path -LiteralPath $IFW).Path)
-                $portableOut = Join-Path $out 'portable'
-            }
+            $packageArgs += @('--installer-input','msi')
+            $portableOut = Join-Path $out 'portable'
             Invoke-Stage 'package' $Go $packageArgs
             Invoke-Stage 'consume' $Python @('tools/developer/verify_distribution.py','--directory',$portableOut,'--target',$payloadTarget,'--version',$Version,'--build-id',$manifest.source_commit,'--gui-directory',$gui,'--go',$Go,'--smoke')
             Invoke-Stage 'package-core' $Go @('run','-mod=readonly','./tools/build','--version',$Version,'--build-id',$manifest.source_commit,'--artifact','distribution','--target',$payloadTarget,'--output',$coreOut,'--go',$Go)

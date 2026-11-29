@@ -8,14 +8,14 @@ import (
 func portablePayload(entries []archiveEntry, owned packagefiles.Manifest) ([]archiveEntry, error) {
 	var result []archiveEntry
 	for _, entry := range entries {
-		if entry.name != "sidraviaupdater.exe" && entry.name != packagefiles.Name {
+		if entry.name != "sidraviaupdater.exe" && entry.name != packagefiles.Name && entry.name != layout.DescriptionName {
 			result = append(result, entry)
 		}
 	}
 	portableOwned := owned
-	portableOwned.Files = nil
+	portableOwned.Files, portableOwned.DesktopFiles = nil, nil
 	for _, file := range owned.Files {
-		if file.Path != "sidraviaupdater.exe" {
+		if file.Path != "sidraviaupdater.exe" && file.Path != layout.DescriptionName {
 			portableOwned.Files = append(portableOwned.Files, file)
 		}
 	}

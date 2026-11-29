@@ -44,22 +44,7 @@ type CheckResult struct {
 	PublisherVerified bool `json:"-"`
 }
 
-const (
-	QtOfflineInstaller = "qt-setup"
-	QtCoreRepository   = "qt-core-repository"
-	QtGUIRepository    = "qt-gui-repository"
-)
-
-func QtRepositoryProfile(kind string) string {
-	switch kind {
-	case QtCoreRepository:
-		return "core"
-	case QtGUIRepository:
-		return "gui"
-	default:
-		return ""
-	}
-}
+const MSIInstaller = "msi"
 
 func DesktopArchitecture(arch string) bool { return arch == "amd64" || arch == "arm64" }
 
@@ -72,11 +57,11 @@ func PackageSuffix(s Selection) (string, error) {
 		return "", ErrUnsupported
 	}
 	switch s.Kind {
-	case QtCoreRepository, QtGUIRepository:
+	case MSIInstaller:
 		if s.OS == "windows" {
-			return s.Kind + ".zip", nil
+			return "setup.msi", nil
 		}
-	case "setup", QtOfflineInstaller:
+	case "setup":
 		if s.OS == "windows" {
 			return s.Kind + ".exe", nil
 		}
@@ -122,4 +107,23 @@ func AssetNameValid(version string, s Selection, name string) bool {
 		}
 	}
 	return false
+}
+
+// AssetSelection resolves the package type from its canonical release filename.
+func AssetSelection(version, name string) (Selection, error) {
+	prefix := "sidravia-v" + version + "-"
+	if !strings.HasPrefix(name, prefix) {
+		return Selection{}, ErrMetadata
+	}
+	osName, target, _ := strings.Cut(strings.TrimPrefix(name, prefix), "-")
+	arch, suffix, _ := strings.Cut(target, "-")
+	kind, _, _ := strings.Cut(suffix, ".")
+	if suffix == "setup.msi" {
+		kind = MSIInstaller
+	}
+	selection := Selection{OS: osName, Arch: arch, Kind: kind, Channel: "preview"}
+	if !AssetNameValid(version, selection, name) {
+		return Selection{}, ErrMetadata
+	}
+	return selection, nil
 }

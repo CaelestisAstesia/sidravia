@@ -29,19 +29,22 @@ type File struct {
 }
 
 type Manifest struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	Version       string `json:"version"`
-	BuildID       string `json:"buildId"`
-	OS            string `json:"os"`
-	Arch          string `json:"arch"`
-	PayloadKind   string `json:"payloadKind"`
-	Files         []File `json:"files"`
+	SchemaVersion int      `json:"schemaVersion"`
+	Version       string   `json:"version"`
+	BuildID       string   `json:"buildId"`
+	OS            string   `json:"os"`
+	Arch          string   `json:"arch"`
+	PayloadKind   string   `json:"payloadKind"`
+	Files         []File   `json:"files"`
+	DesktopFiles  []string `json:"desktopFiles,omitempty"`
 }
 
 // Encode sorts a private copy so distribution bytes do not depend on enumeration order.
 func Encode(m Manifest) ([]byte, error) {
 	m.Files = append([]File(nil), m.Files...)
 	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
+	m.DesktopFiles = append([]string(nil), m.DesktopFiles...)
+	sort.Strings(m.DesktopFiles)
 	if err := m.Validate(); err != nil {
 		return nil, err
 	}
@@ -71,6 +74,7 @@ func (m Manifest) Validate() error {
 		return ErrInvalid
 	}
 	seen := make(map[string]bool, len(m.Files))
+	paths := make(map[string]bool, len(m.Files))
 	var total int64
 	for _, f := range m.Files {
 		key := strings.ToLower(f.Path)
@@ -84,6 +88,7 @@ func (m Manifest) Validate() error {
 			}
 		}
 		seen[key] = true
+		paths[f.Path] = true
 		total += f.Size
 		if total > 4<<30 {
 			return ErrInvalid
@@ -95,6 +100,20 @@ func (m Manifest) Validate() error {
 			if seen[parent] {
 				return ErrInvalid
 			}
+		}
+	}
+	if len(m.DesktopFiles) != 0 {
+		if m.OS != "windows" || m.PayloadKind != "gui" || len(m.DesktopFiles) >= len(m.Files) {
+			return ErrInvalid
+		}
+		for _, name := range m.DesktopFiles {
+			if !paths[name] {
+				return ErrInvalid
+			}
+			delete(paths, name)
+		}
+		if paths["Sidravia.exe"] || !seen["sidravia.exe"] {
+			return ErrInvalid
 		}
 	}
 	return nil
@@ -146,7 +165,18 @@ func safeIdentity(value string) bool {
 
 func exactShape(data []byte) bool {
 	var root map[string]json.RawMessage
-	if json.Unmarshal(data, &root) != nil || !hasFields(root, "schemaVersion", "version", "buildId", "os", "arch", "payloadKind", "files") {
+	if json.Unmarshal(data, &root) != nil {
+		return false
+	}
+	names := []string{"schemaVersion", "version", "buildId", "os", "arch", "payloadKind", "files"}
+	if partition, ok := root["desktopFiles"]; ok {
+		var paths []string
+		if json.Unmarshal(partition, &paths) != nil || len(paths) == 0 {
+			return false
+		}
+		names = append(names, "desktopFiles")
+	}
+	if !hasFields(root, names...) {
 		return false
 	}
 	var files []map[string]json.RawMessage

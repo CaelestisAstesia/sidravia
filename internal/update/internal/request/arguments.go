@@ -42,9 +42,19 @@ func Parse(args []string, version string) (Options, string) {
 func Resolve(kind string, check bool) (productlayout.Layout, string, bool, *Failure) {
 	layout, facts, err := productlayout.ResolveInstallation()
 	if err != nil {
-		return layout, "", false, &Failure{productlayout.ErrorCode(err), "无法确认当前程序布局。请检查安装是否完整。", nil}
+		code := productlayout.ErrorCode(err)
+		message := "无法确认当前程序布局。请检查安装是否完整。"
+		switch code {
+		case "msi_registration_conflict":
+			message = "Windows Installer 登记或组件归属不一致。请在 Windows 的已安装应用中检查 Sidravia。"
+		case "msi_feature_conflict":
+			message = "Windows Installer 登记的 Core 和桌面组件状态不一致。请检查安装类型。"
+		case "msi_runner_conflict":
+			message = "桌面程序与 Windows Installer 登记的安装类型不一致。请检查当前安装文件。"
+		}
+		return layout, "", false, &Failure{code, message, nil}
 	}
-	manager, core := facts.Package, facts.Profile == "core"
+	manager := facts.Package
 	wanted := ""
 	switch facts.UpdateMethod {
 	case "system":
@@ -61,10 +71,7 @@ func Resolve(kind string, check bool) (productlayout.Layout, string, bool, *Fail
 		}
 		wanted = facts.Profile + "-portable"
 	case "application":
-		wanted = release.QtGUIRepository
-		if core {
-			wanted = release.QtCoreRepository
-		}
+		wanted = release.MSIInstaller
 	default:
 		return layout, "", false, &Failure{"apply_unavailable", "当前布局没有适用的发行更新。", nil}
 	}
@@ -82,15 +89,12 @@ func ApplyPlatformSupported() bool {
 	return release.DesktopArchitecture(runtime.GOARCH) && runtime.GOOS == "windows"
 }
 
-// QtMaintenanceDigest binds the maintenance image to the package toolchain.
-var QtMaintenanceDigest string
-
 func ValidApplyTarget(layout productlayout.Layout, kind string) bool {
 	if runtime.GOOS != "windows" || layout.Mode != productlayout.ModeInstalled {
 		return false
 	}
 	facts, err := productlayout.Inspect(layout.ExecutableDirectory)
-	if err != nil || facts.Package != "qt" || release.QtRepositoryProfile(kind) != facts.Profile {
+	if err != nil || facts.Package != "msi" || kind != release.MSIInstaller {
 		return false
 	}
 	updater, err := os.Lstat(filepath.Join(layout.ExecutableDirectory, "sidraviaupdater.exe"))

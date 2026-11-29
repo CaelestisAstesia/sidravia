@@ -36,15 +36,16 @@ type Result struct {
 type Operation string
 
 const (
-	Status             Operation = "status"
-	LayoutStatus       Operation = "status --layout"
-	EnablePath         Operation = "path enable"
-	DisablePath        Operation = "path disable"
-	RemoveUnownedPath  Operation = "path remove-unowned"
-	StartGUI           Operation = "autostart set gui"
-	StartDaemon        Operation = "autostart set daemon"
-	DisableAutostart   Operation = "autostart disable"
-	ReconcileAutostart Operation = "autostart reconcile"
+	Status               Operation = "status"
+	LayoutStatus         Operation = "status --layout"
+	EnablePath           Operation = "path enable"
+	DisablePath          Operation = "path disable"
+	RemoveUnownedPath    Operation = "path remove-unowned"
+	StartGUI             Operation = "autostart set gui"
+	StartDaemon          Operation = "autostart set daemon"
+	DisableAutostart     Operation = "autostart disable"
+	ReconcileAutostart   Operation = "autostart reconcile"
+	RemoveMSIIntegration Operation = "msi uninstall-integration"
 )
 
 type pathValue struct {

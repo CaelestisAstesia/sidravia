@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -10,8 +11,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
-	"sort"
 	"strings"
 
 	"sidravia/internal/release"
@@ -26,18 +25,13 @@ func publicRun(mode string, args []string, out, stderr io.Writer) int {
 	public := flags.String("public-key", "", "base64 Ed25519 public key file")
 	signature := flags.String("signature", "", "raw detached signature (verify only)")
 	published := flags.Bool("published", false, "verify the published manifest and signature filenames")
-	artifactDir := flags.String("qt-artifacts", "", "verify the signed Qt repositories in this directory")
-	maintenanceDir := flags.String("qt-maintenance", "", "check offline installers against target maintenance images in this directory")
+	artifactDir := flags.String("artifacts", "", "check the exact artifacts named in the signed manifest")
 	afterVersion := flags.String("after-version", "", "require the signed version to be newer than this version")
 	machine := flags.Bool("json", false, "JSON result")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
-		return 2
-	}
-	if *maintenanceDir != "" && *artifactDir == "" {
-		fmt.Fprintln(stderr, "-qt-maintenance requires -qt-artifacts")
 		return 2
 	}
 	if flags.NArg() != 0 || *manifest == "" || *public == "" || (mode == "verify") != (*signature != "") || ((*published || *artifactDir != "" || *afterVersion != "") && mode != "verify") {
@@ -69,7 +63,6 @@ func publicRun(mode string, args []string, out, stderr io.Writer) int {
 		return fail("manifest publisher key identity mismatch")
 	}
 	status, artifactStatus := "not_checked", "not_checked"
-	bindInstallers := false
 	if mode == "verify" {
 		sig, err := readPublicFile(*signature, ed25519.SignatureSize)
 		if err != nil || len(sig) != ed25519.SignatureSize {
@@ -94,27 +87,10 @@ func publicRun(mode string, args []string, out, stderr io.Writer) int {
 			}
 		}
 		if *artifactDir != "" {
-			if proof.ValidateLocation(release.QtReleaseManifestName) != nil {
-				return fail("Qt artifact verification requires the Qt release manifest")
-			}
-			paths := make([]string, 0, len(m.Assets))
 			for _, asset := range m.Assets {
-				if asset.Kind == release.QtOfflineInstaller {
-					bindInstallers = true
-					continue
+				if err := verifyArtifact(filepath.Join(*artifactDir, asset.Name), asset); err != nil {
+					return fail("published artifact bytes do not match: " + asset.Name)
 				}
-				paths = append(paths, filepath.Join(*artifactDir, asset.Name))
-			}
-			if bindInstallers && *maintenanceDir == "" {
-				return fail("signed Qt offline installers require -qt-maintenance")
-			}
-			actual, err := inspectQtArtifacts(paths, m.Version, m.BuildID, key, *artifactDir, *maintenanceDir, bindInstallers)
-			if err != nil {
-				return fail(err.Error())
-			}
-			sort.Slice(m.Assets, func(i, j int) bool { return m.Assets[i].Name < m.Assets[j].Name })
-			if !slices.Equal(actual, m.Assets) {
-				return fail("Qt artifacts do not match the signed release manifest")
 			}
 			artifactStatus = "passed"
 		}
@@ -122,26 +98,11 @@ func publicRun(mode string, args []string, out, stderr io.Writer) int {
 	}
 	if *machine {
 		result := map[string]any{"schemaVersion": 1, "ok": true, "version": m.Version, "buildId": m.BuildID, "keyId": id, "assets": len(m.Assets), "signature": status, "artifactBytes": artifactStatus}
-		if *maintenanceDir != "" {
-			result["installerMaintenancePrefix"] = "passed"
-		}
-		if bindInstallers {
-			result["installerBytes"] = "passed"
-		}
 		if json.NewEncoder(out).Encode(result) != nil {
 			return fail("unable to write result")
 		}
-	} else if *artifactDir != "" {
-		fmt.Fprintf(out, "Release manifest %s; signature %s; artifact bytes %s", mode, status, artifactStatus)
-		if *maintenanceDir != "" {
-			fmt.Fprint(out, "; installer maintenance prefix passed")
-		}
-		if bindInstallers {
-			fmt.Fprint(out, "; installer bytes passed")
-		}
-		fmt.Fprintln(out)
 	} else {
-		fmt.Fprintf(out, "Release manifest %s; signature %s; no artifact files executed\n", mode, status)
+		fmt.Fprintf(out, "Release manifest %s; signature %s; artifact bytes %s\n", mode, status, artifactStatus)
 	}
 	return 0
 }
@@ -151,13 +112,35 @@ func validPublishedNames(proof release.VerifiedRelease, manifest, signature stri
 		{release.ReleaseManifestName, release.ReleaseSignatureName},
 		{release.XZReleaseManifestName, release.XZReleaseSignatureName},
 		{release.ExtendedReleaseManifestName, release.ExtendedReleaseSignatureName},
-		{release.QtReleaseManifestName, release.QtReleaseSignatureName},
+		{release.MSIReleaseManifestName, release.MSIReleaseSignatureName},
 	} {
 		if manifest == pair[0] && signature == pair[1] {
 			return proof.ValidateLocation(manifest) == nil
 		}
 	}
 	return false
+}
+
+func verifyArtifact(path string, asset release.ReleaseAsset) error {
+	before, err := os.Lstat(path)
+	if err != nil || !before.Mode().IsRegular() || before.Size() != asset.Size {
+		return release.ErrMetadata
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	current, err := file.Stat()
+	if err != nil || !os.SameFile(before, current) || current.Size() != asset.Size {
+		return release.ErrMetadata
+	}
+	hash := sha256.New()
+	size, err := io.Copy(hash, io.LimitReader(file, asset.Size+1))
+	if err != nil || size != asset.Size || fmt.Sprintf("%x", hash.Sum(nil)) != asset.SHA256 {
+		return release.ErrUntrusted
+	}
+	return nil
 }
 
 func readPublicFile(path string, limit int64) ([]byte, error) {

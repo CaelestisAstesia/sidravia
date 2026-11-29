@@ -1,0 +1,2 @@
+# Installer table exports retain CRLF and tab separators for trailing empty fields.
+*.idt -text whitespace=cr-at-eol,-blank-at-eol
