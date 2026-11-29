@@ -45,14 +45,14 @@ func (v *BusinessStatistics) UnmarshalJSON(data []byte) error {
 	if err := decodeStrict(data, &p); err != nil {
 		return err
 	}
-	if !networkTime(p.ReceivedAt) || p.Source != "server_login" || p.Scope != "server_billing_history" || p.TrafficBytes != nil && *p.TrafficBytes > 4398046510080 || p.BalanceCents != nil && *p.BalanceCents > 2147483647 {
+	if !validTimestamp(p.ReceivedAt) || p.Source != "server_login" || p.Scope != "server_billing_history" || p.TrafficBytes != nil && *p.TrafficBytes > 4398046510080 || p.BalanceCents != nil && *p.BalanceCents > 2147483647 {
 		return errors.New("invalid business statistics")
 	}
 	*v = BusinessStatistics(p)
 	return nil
 }
 func (v *BusinessMessage) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"id", "receivedAt", "text"}); err != nil {
+	if err := strictObjectFields(data, []string{"id", "receivedAt", "text"}); err != nil {
 		return err
 	}
 	type plain BusinessMessage
@@ -61,7 +61,7 @@ func (v *BusinessMessage) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	id, err := strconv.ParseUint(p.ID, 10, 64)
-	if err != nil || id == 0 || strconv.FormatUint(id, 10) != p.ID || !networkTime(p.ReceivedAt) || !validBusinessText(p.Text) {
+	if err != nil || id == 0 || strconv.FormatUint(id, 10) != p.ID || !validTimestamp(p.ReceivedAt) || !validBusinessText(p.Text) {
 		return errors.New("invalid business message")
 	}
 	*v = BusinessMessage(p)
@@ -90,7 +90,7 @@ func (v *BusinessResult) UnmarshalJSON(data []byte) error {
 	if err := decodeStrict(data, &p); err != nil {
 		return err
 	}
-	if p.SessionID == "" || p.Revision == 0 || !networkTime(p.UpdatedAt) || p.Messages == nil || len(p.Messages) > 16 || !p.StatisticsSupported && p.Statistics != nil || !p.TextSupported && len(p.Messages) > 0 || p.RunGeneration == 0 && (p.Current || p.Statistics != nil || len(p.Messages) > 0) {
+	if p.SessionID == "" || p.Revision == 0 || !validTimestamp(p.UpdatedAt) || p.Messages == nil || len(p.Messages) > 16 || !p.StatisticsSupported && p.Statistics != nil || !p.TextSupported && len(p.Messages) > 0 || p.RunGeneration == 0 && (p.Current || p.Statistics != nil || len(p.Messages) > 0) {
 		return errors.New("invalid business result")
 	}
 	var last uint64
@@ -123,7 +123,7 @@ func MarshalBusinessResult(v BusinessResult) (json.RawMessage, error) {
 
 // Nullable fields are explicit values, never omitted or interchangeable with zero.
 func businessObject(data []byte, required []string, nullable ...string) error {
-	if err := validateNetworkUnicode(data); err != nil {
+	if err := validateJSONUnicode(data); err != nil {
 		return err
 	}
 	var fields map[string]json.RawMessage

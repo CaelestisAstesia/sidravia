@@ -6,7 +6,7 @@ import (
 )
 
 func (value *SessionResult) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"sessionId", "displayName", "institutionProfileId", "institutionDisplayName", "authenticationProtocolId", "accountName", "intent", "state", "revision", "updatedAt", "protocolSocket"}, "configurationId", "stateReason", "selectedNetworkBinding", "authenticationEstablishedAt", "nextRetryAt", "lastAuthenticationFailure", "hasProtocolOverride", "hasOverrideDocument"); err != nil {
+	if err := strictObjectFields(data, []string{"sessionId", "displayName", "institutionProfileId", "institutionDisplayName", "authenticationProtocolId", "accountName", "intent", "state", "revision", "updatedAt", "protocolSocket"}, "configurationId", "stateReason", "selectedNetworkBinding", "authenticationEstablishedAt", "nextRetryAt", "lastAuthenticationFailure", "hasProtocolOverride", "hasOverrideDocument"); err != nil {
 		return err
 	}
 	type plain SessionResult
@@ -14,7 +14,7 @@ func (value *SessionResult) UnmarshalJSON(data []byte) error {
 	if err := decodeStrict(data, &wire); err != nil {
 		return err
 	}
-	if wire.AuthenticationSessionID == "" || wire.InstitutionProfileID == "" || wire.InstitutionDisplayName == "" || wire.AuthenticationProtocolID == "" || wire.AccountName == "" || wire.Revision == 0 || !networkTime(wire.UpdatedAt) {
+	if wire.AuthenticationSessionID == "" || wire.InstitutionProfileID == "" || wire.InstitutionDisplayName == "" || wire.AuthenticationProtocolID == "" || wire.AccountName == "" || wire.Revision == 0 || !validTimestamp(wire.UpdatedAt) {
 		return errors.New("invalid Session result")
 	}
 	if wire.Intent != "maintain_authentication" && wire.Intent != "suspend_authentication" {
@@ -37,7 +37,7 @@ func (value *SessionResult) UnmarshalJSON(data []byte) error {
 		keys []string
 	}{{"stateReason", []string{"code", "description"}}, {"selectedNetworkBinding", []string{"interfaceId", "displayName", "localIpv4Address"}}, {"lastAuthenticationFailure", []string{"code", "description", "handlingRecommendation"}}} {
 		if raw, exists := fields[field.name]; exists {
-			if err := networkObject(raw, field.keys); err != nil {
+			if err := strictObjectFields(raw, field.keys); err != nil {
 				return err
 			}
 			var values map[string]string
@@ -52,7 +52,7 @@ func (value *SessionResult) UnmarshalJSON(data []byte) error {
 		}
 	}
 	for _, text := range []*string{wire.AuthenticationEstablishedAt, wire.NextRetryAt} {
-		if text != nil && !networkTime(*text) {
+		if text != nil && !validTimestamp(*text) {
 			return errors.New("invalid Session time")
 		}
 	}
@@ -61,7 +61,7 @@ func (value *SessionResult) UnmarshalJSON(data []byte) error {
 }
 
 func (value *SessionStartResult) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"outcome", "session"}); err != nil {
+	if err := strictObjectFields(data, []string{"outcome", "session"}); err != nil {
 		return err
 	}
 	type plain SessionStartResult
@@ -77,7 +77,7 @@ func (value *SessionStartResult) UnmarshalJSON(data []byte) error {
 }
 
 func (value *SessionListResult) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"sessions", "cleanupRequiredSessionIds"}); err != nil {
+	if err := strictObjectFields(data, []string{"sessions", "cleanupRequiredSessionIds"}); err != nil {
 		return err
 	}
 	type plain SessionListResult

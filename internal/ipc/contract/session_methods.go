@@ -200,7 +200,7 @@ func MarshalSessionRemoveResult(result SessionRemoveResult) (json.RawMessage, er
 // DecodeSessionRemoveResult verifies that the receipt identifies the requested session.
 func DecodeSessionRemoveResult(data []byte, expectedSessionID string) (SessionRemoveResult, error) {
 	var result SessionRemoveResult
-	if err := networkObject(data, []string{"sessionId", "status"}); err != nil {
+	if err := strictObjectFields(data, []string{"sessionId", "status"}); err != nil {
 		return result, err
 	}
 	if err := decodeStrict(data, &result); err != nil {

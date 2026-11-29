@@ -7,7 +7,7 @@ import (
 )
 
 func (value *ConfigurationResult) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"configurationId", "displayName", "institutionProfileId", "institutionDisplayName", "authenticationProtocolId", "username", "credentialStored", "storageProtection", "autoLogin", "autoReconnect", "networkBindingPolicy", "runtimeAvailability"}, "version", "overrideState", "overrideSchemaVersion", "passwordStorage"); err != nil {
+	if err := strictObjectFields(data, []string{"configurationId", "displayName", "institutionProfileId", "institutionDisplayName", "authenticationProtocolId", "username", "credentialStored", "storageProtection", "autoLogin", "autoReconnect", "networkBindingPolicy", "runtimeAvailability"}, "version", "overrideState", "overrideSchemaVersion", "passwordStorage"); err != nil {
 		return err
 	}
 	type plain ConfigurationResult
@@ -52,7 +52,7 @@ func (value ConfigurationResult) validate() error {
 
 func resultProtection(value string) bool { return value == "protected" || value == "unprotected" }
 func (value *ConfigurationListResult) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"storageProtection", "configurations"}, "nextCursor"); err != nil {
+	if err := strictObjectFields(data, []string{"storageProtection", "configurations"}, "nextCursor"); err != nil {
 		return err
 	}
 	type plain ConfigurationListResult

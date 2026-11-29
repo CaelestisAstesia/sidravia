@@ -16,7 +16,6 @@ const (
 	EventMethodNetworkChanged = "network.changed"
 	KindEvent                 = "event"
 	StateResourceCapacity     = 256
-	StateFrameLimit           = 64 * 1024
 )
 
 var (
@@ -34,7 +33,7 @@ type StateUnsubscribeResult struct {
 }
 
 func DecodeStateUnsubscribeResult(data []byte) (StateUnsubscribeResult, error) {
-	if err := networkObject(data, []string{"status"}); err != nil {
+	if err := strictObjectFields(data, []string{"status"}); err != nil {
 		return StateUnsubscribeResult{}, err
 	}
 	var value StateUnsubscribeResult
@@ -93,7 +92,7 @@ func DecodeStateBootstrap(data []byte) (StateBootstrap, error) {
 	if len(data) > StateFrameLimit {
 		return StateBootstrap{}, ErrStateFrameLimit
 	}
-	if err := networkObject(data, []string{"sessions", "network"}); err != nil {
+	if err := strictObjectFields(data, []string{"sessions", "network"}); err != nil {
 		return StateBootstrap{}, err
 	}
 	var value StateBootstrap
@@ -122,7 +121,7 @@ func MarshalStateBootstrap(value StateBootstrap) (json.RawMessage, error) {
 }
 
 func (value *SessionChangedPayload) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"session", "cleanupRequired"}); err != nil {
+	if err := strictObjectFields(data, []string{"session", "cleanupRequired"}); err != nil {
 		return err
 	}
 	type plain SessionChangedPayload
@@ -135,7 +134,7 @@ func (value *SessionChangedPayload) UnmarshalJSON(data []byte) error {
 }
 
 func (value *SessionRemovedPayload) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"sessionId", "revision"}); err != nil {
+	if err := strictObjectFields(data, []string{"sessionId", "revision"}); err != nil {
 		return err
 	}
 	type plain SessionRemovedPayload
@@ -181,7 +180,7 @@ func DecodeStateEvent(data []byte) (StateEvent, error) {
 	if len(data) > StateFrameLimit {
 		return StateEvent{}, ErrStateFrameLimit
 	}
-	if err := networkObject(data, []string{"kind", "method", "payload"}); err != nil {
+	if err := strictObjectFields(data, []string{"kind", "method", "payload"}); err != nil {
 		return StateEvent{}, err
 	}
 	var wire struct {

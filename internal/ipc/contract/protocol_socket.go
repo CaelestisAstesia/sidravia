@@ -3,7 +3,6 @@ package contract
 import (
 	"errors"
 	"net/netip"
-	"time"
 )
 
 type NetworkEndpoint struct {
@@ -19,28 +18,12 @@ type NetworkProtocolSocket struct {
 	RemoteEndpoint *NetworkEndpoint `json:"remoteEndpoint,omitempty"`
 }
 
-func networkTime(text string) bool {
-	if !networkTimePattern.MatchString(text) {
-		return false
-	}
-	observed, err := time.Parse(time.RFC3339Nano, text)
-	if err != nil || observed.IsZero() {
-		return false
-	}
-	if text[len(text)-1] != 'Z' {
-		offset := text[len(text)-6:]
-		if offset[1:3] > "23" || offset[4:6] > "59" {
-			return false
-		}
-	}
-	return true
-}
 func networkIPv4(text string, zero, broadcast bool) (netip.Addr, bool) {
 	addr, err := netip.ParseAddr(text)
 	return addr, err == nil && addr.Is4() && addr.String() == text && !addr.IsMulticast() && (zero || !addr.IsUnspecified()) && (broadcast || text != "255.255.255.255")
 }
 func (value *NetworkEndpoint) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"address", "port"}); err != nil {
+	if err := strictObjectFields(data, []string{"address", "port"}); err != nil {
 		return err
 	}
 	type plain NetworkEndpoint
@@ -56,7 +39,7 @@ func (value *NetworkEndpoint) UnmarshalJSON(data []byte) error {
 }
 
 func (value *NetworkProtocolSocket) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"state", "runGeneration"}, "updatedAt", "localEndpoint", "remoteEndpoint"); err != nil {
+	if err := strictObjectFields(data, []string{"state", "runGeneration"}, "updatedAt", "localEndpoint", "remoteEndpoint"); err != nil {
 		return err
 	}
 	type plain NetworkProtocolSocket
@@ -78,7 +61,7 @@ func (value *NetworkProtocolSocket) UnmarshalJSON(data []byte) error {
 			return errors.New("invalid observed socket")
 		}
 	}
-	if wire.UpdatedAt != nil && !networkTime(*wire.UpdatedAt) {
+	if wire.UpdatedAt != nil && !validTimestamp(*wire.UpdatedAt) {
 		return errors.New("invalid socket time")
 	}
 	*value = NetworkProtocolSocket(wire)

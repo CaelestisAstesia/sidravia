@@ -35,7 +35,7 @@ type Error struct {
 }
 
 func DecodeRequest(data []byte) (Request, error) {
-	if validateNetworkUnicode(data) != nil {
+	if validateJSONUnicode(data) != nil {
 		return Request{}, fmt.Errorf("decode request: invalid Unicode")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))

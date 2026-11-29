@@ -58,7 +58,7 @@ type DiagnosticExportSession struct {
 	ProtocolSocketState    string `json:"protocolSocketState"`
 }
 
-func DecodeDiagnosticsExportPayload(data []byte) error { return networkObject(data, nil) }
+func DecodeDiagnosticsExportPayload(data []byte) error { return strictObjectFields(data, nil) }
 func ValidDiagnosticMetadata(text string) bool {
 	if len(text) == 0 || len(text) > 128 {
 		return false
@@ -79,7 +79,7 @@ func diagnosticEnum(value string, allowed ...string) bool {
 	return false
 }
 func (value *DiagnosticExportNetwork) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"available"}, "interfaceCount", "ipv4AssignmentCount", "upInterfaceCount", "automaticCandidateCount", "explicitBindableCount"); err != nil {
+	if err := strictObjectFields(data, []string{"available"}, "interfaceCount", "ipv4AssignmentCount", "upInterfaceCount", "automaticCandidateCount", "explicitBindableCount"); err != nil {
 		return err
 	}
 	type plain DiagnosticExportNetwork
@@ -101,7 +101,7 @@ func (value *DiagnosticExportNetwork) UnmarshalJSON(data []byte) error {
 	return nil
 }
 func (value *DiagnosticExportCatalog) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"storageProtection", "totalConfigurations", "autoLoginConfigurations", "autoReconnectConfigurations", "automaticBindingConfigurations", "explicitBindingConfigurations", "availableConfigurations", "profileUnavailableConfigurations", "protocolUnavailableConfigurations", "overrideInvalidConfigurations"}); err != nil {
+	if err := strictObjectFields(data, []string{"storageProtection", "totalConfigurations", "autoLoginConfigurations", "autoReconnectConfigurations", "automaticBindingConfigurations", "explicitBindingConfigurations", "availableConfigurations", "profileUnavailableConfigurations", "protocolUnavailableConfigurations", "overrideInvalidConfigurations"}); err != nil {
 		return err
 	}
 	type plain DiagnosticExportCatalog
@@ -119,7 +119,7 @@ func (value *DiagnosticExportCatalog) UnmarshalJSON(data []byte) error {
 	return nil
 }
 func (value *DiagnosticExportSessions) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"totalCount", "truncated", "items"}); err != nil {
+	if err := strictObjectFields(data, []string{"totalCount", "truncated", "items"}); err != nil {
 		return err
 	}
 	type plain DiagnosticExportSessions
@@ -138,7 +138,7 @@ func (value *DiagnosticExportSessions) UnmarshalJSON(data []byte) error {
 	return nil
 }
 func (value *DiagnosticExportSession) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"state", "intent", "reasonCode", "selectedBinding", "protocolSocketState", "failureCategory", "recoveryRecommendation", "cleanupRequired"}); err != nil {
+	if err := strictObjectFields(data, []string{"state", "intent", "reasonCode", "selectedBinding", "protocolSocketState", "failureCategory", "recoveryRecommendation", "cleanupRequired"}); err != nil {
 		return err
 	}
 	type plain DiagnosticExportSession
@@ -159,7 +159,7 @@ func (value *DiagnosticsExportResult) UnmarshalJSON(data []byte) error {
 	if len(data) > MaximumDiagnosticExportBytes {
 		return errors.New("diagnostic export exceeds size limit")
 	}
-	if err := networkObject(data, []string{"schemaVersion", "generatedAt", "productVersion", "buildId", "operatingSystem", "architecture", "network", "catalog", "sessions"}); err != nil {
+	if err := strictObjectFields(data, []string{"schemaVersion", "generatedAt", "productVersion", "buildId", "operatingSystem", "architecture", "network", "catalog", "sessions"}); err != nil {
 		return err
 	}
 	type plain DiagnosticsExportResult
@@ -167,7 +167,7 @@ func (value *DiagnosticsExportResult) UnmarshalJSON(data []byte) error {
 	if err := decodeStrict(data, &wire); err != nil {
 		return err
 	}
-	if wire.SchemaVersion != 1 || !networkTime(wire.GeneratedAt) || !ValidDiagnosticMetadata(wire.ProductVersion) || !ValidDiagnosticMetadata(wire.BuildID) || !diagnosticEnum(wire.OperatingSystem, "windows", "linux", "darwin", "other") || !diagnosticEnum(wire.Architecture, "amd64", "arm64", "386", "other") {
+	if wire.SchemaVersion != 1 || !validTimestamp(wire.GeneratedAt) || !ValidDiagnosticMetadata(wire.ProductVersion) || !ValidDiagnosticMetadata(wire.BuildID) || !diagnosticEnum(wire.OperatingSystem, "windows", "linux", "darwin", "other") || !diagnosticEnum(wire.Architecture, "amd64", "arm64", "386", "other") {
 		return errors.New("invalid diagnostic export metadata")
 	}
 	*value = DiagnosticsExportResult(wire)

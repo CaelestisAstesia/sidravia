@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
-	"regexp"
-	"strconv"
 	"time"
 	"unicode/utf8"
 )
@@ -40,37 +38,8 @@ type NetworkIPv4Assignment struct {
 	ExplicitBindable   bool   `json:"explicitBindable"`
 }
 
-func networkObject(data []byte, required []string, optional ...string) error {
-	if err := validateNetworkUnicode(data); err != nil {
-		return err
-	}
-	var fields map[string]json.RawMessage
-	if err := decodeStrict(data, &fields); err != nil {
-		return err
-	}
-	allowed := make(map[string]bool, len(required)+len(optional))
-	for _, key := range required {
-		raw, ok := fields[key]
-		if !ok || string(raw) == "null" {
-			return errors.New("invalid network result field")
-		}
-		allowed[key] = true
-	}
-	for _, key := range optional {
-		allowed[key] = true
-	}
-	for key, raw := range fields {
-		if !allowed[key] || string(raw) == "null" {
-			return errors.New("invalid network result field")
-		}
-	}
-	return nil
-}
-
-var networkTimePattern = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$`)
-
 func (value *NetworkInterfacesResult) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"available", "revision", "interfaces"}, "observedAt"); err != nil {
+	if err := strictObjectFields(data, []string{"available", "revision", "interfaces"}, "observedAt"); err != nil {
 		return err
 	}
 	type plain NetworkInterfacesResult
@@ -86,7 +55,7 @@ func (value *NetworkInterfacesResult) UnmarshalJSON(data []byte) error {
 			return errors.New("invalid unavailable network result")
 		}
 	} else {
-		if wire.Revision == 0 || wire.ObservedAt == nil || !networkTimePattern.MatchString(*wire.ObservedAt) {
+		if wire.Revision == 0 || wire.ObservedAt == nil || !timestampPattern.MatchString(*wire.ObservedAt) {
 			return errors.New("invalid network observation")
 		}
 		observed, err := time.Parse(time.RFC3339Nano, *wire.ObservedAt)
@@ -106,7 +75,7 @@ func (value *NetworkInterfacesResult) UnmarshalJSON(data []byte) error {
 	return nil
 }
 func (value *NetworkInterfaceResult) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"interfaceId", "displayName", "operationalState", "physicalMedium", "hardwareBacked", "physicalConnectorPresent", "filterInterface", "endpointInterface", "addressAssignmentMethod", "ipv4Assignments"}, "description"); err != nil {
+	if err := strictObjectFields(data, []string{"interfaceId", "displayName", "operationalState", "physicalMedium", "hardwareBacked", "physicalConnectorPresent", "filterInterface", "endpointInterface", "addressAssignmentMethod", "ipv4Assignments"}, "description"); err != nil {
 		return err
 	}
 	type plain NetworkInterfaceResult
@@ -130,7 +99,7 @@ func (value *NetworkInterfaceResult) UnmarshalJSON(data []byte) error {
 	return nil
 }
 func (value *NetworkIPv4Assignment) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"address", "prefixLength", "automaticCandidate", "explicitBindable"}); err != nil {
+	if err := strictObjectFields(data, []string{"address", "prefixLength", "automaticCandidate", "explicitBindable"}); err != nil {
 		return err
 	}
 	type plain NetworkIPv4Assignment
@@ -161,59 +130,4 @@ func MarshalNetworkInterfacesResult(value NetworkInterfacesResult) (json.RawMess
 		return nil, err
 	}
 	return json.RawMessage(data), nil
-}
-
-// validateNetworkUnicode keeps the new owned result strict before encoding/json
-// can replace invalid UTF-8 or unpaired UTF-16 escapes with U+FFFD. It scans all
-// strings, including nested member names; JSON syntax remains decodeStrict's
-// responsibility. Escaped backslashes and quotes are skipped as single escapes.
-func validateNetworkUnicode(data []byte) error {
-	invalid := errors.New("invalid network result Unicode")
-	if !utf8.Valid(data) {
-		return invalid
-	}
-	codeUnit := func(offset int) (uint16, bool) {
-		if offset+4 > len(data) {
-			return 0, false
-		}
-		unit, err := strconv.ParseUint(string(data[offset:offset+4]), 16, 16)
-		return uint16(unit), err == nil
-	}
-	inString := false
-	for i := 0; i < len(data); i++ {
-		if data[i] == '"' {
-			inString = !inString
-			continue
-		}
-		if !inString || data[i] != '\\' {
-			continue
-		}
-		if i+1 >= len(data) {
-			continue
-		}
-		if data[i+1] != 'u' {
-			i++
-			continue
-		}
-		unit, ok := codeUnit(i + 2)
-		if !ok {
-			return invalid
-		}
-		switch {
-		case unit >= 0xd800 && unit <= 0xdbff:
-			if i+12 > len(data) || data[i+6] != '\\' || data[i+7] != 'u' {
-				return invalid
-			}
-			low, ok := codeUnit(i + 8)
-			if !ok || low < 0xdc00 || low > 0xdfff {
-				return invalid
-			}
-			i += 11
-		case unit >= 0xdc00 && unit <= 0xdfff:
-			return invalid
-		default:
-			i += 5
-		}
-	}
-	return nil
 }

@@ -109,7 +109,7 @@ const MaximumProtocolContextOverrideBytes = 16384
 // reproduce untrusted member names, values or parser diagnostics.
 func DecodeProtocolContextOverride(data []byte) (json.RawMessage, error) {
 	invalid := fmt.Errorf("protocol context override must be one bounded strict object")
-	if len(data) > MaximumProtocolContextOverrideBytes || validateNetworkUnicode(data) != nil {
+	if len(data) > MaximumProtocolContextOverrideBytes || validateJSONUnicode(data) != nil {
 		return nil, invalid
 	}
 	var object map[string]json.RawMessage

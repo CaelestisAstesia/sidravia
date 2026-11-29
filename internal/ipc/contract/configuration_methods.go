@@ -91,18 +91,6 @@ func DecodeConfigurationListPayload(data []byte) (ConfigurationListPayload, erro
 	return value, nil
 }
 
-// ResponseFrameLimit retains the small request and event limit. One legacy
-// configuration may itself contain a large display name or Profile label.
-func ResponseFrameLimit(method string) int {
-	switch method {
-	case MethodConfigurationList, MethodConfigurationGet, MethodConfigurationCreate,
-		MethodConfigurationUpdate, MethodConfigurationSetPassword:
-		return 16 * 1024 * 1024
-	default:
-		return StateFrameLimit
-	}
-}
-
 type ConfigurationRemoveResult struct {
 	ConfigurationID string `json:"configurationId"`
 	Status          string `json:"status"`
@@ -267,7 +255,7 @@ func MarshalConfigurationRemoveResult(value ConfigurationRemoveResult) (json.Raw
 // DecodeConfigurationRemoveResult verifies that the receipt identifies the requested configuration.
 func DecodeConfigurationRemoveResult(data []byte, expectedConfigurationID string) (ConfigurationRemoveResult, error) {
 	var result ConfigurationRemoveResult
-	if err := networkObject(data, []string{"configurationId", "status"}); err != nil {
+	if err := strictObjectFields(data, []string{"configurationId", "status"}); err != nil {
 		return result, err
 	}
 	if err := decodeStrict(data, &result); err != nil {
