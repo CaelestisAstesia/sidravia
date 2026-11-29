@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"os/signal"
 	"runtime"
+	"syscall"
 	"time"
 )
 
@@ -30,14 +33,16 @@ func invokeInstallationManager(ctx context.Context, args []string) ([]byte, erro
 	timeout := 45 * time.Second
 	if runtime.GOOS == "linux" {
 		timeout = 135 * time.Second // Includes the service transaction's bounded recovery.
+		signalCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		ctx = signalCtx
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, args...)
+	cmd := installationManagerCommand(ctx, path, args)
 	var output managerOutput
 	cmd.Stdout = &output
 	cmd.Stderr = io.Discard
-	cmd.WaitDelay = time.Second
 	err = cmd.Run()
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("维护操作已取消或超时：%w", ctx.Err())
@@ -46,4 +51,18 @@ func invokeInstallationManager(ctx context.Context, args []string) ([]byte, erro
 		return nil, integrationFailure("维护工具无法运行，请检查安装是否完整。", err)
 	}
 	return output.Bytes(), err
+}
+
+func installationManagerCommand(ctx context.Context, path string, args []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.WaitDelay = time.Second
+	if runtime.GOOS == "linux" {
+		cmd.Cancel = func() error {
+			return cmd.Process.Signal(syscall.SIGTERM)
+		}
+		// Match the Linux GUI recovery window. At expiry os/exec kills
+		// a still-running manager and closes any undrained pipes.
+		cmd.WaitDelay = 60 * time.Second
+	}
+	return cmd
 }
