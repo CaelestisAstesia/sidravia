@@ -23,7 +23,8 @@ Choose one existing entry for the scenario; there is no new mandatory sequence:
 For a local Go source run without an assembled bundle, use
 `SIDRAVIA_DEVELOPMENT=1 go run ./cmd/sidraviactl ...` and select an isolated
 `SIDRAVIA_NAMESPACE` for private test data. Assembled Linux development GUI
-bundles carry a development description. The environment shortcut is disabled
+bundles carry a development description and build the private helper using
+the same libsecret development headers as packaging. The environment shortcut is disabled
 in distribution binaries, and a development layout provides no release update
 candidate.
 
