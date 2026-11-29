@@ -1,0 +1,98 @@
+name: Integrated Windows Installer recovery and cleanup
+
+on:
+  push:
+    branches: [codex/msi-production-runtime-recheck]
+    paths: [.github/workflows/msi-production-runtime-recheck.yml]
+
+permissions:
+  contents: read
+
+env:
+  MSI_CANDIDATE: ddc0f4a5334c4207aa687e55dc736918809001cc
+  FIXTURE_PUBLIC_KEY: 63332a4ddc535b67ba7396ba4ad074e8037eef9b4e9a02842f454d6e7cd6c15b
+  PYTHONUTF8: '1'
+
+jobs:
+  package:
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora@sha256:79a29f94101a104e1710b8b512df2b31121d9b2fa3963f925e0a939fd9154800
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install native MSI authoring dependencies
+        run: |
+          dnf -y --setopt=install_weak_deps=False install git curl ca-certificates python3 openssl gcc glib2-devel \
+            'pkgconfig(libgcab-1.0)' libxml2-devel libgsf-devel vala meson bison perl-interpreter gettext
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Retrieve and verify the exact native input from the earlier run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          python3 .github/scripts/msi-native/fetch-input.py "$ARCH" native-input
+      - name: Rebuild Go and preserve the exact native GUI inputs
+        run: |
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
+          test "$(git rev-parse --show-toplevel)" = "$GITHUB_WORKSPACE"
+          python3 .github/scripts/msi-native/reuse-input.py native-input msi-input ${{ matrix.arch }}
+      - name: Author each production and synthetic MSI through the same entry point
+        run: |
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
+          test "$(tr -d '\r\n' < msi-input/source-commit.txt)" = "$MSI_CANDIDATE"
+          git diff --exit-code "$MSI_CANDIDATE" HEAD -- . ':(exclude).github/scripts/msi-native' ':(exclude).github/workflows/msi-production-runtime-recheck.yml'
+          bash packaging/windows/msi/build-toolchain.sh msi-tools
+          export PATH="$PWD/msi-tools/build/tools/wixl:$PWD/msi-tools/build/tools:$PATH"
+          python3 .github/scripts/msi-native/prepare.py --source msi-input --result msi-fixtures --arch ${{ matrix.arch }} --extensions msi-tools/source/data/ext
+          cp msi-input/msi-*.test.exe msi-fixtures/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: msi-fixtures-${{ matrix.arch }}
+          path: msi-fixtures/
+          if-no-files-found: error
+          retention-days: 7
+
+  acceptance:
+    needs: package
+    runs-on: windows-11-arm
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14.4'
+          architecture: arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: msi-fixtures-arm64
+          path: msi-fixtures
+      - name: Run both feature choices under ordinary users
+        shell: pwsh
+        run: .github/scripts/msi-native/accept-standard-user.ps1 -Architecture arm64 -Fixtures msi-fixtures -Evidence msi-evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: msi-evidence-arm64
+          path: |
+            msi-evidence/
+            msi-fixtures/formal-gate-metadata.json
+          if-no-files-found: warn
+          retention-days: 7
