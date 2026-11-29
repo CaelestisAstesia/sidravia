@@ -1,5 +1,5 @@
-#ifndef RUNNER_SYSTEM_NOTIFICATION_H_
-#define RUNNER_SYSTEM_NOTIFICATION_H_
+#ifndef RUNNER_SYSTEM_NOTIFICATIONS_H_
+#define RUNNER_SYSTEM_NOTIFICATIONS_H_
 
 #include <windows.h>
 #include <flutter/encodable_value.h>
@@ -34,4 +34,4 @@ class SystemNotification {
   std::unique_ptr<Impl> impl_;
 };
 
-#endif  // RUNNER_SYSTEM_NOTIFICATION_H_
+#endif  // RUNNER_SYSTEM_NOTIFICATIONS_H_

@@ -9,9 +9,9 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "flutter_content_channels.cpp"
-  "school_announcement_window.cpp"
+  "announcement_window.cpp"
   "announcement_link_policy.cpp"
-  "system_notification.cpp"
+  "system_notifications.cpp"
   "tray_menu.cpp"
   "main.cpp"
   "installation_gate.cpp"

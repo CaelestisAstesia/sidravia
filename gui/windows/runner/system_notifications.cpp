@@ -1,4 +1,4 @@
-#include "system_notification.h"
+#include "system_notifications.h"
 
 #include <notificationactivationcallback.h>
 #include <roapi.h>
