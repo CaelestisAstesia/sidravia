@@ -1,0 +1,96 @@
+name: Windows x64 MSI policy probe
+
+on:
+  push:
+    branches: [codex/msi-x64-policy-probe]
+    paths: [.github/workflows/msi-x64-policy-probe.yml]
+
+permissions: {}
+
+jobs:
+  msi-policy:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-2022, windows-2025-vs2026]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 5
+    env:
+      PROBE_IMAGE: ${{ matrix.image }}
+    steps:
+      - name: Read installer policy as a temporary standard user
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $id = [Guid]::NewGuid().ToString('N')
+          $name = 'smsp-' + $id.Substring(0,12)
+          $password = ConvertTo-SecureString ($id + 'Msi5!') -AsPlainText -Force
+          $work = (New-Item -ItemType Directory -Path (Join-Path $env:PUBLIC ('SidraviaMsiPolicy-' + $id))).FullName
+          $account = New-LocalUser -Name $name -Password $password -Description 'Disposable MSI policy probe'
+          $process = $null
+          try {
+              Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
+              $sid = $account.SID.Value
+              icacls.exe $work /grant "*$($sid):(OI)(CI)M" | Out-Null
+              $probe = {
+                  $ErrorActionPreference = 'Stop'
+                  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+                  $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+                  $administrator = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+                  $session = (Get-Process -Id $PID).SessionId
+                  if ($administrator -or $session -eq 0 -or $env:PROCESSOR_ARCHITECTURE -cne 'AMD64' -or
+                      !(Test-Path -LiteralPath "Registry::HKEY_USERS\$($identity.User.Value)")) {
+                      throw 'Expected a native x64 standard session with its own loaded registry hive'
+                  }
+                  function Read-InstallerPolicy([string]$hive) {
+                      $policy = $null
+                      try {
+                          $policy = Get-Item -LiteralPath "${hive}:\SOFTWARE\Policies\Microsoft\Windows\Installer"
+                      } catch [System.Management.Automation.ItemNotFoundException] {}
+                      return @{
+                          keyExists = $null -ne $policy
+                          DisableMSI = $(if ($policy) { $policy.GetValue('DisableMSI') })
+                          DisableUserInstalls = $(if ($policy) { $policy.GetValue('DisableUserInstalls') })
+                          AlwaysInstallElevated = $(if ($policy) { $policy.GetValue('AlwaysInstallElevated') })
+                      }
+                  }
+                  $system = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+                  @{
+                      architecture = $env:PROCESSOR_ARCHITECTURE
+                      administrator = $administrator
+                      session = $session
+                      windows = $system.ProductName
+                      installationType = $system.InstallationType
+                      build = $system.CurrentBuildNumber
+                      machinePolicy = (Read-InstallerPolicy HKLM)
+                      ordinaryUserPolicy = (Read-InstallerPolicy HKCU)
+                  } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath 'policy.json' -Encoding UTF8
+              }
+              $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probe.ToString()))
+              $credential = [PSCredential]::new("$env:COMPUTERNAME\$name", $password)
+              $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+              $process = Start-Process -FilePath $powershell -ArgumentList @(
+                  '-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded
+              ) -WorkingDirectory $work -Credential $credential -LoadUserProfile -PassThru
+              if (!$process.WaitForExit(45000)) {
+                  $process.Kill($true)
+                  $process.WaitForExit()
+                  throw 'Installer policy probe timed out'
+              }
+              if ($process.ExitCode -ne 0) {
+                  throw "Installer policy probe returned $($process.ExitCode)"
+              }
+              $report = Get-Content -LiteralPath (Join-Path $work 'policy.json') -Raw | ConvertFrom-Json
+              $report | Add-Member -NotePropertyName image -NotePropertyValue $env:PROBE_IMAGE
+              $report | ConvertTo-Json -Depth 4 | Tee-Object -FilePath policy.json
+          } finally {
+              if ($process) { $process.Dispose() }
+              Remove-LocalUser -SID $account.SID
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: msi-policy-${{ matrix.image }}
+          path: policy.json
+          if-no-files-found: error
+          retention-days: 7
