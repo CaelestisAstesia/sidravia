@@ -1,6 +1,6 @@
 # Windows 维护工具（MGR）
 
-`sidraviamanager.exe`（下文简称 **MGR**）负责 Windows 当前用户范围的 PATH 和登录自启。它每次执行一项操作后退出，不管理认证会话。
+`sidraviamanager`（Windows 上为 `sidraviamanager.exe`，下文简称 **MGR**）执行当前用户的命令入口和登录自启操作。Linux 还提供 systemd 用户服务管理，例如 `sidraviamanager service status`。每次命令执行完即退出。下文的 PATH 与任务计划程序示例适用于 Windows。
 
 日常连接与配置使用 GUI 或 [CTL](advance.md)；普通安装版卸载从 Windows 应用列表进行。仅在需要命令行维护、排查系统集成时，使用本页命令。
 
