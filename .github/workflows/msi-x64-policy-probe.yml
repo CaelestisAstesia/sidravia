@@ -67,11 +67,12 @@ jobs:
                       ordinaryUserPolicy = (Read-InstallerPolicy HKCU)
                   } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath 'policy.json' -Encoding UTF8
               }
-              $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probe.ToString()))
+              $script = Join-Path $work 'read-policy.ps1'
+              $probe.ToString() | Set-Content -LiteralPath $script -Encoding utf8BOM
               $credential = [PSCredential]::new("$env:COMPUTERNAME\$name", $password)
               $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
               $process = Start-Process -FilePath $powershell -ArgumentList @(
-                  '-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded
+                  '-NoProfile', '-NonInteractive', '-File', ('"' + $script + '"')
               ) -WorkingDirectory $work -Credential $credential -LoadUserProfile -PassThru
               if (!$process.WaitForExit(45000)) {
                   $process.Kill($true)
