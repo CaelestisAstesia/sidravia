@@ -2,11 +2,14 @@
 
 package environment
 
-import "context"
+import (
+	"context"
+	"log/slog"
+)
 
 type unsupportedSystemObserver struct{}
 
-func newSystemObserver() Observer {
+func newSystemObserver(*slog.Logger) Observer {
 	return &unsupportedSystemObserver{}
 }
 
