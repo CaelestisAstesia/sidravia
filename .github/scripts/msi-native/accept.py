@@ -89,7 +89,29 @@ class FeatureFixture(Fixture):
 
         observer = threading.Thread(target=observe, daemon=True)
         observer.start()
-        assert self.update(profile + "-apply", "apply", *args, "--confirm")["code"] == "handed_over"
+        stop_collecting = threading.Event()
+        early_log = self.evidence / f"{profile}-worker-preflight.log"
+
+        def collect_worker_preflight():
+            # The authorized product revision removes this directory when
+            # handoff fails, so collect the bounded worker log while it exists.
+            while not stop_collecting.wait(.025):
+                for directory in set(cache.glob("msi-apply-*")) - previous_workers:
+                    try:
+                        with (directory / "worker.log").open("rb") as source:
+                            data = source.read(16 << 10)
+                    except OSError:
+                        continue
+                    if data:
+                        early_log.write_bytes(data)
+
+        collector = threading.Thread(target=collect_worker_preflight, daemon=True)
+        collector.start()
+        try:
+            assert self.update(profile + "-apply", "apply", *args, "--confirm")["code"] == "handed_over"
+        finally:
+            stop_collecting.set()
+            collector.join(timeout=2)
         observer.join(timeout=12)
         assert exit_time, "previous daemon did not exit"
         deadline = time.monotonic() + 30

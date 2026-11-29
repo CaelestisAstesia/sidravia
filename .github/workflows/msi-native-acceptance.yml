@@ -1,8 +1,8 @@
-name: MSI native acceptance
+name: MSI ARM64 recheck
 
 on:
   push:
-    branches: [codex/msi-native-acceptance]
+    branches: [codex/msi-arm64-recheck]
     paths: [.github/workflows/msi-native-acceptance.yml]
 
 permissions:
@@ -13,39 +13,11 @@ env:
   PYTHONUTF8: '1'
 
 jobs:
-  gui:
-    name: Native Flutter (${{ matrix.arch }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {arch: amd64, os: windows-2025}
-          - {arch: arm64, os: windows-11-arm}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Build two native Flutter payloads
-        shell: pwsh
-        run: .github/scripts/msi-native/build-gui.ps1 -Architecture ${{ matrix.arch }} -Output msi-gui
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: msi-gui-${{ matrix.arch }}
-          path: msi-gui/
-          if-no-files-found: error
-          retention-days: 7
-
   package:
-    name: Test-publisher MSI (${{ matrix.arch }})
-    needs: gui
-    if: ${{ !cancelled() }}
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, arm64]
+    name: Test-publisher MSI (arm64)
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -57,14 +29,31 @@ jobs:
         with:
           go-version: '1.26.11'
           cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: msi-gui-${{ matrix.arch }}
-          path: msi-gui
+
+      - name: Verify and reuse the exact ARM64 Flutter artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=CaelestisAstesia/sidravia
+          run=46238855164
+          artifact=15300379742
+          digest=30d1c3a2a69eef8cd119567d8f469ea394698fa645f86c9237150f82ddce99a9
+          test "$GITHUB_REPOSITORY" = "$repo"
+          gh api "repos/$repo/actions/runs/$run" |
+            jq -e --arg repo "$repo" --arg sha 510c02a128fd5768659cacedbf4ec5595ec63e13 '.repository.full_name == $repo and .head_sha == $sha and .run_attempt == 1' >/dev/null
+          gh api "repos/$repo/actions/runs/$run/artifacts" |
+            jq -e --argjson id "$artifact" --arg hash "sha256:$digest" '.artifacts | any(.id == $id and .name == "msi-gui-arm64" and .expired == false and .digest == $hash)' >/dev/null
+          gh api "repos/$repo/actions/artifacts/$artifact/zip" > arm64-gui.zip
+          printf '%s  %s\n' "$digest" arm64-gui.zip | sha256sum --check --strict
+          unzip -q arm64-gui.zip -d msi-gui
+          test "$(tr -d '\r\n' < msi-gui/source-commit.txt)" = "$MSI_CANDIDATE"
+
       - name: Verify Fedora tool packages and build the exact candidate
         shell: bash
         env:
-          VIEW_ARCH: ${{ matrix.arch }}
+          VIEW_ARCH: arm64
           FEDORA_BUILDER: registry.fedoraproject.org/fedora@sha256:79a29f94101a104e1710b8b512df2b31121d9b2fa3963f925e0a939fd9154800
         run: |
           set -euo pipefail
@@ -92,22 +81,15 @@ jobs:
             '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: msi-fixtures-${{ matrix.arch }}
+          name: msi-fixtures-arm64
           path: msi-fixtures/
           if-no-files-found: error
           retention-days: 7
 
   acceptance:
-    name: Standard-user MSI lifecycle (${{ matrix.arch }})
+    name: Standard-user MSI lifecycle (arm64)
     needs: package
-    if: ${{ !cancelled() }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {arch: amd64, python: x64, os: windows-2025}
-          - {arch: arm64, python: arm64, os: windows-11-arm}
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-11-arm
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -117,10 +99,10 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.14.4'
-          architecture: ${{ matrix.python }}
+          architecture: arm64
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: msi-fixtures-${{ matrix.arch }}
+          name: msi-fixtures-arm64
           path: msi-fixtures
       - name: Check the exact branch candidate and native Python
         shell: pwsh
@@ -128,14 +110,14 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           git diff --exit-code $env:MSI_CANDIDATE HEAD -- . ':(exclude).github/scripts/msi-native' ':(exclude).github/workflows/msi-native-acceptance.yml'
-          python -c "import platform; assert platform.machine().lower() == {'amd64':'amd64','arm64':'arm64'}['${{ matrix.arch }}']"
+          python -c "import platform; assert platform.machine().lower() == 'arm64'"
       - name: Run both feature selections and recovery paths
         shell: pwsh
-        run: .github/scripts/msi-native/accept-standard-user.ps1 -Architecture ${{ matrix.arch }} -Fixtures msi-fixtures -Evidence msi-evidence
+        run: .github/scripts/msi-native/accept-standard-user.ps1 -Architecture arm64 -Fixtures msi-fixtures -Evidence msi-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: msi-evidence-${{ matrix.arch }}
+          name: msi-evidence-arm64
           path: |
             msi-evidence/
             msi-fixtures/formal-gate-metadata.json
