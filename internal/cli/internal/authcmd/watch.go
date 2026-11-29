@@ -7,7 +7,9 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 
+	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/cli/internal/daemonconn"
 	"sidravia/internal/cli/internal/terminal"
 	"sidravia/internal/ipc/client"
@@ -31,9 +33,64 @@ func safeAuthWatchFailure(message string, cause error) error {
 	return &authWatchFailure{message: message, cause: cause}
 }
 
-func Watch(ctx context.Context, connectionDeps daemonconn.Connection, output io.Writer) error {
+func Watch(ctx context.Context, connectionDeps daemonconn.Connection, output, status io.Writer) error {
+	if output == nil {
+		output = io.Discard
+	}
+	if status == nil {
+		status = io.Discard
+	}
+	return watchAuth(ctx, connectionDeps, output, status, time.Second)
+}
+
+func watchAuth(ctx context.Context, deps daemonconn.Connection, output, status io.Writer, retryDelay time.Duration) error {
+	delay := retryDelay
+	recovering := false
+	for {
+		if recovering {
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil
+			case <-timer.C:
+			}
+			if ctx.Err() != nil {
+				return nil
+			}
+		}
+		sub, retryable, err := subscribeAuthWatch(ctx, deps)
+		if err != nil {
+			if recovering && retryable {
+				delay = min(2*delay, 30*time.Second)
+				continue
+			}
+			return err
+		}
+
+		disconnected, err := sub.observe(ctx, output, status, recovering)
+		if !disconnected || err != nil {
+			return err
+		}
+		if err := writeAuthWatchBlock(status, "daemon 状态连接已断开，以上状态可能已过期，正在重连。\n"); err != nil {
+			return safeAuthWatchFailure("写入 daemon 断线提示失败", err)
+		}
+		recovering = true
+		delay = retryDelay
+	}
+}
+
+type authWatchSubscription struct {
+	connection daemonconn.Client
+	stream     contract.StateEventStream
+	bootstrap  contract.StateBootstrap
+}
+
+// A retryable error is only retried after the command has displayed a bootstrap.
+func subscribeAuthWatch(ctx context.Context, connectionDeps daemonconn.Connection) (authWatchSubscription, bool, error) {
+	var empty authWatchSubscription
 	if connectionDeps.Acquire == nil {
-		return safeAuthWatchFailure("无法连接已有 daemon；请确认 daemon 已启动", errors.New("missing read-only acquisition"))
+		return empty, false, safeAuthWatchFailure("无法连接已有 daemon；请确认 daemon 已启动", errors.New("missing read-only acquisition"))
 	}
 	acquireCtx, cancelAcquire := context.WithTimeout(ctx, connectionDeps.Timeout)
 	connection, err := connectionDeps.Acquire(acquireCtx)
@@ -41,15 +98,22 @@ func Watch(ctx context.Context, connectionDeps daemonconn.Connection, output io.
 	acquireCause := context.Cause(acquireCtx)
 	cancelAcquire()
 	if err != nil {
-		return safeAuthWatchFailure("无法连接已有 daemon；请确认 daemon 已启动", errors.Join(err, acquireContextErr, acquireCause, context.Cause(ctx)))
+		cleanupErr := closeAuthWatchConnection(connection)
+		retryable := cleanupErr == nil && !errors.Is(err, daemonctl.ErrIncompatibleGeneration) && !errors.Is(err, daemonctl.ErrModeConflict)
+		cause := errors.Join(err, acquireContextErr, acquireCause, context.Cause(ctx))
+		message := "无法连接已有 daemon；请确认 daemon 已启动"
+		if errors.Is(err, daemonctl.ErrIncompatibleGeneration) {
+			message = "当前 daemon 与此 CTL 版本不兼容；请使用同版本的 sidraviactl"
+		}
+		return empty, retryable, errors.Join(safeAuthWatchFailure(message, cause), cleanupErr)
 	}
 	if connection == nil {
-		return safeAuthWatchFailure("无法连接已有 daemon；请确认 daemon 已启动", errors.New("daemon connection unavailable"))
+		return empty, true, safeAuthWatchFailure("无法连接已有 daemon；请确认 daemon 已启动", errors.New("daemon connection unavailable"))
 	}
 
 	source, ok := connection.(contract.StateEventSource)
 	if !ok {
-		return errors.Join(safeAuthWatchFailure("当前 daemon 不支持实时状态监听", errAuthWatchUnavailable), closeAuthWatchConnection(connection))
+		return empty, false, errors.Join(safeAuthWatchFailure("当前 daemon 不支持实时状态监听", errAuthWatchUnavailable), closeAuthWatchConnection(connection))
 	}
 
 	ackCtx, cancelAck := context.WithTimeout(ctx, connectionDeps.Timeout)
@@ -60,48 +124,60 @@ func Watch(ctx context.Context, connectionDeps daemonconn.Connection, output io.
 	if subscribeErr != nil {
 		cause := errors.Join(subscribeErr, ackContextErr, ackCause, context.Cause(ctx))
 		var requestFailure *client.RequestFailure
+		retryable := true
 		if errors.As(subscribeErr, &requestFailure) {
 			subscribeErr = safeAuthWatchFailure(terminal.IPCErrorText(requestFailure.Code), cause)
+			retryable = requestFailure.Code == contract.ErrorCodeStateSnapshotUnavailable || requestFailure.Code == contract.ErrorCodeStateSnapshotTooLarge
 		} else {
 			subscribeErr = safeAuthWatchFailure("订阅 daemon 状态失败", cause)
 		}
-		return errors.Join(subscribeErr, closeAuthWatchStream(stream), closeAuthWatchConnection(connection))
+		cleanupErr := errors.Join(closeAuthWatchStream(stream), closeAuthWatchConnection(connection))
+		return empty, retryable && cleanupErr == nil, errors.Join(subscribeErr, cleanupErr)
 	}
 	if stream == nil {
-		return errors.Join(
+		return empty, false, errors.Join(
 			safeAuthWatchFailure("daemon 状态监听不可用", errors.New("nil state event stream")),
 			closeAuthWatchConnection(connection),
 		)
 	}
 
-	operationErr := watchAuthState(ctx, stream, bootstrap, output)
-	return errors.Join(operationErr, closeAuthWatchStream(stream), closeAuthWatchConnection(connection))
+	return authWatchSubscription{connection: connection, stream: stream, bootstrap: bootstrap}, false, nil
 }
 
-func watchAuthState(ctx context.Context, stream contract.StateEventStream, bootstrap contract.StateBootstrap, output io.Writer) error {
-	if output == nil {
-		output = io.Discard
+func (sub authWatchSubscription) observe(ctx context.Context, output, status io.Writer, recovering bool) (disconnected bool, err error) {
+	var readErr error
+	defer func() {
+		cleanupErr := errors.Join(closeAuthWatchStream(sub.stream), closeAuthWatchConnection(sub.connection))
+		if cleanupErr != nil {
+			err = errors.Join(err, safeAuthWatchFailure("daemon 状态连接已断开", readErr), cleanupErr)
+		}
+	}()
+	if ctx.Err() != nil {
+		return false, nil
 	}
-	if err := writeAuthWatchBlock(output, renderAuthWatchBootstrap(bootstrap)); err != nil {
-		return safeAuthWatchFailure("写入 daemon 初始状态失败", err)
+	if err := writeAuthWatchBlock(output, renderAuthWatchBootstrap(sub.bootstrap)); err != nil {
+		return false, safeAuthWatchFailure("写入 daemon 初始状态失败", err)
+	}
+	if recovering {
+		if err := writeAuthWatchBlock(status, "daemon 状态连接已恢复，已显示当前状态。\n"); err != nil {
+			return false, safeAuthWatchFailure("写入 daemon 重连提示失败", err)
+		}
 	}
 	for {
-		event, err := stream.Next(ctx)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return safeAuthWatchFailure("daemon 状态连接已断开；请重新运行 sidraviactl auth watch", err)
-		}
+		event, err := sub.stream.Next(ctx)
 		if ctx.Err() != nil {
-			return nil
+			return false, nil
+		}
+		if err != nil {
+			readErr = err
+			return true, nil
 		}
 		block, err := renderAuthWatchEvent(event)
 		if err != nil {
-			return safeAuthWatchFailure("daemon 返回了无效状态事件", err)
+			return false, safeAuthWatchFailure("daemon 返回了无效状态事件", err)
 		}
 		if err := writeAuthWatchBlock(output, block); err != nil {
-			return safeAuthWatchFailure("写入 daemon 状态事件失败", err)
+			return false, safeAuthWatchFailure("写入 daemon 状态事件失败", err)
 		}
 	}
 }

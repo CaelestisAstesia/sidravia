@@ -147,10 +147,16 @@ GuiSettingsStore createPlatformGuiSettingsStore({
 Future<void> _confirmLayout(String manager, String dataMode) async {
   final process = ManagerProcess();
   try {
-    final (:code, :output) = await process.run(manager, const [
-      'status',
-      '--layout',
-    ], timeout: const Duration(seconds: 5));
+    final (:code, :output) = await process.run(
+      manager,
+      const ['status', '--layout'],
+      timeout: const Duration(seconds: 5),
+      // Linux manager handles SIGTERM cooperatively. The read-only query
+      // needs a short bound before the process runner escalates.
+      terminationGrace: Platform.isLinux
+          ? const Duration(seconds: 1)
+          : Duration.zero,
+    );
     final response = requireIntegrationResponse(
       decodeManagerEnvelope(output),
       requiredCapabilities: const [],

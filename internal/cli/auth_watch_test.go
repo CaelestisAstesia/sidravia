@@ -37,7 +37,7 @@ func TestAuthWatchCommandHelpAndInvalidArgumentsNeverDispatch(t *testing.T) {
 	if called {
 		t.Fatal("watch help dispatched watch")
 	}
-	if !strings.Contains(watchHelp.String(), "Ctrl+C") || !strings.Contains(watchHelp.String(), "重新运行此命令") {
+	if !strings.Contains(watchHelp.String(), "Ctrl+C") || !strings.Contains(watchHelp.String(), "自动重连") {
 		t.Fatalf("watch help omitted stop or disconnect guidance: %q", watchHelp.String())
 	}
 	var output bytes.Buffer

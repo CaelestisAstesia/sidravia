@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/cli/internal/daemonconn"
 	"sidravia/internal/cli/internal/terminal"
 	"sidravia/internal/ipc/client"
@@ -198,6 +199,8 @@ func TestRunAuthWatchRendersFullBootstrapAndDoesNotCallLifecycleRPC(t *testing.T
 }
 
 func TestRunAuthWatchRendersEveryPublicEvent(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	network := authWatchTestNetwork(true)
 	events := []contract.StateEvent{
 		{Method: contract.EventMethodSessionChanged, SessionChanged: &contract.SessionChangedPayload{Session: authWatchTestSession(), CleanupRequired: true}},
@@ -206,6 +209,7 @@ func TestRunAuthWatchRendersEveryPublicEvent(t *testing.T) {
 	}
 	stream := &authWatchTestStream{next: func(context.Context) (contract.StateEvent, error) {
 		if len(events) == 0 {
+			cancel()
 			return contract.StateEvent{}, io.EOF
 		}
 		event := events[0]
@@ -216,9 +220,8 @@ func TestRunAuthWatchRendersEveryPublicEvent(t *testing.T) {
 		return authWatchTestBootstrap(nil, nil, authWatchTestNetwork(false)), stream, nil
 	}}
 	var output bytes.Buffer
-	err := runAuthWatch(context.Background(), authWatchTestDependencies(connection, &output))
-	if err == nil || !strings.Contains(err.Error(), "请重新运行 sidraviactl auth watch") {
-		t.Fatalf("disconnect error = %v, want fixed rerun guidance", err)
+	if err := runAuthWatch(ctx, authWatchTestDependencies(connection, &output)); err != nil {
+		t.Fatal(err)
 	}
 	for _, text := range []string{
 		"意图：maintain_authentication", "需要清理：运行 sidraviactl auth remove",
@@ -234,6 +237,119 @@ func TestRunAuthWatchRendersEveryPublicEvent(t *testing.T) {
 	if stream.closed != 1 || connection.closed != 1 {
 		t.Fatalf("stream/connection close = %d/%d, want 1/1", stream.closed, connection.closed)
 	}
+}
+
+func TestRunAuthWatchRetainsOutputUntilNewBootstrap(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var output, status bytes.Buffer
+	previous := authWatchTestSession()
+	replacement := previous
+	replacement.Revision = 1
+	replacement.DisplayName = "replacement-state"
+	oldStream := &authWatchTestStream{next: func(context.Context) (contract.StateEvent, error) {
+		return contract.StateEvent{}, errors.New("private peer disconnect")
+	}}
+	newStream := &authWatchTestStream{next: func(context.Context) (contract.StateEvent, error) {
+		cancel()
+		return contract.StateEvent{}, context.Cause(ctx)
+	}}
+	oldConnection := &authWatchTestConnection{subscribe: func(context.Context) (contract.StateBootstrap, contract.StateEventStream, error) {
+		return authWatchTestBootstrap([]contract.SessionResult{previous}, nil, authWatchTestNetwork(true)), oldStream, nil
+	}}
+	newConnection := &authWatchTestConnection{subscribe: func(context.Context) (contract.StateBootstrap, contract.StateEventStream, error) {
+		return authWatchTestBootstrap([]contract.SessionResult{replacement}, nil, authWatchTestNetwork(false)), newStream, nil
+	}}
+	attempts := 0
+	deps := daemonconn.Connection{Timeout: time.Second, Acquire: func(context.Context) (daemonconn.Client, error) {
+		attempts++
+		switch attempts {
+		case 1:
+			return oldConnection, nil
+		case 2:
+			if oldConnection.closed != 1 || oldStream.closed != 1 {
+				t.Fatal("retry started before the lost connection and stream were closed")
+			}
+			if !strings.Contains(output.String(), "revision：18446744073709551615") ||
+				!strings.Contains(status.String(), "状态可能已过期") {
+				t.Fatal("no stale feedback with the last printed snapshot")
+			}
+			return nil, daemonctl.ErrDaemonStopped
+		case 3:
+			return newConnection, nil
+		default:
+			t.Fatal("unexpected retry after cancellation")
+			return nil, nil
+		}
+	}}
+	if err := watchAuth(ctx, deps, &output, &status, time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 3 || newConnection.closed != 1 || newStream.closed != 1 {
+		t.Fatalf("attempts=%d new connection/stream cleanup=%d/%d", attempts, newConnection.closed, newStream.closed)
+	}
+	if !strings.Contains(output.String(), "replacement-state") ||
+		!strings.Contains(output.String(), "revision：1\n") ||
+		!strings.Contains(status.String(), "状态连接已恢复") ||
+		strings.Contains(status.String(), "private peer disconnect") {
+		t.Fatalf("snapshots=%q status=%q", &output, &status)
+	}
+}
+
+func TestRunAuthWatchCancellationStopsRetryWait(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stream := &authWatchTestStream{next: func(context.Context) (contract.StateEvent, error) {
+		return contract.StateEvent{}, io.EOF
+	}}
+	connection := &authWatchTestConnection{subscribe: func(context.Context) (contract.StateBootstrap, contract.StateEventStream, error) {
+		return authWatchTestBootstrap(nil, nil, authWatchTestNetwork(false)), stream, nil
+	}}
+	deps := authWatchTestDependencies(connection, io.Discard).connection
+	acquire := deps.Acquire
+	attempts := 0
+	deps.Acquire = func(ctx context.Context) (daemonconn.Client, error) {
+		attempts++
+		return acquire(ctx)
+	}
+	status := authWatchStatusWriter{cancel: cancel}
+	if err := watchAuth(ctx, deps, io.Discard, status, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 1 || connection.closed != 1 || stream.closed != 1 {
+		t.Fatalf("attempts=%d connection/stream cleanup=%d/%d", attempts, connection.closed, stream.closed)
+	}
+}
+
+func TestRunAuthWatchStopsRetryingIncompatibleReplacement(t *testing.T) {
+	stream := &authWatchTestStream{next: func(context.Context) (contract.StateEvent, error) {
+		return contract.StateEvent{}, io.EOF
+	}}
+	connection := &authWatchTestConnection{subscribe: func(context.Context) (contract.StateBootstrap, contract.StateEventStream, error) {
+		return authWatchTestBootstrap(nil, nil, authWatchTestNetwork(false)), stream, nil
+	}}
+	deps := authWatchTestDependencies(connection, io.Discard).connection
+	attempts := 0
+	deps.Acquire = func(context.Context) (daemonconn.Client, error) {
+		attempts++
+		if attempts == 1 {
+			return connection, nil
+		}
+		return nil, daemonctl.ErrIncompatibleGeneration
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	err := watchAuth(ctx, deps, io.Discard, io.Discard, time.Millisecond)
+	if !errors.Is(err, daemonctl.ErrIncompatibleGeneration) || !strings.Contains(err.Error(), "请使用同版本") || attempts != 2 {
+		t.Fatalf("attempts=%d err=%v", attempts, err)
+	}
+}
+
+type authWatchStatusWriter struct{ cancel context.CancelFunc }
+
+func (writer authWatchStatusWriter) Write(data []byte) (int, error) {
+	writer.cancel()
+	return len(data), nil
 }
 
 func TestRunAuthWatchCancelsACKContextWithoutCancelingStream(t *testing.T) {
@@ -407,5 +523,5 @@ type readOnlyDependencies struct {
 }
 
 func runAuthWatch(ctx context.Context, deps readOnlyDependencies) error {
-	return Watch(ctx, deps.connection, deps.stdout)
+	return Watch(ctx, deps.connection, deps.stdout, io.Discard)
 }

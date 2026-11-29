@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"sync"
 
@@ -82,7 +83,12 @@ func (c *Client) discontinue() {
 	c.mu.Lock()
 	c.closed = true
 	c.mu.Unlock()
-	c.closeOnce.Do(func() { c.closeErr = c.conn.CloseNow() })
+	c.closeOnce.Do(func() {
+		// CloseNow waits for the WebSocket workers even when the peer closed first.
+		if err := c.conn.CloseNow(); !errors.Is(err, net.ErrClosed) {
+			c.closeErr = err
+		}
+	})
 }
 
 func transportError(ctx context.Context, action string, err error) error {

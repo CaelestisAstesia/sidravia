@@ -143,7 +143,7 @@ var helpSpecs = map[string]helpNode{
 		},
 	},
 	"sidraviactl auth watch": {
-		description: "连接已有独立后台或 systemd 用户服务，显示初始状态并持续显示最新 Session 与网络状态。daemon 可合并更新；输出不是每次状态转换的历史记录。按 Ctrl+C 停止；连接断开后请重新运行此命令。",
+		description: "连接已有独立后台或 systemd 用户服务，持续显示最新 Session 与网络状态。daemon 可合并更新。连接中断后自动重连并显示新的初始状态；按 Ctrl+C 停止观察。",
 		usage:       []string{"sidraviactl auth watch"},
 		examples:    []string{"sidraviactl auth watch"},
 	},

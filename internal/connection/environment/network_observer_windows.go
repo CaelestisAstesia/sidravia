@@ -16,10 +16,13 @@ const systemObserverPollInterval = 2 * time.Second
 
 func newSystemObserver(logger *slog.Logger) Observer {
 	return &systemObserver{
-		collect:  readWindowsNetworkInterfaces,
-		now:      time.Now,
-		interval: systemObserverPollInterval,
-		logger:   logger,
+		collect: readWindowsNetworkInterfaces,
+		now:     time.Now,
+		// Keep the original coverage for DNS-only changes and
+		// DHCP renewals that leave the IPv4 address unchanged.
+		interval:      systemObserverPollInterval,
+		notifications: []openNetworkNotifications{subscribeWindowsNetworkChanges},
+		logger:        logger,
 	}
 }
 
