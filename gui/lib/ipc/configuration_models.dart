@@ -23,6 +23,17 @@ class ConfigurationRemoveResult {
   final String configurationId, status;
 }
 
+enum ConfigurationPasswordStorage {
+  keyring,
+  plaintext;
+
+  static ConfigurationPasswordStorage decode(Object? raw) => switch (raw) {
+    'keyring' => keyring,
+    'plaintext' => plaintext,
+    _ => throw const IpcProtocolException(),
+  };
+}
+
 class ConfigurationSummary {
   const ConfigurationSummary({
     required this.id,
@@ -33,6 +44,7 @@ class ConfigurationSummary {
     required this.username,
     required this.credentialStored,
     required this.storageProtection,
+    this.passwordStorage,
     this.networkBindingPolicy = const NetworkBindingPolicy.automatic(),
     this.autoLogin = false,
     this.autoReconnect = false,
@@ -49,6 +61,7 @@ class ConfigurationSummary {
       username,
       storageProtection;
   final NetworkBindingPolicy networkBindingPolicy;
+  final ConfigurationPasswordStorage? passwordStorage;
   final bool credentialStored, autoLogin, autoReconnect;
   final ConfigurationRuntimeAvailability runtimeAvailability;
   final String? version, overrideState;
@@ -106,6 +119,7 @@ ConfigurationSummary _configuration(Object? raw) {
     if (raw.containsKey('version')) 'version',
     if (raw.containsKey('overrideState')) 'overrideState',
     if (raw.containsKey('overrideSchemaVersion')) 'overrideSchemaVersion',
+    if (raw.containsKey('passwordStorage')) 'passwordStorage',
     'configurationId',
     'displayName',
     'institutionProfileId',
@@ -146,6 +160,9 @@ ConfigurationSummary _configuration(Object? raw) {
     username: _text(v['username']),
     credentialStored: _bool(v['credentialStored']),
     storageProtection: _protection(v['storageProtection']),
+    passwordStorage: v.containsKey('passwordStorage')
+        ? ConfigurationPasswordStorage.decode(v['passwordStorage'])
+        : null,
     autoLogin: _bool(v['autoLogin']),
     autoReconnect: _bool(v['autoReconnect']),
     networkBindingPolicy: NetworkBindingPolicy.decode(

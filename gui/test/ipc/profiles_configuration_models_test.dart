@@ -7,6 +7,29 @@ const _completeConfigurationWire =
     r'{"configurationId":"c","displayName":"","institutionProfileId":"i","institutionDisplayName":"Institution","authenticationProtocolId":"p","username":"u","credentialStored":true,"storageProtection":"protected","autoLogin":false,"autoReconnect":false,"networkBindingPolicy":{"mode":"automatically_select_latest_available"},"runtimeAvailability":"available"}';
 
 void main() {
+  test(
+    'configuration reports only a recognized effective password storage',
+    () {
+      final fields =
+          jsonDecode(_completeConfigurationWire) as Map<String, dynamic>;
+      expect(decodeConfiguration(jsonEncode(fields)).passwordStorage, isNull);
+      for (final storage in ConfigurationPasswordStorage.values) {
+        fields['passwordStorage'] = storage.name;
+        expect(
+          decodeConfiguration(jsonEncode(fields)).passwordStorage,
+          storage,
+        );
+      }
+      for (final invalid in [null, false, 'unknown']) {
+        fields['passwordStorage'] = invalid;
+        expect(
+          () => decodeConfiguration(jsonEncode(fields)),
+          throwsA(isA<IpcProtocolException>()),
+        );
+      }
+    },
+  );
+
   test('school announcement optional metadata and strict payload', () {
     const base = {
       'institutionProfileId': 'jlu',

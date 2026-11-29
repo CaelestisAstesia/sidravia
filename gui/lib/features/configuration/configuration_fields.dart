@@ -27,7 +27,15 @@ extension _ConfigurationFields on ConfigurationPageState {
         enabled: !_saving && !widget.controller.busy && _canSave,
         credentialStored: _credentialStored,
         error: _passwordError,
-        onCancel: () => update(() => _passwordError = null),
+        savedStorage: _savedPasswordStorage,
+        storage: _passwordStorage,
+        onStorageChanged: _supportsPasswordStorage
+            ? (value) => update(() => _passwordStorage = value)
+            : null,
+        onCancel: () => update(() {
+          _passwordError = null;
+          _passwordStorage = ConfigurationPasswordStorage.keyring;
+        }),
       ),
       NetworkBindingSection(
         controller: widget.controller,

@@ -37,6 +37,9 @@ class ConfigurationPageState extends State<ConfigurationPage> {
   NetworkBindingPolicy _originalBinding =
       const NetworkBindingPolicy.automatic();
   bool _credentialStored = false, _prompting = false;
+  ConfigurationPasswordStorage? _savedPasswordStorage;
+  ConfigurationPasswordStorage _passwordStorage =
+      ConfigurationPasswordStorage.keyring;
   String? _saveResult;
   final _overrideText = OverrideTextController();
   String? _version, _savedOverride, _overrideError;
@@ -250,6 +253,8 @@ class ConfigurationPageState extends State<ConfigurationPage> {
       _originalUsername = _username.text;
       _originalBinding = _binding;
       _credentialStored = config.credentialStored;
+      _savedPasswordStorage = config.passwordStorage;
+      _passwordStorage = ConfigurationPasswordStorage.keyring;
       _password.clear();
       _clearOverride = _overrideEdited = _saveUnconfirmed = _targetChanged =
           false;
@@ -361,6 +366,9 @@ class ConfigurationPageState extends State<ConfigurationPage> {
           : widget.controller.capabilities.matchesConfiguration(
               _boundConfigurationId!,
             ));
+  bool get _supportsPasswordStorage =>
+      widget.controller.supportsOverrideEditing &&
+      (_creating || _version != null);
   String? _usernameError, _passwordError;
 
   @override
@@ -413,6 +421,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         c?.networkBindingPolicy ?? const NetworkBindingPolicy.automatic();
     _originalBinding = _binding;
     _credentialStored = c?.credentialStored ?? false;
+    _savedPasswordStorage = c?.passwordStorage;
     _hydrated = true;
   }
 
@@ -705,18 +714,24 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         (availability == ConfigurationRuntimeAvailability.profileUnavailable ||
             availability ==
                 ConfigurationRuntimeAvailability.protocolUnavailable);
+    final savesPassword = _supportsPasswordStorage && _password.text.isNotEmpty;
+    final storage = _passwordStorage;
+    final confirmation = [
+      if (_overrideDirty)
+        cannotConnect
+            ? '保存会清除协议覆写并结束关联的旧会话。学校配置或协议仍不可用。'
+            : '更改协议覆写会结束关联的旧会话。仅保存后不会自动连接。',
+      if (savesPassword)
+        storage == ConfigurationPasswordStorage.plaintext
+            ? '密码将以明文保存在权限受限的配置文件中。'
+            : '若确认当前环境没有系统密钥环，密码将以明文保存在权限受限的配置文件中。',
+    ];
     _prompting = true;
     final reconnect = await showDialog<bool>(
       context: context,
       builder: (context) => DesignConfirmationDialog(
         title: const Text('保存连接配置？'),
-        content: _overrideDirty
-            ? Text(
-                cannotConnect
-                    ? '保存会清除协议覆写并结束关联的旧会话。学校配置或协议仍不可用。'
-                    : '更改协议覆写会结束关联的旧会话。仅保存后不会自动连接。',
-              )
-            : null,
+        content: confirmation.isEmpty ? null : Text(confirmation.join('\n\n')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -756,7 +771,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
     var ok = false;
     GuiMutationResult? result;
     ConfigurationSummary? saved;
-    if (controller.supportsOverrideEditing && (_creating || _version != null)) {
+    if (_supportsPasswordStorage) {
       ok = await controller.saveConfigurationEdit(
         {
           if (!_creating) 'configurationId': boundId,
@@ -765,6 +780,9 @@ class ConfigurationPageState extends State<ConfigurationPage> {
             'institutionProfileId': profile,
           if (_creating || username != _originalUsername) 'username': username,
           if (_creating || password.isNotEmpty) 'password': password,
+          if (savesPassword &&
+              storage == ConfigurationPasswordStorage.plaintext)
+            'passwordStorage': storage.name,
           if (_creating || _binding != _originalBinding)
             'networkBindingPolicy': _binding.toJson(),
           if (_creating) 'autoLogin': false,
@@ -834,6 +852,11 @@ class ConfigurationPageState extends State<ConfigurationPage> {
             if (id != null) await controller.startConfiguration(id);
           }
         }
+        if (savesPassword &&
+            storage == ConfigurationPasswordStorage.keyring &&
+            saved?.passwordStorage == ConfigurationPasswordStorage.plaintext) {
+          controller.reportPasswordStorageFallback();
+        }
       } else {
         final committed = result?.committed == true;
         final unknown = result?.unknown == true;
@@ -845,6 +868,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
             _boundConfigurationId = receipt.id;
             _version = receipt.version;
             _credentialStored = receipt.credentialStored;
+            _savedPasswordStorage = receipt.passwordStorage;
           }
           _readBackReceiptVersion = committed ? receipt?.version : null;
           _saveUnconfirmed = unknown || committed && readBackId != null;

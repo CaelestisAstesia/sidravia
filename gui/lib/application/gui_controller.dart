@@ -475,6 +475,13 @@ class GuiController extends ChangeNotifier {
             : caps.matchesConfiguration(fields['configurationId']! as String)),
   );
 
+  void reportPasswordStorageFallback() {
+    if (_disposed || _exitRequested) return;
+    const message = '系统密钥环不可用，密码已用明文保存在权限受限的配置文件中。';
+    _notice = _notice == null ? message : '$_notice $message';
+    _notify();
+  }
+
   Future<bool> connectSavedConfiguration(ConfigurationSummary saved) async {
     final version = saved.version;
     if (version == null || !supportsOverrideEditing) {
@@ -1001,6 +1008,16 @@ class GuiController extends ChangeNotifier {
         'profile_not_found' => '学校配置已不存在，请刷新。',
         'configuration_version_conflict' => '配置已变化，请重新读取后再继续。',
         'configuration_conflict' => '登录配置已存在，请刷新。',
+        'credential_missing' => '已保存的密码不存在，请在连接配置中重新输入。',
+        'credential_locked' => '系统密钥环已锁定，请解锁后重试。',
+        'credential_store_unavailable' => '系统密钥环暂不可用，请登录并解锁后重试。',
+        'credential_store_no_provider' ||
+        'credential_store_unsupported' => '当前环境没有可用的系统密钥环。',
+        'credential_store_timeout' => '访问密码存储超时，请重试。',
+        'credential_operation_canceled' => '已取消密码存储操作。',
+        'credential_helper_failure' => '密码存储组件缺失或运行失败，请检查应用安装。',
+        'credential_insecure_transport' => '无法与系统密钥环建立加密会话。',
+        'credential_store_failure' => '无法访问密码存储，请查看诊断后重试。',
         'insecure_storage_confirmation_required' =>
           operation.insecureStorageGuidance,
         'session_state_conflict' => '当前状态无法执行此操作。',

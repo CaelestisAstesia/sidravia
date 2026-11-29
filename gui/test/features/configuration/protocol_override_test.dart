@@ -24,6 +24,8 @@ class _OverrideClient extends OfflineDemoClient
   String? document = original;
   bool unreadable = false, exists = true, failRefreshAfterCreate = false;
   bool legacy = false, _failNextList = false;
+  bool fallbackToPlaintext = false;
+  ConfigurationPasswordStorage? passwordStorage;
   String? readBackId;
   Map<String, Object?>? submission;
   String? startVersion, unversionedStartId;
@@ -48,6 +50,7 @@ class _OverrideClient extends OfflineDemoClient
     username: 'student01',
     credentialStored: true,
     storageProtection: 'protected',
+    passwordStorage: passwordStorage,
     version: legacy ? null : _version,
     overrideState: legacy
         ? null
@@ -95,6 +98,10 @@ class _OverrideClient extends OfflineDemoClient
     required bool allowInsecureStorage,
   }) async {
     submission = fields;
+    if (fields.containsKey('password') &&
+        (fields['passwordStorage'] == 'plaintext' || fallbackToPlaintext)) {
+      passwordStorage = ConfigurationPasswordStorage.plaintext;
+    }
     document = fields['overrideDocument'] as String?;
     unreadable = false;
     exists = true;
@@ -161,6 +168,87 @@ Future<void> _finishAndSave(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('password storage choice only accompanies a new password', (
+    tester,
+  ) async {
+    final client = _OverrideClient();
+    final controller = offlineGuiController(client);
+    await controller.start();
+    try {
+      await tester.pumpWidget(
+        MaterialApp(home: SidraviaShell(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+      await _openConfiguration(tester);
+      expect(find.text('密码保存方式'), findsNothing);
+      await _tap(tester, find.text('更改'));
+      expect(find.text('系统密钥环'), findsOneWidget);
+      await _tap(tester, find.text('密码保存方式'));
+      await _tap(tester, find.text('权限保护的明文'));
+      await _tap(tester, find.text('取消更改'));
+      expect(find.text('密码保存方式'), findsNothing);
+
+      await _tap(tester, find.text('更改'));
+      expect(find.text('系统密钥环'), findsOneWidget);
+      await _tap(tester, find.text('密码保存方式'));
+      await _tap(tester, find.text('权限保护的明文'));
+      await tester.enterText(find.byType(TextField).last, 'synthetic-password');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('保存修改'));
+      expect(find.text('密码将以明文保存在权限受限的配置文件中。'), findsOneWidget);
+      await _tap(tester, find.text('保存'));
+      expect(client.submission, {
+        'configurationId': 'demo-config',
+        'expectedVersion': 'initial',
+        'password': 'synthetic-password',
+        'passwordStorage': 'plaintext',
+      });
+      await _openConfiguration(tester);
+      expect(find.text('已保存密码（明文）'), findsOneWidget);
+      expect(find.text('密码保存方式'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'student02');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('保存修改'));
+      await _tap(tester, find.text('保存'));
+      expect(client.submission!.containsKey('passwordStorage'), isFalse);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await controller.close();
+      controller.dispose();
+      client.dispose();
+    }
+  });
+
+  testWidgets('default password storage reports fallback from the receipt', (
+    tester,
+  ) async {
+    final client = _OverrideClient()
+      ..exists = false
+      ..fallbackToPlaintext = true;
+    final controller = offlineGuiController(client);
+    await controller.start();
+    try {
+      await tester.pumpWidget(
+        MaterialApp(home: SidraviaShell(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+      await _openConfiguration(tester);
+      expect(find.text('系统密钥环'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, 'student01');
+      await tester.enterText(find.byType(TextField).last, 'synthetic-password');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('保存修改'));
+      await _tap(tester, find.text('保存'));
+      expect(client.submission!.containsKey('passwordStorage'), isFalse);
+      expect(controller.notice, '系统密钥环不可用，密码已用明文保存在权限受限的配置文件中。');
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await controller.close();
+      controller.dispose();
+      client.dispose();
+    }
+  });
+
   test('formatter preserves field order, escapes and numeric spelling and rejects decoded duplicate names', () {
     expect(
       formatOverride(r'{"z":[1e20,"\u4e2d"],"n":-0}'),

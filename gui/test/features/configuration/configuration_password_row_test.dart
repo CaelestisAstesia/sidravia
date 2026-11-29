@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/features/configuration/configuration_password_row.dart';
+import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
 
 void main() {
@@ -17,10 +18,11 @@ void main() {
             addTearDown(controller.dispose);
             var enabled = true;
             var cancelled = 0;
+            var storage = ConfigurationPasswordStorage.keyring;
             late StateSetter update;
             await tester.pumpWidget(
               MaterialApp(
-                theme: AppTheme.light(),
+                theme: scale == 2.0 ? AppTheme.dark() : AppTheme.light(),
                 home: StatefulBuilder(
                   builder: (context, setState) {
                     update = setState;
@@ -33,7 +35,13 @@ void main() {
                             controller: controller,
                             credentialStored: true,
                             enabled: enabled,
-                            onCancel: () => cancelled++,
+                            storage: storage,
+                            onStorageChanged: (value) =>
+                                setState(() => storage = value),
+                            onCancel: () => setState(() {
+                              cancelled++;
+                              storage = ConfigurationPasswordStorage.keyring;
+                            }),
                           ),
                         ),
                       ),
@@ -44,10 +52,17 @@ void main() {
             );
             expect(find.byType(TextField), findsNothing);
             expect(find.text('已保存密码'), findsOneWidget);
+            expect(find.text('密码保存方式'), findsNothing);
             await tester.tap(find.text('更改'));
             await tester.pumpAndSettle();
             final field = find.byType(TextField);
             expect(tester.widget<TextField>(field).obscureText, isTrue);
+            expect(find.text('系统密钥环'), findsOneWidget);
+            await tester.tap(find.text('密码保存方式'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('权限保护的明文'));
+            await tester.pumpAndSettle();
+            expect(storage, ConfigurationPasswordStorage.plaintext);
             await tester.enterText(field, 'new-fixture-only');
             expect(
               tester
@@ -72,6 +87,8 @@ void main() {
             await tester.pumpAndSettle();
             expect(controller.text, isEmpty);
             expect(cancelled, 1);
+            expect(storage, ConfigurationPasswordStorage.keyring);
+            expect(find.text('密码保存方式'), findsNothing);
             expect(find.byType(TextField), findsNothing);
             await tester.tap(find.text('更改'));
             await tester.pumpAndSettle();

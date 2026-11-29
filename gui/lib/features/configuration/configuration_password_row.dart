@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
@@ -11,12 +12,18 @@ class ConfigurationPasswordRow extends StatefulWidget {
     required this.enabled,
     required this.onCancel,
     this.error,
+    this.savedStorage,
+    this.storage = ConfigurationPasswordStorage.keyring,
+    this.onStorageChanged,
   });
 
   final TextEditingController controller;
   final bool credentialStored, enabled;
   final String? error;
   final VoidCallback onCancel;
+  final ConfigurationPasswordStorage? savedStorage;
+  final ConfigurationPasswordStorage storage;
+  final ValueChanged<ConfigurationPasswordStorage>? onStorageChanged;
 
   @override
   State<ConfigurationPasswordRow> createState() =>
@@ -57,7 +64,11 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
               spacing: 8,
               children: [
                 Text(
-                  '已保存密码',
+                  switch (widget.savedStorage) {
+                    ConfigurationPasswordStorage.keyring => '已保存密码（系统密钥环）',
+                    ConfigurationPasswordStorage.plaintext => '已保存密码（明文）',
+                    null => '已保存密码',
+                  },
                   style: TextStyle(
                     fontSize: 12,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -111,6 +122,16 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
                 child: const Text('取消更改'),
               ),
             ),
+          ),
+        if (widget.onStorageChanged != null)
+          DesignChoiceRow<ConfigurationPasswordStorage>(
+            title: '密码保存方式',
+            value: widget.storage,
+            options: const [
+              (ConfigurationPasswordStorage.keyring, '系统密钥环'),
+              (ConfigurationPasswordStorage.plaintext, '权限保护的明文'),
+            ],
+            onChanged: widget.enabled ? widget.onStorageChanged : null,
           ),
       ],
     );
