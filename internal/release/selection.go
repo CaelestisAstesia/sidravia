@@ -48,6 +48,7 @@ const (
 	QtOfflineInstaller = "qt-setup"
 	QtCoreRepository   = "qt-core-repository"
 	QtGUIRepository    = "qt-gui-repository"
+	MSIInstaller       = "msi"
 )
 
 func QtRepositoryProfile(kind string) string {
@@ -72,6 +73,10 @@ func PackageSuffix(s Selection) (string, error) {
 		return "", ErrUnsupported
 	}
 	switch s.Kind {
+	case MSIInstaller:
+		if s.OS == "windows" {
+			return "setup.msi", nil
+		}
 	case QtCoreRepository, QtGUIRepository:
 		if s.OS == "windows" {
 			return s.Kind + ".zip", nil

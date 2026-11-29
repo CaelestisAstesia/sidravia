@@ -11,14 +11,21 @@ import (
 	"sidravia/internal/release"
 	"sidravia/internal/update/internal/candidatecache"
 	"sidravia/internal/update/internal/github"
+	"sidravia/internal/update/internal/msi"
 	"sidravia/internal/update/internal/request"
 	"sidravia/internal/update/query"
 )
 
 func Run(ctx context.Context, args []string, version, buildID string, out io.Writer) int {
 	emit := request.Writer(out)
+	if handled, err := runMSIWorker(args); handled {
+		if err != nil {
+			return emit(false, "msi_worker_failed", err.Error(), nil)
+		}
+		return emit(true, "ok", "", nil)
+	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		return emit(true, "ok", "Sidravia updater: check | download --candidate ID | apply --candidate ID --confirm | status | version", nil)
+		return emit(true, "ok", "Sidravia updater: check | download --candidate ID | apply --candidate ID --confirm | status | recover --confirm | version", nil)
 	}
 	if args[0] == "version" {
 		if len(args) != 1 {
@@ -30,22 +37,36 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 	if operation == "check" {
 		return query.Run(ctx, args[1:], version, out)
 	}
-	if operation != "download" && operation != "status" && operation != "apply" {
+	if operation != "download" && operation != "status" && operation != "apply" && operation != "recover" {
 		return emit(false, "invalid_arguments", "未知更新操作。", nil)
 	}
 	options, argumentError := request.Parse(args[1:], version)
 	if argumentError != "" {
 		return emit(false, "invalid_arguments", argumentError, nil)
 	}
+	if operation == "recover" && !options.Confirmed {
+		return emit(false, "confirmation_required", "请使用 --confirm 确认重试旧版清理。", nil)
+	}
 	if operation == "apply" && !options.Confirmed {
 		return emit(false, "confirmation_required", "请检查候选编号，并使用 --confirm 明确确认", nil)
 	}
-	if ((operation == "download" || operation == "apply") && options.CandidateID == "") || ((operation != "download" && operation != "apply") && options.CandidateID != "") || (options.Confirmed && operation != "apply") {
+	requiresCandidate := operation == "download" || operation == "apply"
+	if (options.CandidateID != "") != requiresCandidate || (options.Confirmed && operation != "apply" && operation != "recover") {
 		return emit(false, "invalid_arguments", "更新参数或编号无效", nil)
 	}
 	layout, kind, _, failure := request.Resolve(options.Kind, false)
 	if failure != nil {
 		return failure.Write(out)
+	}
+	if operation == "recover" {
+		if kind != release.MSIInstaller {
+			return emit(false, "apply_unavailable", "此安装不支持 Windows Installer 恢复。", nil)
+		}
+		result, err := msi.Recover(ctx, layout.ExecutableDirectory)
+		if err != nil {
+			return emit(false, "msi_recovery_incomplete", "旧版清理未完成。请查看更新状态。", result)
+		}
+		return emit(true, "ok", "Windows Installer 已检查更新状态。", result)
 	}
 	if operation == "apply" && (!request.ApplyPlatformSupported() || !release.PublisherTrust().Configured()) {
 		return emit(false, "apply_unavailable", "当前平台或构建尚未具备可信自动更新条件，请按发行说明手动更新", nil)
@@ -61,6 +82,19 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 	}
 	if operation == "status" {
 		previous = projectInstalledVersion(previous, version)
+		if kind == release.MSIInstaller {
+			outcome, message, err := msi.ReadStatus(ctx, layout.ExecutableDirectory, version)
+			if err != nil {
+				return emit(false, "operation_status_unavailable", "无法确认 Windows Installer 结果，请检查当前版本。", nil)
+			}
+			if outcome != nil {
+				return emit(true, "ok", message, struct {
+					candidatecache.State
+					Installation any `json:"installation"`
+				}{previous, outcome})
+			}
+		}
+
 		if release.QtRepositoryProfile(kind) != "" {
 			outcome, present, err := readQtOutcome(ctx, store.Root(), version)
 			if err != nil {
@@ -94,7 +128,7 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 		}
 
 		if operation == "apply" {
-			if len(request.QtMaintenanceDigest) != 64 || !request.ValidApplyTarget(layout, kind) {
+			if !request.ValidApplyTarget(layout, kind) {
 				return request.Fail("invalid_target", "仅支持保持现有包型的受支持安装目标", nil)
 			}
 			if result.State != "available" || result.Candidate == nil {
@@ -108,12 +142,16 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 			if err != nil {
 				return m.SourceFailure(ctx, err, applyErrorCode(err), applyErrorMessage(err), outcome)
 			}
-			return request.Outcome{OK: true, Code: "handed_over", Message: "维护工具正在继续安装更新，完成后可重新打开 Sidravia", Result: outcome}
+			message := "维护工具正在继续安装更新，完成后可重新打开 Sidravia"
+			if kind == release.MSIInstaller {
+				message = "Windows Installer 正在继续安装更新，装完后会恢复已打开的 Sidravia"
+			}
+			return request.Outcome{OK: true, Code: "handed_over", Message: message, Result: outcome}
 		}
 		newDownload := ""
 		if operation == "download" {
-			if release.QtRepositoryProfile(kind) != "" && !result.PublisherVerified {
-				return request.Fail("publisher_signature_required", "更新仓库缺少可信发行签名。", nil)
+			if (release.QtRepositoryProfile(kind) != "" || kind == release.MSIInstaller) && !result.PublisherVerified {
+				return request.Fail("publisher_signature_required", "更新制品缺少可信发行签名。", nil)
 			}
 			if state.Downloaded == "" {
 				path, err := github.Download(ctx, nil, *result.Candidate, m.Root())

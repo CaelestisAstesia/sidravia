@@ -125,6 +125,18 @@ func Inspect(directory string) (Installation, error) {
 			return Installation{ModeInstalled, "qt", profile, "application", "user"}, nil
 		}
 	}
+	if description == InstalledDescription {
+		profile, err := msiProfile(directory)
+		if err != nil {
+			return Installation{}, err
+		}
+		if profile != "" {
+			if err := checkRunner(directory, profile); err != nil {
+				return Installation{}, err
+			}
+			return Installation{ModeInstalled, "msi", profile, "application", "user"}, nil
+		}
+	}
 	switch description {
 	case PortableCoreDescription, PortableGUIDescription:
 		profile := "core"

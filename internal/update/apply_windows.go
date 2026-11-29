@@ -32,8 +32,12 @@ func applyDownloaded(ctx context.Context, root string, layout productlayout.Layo
 	if err != nil {
 		return nil, err
 	}
-	if len(request.QtMaintenanceDigest) != 64 || !request.ValidApplyTarget(layout, asset.Kind) {
+	if !request.ValidApplyTarget(layout, asset.Kind) {
 		return nil, release.ErrUnsupported
 	}
-	return applyQt(ctx, root, layout, daemonctl.Identity{ProductVersion: version, BuildID: build}, c, next, path)
+	identity := daemonctl.Identity{ProductVersion: version, BuildID: build}
+	if asset.Kind == release.MSIInstaller {
+		return applyMSI(ctx, root, layout, identity, c, next, path)
+	}
+	return applyQt(ctx, root, layout, identity, c, next, path)
 }

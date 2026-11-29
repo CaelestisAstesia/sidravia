@@ -61,9 +61,13 @@ func Resolve(kind string, check bool) (productlayout.Layout, string, bool, *Fail
 		}
 		wanted = facts.Profile + "-portable"
 	case "application":
-		wanted = release.QtGUIRepository
-		if core {
+		switch {
+		case facts.Package == "msi":
+			wanted = release.MSIInstaller
+		case core:
 			wanted = release.QtCoreRepository
+		default:
+			wanted = release.QtGUIRepository
 		}
 	default:
 		return layout, "", false, &Failure{"apply_unavailable", "当前布局没有适用的发行更新。", nil}
@@ -90,7 +94,19 @@ func ValidApplyTarget(layout productlayout.Layout, kind string) bool {
 		return false
 	}
 	facts, err := productlayout.Inspect(layout.ExecutableDirectory)
-	if err != nil || facts.Package != "qt" || release.QtRepositoryProfile(kind) != facts.Profile {
+	if err != nil {
+		return false
+	}
+	switch facts.Package {
+	case "msi":
+		if kind != release.MSIInstaller {
+			return false
+		}
+	case "qt":
+		if len(QtMaintenanceDigest) != 64 || release.QtRepositoryProfile(kind) != facts.Profile {
+			return false
+		}
+	default:
 		return false
 	}
 	updater, err := os.Lstat(filepath.Join(layout.ExecutableDirectory, "sidraviaupdater.exe"))
