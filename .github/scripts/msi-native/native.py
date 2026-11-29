@@ -81,7 +81,7 @@ class Installer:
             installs, contexts = self.enumerate(self.api.MsiEnumProductsExW, code)
             for product in installs:
                 product["details"] = {field: self.product_value(product, field)
-                                      for field in ("State", "VersionString", "PackageCode", "InstalledProductName")}
+                                      for field in ("State", "VersionString", "PackageCode", "InstalledProductName", "InstallLocation")}
             state = self.api.MsiQueryProductStateW(code)
             products[code] = {"instances": installs, "queries": contexts,
                               "queryState": state, "label": PRODUCT_STATES.get(state, state)}

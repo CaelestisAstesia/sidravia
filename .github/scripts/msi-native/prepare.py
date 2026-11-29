@@ -123,11 +123,9 @@ def installer(payload, package, arch, technical, work):
 
 
 def fault(package, work, stage):
-    action = work / "Fault.idt"
     name = "FixtureRemovalFailure" if stage == "old" else "FixturePrecommitFailure"
-    action.write_text("Action\tType\tSource\tTarget\n"
-                      "s72\ti2\tS72\tS255\nCustomAction\tAction\n"
-                      f"{name}\t19\t\tIntentional MSI fixture failure\n")
+    custom = ("INSERT INTO `CustomAction` (`Action`,`Type`,`Target`) "
+              f"VALUES ('{name}',19,'Intentional MSI fixture failure')")
     if stage == "old":
         appsearch = work / "AppSearch.idt"
         appsearch.write_text("Property\tSignature_\ns72\ts72\nAppSearch\tProperty\tSignature_\n"
@@ -135,12 +133,12 @@ def fault(package, work, stage):
         locator = work / "RegLocator.idt"
         locator.write_text("Signature_\tRoot\tKey\tName\tType\ns72\ti2\ts255\tS255\tI2\nRegLocator\tSignature_\n"
                            "RemovalFixture\t1\tSoftware\\SidraviaMsiGateFixture\tBlockRemove\t2\n")
-        run("msibuild", package, "-i", action, "-i", appsearch, "-i", locator,
+        run("msibuild", package, "-i", appsearch, "-i", locator, "-q", custom,
             "-q", "INSERT INTO `InstallExecuteSequence` (`Action`,`Condition`,`Sequence`) VALUES ('AppSearch','',50)",
             "-q", "INSERT INTO `InstallExecuteSequence` (`Action`,`Condition`,`Sequence`) "
                   f"""VALUES ('{name}','SIDRAVIA_MSI_TEST_BLOCK_REMOVE AND REMOVE="ALL"',3501)""")
     else:
-        run("msibuild", package, "-i", action,
+        run("msibuild", package, "-q", custom,
             "-q", "INSERT INTO `InstallExecuteSequence` (`Action`,`Condition`,`Sequence`) "
                   f"VALUES ('{name}','NOT Installed AND NOT REMOVE',4001)")
 
@@ -172,6 +170,10 @@ def prepare(gui, out, arch):
                 installer(payload, file, arch, VERSIONS[version], staging)
                 if old or profile == "rollback":
                     fault(file, staging, "old" if old else "new")
+                actions = {entry["Action"]: entry for entry in msi_table(file, "CustomAction")}
+                location = actions.get("SetInstallLocation", {})
+                if location.get("Type") != "51" or location.get("Source") != "ARPINSTALLLOCATION" or location.get("Target") != "[INSTALLFOLDER]":
+                    raise ValueError("MSI lost its installed location registration action")
                 summary = run("msiinfo", "suminfo", file, capture=True).decode()
                 template = ("x64" if arch == "amd64" else "Arm64") + ";1033"
                 if f"Template: {template}" not in summary:

@@ -38,6 +38,8 @@ class FeatureFixture(Fixture):
             assert len(instances) == int(needed), (stage, label, snapshot["products"][code])
             if needed:
                 assert instances[0]["contextId"] == 2 and instances[0]["sid"], (stage, label, instances)
+                location = instances[0]["details"]["InstallLocation"]
+                assert location["code"] == 0 and Path(location["value"] or "") == self.installation, location
             features = {name: self.installer.api.MsiQueryFeatureStateW(code, name)
                         for name in ("Core", "Desktop")}
             snapshot["products"][code]["features"] = features
