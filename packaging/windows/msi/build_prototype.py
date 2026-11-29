@@ -26,24 +26,30 @@ def element(parent, tag, **attributes):
 def author(payload, version, work, upgrade_code):
     root = element(None, "Wix")
     product = element(root, "Product", Name="Sidravia MSI Prototype", Manufacturer="Sidravia",
-                      Id=guid(uuid.uuid4()), UpgradeCode=guid(upgrade_code), Version=version, Language="1033")
+                      Id=guid(uuid.uuid5(upgrade_code, "x64:" + version)), UpgradeCode=guid(upgrade_code),
+                      Version=version, Language="1033")
     element(product, "Package", Id="*", InstallerVersion="500", Compressed="yes", InstallScope="perUser")
     element(product, "Media", Id="1", Cabinet="payload.cab", EmbedCab="yes")
 
     upgrade = element(product, "Upgrade", Id=guid(upgrade_code))
     element(upgrade, "UpgradeVersion", Minimum="0.0.0", IncludeMinimum="yes", Maximum=version,
-            IncludeMaximum="no", Property="SIDRAVIA_REPLACED_PRODUCTS")
-    element(upgrade, "UpgradeVersion", Minimum=version, IncludeMinimum="no", OnlyDetect="yes",
+            IncludeMaximum="no", MigrateFeatures="yes", Property="SIDRAVIA_REPLACED_PRODUCTS")
+    element(upgrade, "UpgradeVersion", Minimum=version, IncludeMinimum="yes", OnlyDetect="yes",
             Property="SIDRAVIA_NEWER_PRODUCTS")
-    element(product, "Condition", Message="A later Sidravia version is already installed.").text = "NOT SIDRAVIA_NEWER_PRODUCTS"
+    element(product, "Condition", Message="A later Sidravia version is already installed.").text = "Installed OR NOT SIDRAVIA_NEWER_PRODUCTS"
     sequence = element(product, "InstallExecuteSequence")
-    element(sequence, "RemoveExistingProducts", After="InstallInitialize")
+    element(product, "CustomAction", Id="SetInstallLocation", Property="ARPINSTALLLOCATION", Value="[INSTALLFOLDER]")
+    element(sequence, "Custom", Action="SetInstallLocation", After="CostFinalize")
+    element(sequence, "RemoveExistingProducts", After="InstallFinalize")
 
     target = element(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     user = element(target, "Directory", Id="LocalAppDataFolder")
     programs = element(user, "Directory", Id="UserPrograms", Name="Programs")
     install = element(programs, "Directory", Id="INSTALLFOLDER", Name="Sidravia-MSI-PoC")
-    feature = element(product, "Feature", Id="SidraviaDesktop", Title="Sidravia", Level="1")
+    core = element(product, "Feature", Id="Core", Title="Sidravia Core", Level="1")
+    desktop = element(product, "Feature", Id="Desktop", Title="Sidravia Desktop", Level="1")
+    core_files = {"sidraviad.exe", "sidraviactl.exe", "sidraviamgr.exe", "sidraviaupdater.exe",
+                  "sidravia-msi-poc", "sidravia-files.json", "LICENSE", "BUILD-INFO.txt", "THIRD-PARTY-NOTICES.txt"}
 
     directories = {Path("."): install}
     for path in sorted(payload.rglob("*")):
@@ -61,6 +67,7 @@ def author(payload, version, work, upgrade_code):
                     Source=str(Path("payload", relative)))
             element(component, "RegistryValue", Root="HKCU", Key="Software\\SidraviaMSIPrototype\\Files",
                     Name=stable_id, Type="string", Value="1", KeyPath="yes")
+            feature = core if relative.parts[0] == "institution-profiles" or relative.as_posix() in core_files else desktop
             element(feature, "ComponentRef", Id="c" + stable_id)
     tree = ET.ElementTree(root)
     tree.write(work / "prototype.wxs", encoding="utf-8", xml_declaration=True)

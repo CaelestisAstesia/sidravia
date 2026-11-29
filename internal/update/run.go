@@ -24,7 +24,7 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 		return emit(true, "ok", "", nil)
 	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		return emit(true, "ok", "Sidravia updater: check | download --candidate ID | apply --candidate ID --confirm | status | version", nil)
+		return emit(true, "ok", "Sidravia updater: check | download --candidate ID | apply --candidate ID --confirm | status | recover --confirm | version", nil)
 	}
 	if args[0] == "version" {
 		if len(args) != 1 {
@@ -36,22 +36,36 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 	if operation == "check" {
 		return query.Run(ctx, args[1:], version, out)
 	}
-	if operation != "download" && operation != "status" && operation != "apply" {
+	if operation != "download" && operation != "status" && operation != "apply" && operation != "recover" {
 		return emit(false, "invalid_arguments", "未知更新操作。", nil)
 	}
 	options, argumentError := request.Parse(args[1:], version)
 	if argumentError != "" {
 		return emit(false, "invalid_arguments", argumentError, nil)
 	}
+	if operation == "recover" && !options.Confirmed {
+		return emit(false, "confirmation_required", "请使用 --confirm 确认重试旧版清理。", nil)
+	}
 	if operation == "apply" && !options.Confirmed {
 		return emit(false, "confirmation_required", "请检查候选编号，并使用 --confirm 明确确认", nil)
 	}
-	if ((operation == "download" || operation == "apply") && options.CandidateID == "") || ((operation != "download" && operation != "apply") && options.CandidateID != "") || (options.Confirmed && operation != "apply") {
+	requiresCandidate := operation == "download" || operation == "apply"
+	if (options.CandidateID != "") != requiresCandidate || (options.Confirmed && operation != "apply" && operation != "recover") {
 		return emit(false, "invalid_arguments", "更新参数或编号无效", nil)
 	}
 	layout, kind, _, failure := request.Resolve(options.Kind, false)
 	if failure != nil {
 		return failure.Write(out)
+	}
+	if operation == "recover" {
+		if kind != release.MSIGUIInstaller {
+			return emit(false, "apply_unavailable", "此安装不支持 Windows Installer 恢复。", nil)
+		}
+		result, err := recoverMSI(ctx, layout.ExecutableDirectory)
+		if err != nil {
+			return emit(false, "msi_recovery_incomplete", "旧版清理未完成。请查看更新状态。", result)
+		}
+		return emit(true, "ok", "Windows Installer 已检查更新状态。", result)
 	}
 	if operation == "apply" && (!request.ApplyPlatformSupported() || !release.PublisherTrust().Configured()) {
 		return emit(false, "apply_unavailable", "当前平台或构建尚未具备可信自动更新条件，请按发行说明手动更新", nil)
@@ -68,7 +82,7 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 	if operation == "status" {
 		previous = projectInstalledVersion(previous, version)
 		if kind == release.MSIGUIInstaller {
-			outcome, message, err := readMSIStatus(ctx, store.Root(), version)
+			outcome, message, err := readMSIStatus(ctx, layout.ExecutableDirectory, version)
 			if err != nil {
 				return emit(false, "operation_status_unavailable", "无法确认 Windows Installer 结果，请检查当前版本。", nil)
 			}

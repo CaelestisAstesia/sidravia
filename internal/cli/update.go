@@ -89,6 +89,7 @@ func newUpdateCommand(out io.Writer, invoke func(context.Context, []string) ([]b
 		{"check", "检查适用于当前安装的版本"},
 		{"download --candidate ID", "下载并校验指定候选"},
 		{"status", "查看缓存与更新状态"},
+		{"recover --confirm", "重试 Windows Installer 旧版清理"},
 		{"apply --candidate ID --confirm", "应用已确认的更新"},
 		{"version", "显示版本与构建标识"},
 	}
@@ -143,7 +144,7 @@ func newUpdateCommand(out io.Writer, invoke func(context.Context, []string) ([]b
 				command.Flags().Lookup("candidate").Hidden = true
 			}
 		}
-		if operation == "apply" {
+		if operation == "apply" || operation == "recover" {
 			command.Flags().BoolVar(&confirm, "confirm", false, "明确确认本次更新")
 		}
 		group.AddCommand(command)

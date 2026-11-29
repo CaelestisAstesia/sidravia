@@ -8,19 +8,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/windows"
 
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/launch"
-	"sidravia/internal/document/securefile"
 	"sidravia/internal/installation/layout"
 	"sidravia/internal/installation/winmutex"
 	"sidravia/internal/process/winproc"
@@ -36,15 +34,19 @@ type msiOperation struct {
 	Updater, Caller              uint32
 	Candidate                    release.Candidate
 	Manifest, Signature          []byte
-	RestartDesktop               bool
+	RestartMode, LogLevel        string
+	Before                       daemonctl.Identity
 }
 
 type msiOutcome struct {
 	TargetVersion      string    `json:"targetVersion"`
 	State              string    `json:"state"`
 	ExitCode           int       `json:"exitCode"`
+	CleanupExitCode    *int      `json:"cleanupExitCode,omitempty"`
+	Recovery           string    `json:"applicationRecovery,omitempty"`
 	StartedAt          time.Time `json:"startedAt"`
 	FinishedAt         time.Time `json:"finishedAt"`
+	CleanupFinishedAt  time.Time `json:"cleanupFinishedAt,omitempty"`
 	RestartRequestedAt time.Time `json:"restartRequestedAt"`
 }
 
@@ -78,8 +80,13 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 	manifest, signature := proof.Proof()
 	op := msiOperation{
 		Token: hex.EncodeToString(token[:]), Archive: archive, Installation: installation.ExecutableDirectory,
-		Updater: self.PID, Candidate: candidate, Manifest: manifest, Signature: signature,
-		RestartDesktop: before.Status != nil && before.Status.Mode == "desktop",
+		Updater: self.PID, Candidate: candidate, Manifest: manifest, Signature: signature, Before: id,
+	}
+	if before.State == daemonctl.ProbeReachable && before.Status != nil {
+		op.RestartMode, op.LogLevel = before.Status.Mode, before.Status.LogLevel
+		if op.RestartMode != "desktop" && op.RestartMode != "headless" {
+			return nil, errOperation
+		}
 	}
 	if parent, err := winproc.ObserveParent(); err == nil {
 		defer parent.Close()
@@ -142,7 +149,7 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 	if err := waitQtReady(wait, ready); err != nil {
 		return nil, err
 	}
-	if err := quiesceQt(wait, installation, id, self, op.Token); err != nil {
+	if err := quiesceQt(wait, installation, id, self, op.Token, &before); err != nil {
 		return nil, err
 	}
 	if err := windows.SetEvent(proceed); err != nil {
@@ -236,77 +243,169 @@ func installMSI(spec string) error {
 	}
 	defer windows.CloseHandle(proceed)
 
+	unlockOperation, err := winmutex.AcquireMSIUpdate()
+	if err != nil {
+		return err
+	}
+	defer unlockOperation()
 	releaseGate, err := winmutex.AcquireInstallation()
 	if err != nil {
 		return err
 	}
-	result, installErr := executeMSI(spec, ready, proceed, parent, caller, op)
+	tx, installErr := executeMSI(spec, ready, proceed, parent, caller, op, proof, pin)
 	releaseGate()
-	if result.State == "" {
+	if tx.Outcome.State == "" {
 		return installErr
 	}
-	// Whether installation succeeds or rolls back, let the installed desktop
-	// resume and make the persisted result available to the test and UI.
-	if op.RestartDesktop && result.ExitCode != 3010 && result.ExitCode != 1641 {
-		child := exec.Command(filepath.Join(op.Installation, "Sidravia.exe"), "--start-visible")
-		child.Dir = op.Installation
-		if err := child.Start(); err == nil {
-			result.RestartRequestedAt = time.Now().UTC()
-			_ = child.Process.Release()
-		} else {
-			installErr = errors.Join(installErr, err)
+	if tx.Outcome.State != msiUnconfirmed && !tx.Outcome.needsReboot() {
+		restartErr := tx.resume(op.Installation)
+		if restartErr != nil {
+			installErr = errors.Join(installErr, restartErr)
 		}
 	}
-	data, err = json.Marshal(result)
-	if err != nil {
-		return errors.Join(installErr, err)
-	}
-	outcome, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
-	if err != nil {
-		return errors.Join(installErr, err)
-	}
-	return errors.Join(installErr, outcome.Replace(context.Background(), filepath.Join(filepath.Dir(filepath.Dir(spec)), msiOutcomeName), data))
+	return errors.Join(installErr, saveMSIRecovery(tx))
 }
 
-func executeMSI(spec string, ready, proceed windows.Handle, updater, caller *winproc.Process, op msiOperation) (msiOutcome, error) {
+func saveMSIRecovery(tx msiTransaction) error {
+	// A later updater can reconcile pending cleanup by installed-product state.
+	// Serialize the second write with an explicit recovery request.
+	unlock, err := winmutex.AcquireInstallation()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	current, exists, err := loadMSITransaction(context.Background())
+	if err != nil || !exists || current.Target != tx.Target || !current.Outcome.StartedAt.Equal(tx.Outcome.StartedAt) {
+		return err
+	}
+	current.Outcome.Recovery = tx.Outcome.Recovery
+	current.Outcome.RestartRequestedAt = tx.Outcome.RestartRequestedAt
+	return current.save()
+}
+
+func restartMSI(op msiOperation, outcome *msiOutcome) error {
+	var executable string
+	var args []string
+	switch op.RestartMode {
+	case "":
+		outcome.Recovery = "not_requested"
+		return nil
+	case "desktop":
+		executable, args = "Sidravia.exe", []string{"--start-visible"}
+	case "headless":
+		executable, args = "sidraviactl.exe", []string{"daemon", "start"}
+		if op.LogLevel != "" {
+			args = append(args, "--log-level", op.LogLevel)
+		}
+	default:
+		return release.ErrMetadata
+	}
+	child := exec.Command(filepath.Join(op.Installation, executable), args...)
+	child.Dir = op.Installation
+	if op.RestartMode == "headless" {
+		child.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	}
+	if err := child.Start(); err != nil {
+		outcome.Recovery = "failed"
+		return err
+	}
+	outcome.RestartRequestedAt = time.Now().UTC()
+	outcome.Recovery = "requested"
+	if op.RestartMode == "desktop" {
+		return child.Process.Release()
+	}
+	if err := child.Wait(); err != nil {
+		outcome.Recovery = "failed"
+		return err
+	}
+	outcome.Recovery = "confirmed"
+	return nil
+}
+
+func executeMSI(spec string, ready, proceed windows.Handle, updater, caller *winproc.Process, op msiOperation, proof release.VerifiedRelease, pin *os.File) (msiTransaction, error) {
+	if err := clearPriorMSIProof(op.Installation); err != nil {
+		return msiTransaction{}, err
+	}
+	tx, err := prepareMSIUpgrade(op)
+	if err != nil {
+		return msiTransaction{}, err
+	}
+	if err := tx.preserveMSI(pin); err != nil {
+		return msiTransaction{}, err
+	}
+	cancelHandoff := func(cause error) (msiTransaction, error) {
+		tx.Outcome.State = msiNotCommitted
+		tx.Outcome.Recovery = "not_requested"
+		tx.Outcome.FinishedAt = time.Now().UTC()
+		return msiTransaction{}, errors.Join(cause, tx.saveResult())
+	}
 	if err := windows.SetEvent(ready); err != nil {
-		return msiOutcome{}, err
+		return cancelHandoff(err)
 	}
 	wait, cancel := context.WithTimeout(context.Background(), 55*time.Second)
 	defer cancel()
 	if err := waitQtReady(wait, proceed); err != nil {
-		return msiOutcome{}, err
+		return cancelHandoff(err)
 	}
 	if err := updater.Wait(wait); err != nil {
-		return msiOutcome{}, err
+		return msiTransaction{}, err
 	}
 	if caller != nil {
 		if err := caller.Wait(wait); err != nil {
-			return msiOutcome{}, err
+			return msiTransaction{}, err
 		}
 	}
-	system, err := windows.GetSystemDirectory()
+	code, installerErr := runInstaller("/i", op.Archive, filepath.Join(filepath.Dir(spec), "installation.log"))
+	tx.Outcome.ExitCode = code
+	tx.Outcome.State, err = tx.state(op.Installation, proof)
+	if tx.Outcome.State == msiCleanupPending && code != 3010 && code != 1641 {
+		err = tx.removeOldMSI(op.Installation, proof, filepath.Join(filepath.Dir(spec), "cleanup.log"))
+	}
+	tx.Outcome.FinishedAt = time.Now().UTC()
+	if tx.Outcome.State == msiCompleted {
+		installerErr = nil
+	}
+	return tx, errors.Join(installerErr, err, tx.saveResult())
+}
+
+func prepareMSIUpgrade(op msiOperation) (msiTransaction, error) {
+	tx := msiTransaction{Token: op.Token, Candidate: op.Candidate, Manifest: op.Manifest, Signature: op.Signature,
+		Outcome: msiOutcome{TargetVersion: op.Candidate.Version, State: msiAwaitingResult, ExitCode: -1, StartedAt: time.Now().UTC()}}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return msiOutcome{}, err
+		return tx, err
 	}
-	result := msiOutcome{TargetVersion: op.Candidate.Version, State: "failed", ExitCode: -1, StartedAt: time.Now().UTC()}
-	cmd := exec.Command(filepath.Join(system, "msiexec.exe"), "/i", op.Archive, "/qn", "/norestart",
-		"/L*V", filepath.Join(filepath.Dir(spec), "installation.log"))
-	err = cmd.Run()
-	result.FinishedAt = time.Now().UTC()
-	if err == nil {
-		result.State, result.ExitCode = "completed", 0
-		return result, nil
+	tx.OwnerSID = user.User.Sid.String()
+	tx.Before = op.Before
+	tx.RestartMode, tx.LogLevel, tx.Namespace = op.RestartMode, op.LogLevel, os.Getenv(launch.EnvNamespace)
+	tx.Target, err = readMSIPackage(op.Archive)
+	if err != nil {
+		return tx, err
 	}
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		result.ExitCode = exit.ExitCode()
-		if result.ExitCode == 3010 || result.ExitCode == 1641 {
-			result.State = "restart_required"
-		}
-		err = fmt.Errorf("Windows Installer returned %s", strconv.Itoa(result.ExitCode))
+	installed, err := msiInventory(op.Installation)
+	if err != nil || len(installed) != 1 {
+		return tx, errors.Join(release.ErrMetadata, err)
 	}
-	return result, err
+	for _, product := range installed {
+		tx.Old = product
+	}
+	proof, err := tx.verify()
+	if err != nil {
+		return tx, err
+	}
+	tx.Desktop, err = msiHasDesktop(tx.Old)
+	if err != nil {
+		return tx, err
+	}
+	tx.Baseline, err = snapshotMSILaunchFiles(op.Installation, tx.Desktop)
+	if err != nil {
+		return tx, err
+	}
+	if state, err := tx.state(op.Installation, proof); err != nil || state != msiNotCommitted {
+		return tx, errors.Join(release.ErrMetadata, err)
+	}
+
+	return tx, nil
 }
 
 func connectMSIEvent(name string) (windows.Handle, error) {
@@ -325,32 +424,38 @@ func writeMSIRecord(path string, value any) error {
 	return os.WriteFile(path, data, 0600)
 }
 
-func readMSIStatus(ctx context.Context, cache, version string) (any, string, error) {
-	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
-	if err != nil {
-		return nil, "", err
-	}
-	data, exists, err := store.Read(ctx, filepath.Join(cache, msiOutcomeName), 2048)
+func readMSIStatus(ctx context.Context, directory, version string) (any, string, error) {
+	tx, exists, err := loadMSITransaction(ctx)
 	if err != nil || !exists {
 		return nil, "", err
 	}
-	var result msiOutcome
-	if err := json.Unmarshal(data, &result); err != nil {
-		return nil, "", err
-	}
-	const retry = "Windows Installer 更新未完成，可重新检查并重试。"
-	switch result.State {
-	case "completed":
-		current, currentErr := release.ParseVersion(version)
-		target, targetErr := release.ParseVersion(result.TargetVersion)
-		if currentErr == nil && targetErr == nil && current.Compare(target) >= 0 {
-			return result, "Windows Installer 更新完成，当前版本已确认。", nil
+	result := tx.Outcome
+	if result.State == msiAwaitingResult {
+		if unlock, gateErr := winmutex.AcquireInstallation(); gateErr == nil {
+			proof, proofErr := tx.verify()
+			if proofErr == nil {
+				result.State, _ = tx.state(directory, proof)
+			}
+			unlock()
 		}
-		result.State = "version_unconfirmed"
-		return result, "Windows Installer 已完成，但当前程序版本未确认。请检查版本。", nil
-	case "restart_required":
-		return result, "安装已完成，需要重启 Windows。", nil
+	}
+	if result.needsReboot() {
+		return result, "Windows 安装需要重新启动电脑。", nil
+	}
+	switch result.State {
+	case msiCompleted:
+		if version != result.TargetVersion {
+			result.State = "version_unconfirmed"
+			return result, "安装已完成，请重新打开 Sidravia 确认版本。", nil
+		}
+		return result, "Windows Installer 更新完成。", nil
+	case msiCleanupPending:
+		return result, "新版已安装，旧版还需清理。可运行 sidraviactl update recover --confirm 重试。", nil
+	case msiNotCommitted:
+		return result, "新版未安装。可重新检查并重试更新。", nil
+	case msiAwaitingResult:
+		return result, "Windows Installer 正在更新。若更新已中断，可运行 sidraviactl update recover --confirm 检查安装结果。", nil
 	default:
-		return result, retry, nil
+		return result, "无法确认 Windows Installer 结果。请检查当前安装与版本。", nil
 	}
 }

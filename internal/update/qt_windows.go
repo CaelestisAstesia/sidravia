@@ -133,7 +133,7 @@ func applyQt(ctx context.Context, cacheRoot string, installation layout.Layout, 
 			err = errors.Join(err, writeQtOutcome(outcomeCtx, outcomePath, candidate.Version, "failed"))
 		}
 	}()
-	if err := quiesceQt(wait, installation, identity, self, operation); err != nil {
+	if err := quiesceQt(wait, installation, identity, self, operation, nil); err != nil {
 		return nil, err
 	}
 	if err := windows.SetEvent(proceedHandle); err != nil {
@@ -195,7 +195,7 @@ func ownsQtProcess(process, self *winproc.Process, installation layout.Layout, n
 		strings.EqualFold(process.Path, filepath.Join(installation.ExecutableDirectory, name))
 }
 
-func quiesceQt(ctx context.Context, installation layout.Layout, identity daemonctl.Identity, self *winproc.Process, operation string) error {
+func quiesceQt(ctx context.Context, installation layout.Layout, identity daemonctl.Identity, self *winproc.Process, operation string, expected *daemonctl.ProbeResult) error {
 	namespace, err := layout.NewNamespace(os.Getenv(launch.EnvNamespace))
 	if err != nil {
 		return err
@@ -203,6 +203,9 @@ func quiesceQt(ctx context.Context, installation layout.Layout, identity daemonc
 	probe, err := daemonctl.ProbeApplication(ctx, identity, namespace)
 	if err != nil {
 		return err
+	}
+	if expected != nil && (expected.State != probe.State || expected.Info.PID != probe.Info.PID) {
+		return errOperation
 	}
 	if probe.State == daemonctl.ProbeStopped {
 		return nil
