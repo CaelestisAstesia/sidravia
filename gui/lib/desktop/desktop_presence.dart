@@ -27,7 +27,10 @@ class DesktopPresence extends ChangeNotifier {
   bool? _isMainWindowVisible;
   int _visibilityCallbackRevision = 0, _visibilityQueryRevision = 0;
   String? _feedback;
-  String? get feedback => _feedback;
+  static const _trayUnavailableMessage = '托盘暂不可用，请在主界面继续操作';
+  bool _awaitingTrayRecovery = false;
+  String? get feedback =>
+      _feedback ?? (_awaitingTrayRecovery ? _trayUnavailableMessage : null);
   bool? get isMainWindowVisible => _isMainWindowVisible;
   Future<void> Function()? onExitRequested;
   Future<void> Function()? onMaintenanceExitRequested;
@@ -211,9 +214,20 @@ class DesktopPresence extends ChangeNotifier {
 
   Future<Object?> _onNativeCall(MethodCall call) async {
     if (call.method == 'trayUnavailable' && !_disposed) {
-      _feedback = '托盘暂不可用，请在主界面继续操作';
+      // Only runners that report recovery keep the outage independently
+      // of ordinary desktop command feedback.
+      if (call.arguments == true) {
+        _awaitingTrayRecovery = true;
+      } else {
+        _feedback = _trayUnavailableMessage;
+      }
       notifyListeners();
       onTrayUnavailable?.call();
+    } else if (call.method == 'trayRecovered' &&
+        !_disposed &&
+        _awaitingTrayRecovery) {
+      _awaitingTrayRecovery = false;
+      notifyListeners();
     } else if (call.method == 'exitRequested') {
       await onExitRequested?.call();
     } else if (call.method == 'maintenanceExitRequested') {

@@ -156,12 +156,24 @@ void main() {
       ),
     );
     final recovery = tray
-        .split('void FlutterWindow::RecoverFromUnavailableTray()')
+        .split('void FlutterWindow::RecoverFromUnavailableTray(')
         .last
         .split('void FlutterWindow::ShowTrayMenu')
         .first;
     expect(recovery, contains('if (!IsWindowVisible(window)) RestoreWindow()'));
-    expect(recovery, contains('"trayUnavailable"'));
+    expect(
+      recovery,
+      contains(
+        '"trayUnavailable", std::make_unique<flutter::EncodableValue>(true)',
+      ),
+    );
+    expect(recovery, contains('"trayRecovered"'));
+    expect(tray, contains('TrayFailure::registration && StartWatchingTray()'));
+    expect(
+      tray,
+      contains('command != 0 && tray_failure_ == TrayFailure::menu'),
+    );
+    expect(tray, contains('RecoverFromUnavailableTray(TrayFailure::menu)'));
     final destruction = flutterWindow
         .split('void FlutterWindow::OnDestroy()')
         .last;
