@@ -39,8 +39,16 @@ DaemonStatus decodeDaemonStatus(String source) {
       : const {'productVersion', 'buildId', 'pid', 'status', 'mode'};
   final value = decodeObjectValue(raw, {
     ...expected,
+    if (mode == 'desktop' && raw.containsKey('desktopOwnerStart'))
+      'desktopOwnerStart',
     if (raw.containsKey("logLevel")) "logLevel",
   });
+  if (value.containsKey('desktopOwnerStart')) {
+    final start = value['desktopOwnerStart'];
+    if (start is! String || !RegExp(r'^[1-9][0-9]*$').hasMatch(start)) {
+      throw const IpcProtocolException();
+    }
+  }
   final logLevel = raw["logLevel"];
   if (logLevel != null &&
       !const {"info", "debug", "trace"}.contains(logLevel)) {

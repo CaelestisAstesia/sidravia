@@ -110,3 +110,19 @@ func TestDesktopReadinessConflictStopsWithoutFurtherLaunch(t *testing.T) {
 		t.Fatalf("err=%v launches=%d", err, launches)
 	}
 }
+
+func TestMatchingDesktopOwnerRequiresReportedGeneration(t *testing.T) {
+	owner := 42
+	options, err := launchcontract.Desktop(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options.DesktopOwnerStart = "123"
+	status := contract.StatusResult{Mode: "desktop", DesktopOwnerPID: &owner}
+	for _, start := range []string{"", "124", "123"} {
+		status.DesktopOwnerStart = start
+		if matchesOptions(&status, options) != (start == options.DesktopOwnerStart) {
+			t.Fatalf("unexpected owner match for reported generation %q", start)
+		}
+	}
+}

@@ -173,7 +173,7 @@ func validStatusFor(identity Identity, info contract.RuntimeInfo, status *contra
 	}
 	switch status.Mode {
 	case string(launchcontract.ModeHeadless), string(launchcontract.ModeSystemd):
-		return status.DesktopOwnerPID == nil
+		return status.DesktopOwnerPID == nil && status.DesktopOwnerStart == ""
 	case string(launchcontract.ModeDesktop):
 		return status.DesktopOwnerPID != nil && *status.DesktopOwnerPID > 0
 	default:

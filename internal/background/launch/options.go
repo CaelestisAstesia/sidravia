@@ -90,7 +90,7 @@ func New(mode Mode, ownerPID int, namespace string) (Options, error) {
 func (o Options) Validate() error {
 	if o.DesktopOwnerStart != "" {
 		n, err := strconv.ParseUint(o.DesktopOwnerStart, 10, 64)
-		if o.Mode != ModeDesktop || err != nil || n == 0 {
+		if o.Mode != ModeDesktop || err != nil || n == 0 || strconv.FormatUint(n, 10) != o.DesktopOwnerStart {
 			return ErrInvalidOptions
 		}
 	}

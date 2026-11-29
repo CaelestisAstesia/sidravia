@@ -279,6 +279,9 @@ func acquireWithNamespace(ctx context.Context, identity Identity, options launch
 }
 
 func matchesOptions(status *contract.StatusResult, options launchcontract.Options) bool {
+	if options.Mode == launchcontract.ModeDesktop && options.DesktopOwnerStart != "" {
+		return MatchesDesktopOwner(status, options.DesktopOwnerPID, options.DesktopOwnerStart)
+	}
 	return MatchesMode(status, options.Mode, options.DesktopOwnerPID)
 }
 
@@ -291,6 +294,13 @@ func MatchesMode(status *contract.StatusResult, mode launchcontract.Mode, owner 
 		return status.DesktopOwnerPID != nil && *status.DesktopOwnerPID == owner
 	}
 	return status.DesktopOwnerPID == nil
+}
+
+// MatchesDesktopOwner requires the daemon's verified owner generation, even
+// when the PID has already been assigned to a new GUI.
+func MatchesDesktopOwner(status *contract.StatusResult, pid int, start string) bool {
+	return start != "" && MatchesMode(status, launchcontract.ModeDesktop, pid) &&
+		status.DesktopOwnerStart == start
 }
 
 var errDaemonSingletonContention = errors.New("sidraviad singleton contention")

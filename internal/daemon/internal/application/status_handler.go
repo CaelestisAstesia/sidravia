@@ -33,13 +33,14 @@ func dispatchStatus(productVersion string, buildID string, options launchcontrac
 	}
 
 	result, err := contract.MarshalStatusResult(contract.StatusResult{
-		ProductVersion:  productVersion,
-		BuildID:         buildID,
-		PID:             pid,
-		Status:          "running",
-		Mode:            string(options.Mode),
-		DesktopOwnerPID: ownerPID,
-		LogLevel:        options.LogLevel,
+		ProductVersion:    productVersion,
+		BuildID:           buildID,
+		PID:               pid,
+		Status:            "running",
+		Mode:              string(options.Mode),
+		DesktopOwnerPID:   ownerPID,
+		DesktopOwnerStart: options.DesktopOwnerStart,
+		LogLevel:          options.LogLevel,
 	})
 	if err != nil {
 		return nil, &contract.Error{

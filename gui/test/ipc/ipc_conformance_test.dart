@@ -304,6 +304,26 @@ void main() {
     },
   );
 
+  test('accepts a string owner generation only in desktop status', () {
+    const status =
+        '"productVersion":"v","buildId":"b","pid":1,"status":"running"';
+    expect(
+      decodeDaemonStatus(
+        '{$status,"mode":"desktop","desktopOwnerPid":2,"desktopOwnerStart":"133800000000000001"}',
+      ).desktopOwnerPid,
+      2,
+    );
+    for (final invalid in [
+      '{$status,"mode":"desktop","desktopOwnerPid":2,"desktopOwnerStart":123}',
+      '{$status,"mode":"headless","desktopOwnerStart":"123"}',
+    ]) {
+      expect(
+        () => decodeDaemonStatus(invalid),
+        throwsA(isA<IpcProtocolException>()),
+      );
+    }
+  });
+
   test(
     'accepts one-shot omission and rejects enum, optional, and field errors',
     () {
