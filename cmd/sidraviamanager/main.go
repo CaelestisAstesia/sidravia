@@ -69,8 +69,9 @@ func run(args []string, out io.Writer, executable func() (string, error), execut
 			operation = shellintegration.RemoveUnownedPath
 			confirmation = args[2]
 		}
-	} else if len(args) == 2 && args[0] == "msi" && args[1] == "uninstall-integration" {
+	} else if len(args) == 3 && args[0] == "msi" && args[1] == "uninstall-integration" {
 		operation = shellintegration.RemoveMSIIntegration
+		confirmation = args[2]
 	} else if len(args) == 2 && args[0] == "autostart" && args[1] == "disable" {
 		operation = shellintegration.DisableAutostart
 	} else if len(args) == 3 && args[0] == "autostart" && args[1] == "set" && args[2] == "gui" {

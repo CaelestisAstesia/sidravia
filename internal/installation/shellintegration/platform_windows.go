@@ -65,7 +65,7 @@ func Run(directory string, operation Operation, confirmation string) (Result, er
 	guiAvailable := guiErr == nil && gui.Mode().IsRegular()
 	var result Result
 	if operation == RemoveMSIIntegration {
-		result, err = removeMSIIntegration(directory)
+		return removeMSIIntegration(confirmation)
 	} else if operation == Status || operation == EnablePath || operation == DisablePath || operation == RemoveUnownedPath {
 		result, err = operate(registryPath{}, directory, operation, confirmation)
 		if err == nil && operation == Status {
