@@ -75,14 +75,7 @@ class WindowsInstallationManager
       IntegrationStatus.decode(await _run(const ['status']));
   @override
   Future<void> change(IntegrationChange change) async {
-    final args = switch (change) {
-      IntegrationChange.pathEnable => const ['path', 'enable'],
-      IntegrationChange.pathDisable => const ['path', 'disable'],
-      IntegrationChange.startGui => const ['autostart', 'set', 'gui'],
-      IntegrationChange.startDaemon => const ['autostart', 'set', 'daemon'],
-      IntegrationChange.startDisable => const ['autostart', 'disable'],
-    };
-    decodeManagerResponse(await _run(args));
+    decodeManagerResponse(await _run(change.managerArguments));
   }
 
   Future<String> _run(List<String> args) async {

@@ -11,7 +11,15 @@ enum IntegrationChange {
   pathDisable,
   startGui,
   startDaemon,
-  startDisable,
+  startDisable;
+
+  List<String> get managerArguments => switch (this) {
+    pathEnable => const ['path', 'enable'],
+    pathDisable => const ['path', 'disable'],
+    startGui => const ['autostart', 'set', 'gui'],
+    startDaemon => const ['autostart', 'set', 'daemon'],
+    startDisable => const ['autostart', 'disable'],
+  };
 }
 
 class IntegrationStatus {
@@ -54,10 +62,10 @@ class IntegrationStatus {
   }
 }
 
-Map<String, dynamic> decodeManagerResponse(
-  String text, {
-  List<String> requiredCapabilities = const ['user_path', 'user_autostart'],
-}) {
+Map<String, dynamic> decodeManagerResponse(String text) =>
+    requireIntegrationResponse(decodeManagerEnvelope(text));
+
+Map<String, dynamic> decodeManagerEnvelope(String text) {
   final dynamic raw;
   try {
     raw = jsonDecode(text);
@@ -70,6 +78,13 @@ Map<String, dynamic> decodeManagerResponse(
       raw['code'] is! String) {
     throw const IntegrationFailure('维护工具版本不兼容或结果无效。');
   }
+  return raw;
+}
+
+Map<String, dynamic> requireIntegrationResponse(
+  Map<String, dynamic> raw, {
+  List<String> requiredCapabilities = const ['user_path', 'user_autostart'],
+}) {
   if (raw['ok'] != true) {
     final message = switch (raw['code']) {
       'scheduled_task_conflict' => '开机自启任务属于其他安装或定义不匹配，请先处理冲突。',

@@ -8,7 +8,7 @@ import (
 	"os"
 
 	"sidravia/internal/background/daemonctl"
-	"sidravia/internal/background/management"
+	"sidravia/internal/background/management/servicecommand"
 	"sidravia/internal/cli/internal/terminal"
 	"sidravia/internal/installation/userservice"
 	"sidravia/internal/ipc/contract"
@@ -249,7 +249,7 @@ func daemonStop(identity daemonctl.Identity) error {
 		if err != nil {
 			return err
 		}
-		if _, err := requestManagerService(context.Background(), invokeInstallationManager, management.ServiceRequest{Action: "stop"}, false); err != nil {
+		if _, err := requestManagerService(context.Background(), invokeInstallationManager, servicecommand.Request{Action: "stop"}, false); err != nil {
 			return err
 		}
 		return writeDaemonStopped(os.Stdout)
@@ -270,7 +270,7 @@ func daemonRestart(identity daemonctl.Identity, logLevel string) error {
 		if err != nil {
 			return err
 		}
-		result, err := requestManagerService(context.Background(), invokeInstallationManager, management.ServiceRequest{Action: "restart", LogLevel: logLevel}, false)
+		result, err := requestManagerService(context.Background(), invokeInstallationManager, servicecommand.Request{Action: "restart", LogLevel: logLevel}, false)
 		if err != nil {
 			return serviceRestartFailure(result.State, err)
 		}

@@ -10,12 +10,13 @@ import (
 
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/management"
+	"sidravia/internal/background/management/servicecommand"
 	"sidravia/internal/installation/startgate"
 	"sidravia/internal/installation/userservice"
 )
 
 func runService(args []string, out io.Writer) int {
-	response := management.ServiceResponse{Version: 1}
+	response := servicecommand.Response{Version: 1}
 	write := func(code string, exit int) int {
 		response.Code = code
 		response.OK = exit == 0
@@ -30,7 +31,7 @@ func runService(args []string, out io.Writer) int {
 	if runtime.GOOS != "linux" {
 		return write("unsupported", 1)
 	}
-	request := management.ServiceRequest{Action: args[0]}
+	request := servicecommand.Request{Action: args[0]}
 	flags := flag.NewFlagSet(request.Action, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var discardConfirmed bool
@@ -64,7 +65,7 @@ func runService(args []string, out io.Writer) int {
 	switch {
 	case err == nil:
 		return write("ok", 0)
-	case errors.Is(err, management.ErrInvalidServiceRequest):
+	case errors.Is(err, servicecommand.ErrInvalidRequest):
 		return write("invalid_arguments", 2)
 	case errors.Is(err, userservice.ErrServiceJournalDamaged):
 		return write("service_journal_damaged", 1)

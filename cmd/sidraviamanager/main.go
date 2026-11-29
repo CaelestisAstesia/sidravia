@@ -8,12 +8,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"sidravia/internal/background/management"
 	"sidravia/internal/installation/shellintegration"
-	"sidravia/internal/installation/startgate"
 )
 
 var ProductVersion = "0.5.0-alpha.1"
@@ -27,13 +25,6 @@ func main() {
 		os.Exit(runService(args[1:], os.Stdout))
 	}
 	os.Exit(run(args, os.Stdout, os.Executable, func(directory string, operation shellintegration.Operation, confirmation string) (shellintegration.Result, error) {
-		if runtime.GOOS == "linux" {
-			release, err := startgate.AcquireRun()
-			if err != nil {
-				return shellintegration.Result{Version: 1, Capabilities: []string{}}, &shellintegration.Failure{Code: "installation_busy", Cause: err}
-			}
-			defer release()
-		}
 		return management.RunIntegration(context.Background(), directory, operation, confirmation)
 	}))
 }
@@ -81,18 +72,15 @@ func run(args []string, out io.Writer, executable func() (string, error), execut
 	if operation == "" {
 		return write(shellintegration.Result{Version: 1, Code: "invalid_arguments", Capabilities: []string{}}, 2)
 	}
-	path := filepath.Join(queryDirectory, "sidraviamanager.exe")
-	var err error
-	if queryDirectory == "" {
-		path, err = executable()
+	directory := queryDirectory
+	if directory == "" {
+		path, err := executable()
+		if err != nil || !filepath.IsAbs(path) {
+			return write(shellintegration.Result{Version: 1, Code: "executable_path_failed", Capabilities: []string{}}, 1)
+		}
+		directory = filepath.Dir(path)
 	}
-	if err != nil {
-		return write(shellintegration.Result{Version: 1, Code: "executable_path_failed", Capabilities: []string{}}, 1)
-	}
-	if !filepath.IsAbs(path) {
-		return write(shellintegration.Result{Version: 1, Code: "executable_path_failed", Capabilities: []string{}}, 1)
-	}
-	r, err := execute(filepath.Dir(path), operation, confirmation)
+	r, err := execute(directory, operation, confirmation)
 	if err != nil {
 		r.OK = false
 		r.Code = shellintegration.Code(err)

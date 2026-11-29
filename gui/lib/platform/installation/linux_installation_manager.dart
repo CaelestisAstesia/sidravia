@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import '../integration_failure.dart';
@@ -59,34 +58,23 @@ class LinuxInstallationManager
   Future<UserServiceStatus?> _runService(String action) async {
     if (_namespace.isNotEmpty) return null;
     try {
-      final result = await Process.run(
-        _manager,
-        [
-          'service',
-          action,
-          if (action == 'takeover' || action == 'release')
-            '--interrupt-session',
-          if (action == 'release') ...['--owner-pid', '$pid'],
-          if (action == 'discard' || action == 'discard-damaged') '--yes',
-        ],
-        environment: environment,
-        includeParentEnvironment: false,
-      );
-      if (result.exitCode != 0 && action != 'status') {
+      final result = await _invokeManager([
+        'service',
+        action,
+        if (action == 'takeover' || action == 'release') '--interrupt-session',
+        if (action == 'release') ...['--owner-pid', '$pid'],
+        if (action == 'discard' || action == 'discard-damaged') '--yes',
+      ]);
+      final succeeded = result['ok'] == true;
+      if (!succeeded && action != 'status') {
         throw const IntegrationFailure('后台服务操作失败，请检查实际状态。');
       }
-      final envelope = jsonDecode(result.stdout as String);
-      final value =
-          envelope is Map<String, dynamic> &&
-              envelope['version'] == 1 &&
-              envelope['ok'] == (result.exitCode == 0)
-          ? envelope['userService']
-          : null;
+      final value = result['userService'];
       if (value is! Map<String, dynamic>) {
         if (action == 'status') return UserServiceStatus.unknown;
         throw const IntegrationFailure('无法取得用户服务状态。');
       }
-      return _decodeService(value, commandSucceeded: result.exitCode == 0);
+      return _decodeService(value, commandSucceeded: succeeded);
     } on IntegrationFailure {
       rethrow;
     } on Object {
@@ -215,7 +203,13 @@ class LinuxInstallationManager
     );
   }
 
-  Future<Map<String, dynamic>> _runIntegration(List<String> args) async {
+  Future<Map<String, dynamic>> _runIntegration(List<String> args) async =>
+      requireIntegrationResponse(
+        await _invokeManager(args),
+        requiredCapabilities: const ['user_autostart'],
+      );
+
+  Future<Map<String, dynamic>> _invokeManager(List<String> args) async {
     try {
       final result = await Process.run(
         _manager,
@@ -223,12 +217,9 @@ class LinuxInstallationManager
         environment: environment,
         includeParentEnvironment: false,
       );
-      final value = decodeManagerResponse(
-        result.stdout as String,
-        requiredCapabilities: const ['user_autostart'],
-      );
-      if (result.exitCode != 0) {
-        throw const IntegrationFailure('系统集成操作失败，请刷新状态后重试。');
+      final value = decodeManagerEnvelope(result.stdout as String);
+      if (value['ok'] != (result.exitCode == 0)) {
+        throw const IntegrationFailure('维护工具退出状态与结果不一致。');
       }
       return value;
     } on IntegrationFailure {
@@ -287,14 +278,7 @@ class LinuxInstallationManager
   @override
   Future<void> change(IntegrationChange change) =>
       _withManagementWork(() async {
-        final args = switch (change) {
-          IntegrationChange.pathEnable => const ['path', 'enable'],
-          IntegrationChange.pathDisable => const ['path', 'disable'],
-          IntegrationChange.startGui => const ['autostart', 'set', 'gui'],
-          IntegrationChange.startDaemon => const ['autostart', 'set', 'daemon'],
-          IntegrationChange.startDisable => const ['autostart', 'disable'],
-        };
-        await _runIntegration(args);
+        await _runIntegration(change.managerArguments);
       });
 
   @override

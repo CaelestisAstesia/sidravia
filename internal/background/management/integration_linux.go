@@ -10,10 +10,18 @@ import (
 	"sidravia/internal/background/serviceswitch"
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/installation/shellintegration"
+	"sidravia/internal/installation/startgate"
 	"sidravia/internal/installation/userservice"
 )
 
 func RunIntegration(ctx context.Context, directory string, action shellintegration.Operation, _ string) (shellintegration.Result, error) {
+	release, err := startgate.AcquireRun()
+	if err != nil {
+		return shellintegration.Result{Version: 1, Capabilities: []string{}},
+			&shellintegration.Failure{Code: "installation_busy", Cause: err}
+	}
+	defer release()
+
 	r := shellintegration.Result{
 		Version: 1, Directory: directory, Code: "ok",
 		Capabilities: []string{"user_autostart"},
