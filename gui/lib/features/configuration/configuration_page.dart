@@ -1,14 +1,14 @@
 import 'dart:async';
 
 import 'package:sidravia_gui/features/configuration/override_editor.dart';
-import 'package:sidravia_gui/application/gui_network_binding.dart';
-import 'package:sidravia_gui/application/gui_operation.dart';
+import 'package:sidravia_gui/connection/operations/gui_network_binding.dart';
+import 'package:sidravia_gui/connection/operations/gui_operation.dart';
 import 'package:sidravia_gui/shared/widgets/insecure_storage_confirmation.dart';
 import 'package:sidravia_gui/features/configuration/network_binding_section.dart';
 import 'package:sidravia_gui/features/configuration/configuration_password_row.dart';
 import 'package:flutter/material.dart';
-import 'package:sidravia_gui/application/gui_capabilities.dart';
-import 'package:sidravia_gui/application/gui_controller.dart';
+import 'package:sidravia_gui/connection/state/gui_capabilities.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 import 'package:sidravia_gui/shared/widgets/feedback_pill.dart';

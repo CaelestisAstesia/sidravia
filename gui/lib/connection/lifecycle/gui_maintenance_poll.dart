@@ -1,4 +1,4 @@
-part of 'gui_controller.dart';
+part of '../gui_controller.dart';
 
 // The controller owns the timer and the connection generation.
 extension _MaintenancePolling on GuiController {

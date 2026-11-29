@@ -5,8 +5,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/platform/settings/gui_settings_storage_io.dart';
-import 'package:sidravia_gui/application/preferences/gui_preferences.dart';
-import 'package:sidravia_gui/application/preferences/gui_settings.dart';
+import 'package:sidravia_gui/preferences/gui_preferences.dart';
+import 'package:sidravia_gui/preferences/gui_settings.dart';
 
 const stored = GuiSettings(
   appearanceMode: GuiAppearanceMode.dark,

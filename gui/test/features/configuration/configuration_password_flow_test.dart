@@ -2,7 +2,7 @@ import '../../support/configuration_editing.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sidravia_gui/application/gui_controller.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/dev/offline_demo_client.dart';
 import 'package:sidravia_gui/features/configuration/configuration_page.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';

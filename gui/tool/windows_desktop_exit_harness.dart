@@ -5,7 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:sidravia_gui/app/sidravia_app.dart';
-import 'package:sidravia_gui/application/gui_controller.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/main.dart' as production;
 import 'package:sidravia_gui/window/sidravia_window_frame.dart';
 

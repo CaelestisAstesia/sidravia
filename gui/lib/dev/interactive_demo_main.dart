@@ -3,11 +3,11 @@ import 'package:sidravia_gui/licensing/bundled_font_licenses.dart';
 
 import 'dart:async';
 
-import 'package:sidravia_gui/application/connection_clock.dart';
+import 'package:sidravia_gui/connection/presentation/connection_clock.dart';
 
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/desktop/tray_popover.dart';
-import 'package:sidravia_gui/application/connection_presentation.dart';
+import 'package:sidravia_gui/connection/presentation/connection_presentation.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_controller.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_window.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_notifications.dart';
@@ -23,12 +23,12 @@ import 'package:sidravia_gui/window/sidravia_window_frame.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
-import 'package:sidravia_gui/application/gui_controller.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/dev/offline_demo_client.dart';
 import 'package:sidravia_gui/platform/installation/installation_manager.dart';
-import 'package:sidravia_gui/features/shell/sidravia_shell.dart';
+import 'package:sidravia_gui/app/sidravia_shell.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
-import 'package:sidravia_gui/application/preferences/gui_preferences.dart';
+import 'package:sidravia_gui/preferences/gui_preferences.dart';
 
 part 'offline_demo_platform.dart';
 

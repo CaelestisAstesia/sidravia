@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:sidravia_gui/application/gui_capabilities.dart';
+import 'package:sidravia_gui/connection/state/gui_capabilities.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/desktop/system_notifications.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
-import 'package:sidravia_gui/application/preferences/gui_preferences.dart';
-import 'package:sidravia_gui/application/preferences/gui_settings.dart';
+import 'package:sidravia_gui/preferences/gui_preferences.dart';
+import 'package:sidravia_gui/preferences/gui_settings.dart';
 import 'package:sidravia_gui/desktop/connection_notification_policy.dart';
 
 export 'package:sidravia_gui/desktop/connection_notification_policy.dart'

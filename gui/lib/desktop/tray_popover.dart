@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:sidravia_gui/application/connection_presentation.dart';
+import 'package:sidravia_gui/connection/presentation/connection_presentation.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
 
 import 'tray_popover_contract.dart';

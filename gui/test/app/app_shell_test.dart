@@ -5,7 +5,7 @@ import '../support/announcement_shell_fixture.dart' as school_dispatch;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sidravia_gui/application/gui_controller.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/app/sidravia_app.dart';
 import 'package:sidravia_gui/app/navigation/app_destination.dart';
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
@@ -16,7 +16,7 @@ import 'package:sidravia_gui/features/diagnostics/connection_diagnostics_page.da
 import 'package:sidravia_gui/features/configuration/configuration_page.dart';
 import 'package:sidravia_gui/features/home/home_page.dart';
 import 'package:sidravia_gui/features/settings/settings_page.dart';
-import 'package:sidravia_gui/features/shell/sidravia_shell.dart';
+import 'package:sidravia_gui/app/sidravia_shell.dart';
 
 import '../support/offline_gui_controller.dart';
 

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
-import 'package:sidravia_gui/application/business_controller.dart';
+import 'package:sidravia_gui/business/business_controller.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 
 /// One centered group for the actual network binding and optional login values.

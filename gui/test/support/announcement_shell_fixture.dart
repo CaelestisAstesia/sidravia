@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sidravia_gui/application/gui_controller.dart';
-import 'package:sidravia_gui/application/preferences/gui_preferences.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
+import 'package:sidravia_gui/preferences/gui_preferences.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_controller.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_notifications.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_window.dart';
-import 'package:sidravia_gui/features/shell/sidravia_shell.dart';
+import 'package:sidravia_gui/app/sidravia_shell.dart';
 
 Future<SchoolAnnouncementController> manualAnnouncements(
   WidgetTester tester,

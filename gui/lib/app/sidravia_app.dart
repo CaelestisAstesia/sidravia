@@ -12,17 +12,17 @@ import 'package:sidravia_gui/features/announcements/school_announcement_notifica
 
 import 'package:flutter/material.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
-import 'package:sidravia_gui/application/preferences/gui_settings.dart';
-import 'package:sidravia_gui/application/gui_controller.dart';
+import 'package:sidravia_gui/preferences/gui_settings.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/desktop/tray_popover.dart';
-import 'package:sidravia_gui/application/connection_presentation.dart';
+import 'package:sidravia_gui/connection/presentation/connection_presentation.dart';
 import 'package:sidravia_gui/app/navigation/app_destination.dart';
 import 'package:sidravia_gui/app/navigation/tray_navigation.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_controller.dart';
-import 'package:sidravia_gui/features/shell/sidravia_shell.dart';
+import 'package:sidravia_gui/app/sidravia_shell.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
-import 'package:sidravia_gui/application/preferences/gui_preferences.dart';
+import 'package:sidravia_gui/preferences/gui_preferences.dart';
 import 'package:sidravia_gui/window/sidravia_window_frame.dart';
 import 'package:sidravia_gui/platform/installation/installation_manager.dart';
 import 'package:sidravia_gui/platform/update/update_check_process.dart';

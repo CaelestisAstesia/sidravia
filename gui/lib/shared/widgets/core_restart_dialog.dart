@@ -1,6 +1,6 @@
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:sidravia_gui/application/gui_controller.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
 
 String? coreRestartUnavailableReason(GuiController controller) {
   if (controller.canRestartCore) return null;

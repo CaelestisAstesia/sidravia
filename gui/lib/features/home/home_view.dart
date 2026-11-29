@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:sidravia_gui/application/connection_presentation.dart';
+import 'package:sidravia_gui/connection/presentation/connection_presentation.dart';
 import 'package:sidravia_gui/features/home/connection_information_view.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
@@ -8,7 +8,7 @@ import 'package:sidravia_gui/shared/widgets/design_icon_button.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 import 'package:sidravia_gui/shared/widgets/feedback_pill.dart';
 
-export 'package:sidravia_gui/application/connection_presentation.dart'
+export 'package:sidravia_gui/connection/presentation/connection_presentation.dart'
     show HomeTone, HomeButtonKind;
 
 @immutable

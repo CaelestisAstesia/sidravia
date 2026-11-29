@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sidravia_gui/application/gui_capabilities.dart';
-import 'package:sidravia_gui/application/gui_connection_state.dart';
+import 'package:sidravia_gui/connection/state/gui_capabilities.dart';
+import 'package:sidravia_gui/connection/state/gui_connection_state.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_policy.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
-import 'package:sidravia_gui/application/preferences/gui_preferences.dart';
-import 'package:sidravia_gui/application/preferences/gui_settings.dart';
+import 'package:sidravia_gui/preferences/gui_preferences.dart';
+import 'package:sidravia_gui/preferences/gui_settings.dart';
 
 import '../../support/announcement_state.dart';
 

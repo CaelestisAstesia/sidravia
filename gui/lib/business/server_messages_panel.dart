@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:sidravia_gui/application/business_controller.dart';
+import 'package:sidravia_gui/business/business_controller.dart';
 import 'package:sidravia_gui/ipc/business_models.dart';
 
 class ServerMessagesPanel extends StatelessWidget {

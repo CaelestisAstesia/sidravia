@@ -1,15 +1,15 @@
-import 'package:sidravia_gui/application/business_controller.dart';
-import 'package:sidravia_gui/application/connection_clock.dart';
-import 'package:sidravia_gui/application/gui_operation.dart';
-import 'package:sidravia_gui/application/connection_presentation.dart';
-import 'package:sidravia_gui/application/gui_connection_state.dart';
-import 'package:sidravia_gui/application/gui_snapshot.dart';
-import 'package:sidravia_gui/application/gui_network_binding.dart';
+import 'package:sidravia_gui/business/business_controller.dart';
+import 'package:sidravia_gui/connection/presentation/connection_clock.dart';
+import 'package:sidravia_gui/connection/operations/gui_operation.dart';
+import 'package:sidravia_gui/connection/presentation/connection_presentation.dart';
+import 'package:sidravia_gui/connection/state/gui_connection_state.dart';
+import 'package:sidravia_gui/connection/state/gui_snapshot.dart';
+import 'package:sidravia_gui/connection/operations/gui_network_binding.dart';
 
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:sidravia_gui/application/gui_capabilities.dart';
+import 'package:sidravia_gui/connection/state/gui_capabilities.dart';
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
@@ -19,10 +19,10 @@ import 'package:sidravia_gui/ipc/state_subscription.dart';
 import 'package:sidravia_gui/platform/installation/installation_manager.dart';
 
 // Retain the controller entrypoint's public lifecycle type for tool clients.
-export 'gui_connection_state.dart';
+export 'state/gui_connection_state.dart';
 
-part 'gui_maintenance_poll.dart';
-part 'gui_state_subscription.dart';
+part 'lifecycle/gui_maintenance_poll.dart';
+part 'lifecycle/gui_state_subscription.dart';
 
 typedef IpcConnector = Future<SidraviaIpcClient> Function(
   GuiBootstrap bootstrap,

@@ -1,5 +1,5 @@
-import 'package:sidravia_gui/application/gui_capabilities.dart';
-import 'package:sidravia_gui/application/gui_connection_state.dart';
+import 'package:sidravia_gui/connection/state/gui_capabilities.dart';
+import 'package:sidravia_gui/connection/state/gui_connection_state.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 
 enum HomeTone { success, warning, error, idle }

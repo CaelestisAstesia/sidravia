@@ -1,6 +1,6 @@
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:sidravia_gui/application/gui_operation.dart';
+import 'package:sidravia_gui/connection/operations/gui_operation.dart';
 
 Future<bool> confirmInsecureStorage(
   BuildContext context,
