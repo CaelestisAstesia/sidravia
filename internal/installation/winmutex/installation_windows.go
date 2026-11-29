@@ -24,6 +24,12 @@ func AcquireMSIUpdate() (func(), error) {
 	return acquireUserMutex("SidraviaMSIUpdate-")
 }
 
+// AcquireMSIReceipt protects short reads and replacements of the update receipt.
+// It leaves the installation gate available to a recovering application.
+func AcquireMSIReceipt() (func(), error) {
+	return acquireUserMutex("SidraviaMSIReceipt-")
+}
+
 func acquireUserMutex(prefix string) (func(), error) {
 	runtime.LockOSThread()
 	fail := func(err error) (func(), error) { runtime.UnlockOSThread(); return nil, err }

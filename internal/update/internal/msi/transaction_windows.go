@@ -38,6 +38,7 @@ type msiOutcome struct {
 	FinishedAt         time.Time `json:"finishedAt"`
 	CleanupFinishedAt  time.Time `json:"cleanupFinishedAt,omitempty"`
 	RestartRequestedAt time.Time `json:"restartRequestedAt"`
+	RestartPID         int       `json:"restartPid,omitempty"`
 }
 
 func (tx msiTransaction) state(directory string, proof release.VerifiedRelease) (string, error) {

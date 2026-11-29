@@ -13,16 +13,25 @@ func ReadStatus(ctx context.Context, directory, version string) (any, string, er
 	if err != nil || !exists {
 		return nil, "", err
 	}
-	result := tx.Outcome
-	if result.State == msiAwaitingResult {
-		if unlock, gateErr := winmutex.AcquireInstallation(); gateErr == nil {
-			proof, proofErr := tx.verify()
-			if proofErr == nil {
-				result.State, _ = tx.state(directory, proof)
+	if tx.Outcome.State == msiAwaitingResult {
+		if operation, opErr := winmutex.AcquireMSIUpdate(); opErr == nil {
+			defer operation()
+			tx, exists, err = loadMSITransaction(ctx)
+			if err != nil || !exists {
+				return nil, "", err
 			}
-			unlock()
+			if tx.Outcome.State == msiAwaitingResult {
+				if unlock, gateErr := winmutex.AcquireInstallation(); gateErr == nil {
+					proof, proofErr := tx.verify()
+					if proofErr == nil {
+						tx.Outcome.State, _ = tx.state(directory, proof)
+					}
+					unlock()
+				}
+			}
 		}
 	}
+	result := tx.Outcome
 	if result.needsReboot() {
 		return result, "Windows 安装需要重新启动电脑。", nil
 	}

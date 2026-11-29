@@ -19,19 +19,18 @@ import (
 )
 
 func saveMSIRecovery(tx msiTransaction) error {
-	// A later updater can reconcile pending cleanup by installed-product state.
-	// Serialize the second write with an explicit recovery request.
-	unlock, err := winmutex.AcquireInstallation()
+	// The caller holds the MSI operation lock. The installation gate must be
+	// available while the newly started desktop checks permission to start.
+	current, exists, err := loadMSITransaction(context.Background())
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	current, exists, err := loadMSITransaction(context.Background())
-	if err != nil || !exists || current.Target != tx.Target || !current.Outcome.StartedAt.Equal(tx.Outcome.StartedAt) {
-		return err
+	if !exists || current.Target != tx.Target || !current.Outcome.StartedAt.Equal(tx.Outcome.StartedAt) {
+		return errors.New("MSI recovery receipt changed")
 	}
 	current.Outcome.Recovery = tx.Outcome.Recovery
 	current.Outcome.RestartRequestedAt = tx.Outcome.RestartRequestedAt
+	current.Outcome.RestartPID = tx.Outcome.RestartPID
 	return current.save()
 }
 
@@ -62,6 +61,7 @@ func restartMSI(directory, mode, level string, outcome *msiOutcome) error {
 		return err
 	}
 	outcome.RestartRequestedAt = time.Now().UTC()
+	outcome.RestartPID = child.Process.Pid
 	outcome.Recovery = "requested"
 	if mode == "desktop" {
 		return child.Process.Release()

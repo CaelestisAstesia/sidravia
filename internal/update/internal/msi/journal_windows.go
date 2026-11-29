@@ -9,11 +9,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/document/jsondoc"
 	"sidravia/internal/document/securefile"
 	"sidravia/internal/installation/layout"
+	"sidravia/internal/installation/winmutex"
 	"sidravia/internal/process/winproc"
 	"sidravia/internal/release"
 	packagefiles "sidravia/internal/release/files"
@@ -43,6 +45,27 @@ func msiRecordPath() (string, error) {
 	return filepath.Join(base, msiOutcomeName), nil
 }
 
+func lockMSIReceipt(ctx context.Context) (func(), error) {
+	wait, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	retry := time.NewTicker(20 * time.Millisecond)
+	defer retry.Stop()
+	for {
+		if err := wait.Err(); err != nil {
+			return nil, err
+		}
+		unlock, err := winmutex.AcquireMSIReceipt()
+		if !errors.Is(err, winmutex.ErrInstallationBusy) {
+			return unlock, err
+		}
+		select {
+		case <-retry.C:
+		case <-wait.Done():
+			return nil, wait.Err()
+		}
+	}
+}
+
 func loadMSITransaction(ctx context.Context) (msiTransaction, bool, error) {
 	var tx msiTransaction
 	path, err := msiRecordPath()
@@ -53,7 +76,12 @@ func loadMSITransaction(ctx context.Context) (msiTransaction, bool, error) {
 	if err != nil {
 		return tx, false, err
 	}
+	unlock, err := lockMSIReceipt(ctx)
+	if err != nil {
+		return tx, false, err
+	}
 	data, exists, err := store.Read(ctx, path, 2*release.ReleaseManifestLimit+8192)
+	unlock()
 	if err != nil || !exists {
 		return tx, exists, err
 	}
@@ -77,6 +105,11 @@ func (tx msiTransaction) save() error {
 	if err != nil {
 		return err
 	}
+	unlock, err := lockMSIReceipt(context.Background())
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return store.Replace(context.Background(), path, data)
 }
 
