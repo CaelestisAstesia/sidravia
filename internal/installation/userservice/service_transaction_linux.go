@@ -25,18 +25,6 @@ type serviceLease struct {
 	gate    sync.Mutex
 }
 
-// WithServiceRegistration excludes competing registration changes for an
-// operation that keeps the registration unchanged.
-func WithServiceRegistration(ctx context.Context, use func(*RegistrationLease) error) error {
-	path, err := registration.UnitPath()
-	if err != nil {
-		return err
-	}
-	return withServiceLease(ctx, path, func(core *serviceLease) error {
-		return use(&RegistrationLease{core: core})
-	})
-}
-
 // WithServiceSwitch grants switch write access until use returns. Recovery can
 // use a separately bounded context within the same scope after ctx is canceled.
 func WithServiceSwitch(ctx context.Context, use func(*SwitchLease) error) error {
@@ -107,7 +95,7 @@ func (core *serviceLease) run(ctx context.Context, operation func(string) error)
 	return operation(core.unit)
 }
 
-func (core *serviceLease) service(ctx context.Context, action string, layout productlayout.Layout, ready serviceReadiness, waitStopped func(context.Context) error, switching bool) (ServiceState, error) {
+func (core *serviceLease) service(ctx context.Context, action string, layout productlayout.Layout, ready serviceReadiness, waitStopped func(context.Context) error) (ServiceState, error) {
 	var state ServiceState
 	err := core.run(ctx, func(path string) error {
 		if !layout.Namespace.IsProduction() {
@@ -119,7 +107,7 @@ func (core *serviceLease) service(ctx context.Context, action string, layout pro
 		}
 		ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 		defer cancel()
-		state, err = applyService(ctx, path, action, target, ready, waitStopped, switching)
+		state, err = applyService(ctx, path, action, target, ready, waitStopped, true)
 		return err
 	})
 	return state, err

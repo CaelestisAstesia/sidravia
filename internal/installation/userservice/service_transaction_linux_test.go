@@ -172,10 +172,6 @@ func TestCanceledOperationCanCompensateBeforeLeaseCloses(t *testing.T) {
 		if err != nil || !exists || current.ID != switchRecordForLease(root).ID {
 			t.Fatalf("journal unavailable to the next lock holder: %t %v", exists, err)
 		}
-		stable := RegistrationLease{core: core}
-		if _, err := stable.Service(t.Context(), "register", current.Layout, nil); !errors.Is(err, ErrServiceConflict) {
-			t.Fatalf("stable lease can change registration: %v", err)
-		}
 		switching := SwitchLease{core: core}
 		return switching.Clear(t.Context())
 	}); err != nil {

@@ -10,15 +10,11 @@ import (
 
 type serviceLease struct{}
 
-func WithServiceRegistration(context.Context, func(*RegistrationLease) error) error {
-	return ErrServiceUnavailable
-}
-
 func WithServiceSwitch(context.Context, func(*SwitchLease) error) error {
 	return ErrServiceUnavailable
 }
 
-func (*serviceLease) service(context.Context, string, productlayout.Layout, serviceReadiness, func(context.Context) error, bool) (ServiceState, error) {
+func (*serviceLease) service(context.Context, string, productlayout.Layout, serviceReadiness, func(context.Context) error) (ServiceState, error) {
 	return ServiceState{}, ErrLeaseClosed
 }
 

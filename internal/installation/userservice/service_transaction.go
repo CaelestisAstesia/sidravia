@@ -11,31 +11,15 @@ var ErrLeaseClosed = errors.New("user service lease is closed")
 
 type serviceReadiness = func(context.Context, productlayout.Layout) error
 
-// RegistrationLease keeps one registration stable while its daemon is
-// inspected, stopped or relaunched. It has no registration or journal writes.
-type RegistrationLease struct{ core *serviceLease }
-
 // SwitchLease can change the registration and its switch journal. The
 // acquiring scope owns closure. Copies share the same validity and OS lock.
 type SwitchLease struct{ core *serviceLease }
-
-func (lease *RegistrationLease) Service(ctx context.Context, action string, layout productlayout.Layout, ready serviceReadiness) (ServiceState, error) {
-	if lease == nil {
-		return ServiceState{}, ErrLeaseClosed
-	}
-	switch action {
-	case "status", "start", "stop", "recover-start":
-		return lease.core.service(ctx, action, layout, ready, nil, false)
-	default:
-		return ServiceState{}, ErrServiceConflict
-	}
-}
 
 func (lease *SwitchLease) Service(ctx context.Context, action string, layout productlayout.Layout, ready serviceReadiness) (ServiceState, error) {
 	if lease == nil {
 		return ServiceState{}, ErrLeaseClosed
 	}
-	return lease.core.service(ctx, action, layout, ready, nil, true)
+	return lease.core.service(ctx, action, layout, ready, nil)
 }
 
 // Replace verifies the previously observed source exited before changing its
@@ -45,7 +29,7 @@ func (lease *SwitchLease) Replace(ctx context.Context, layout productlayout.Layo
 	if lease == nil {
 		return ServiceState{}, ErrLeaseClosed
 	}
-	return lease.core.service(ctx, "replace", layout, ready, waitStopped, true)
+	return lease.core.service(ctx, "replace", layout, ready, waitStopped)
 }
 
 func (lease *SwitchLease) Save(ctx context.Context, state ServiceSwitch) error {
