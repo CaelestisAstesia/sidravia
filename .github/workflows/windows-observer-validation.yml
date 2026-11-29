@@ -1,0 +1,74 @@
+name: Temporary Windows observer validation
+
+on:
+  push:
+    branches: [codex/windows-observer-validation]
+
+permissions:
+  contents: read
+
+jobs:
+  observer:
+    name: Observer (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: amd64
+          - runner: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      EXPECTED_ARCH: ${{ matrix.arch }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Verify candidate source and Windows architecture
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git diff --exit-code 49ce607 -- internal go.mod go.sum
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $arch = (go env GOHOSTARCH).Trim()
+          $machine = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+          Write-Output "os_architecture=$machine go_architecture=$arch os_build=$([Environment]::OSVersion.Version)"
+          $expectedOs = if ($env:EXPECTED_ARCH -eq 'arm64') { 'Arm64' } else { 'X64' }
+          if ($arch -ne $env:EXPECTED_ARCH -or $machine -ne $expectedOs) { throw 'Unexpected runner architecture' }
+      - name: Run native registration, Go callback ABI, cancellation and application query
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $fixture = (Resolve-Path tools/developer/fixtures/windows-observer/ip_helper_initial_test.go).Path
+          $virtual = Join-Path (Get-Location).Path 'internal/connection/environment/hosted_initial_test.go'
+          $overlay = Join-Path $env:RUNNER_TEMP 'sidravia-observer-overlay.json'
+          @{Replace=@{$virtual=$fixture}} | ConvertTo-Json -Compress | Set-Content -LiteralPath $overlay -Encoding utf8NoBOM
+          go test -count=1 -v -overlay $overlay ./internal/connection/environment -run '^(TestWindowsNetworkChangeSubscriptionStartsAndStops|TestHostedIPHelperInitialNotifications)$'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go test -count=1 -v ./internal/daemon/internal/application -run '^TestNetworkQueryWindowsRealObserverLoopback$'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Read isolated test adapter capability
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inf = Join-Path $env:SystemRoot 'INF/netloop.inf'
+          $hasLoopbackInf = Test-Path -LiteralPath $inf
+          $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          $devcon = @(Get-ChildItem -Path "${env:ProgramFiles(x86)}/Windows Kits/10/Tools/*/*/devcon.exe" -ErrorAction SilentlyContinue)
+          $msLoop = if ($hasLoopbackInf) { @(Select-String -LiteralPath $inf -SimpleMatch '*MSLOOP').Count } else { 0 }
+          [ordered]@{
+            inbox_loopback_inf=$hasLoopbackInf
+            netloop_hardware_id_matches=$msLoop
+            devcon_paths=@($devcon | ForEach-Object { $_.FullName })
+            running_as_administrator=$admin
+          } | ConvertTo-Json -Compress
+          powercfg.exe /a
