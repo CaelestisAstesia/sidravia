@@ -22,6 +22,9 @@ String captureRuntimeSnapshot(
   final snapshot = controller.snapshot;
   final daemon = snapshot?.daemon;
   final network = snapshot?.network;
+  final business = controller.business.snapshot;
+  final statistics = business?.statistics;
+  final linked = controller.state == GuiConnectionState.ready;
   Object? endpoint(NetworkEndpoint? e) =>
       e == null ? null : {'address': e.address, 'port': e.port};
   return const JsonEncoder.withIndent('  ').convert({
@@ -32,9 +35,34 @@ String captureRuntimeSnapshot(
       'busy': controller.busy,
       'snapshotState': snapshot == null
           ? 'unavailable'
-          : controller.state == GuiConnectionState.ready
+          : linked
           ? 'current'
           : 'last_observed',
+      // The account view queries only its selected session. Read its existing
+      // observation without starting a diagnostics query or exposing messages.
+      'businessObservation': business == null
+          ? null
+          : {
+              'sessionId': business.sessionId,
+              'runGeneration': business.runGeneration.toString(),
+              'revision': business.revision.toString(),
+              'current':
+                  linked && business.current && !controller.business.stale,
+              'statisticsSupported': business.statisticsSupported,
+              'textSupported': business.textSupported,
+              'updatedAt': _timestamp(business.updatedAt),
+              'statistics': statistics == null
+                  ? null
+                  : {
+                      'receivedAt': _timestamp(statistics.receivedAt),
+                      'trafficBytes': statistics.trafficBytes,
+                      'balanceCents': statistics.balanceCents,
+                    },
+              'messageCount': business.messages.length,
+              'lastMessageReceivedAt': business.messages.isEmpty
+                  ? null
+                  : _timestamp(business.messages.last.receivedAt),
+            },
     },
     'backend': daemon == null
         ? null

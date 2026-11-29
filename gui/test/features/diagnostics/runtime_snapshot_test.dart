@@ -11,6 +11,7 @@ import 'package:sidravia_gui/features/diagnostics/connection_diagnostics_page.da
 import 'package:sidravia_gui/features/diagnostics/snapshot_code_view.dart';
 import 'package:sidravia_gui/features/diagnostics/runtime_snapshot.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
+import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart' show BusinessQuery;
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
 
 import '../../support/runtime_snapshot.dart';
@@ -78,6 +79,20 @@ class SharedSnapshotFixtureClient extends OfflineDemoClient {
       decodeNetworkInterfaces(jsonEncode(fixture['network']));
 }
 
+class ObservedBusinessClient extends OfflineDemoClient {
+  ObservedBusinessClient({required DateTime now}) : super(now: now);
+
+  int queryCount = 0;
+  bool rejectQuery = false;
+
+  @override
+  BusinessQuery queryBusiness(String sessionId) {
+    queryCount++;
+    if (rejectQuery) throw const IpcRequestFailure('internal_error');
+    return super.queryBusiness(sessionId);
+  }
+}
+
 void main() {
   test('full diagnostic matches the shared CTL artifact', () async {
     final source = File(
@@ -112,6 +127,70 @@ void main() {
     expect(actual.remove('frontend')['snapshotState'], 'current');
     expect(actual, fixture['expected']);
     expect(captured, isNot(contains('private-')));
+  });
+
+  testWidgets('exports the observed session business totals without querying', (
+    tester,
+  ) async {
+    final now = DateTime.utc(2026, 11, 15, 12);
+    final client = ObservedBusinessClient(now: now)
+      ..selectScenario('authenticated_business');
+    final controller = GuiController(
+      bootstrapper: SecretBootstrap(),
+      connector: (_) async => client,
+      pollDelay: const Duration(days: 1),
+    );
+    Map<String, dynamic> capture() =>
+        jsonDecode(captureRuntimeSnapshot(controller, capturedAt: now))
+            as Map<String, dynamic>;
+
+    expect(capture()['frontend']['businessObservation'], isNull);
+    await controller.start();
+    await tester.pump();
+    try {
+      final snapshot = capture();
+      final session = snapshot['sessions'][0];
+      final observedAt = now
+          .subtract(const Duration(hours: 2, minutes: 18))
+          .toIso8601String();
+      expect(snapshot['frontend']['businessObservation'], {
+        'sessionId': session['id'],
+        'runGeneration': session['protocolSocket']['runGeneration'],
+        'revision': session['revision'],
+        'current': true,
+        'statisticsSupported': true,
+        'textSupported': true,
+        'updatedAt': observedAt,
+        'statistics': {
+          'receivedAt': observedAt,
+          'trafficBytes': 126418944,
+          'balanceCents': 12345,
+        },
+        'messageCount': 2,
+        'lastMessageReceivedAt': observedAt,
+      });
+      expect(jsonEncode(snapshot), isNot(contains('Offline demo:')));
+      expect(client.queryCount, 1);
+
+      // A failed refresh preserves the previous observation as stale.
+      client.rejectQuery = true;
+      await tester.pump(const Duration(seconds: 5));
+      expect(client.queryCount, 2);
+      final stale = capture()['frontend']['businessObservation'];
+      expect(stale['sessionId'], session['id']);
+      expect(stale['statistics']['balanceCents'], 12345);
+      expect(stale['current'], isFalse);
+
+      // The shell pauses business polling away from Home. Capturing stays local.
+      controller.setBusinessViewVisible(false);
+      await tester.pump(const Duration(seconds: 15));
+      expect(capture()['frontend']['businessObservation'], stale);
+      expect(client.queryCount, 2);
+    } finally {
+      await controller.close();
+      controller.dispose();
+      client.dispose();
+    }
   });
 
   testWidgets(
