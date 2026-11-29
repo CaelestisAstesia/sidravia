@@ -5,11 +5,66 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 
 	launchcontract "sidravia/internal/background/launch"
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/ipc/contract"
 )
+
+// Client is the direct daemon connection consumed by CLI operations.
+type Client interface {
+	Call(context.Context, string, json.RawMessage) (contract.Response, error)
+	Close() error
+}
+
+// Identity is the immutable product identity compiled into a local client.
+// Runtime information locates a daemon generation; it never supplies the
+// client's identity.
+type Identity struct {
+	ProductVersion string
+	BuildID        string
+}
+
+var (
+	ErrInvalidIdentity        = errors.New("invalid client identity")
+	ErrDaemonStopped          = errors.New("daemon is not running")
+	ErrConnectionUnavailable  = errors.New("unable to connect to daemon")
+	ErrIncompatibleGeneration = errors.New("incompatible daemon generation")
+	ErrModeConflict           = errors.New("守护进程正在由另一种模式使用；请先退出当前模式")
+	ErrDesktopUnsupported     = errors.New("当前平台不支持图形界面 bootstrap")
+)
+
+// NewIdentity validates the identity a client presents to the daemon.
+func NewIdentity(productVersion, buildID string) (Identity, error) {
+	if strings.TrimSpace(productVersion) == "" || strings.TrimSpace(buildID) == "" {
+		return Identity{}, ErrInvalidIdentity
+	}
+	return Identity{ProductVersion: productVersion, BuildID: buildID}, nil
+}
+
+func (identity Identity) validate() error {
+	_, err := NewIdentity(identity.ProductVersion, identity.BuildID)
+	return err
+}
+
+// ProbeState is the read-only state of the generation described by runtime
+// information. Probe never changes runtime state or starts a process.
+type ProbeState int
+
+const (
+	ProbeStopped ProbeState = iota
+	ProbeReachable
+	ProbeUnreachable
+	ProbeMalformed
+	ProbeIncompatible
+)
+
+type ProbeResult struct {
+	Info   contract.RuntimeInfo
+	State  ProbeState
+	Status *contract.StatusResult
+}
 
 // Probe is read-only and never starts, stops, removes or rewrites runtime state.
 func Probe(identity Identity) (ProbeResult, error) { return probeDefault(identity) }

@@ -4,11 +4,8 @@ package daemonctl
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	launchcontract "sidravia/internal/background/launch"
@@ -21,42 +18,6 @@ const (
 	ensureTotalWait    = 5 * time.Second
 	ensurePollInterval = 200 * time.Millisecond
 )
-
-// Client is the direct daemon connection consumed by CLI operations.
-type Client interface {
-	Call(context.Context, string, json.RawMessage) (contract.Response, error)
-	Close() error
-}
-
-// Identity is the immutable product identity compiled into a local client.
-// Runtime information locates a daemon generation; it never supplies the
-// client's identity.
-type Identity struct {
-	ProductVersion string
-	BuildID        string
-}
-
-var (
-	ErrInvalidIdentity        = errors.New("invalid client identity")
-	ErrDaemonStopped          = errors.New("daemon is not running")
-	ErrConnectionUnavailable  = errors.New("unable to connect to daemon")
-	ErrIncompatibleGeneration = errors.New("incompatible daemon generation")
-	ErrModeConflict           = errors.New("守护进程正在由另一种模式使用；请先退出当前模式")
-	ErrDesktopUnsupported     = errors.New("当前平台不支持图形界面 bootstrap")
-)
-
-// NewIdentity validates the identity a client presents to the daemon.
-func NewIdentity(productVersion, buildID string) (Identity, error) {
-	if strings.TrimSpace(productVersion) == "" || strings.TrimSpace(buildID) == "" {
-		return Identity{}, ErrInvalidIdentity
-	}
-	return Identity{ProductVersion: productVersion, BuildID: buildID}, nil
-}
-
-func (identity Identity) validate() error {
-	_, err := NewIdentity(identity.ProductVersion, identity.BuildID)
-	return err
-}
 
 type daemonLaunch struct {
 	exited  <-chan error
@@ -77,24 +38,6 @@ func wrapSafeOperation(label string, cause error) error {
 		return nil
 	}
 	return &safeOperationError{label: label, cause: cause}
-}
-
-// ProbeState is the read-only state of the generation described by runtime
-// information. Probe never changes runtime state or starts a process.
-type ProbeState int
-
-const (
-	ProbeStopped ProbeState = iota
-	ProbeReachable
-	ProbeUnreachable
-	ProbeMalformed
-	ProbeIncompatible
-)
-
-type ProbeResult struct {
-	Info   contract.RuntimeInfo
-	State  ProbeState
-	Status *contract.StatusResult
 }
 
 type StartOutcome string
@@ -247,13 +190,6 @@ func AcquireHeadless(ctx context.Context, identity Identity, logLevel string) (C
 	return acquireWithNamespace(ctx, identity, options, logLevel, ns, deps)
 }
 
-// IsReadinessUnconfirmed identifies the stable ambiguous-start error without
-// exposing discovery paths or private implementation details.
-func IsReadinessUnconfirmed(err error) bool {
-	var timeout *daemonReadinessTimeoutError
-	return errors.As(err, &timeout)
-}
-
 func acquire(ctx context.Context, identity Identity, options launchcontract.Options, logLevel string, deps dependencies) (Client, error) {
 	ns, err := deps.namespace()
 	if err != nil {
@@ -276,118 +212,4 @@ func acquireWithNamespace(ctx context.Context, identity Identity, options launch
 	connectCtx, cancel := context.WithTimeout(ctx, deps.callTimeout)
 	defer cancel()
 	return deps.connect(connectCtx, result.Info, identity)
-}
-
-func matchesOptions(status *contract.StatusResult, options launchcontract.Options) bool {
-	if options.Mode == launchcontract.ModeDesktop && options.DesktopOwnerStart != "" {
-		return MatchesDesktopOwner(status, options.DesktopOwnerPID, options.DesktopOwnerStart)
-	}
-	return MatchesMode(status, options.Mode, options.DesktopOwnerPID)
-}
-
-// MatchesMode confirms the reported mode and, for a desktop generation, its owner.
-func MatchesMode(status *contract.StatusResult, mode launchcontract.Mode, owner int) bool {
-	if status == nil || status.Mode != string(mode) {
-		return false
-	}
-	if mode == launchcontract.ModeDesktop {
-		return status.DesktopOwnerPID != nil && *status.DesktopOwnerPID == owner
-	}
-	return status.DesktopOwnerPID == nil
-}
-
-// MatchesDesktopOwner requires the daemon's verified owner generation, even
-// when the PID has already been assigned to a new GUI.
-func MatchesDesktopOwner(status *contract.StatusResult, pid int, start string) bool {
-	return start != "" && MatchesMode(status, launchcontract.ModeDesktop, pid) &&
-		status.DesktopOwnerStart == start
-}
-
-var errDaemonSingletonContention = errors.New("sidraviad singleton contention")
-
-var errDaemonExitedBeforeReadiness = errors.New("sidraviad exited before readiness")
-
-type daemonEarlyExitError struct{ cause error }
-
-func (e *daemonEarlyExitError) Error() string {
-	return "sidraviad 在就绪前退出；请检查当前模式的 daemon 日志（portable 包位于 logs\\sidraviad.log）"
-}
-func (e *daemonEarlyExitError) Unwrap() error { return e.cause }
-
-type daemonReadinessTimeoutError struct{ cause error }
-
-func (*daemonReadinessTimeoutError) Error() string {
-	return "守护进程：启动结果尚未确认；sidraviad 可能仍在启动。请运行 sidraviactl daemon status 确认状态后再重试"
-}
-func (e *daemonReadinessTimeoutError) Unwrap() error {
-	return errors.Join(context.DeadlineExceeded, e.cause)
-}
-
-func waitForReadiness(total, interval time.Duration, exited <-chan error, attempt func() (bool, error)) error {
-	return waitForReadinessWithRelaunch(total, interval, exited, attempt, nil)
-}
-
-func waitForReadinessWithRelaunch(total, interval time.Duration, exited <-chan error, attempt func() (bool, error), relaunch func() (daemonLaunch, error)) error {
-	return waitForReadinessInContext(context.Background(), total, interval, exited, attempt, relaunch)
-}
-
-func waitForReadinessInContext(parent context.Context, total, interval time.Duration, exited <-chan error, attempt func() (bool, error), relaunch func() (daemonLaunch, error)) error {
-	ctx, cancel := context.WithTimeout(parent, total)
-	defer cancel()
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	var contentionCause error
-	relaunches := 0
-	for {
-		if err := parent.Err(); err != nil {
-			return err
-		}
-		select {
-		case waitErr := <-exited:
-			ready, err := attempt()
-			if err != nil {
-				return err
-			}
-			if ready {
-				return nil
-			}
-			if errors.Is(waitErr, errDaemonSingletonContention) {
-				contentionCause = waitErr
-				exited = nil // one observed exit must not become a closed-channel busy loop
-				continue
-			}
-			if waitErr == nil {
-				waitErr = errDaemonExitedBeforeReadiness
-			}
-			return &daemonEarlyExitError{cause: waitErr}
-		case <-ctx.Done():
-			if err := parent.Err(); err != nil {
-				return err
-			}
-			ready, err := attempt()
-			if err != nil {
-				return err
-			}
-			if ready {
-				return nil
-			}
-			return &daemonReadinessTimeoutError{cause: contentionCause}
-		case <-ticker.C:
-			ready, err := attempt()
-			if err != nil {
-				return err
-			}
-			if ready {
-				return nil
-			}
-			if exited == nil && contentionCause != nil && relaunch != nil && relaunches < 2 && ctx.Err() == nil {
-				child, err := relaunch()
-				if err != nil {
-					return wrapSafeOperation("启动 sidraviad", err)
-				}
-				relaunches++
-				exited = child.exited
-			}
-		}
-	}
 }
