@@ -13,7 +13,7 @@
 Windows GUI 需要匹配架构的 Microsoft Visual C++ 运行库，例如 [x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。学校公告还需要系统的 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 - **安装版**（`…-qt-setup.exe`）：以日常 Windows 账户运行安装器。默认安装 Core 和 GUI，可取消 GUI 只安装 Core。需要自启时可在应用设置中开启。若本机还有旧 Inno 版，先按[迁移说明](guide.md#更新移动与卸载)卸载旧版并保留数据。
-- **GUI 便携版**（`…-windows-<架构>-gui-portable.zip`）：完整解压到固定、可写的目录，运行 `Sidravia.exe`。保留 `sidravia.portable` 及其他随包文件，不要在 ZIP 内运行或只复制 EXE。
+- **GUI 便携版**（`…-windows-<架构>-gui-portable.zip`）：完整解压到固定、可写的目录，运行 `Sidravia.exe`。保留新制品的 `sidravia.layout` 及其他随包文件，不要在 ZIP 内运行或只复制 EXE。
 
 安装版将账号配置保存在 `%APPDATA%\Sidravia`，便携版保存在程序目录下的 `config` 文件夹，两者不会自动迁移数据。不要把安装版覆盖到便携目录。完整数据位置见[数据与隐私](privacy.md#数据位置)；从旧版本升级时，请先阅读对应版本的发行说明并备份配置。
 

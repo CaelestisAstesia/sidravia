@@ -27,7 +27,7 @@ Sidravia 使用文件权限保护账号配置：Windows 限制到当前用户与
 
 `institution-profiles` 是随版本提供的机构参数，不含用户账号密码；GUI 设置文件也不保存密码。不要用旧版机构配置替换新版随包资源。
 
-程序目录中的 `sidravia.portable` 文件决定是否采用便携布局。添加或删除它只会改变数据位置，不会迁移已有数据。Linux 核心便携包也将配置、运行信息和日志保存在程序目录下。
+新版从程序目录中的随包 `sidravia.layout` 声明选择数据布局。缺失或损坏时请修复安装或重新解压完整的便携包。Linux 核心便携包也将配置、运行信息和日志保存在程序目录下。
 
 学校公告使用的 WebView2 缓存，在两种 Windows 布局下均位于 `%LOCALAPPDATA%\Sidravia\announcement-webview\production\`；删除便携目录不会清理这部分缓存。隔离实例使用同一父目录下的 `ns-<小写命名空间>`。
 

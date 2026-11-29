@@ -27,6 +27,7 @@ Future<void> main(List<String> args) async {
           executable: executable,
           userConfigRoot: '${root.path}${Platform.pathSeparator}user-config',
           namespace: namespace,
+          description: await marker.readAsString(),
         );
         records.add({
           'mode': result.mode,
@@ -36,18 +37,18 @@ Future<void> main(List<String> args) async {
         });
       }
     }
-    await marker.delete();
-    await Directory(marker.path).create();
+    await marker.writeAsString('sidravia-layout-v2 installed\n');
     var rejected = false;
     try {
       resolveWindowsGuiSettings(
         executable: executable,
         userConfigRoot: root.path,
+        description: await marker.readAsString(),
       );
     } on FormatException {
       rejected = true;
     }
-    if (!rejected) throw StateError('Invalid marker incorrectly accepted');
+    if (!rejected) throw StateError('Invalid layout incorrectly accepted');
     stdout.writeln(
       jsonEncode({'layouts': records, 'invalidDirectoryRejected': rejected}),
     );

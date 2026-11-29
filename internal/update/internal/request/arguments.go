@@ -3,6 +3,8 @@ package request
 import (
 	"flag"
 	"io"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -88,5 +90,9 @@ func ValidApplyTarget(layout productlayout.Layout, kind string) bool {
 		return false
 	}
 	facts, err := productlayout.Inspect(layout.ExecutableDirectory)
-	return err == nil && facts.Package == "qt" && release.QtRepositoryProfile(kind) == facts.Profile
+	if err != nil || facts.Package != "qt" || release.QtRepositoryProfile(kind) != facts.Profile {
+		return false
+	}
+	updater, err := os.Lstat(filepath.Join(layout.ExecutableDirectory, "sidraviaupdater.exe"))
+	return err == nil && updater.Mode().IsRegular()
 }

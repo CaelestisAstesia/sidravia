@@ -10,6 +10,7 @@ import (
 
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/management"
+	"sidravia/internal/installation/layout"
 	"sidravia/internal/installation/startgate"
 	"sidravia/internal/installation/userservice"
 )
@@ -55,12 +56,18 @@ func runService(args []string, out io.Writer) int {
 	}
 	release, err := startgate.AcquireRun()
 	if err != nil {
+		if code := layout.Diagnostic(err); code != "" {
+			return write(code, 1)
+		}
 		return write("installation_busy", 1)
 	}
 	defer release()
 	result, err := management.RunService(context.Background(), identity, request)
 	response.State = result.State
 	response.DaemonPID = result.Confirmed.Info.PID
+	if code := layout.Diagnostic(err); code != "" {
+		return write(code, 1)
+	}
 	switch {
 	case err == nil:
 		return write("ok", 0)

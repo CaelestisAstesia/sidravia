@@ -77,13 +77,13 @@
 如果 Linux 便携版由 systemd 托管，手动更新或移动前先在旧目录运行 `./sidraviactl integration service stop`。按下文解压并复制需要保留的数据，或移动整个便携目录。再到目标目录运行 `./sidraviactl integration service replace` 更新登记，需要继续运行时执行 `./sidraviactl integration service start`。移除前用 `./sidraviactl integration service unregister` 解除登记。见 [systemd 用户服务](linux-portable.md#systemd-用户服务)。
 
 - **Windows 安装版更新**：通过[`sidraviactl update`](advance.md#更新检查与下载)下载并应用更新，安装结束后重新打开 Sidravia。若仍使用旧 Inno 版，请先备份配置，再卸载旧版并选择保留数据，然后运行新版 Qt 安装器。
-- **便携版更新**：将新版完整解压到新目录，保留新版的 `sidravia.portable`。首次启动前，将旧目录 `config` 文件夹中的 `configurations.json` 复制到新目录对应位置；需要保留 GUI 设置时，再复制 `gui-settings.json`。目标已有同名文件时先备份。不要用旧程序、运行记录或机构配置替换新版随包文件。
+- **便携版更新**：将新版完整解压到新目录，保留新版的 `sidravia.layout`。首次启动前，将旧目录 `config` 文件夹中的 `configurations.json` 复制到新目录对应位置；需要保留 GUI 设置时，再复制 `gui-settings.json`。目标已有同名文件时先备份。不要用旧程序、运行记录或机构配置替换新版随包文件。
 - **Fedora RPM 更新与卸载**：使用系统包管理器，见 [RPM 说明](linux-rpm.md)。维护会请求本安装正常退出，未保存草稿可能阻止操作。升级后恢复原先运行的已登记 systemd 用户服务；卸载保留用户数据。
 - **移动便携目录**：先在旧位置撤销开机自启和用户 PATH，退出程序，再移动整个目录；需要时在新位置重新设置。
 - **Windows 安装版卸载**：退出图形界面和后台后，从 Windows 应用列表卸载。Qt 维护工具移除程序，并尝试撤销该安装拥有的用户 PATH 和登录自启。用户配置和数据继续保存在原位置。
 - **移除便携版**：先撤销开机自启和用户 PATH，退出程序，备份需要保留的配置后再删除目录。目录中的账号配置、GUI 设置和日志也会一起删除。
 
-安装版与便携版不会自动迁移数据。添加或删除 `sidravia.portable` 只会改变数据位置，不会搬迁配置。各类数据和公告网页缓存的位置见[数据与隐私](privacy.md#数据位置)。
+安装版与便携版不会自动迁移数据。使用各自完整的软件包。新版的布局声明由制品提供，旧版的 `sidravia.portable` 不随数据复制。各类数据和公告网页缓存的位置见[数据与隐私](privacy.md#数据位置)。
 
 Windows 安装或更新失败时，先退出 Sidravia 并按提示重试。如果维护工具缺失或需要更换，请按发行说明用可信的离线安装器重装，保留原用户数据。
 

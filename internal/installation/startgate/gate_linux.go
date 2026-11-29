@@ -37,8 +37,11 @@ func acquireStartIn(directory string) (func(), error) {
 }
 
 func acquirePackageStart(directory, path, manager, block string) (func(), error) {
-	marker, err := os.ReadFile(filepath.Join(directory, "sidravia."+manager))
-	if (err != nil && (manager != "rpm" || !os.IsNotExist(err))) || (err == nil && string(marker) != "sidravia-"+manager+"-v1\n") {
+	found, err := productlayout.CheckPackageMarker(directory, manager)
+	if err != nil {
+		return nil, errors.Join(ErrBusy, err)
+	}
+	if !found && manager != "rpm" {
 		return nil, ErrBusy
 	}
 	var owner unix.Stat_t

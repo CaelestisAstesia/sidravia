@@ -16,6 +16,8 @@ void main() {
             executable: executable,
             environment: env,
             namespace: ns,
+            description: File('${root.path}/sidravia.layout')
+                .readAsStringSync(),
           );
       File('${root.path}/sidravia.layout')
           .writeAsStringSync('sidravia-layout-v1 development\n');

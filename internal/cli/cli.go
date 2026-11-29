@@ -72,6 +72,9 @@ func classifyGUIBootstrapFailure(cause error) error {
 	if errors.As(cause, &existing) {
 		return existing
 	}
+	if code := productlayout.Diagnostic(cause); code != "" {
+		return newGUIBootstrapFailure(code, "无法确认程序布局，请检查安装是否完整。", 15, cause)
+	}
 	switch {
 	case errors.Is(cause, daemonctl.ErrInvalidIdentity):
 		return newGUIBootstrapFailure(guiBootstrapInvalidIdentityCode, "GUI bootstrap 客户端身份无效", 10, cause)

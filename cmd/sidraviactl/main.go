@@ -11,6 +11,7 @@ import (
 
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/cli"
+	"sidravia/internal/installation/layout"
 	"sidravia/internal/installation/shellintegration"
 	"sidravia/internal/installation/startgate"
 	"sidravia/internal/update/invocation"
@@ -36,7 +37,11 @@ func main() {
 	if !(len(os.Args) > 2 && os.Args[1] == "update" && invocation.ReadOnly(os.Args[2:])) {
 		release, err := startgate.AcquireRun()
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "安装或更新正在进行，请完成或取消后再运行命令。")
+			if layout.Diagnostic(err) != "" {
+				_ = cli.WriteError(os.Stderr, err)
+			} else {
+				fmt.Fprintln(os.Stderr, "安装或更新正在进行，请完成或取消后再运行命令。")
+			}
 			os.Exit(1)
 		}
 		// An updater child takes over coordination; retaining this caller's

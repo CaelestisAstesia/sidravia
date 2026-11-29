@@ -214,16 +214,15 @@ if ($Mode -eq 'set') {
     Directory(exe).createSync();
     final user = '${root.path}/user';
     for (final portable in [false, true]) {
-      File('$exe/sidravia.layout').writeAsStringSync(
-        portable
-            ? 'sidravia-layout-v1 portable gui\n'
-            : 'sidravia-layout-v1 installed\n',
-      );
+      final description = portable
+          ? 'sidravia-layout-v1 portable gui\n'
+          : 'sidravia-layout-v1 installed\n';
       for (final ns in ['', 'mock-test', 'a.b_c-9']) {
         final result = resolveWindowsGuiSettings(
           executable: '$exe/Sidravia.exe',
           userConfigRoot: user,
           namespace: ns,
+          description: description,
         );
         final prefix = portable
             ? (ns.isEmpty ? '$exe/config' : '$exe/namespaces/$ns')
@@ -238,6 +237,7 @@ if ($Mode -eq 'set') {
               executable: '$exe/Sidravia.exe',
               userConfigRoot: user,
               namespace: ns,
+              description: description,
             ).path,
             result.path,
           );
@@ -254,59 +254,72 @@ if ($Mode -eq 'set') {
     final result = resolveWindowsGuiSettings(
       executable: '${driveRoot}Sidravia.exe',
       userConfigRoot: driveRoot,
-      readDescription: (_) => 'sidravia-layout-v1 portable gui\n',
+      description: 'sidravia-layout-v1 portable gui\n',
     );
     expect(
       result.path,
       '${driveRoot}config${Platform.pathSeparator}gui-settings.json',
     );
   });
-  test('invalid namespace fails before inspecting the portable marker', () {
+  test('invalid namespace has no preference path', () {
     expect(
       () => resolveWindowsGuiSettings(
         executable: '${root.path}/Sidravia.exe',
         userConfigRoot: root.path,
         namespace: '../invalid',
-        readDescription: (_) =>
-            fail('must reject namespace before marker read'),
+        description: 'sidravia-layout-v1 portable gui\n',
       ),
       throwsFormatException,
     );
   });
-  test('invalid marker and inspection errors never fall back', () {
-    final exe = '${root.path}/program';
-    Directory(exe).createSync();
-    final marker = '$exe/sidravia.layout';
-    Directory(marker).createSync();
-    expect(
-      () => resolveWindowsGuiSettings(
-        executable: '$exe/Sidravia.exe',
-        userConfigRoot: root.path,
-      ),
-      throwsFormatException,
-    );
-    Directory(marker).deleteSync();
-    Link(marker).createSync(root.path);
-    expect(
-      () => resolveWindowsGuiSettings(
-        executable: '$exe/Sidravia.exe',
-        userConfigRoot: root.path,
-      ),
-      throwsFormatException,
-    );
-    Link(marker).deleteSync();
-    expect(
-      () => resolveWindowsGuiSettings(
-        executable: '$exe/Sidravia.exe',
-        userConfigRoot: root.path,
-        readDescription: (_) => throw FileSystemException(
-          'denied',
-          marker,
-          const OSError('denied', 13),
+  test('invalid layout descriptions never fall back to the user root', () {
+    for (final description in [
+      '',
+      'sidravia-layout-v2 portable gui\n',
+      'sidravia-layout-v1 portable gui',
+      'sidravia-layout-v1 installed\r\n',
+      'sidravia-layout-v1 installed\nextra\n',
+    ]) {
+      expect(
+        () => resolveWindowsGuiSettings(
+          executable: '${root.path}/Sidravia.exe',
+          userConfigRoot: root.path,
+          description: description,
         ),
-      ),
-      throwsA(isA<FileSystemException>()),
+        throwsFormatException,
+      );
+    }
+  });
+  test('preference reads precede manager confirmation and failed writes preserve both roots', () async {
+    final portable = '${root.path}/portable/config/gui-settings.json';
+    final installed = '${root.path}/user/Sidravia/gui-settings.json';
+    final initial = FileGuiSettingsStore(portable);
+    await initial.read();
+    await initial.save(
+      const GuiSettings(appearanceMode: GuiAppearanceMode.dark),
     );
+    final original = File(portable).readAsBytesSync();
+    var confirms = 0;
+    final guarded = FileGuiSettingsStore(
+      portable,
+      confirmWrite: () async {
+        if (++confirms == 1) throw const FormatException('layout_conflict');
+      },
+    );
+    expect((await guarded.read())?.appearanceMode, GuiAppearanceMode.dark);
+    expect(confirms, 0);
+    const updated = GuiSettings(appearanceMode: GuiAppearanceMode.light);
+    await expectLater(guarded.save(updated), throwsFormatException);
+    expect(File(portable).readAsBytesSync(), original);
+    expect(File(installed).existsSync(), isFalse);
+    await guarded.save(updated);
+    await guarded.save(updated);
+    expect(confirms, 2);
+    expect(
+      (await FileGuiSettingsStore(portable).read())?.appearanceMode,
+      GuiAppearanceMode.light,
+    );
+    expect(File(installed).existsSync(), isFalse);
   });
   test(
     'missing default and new file storage restores last selection',

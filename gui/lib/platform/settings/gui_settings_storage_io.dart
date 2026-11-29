@@ -1,14 +1,15 @@
-import 'dart:io';
-
-import '../paths/linux_user_directories.dart';
-import '../paths/product_namespace.dart';
-
-import 'dart:math';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:sidravia_gui/application/preferences/gui_settings.dart';
 
+import '../paths/linux_user_directories.dart';
+import '../paths/product_namespace.dart';
 import 'gui_settings_backup_io.dart';
+
+bool get usesDesktopLayoutDescription => Platform.isLinux || Platform.isWindows;
 
 bool get needsPrivateGuiDirectory => Platform.isAndroid || Platform.isIOS;
 
@@ -20,38 +21,6 @@ class GuiSettingsLocation {
   final String mode, namespace, path;
 }
 
-// Dart's stat/type APIs can collapse OS errors to notFound. Listing the
-// parent preserves access failures and identifies links without following them.
-String _readLayoutDescription(String path) {
-  File? description;
-  for (final entry in File(path).parent.listSync(followLinks: false)) {
-    final name = entry.uri.pathSegments
-        .where((segment) => segment.isNotEmpty)
-        .last;
-    final leaf = Platform.isWindows ? name.toLowerCase() : name;
-    if (leaf == 'sidravia.portable') {
-      throw const FormatException('layout_legacy_or_mixed');
-    }
-    if (leaf == 'sidravia.layout') {
-      if (entry is! File) throw const FormatException('layout_invalid');
-      description = entry;
-    }
-  }
-  if (description == null) throw const FormatException('layout_missing');
-  final info = description.statSync();
-  if (info.type != FileSystemEntityType.file ||
-      (info.mode & 0xf000) != 0x8000 ||
-      info.size > 256) {
-    throw const FormatException('layout_invalid');
-  }
-  final file = description.openSync();
-  try {
-    return ascii.decode(file.readSync(257));
-  } finally {
-    file.closeSync();
-  }
-}
-
 String _join(String root, String suffix) =>
     '$root${root.endsWith(Platform.pathSeparator) ? '' : Platform.pathSeparator}$suffix';
 
@@ -59,7 +28,7 @@ GuiSettingsLocation resolveWindowsGuiSettings({
   required String executable,
   required String? userConfigRoot,
   String namespace = '',
-  String Function(String)? readDescription,
+  required String description,
 }) {
   if (validateProductNamespace(namespace) == null) {
     throw const FormatException('Invalid namespace');
@@ -71,9 +40,6 @@ GuiSettingsLocation resolveWindowsGuiSettings({
   final exeRoot = File.fromUri(
     directory.uri.normalizePath().resolve('__path_anchor__'),
   ).parent.path;
-  final description = (readDescription ?? _readLayoutDescription)(
-    _join(exeRoot, 'sidravia.layout'),
-  );
   final portable = switch (description) {
     'sidravia-layout-v1 portable core\n' ||
     'sidravia-layout-v1 portable gui\n' => true,
@@ -118,7 +84,7 @@ GuiSettingsLocation resolveLinuxGuiSettings({
   required String executable,
   required Map<String, String> environment,
   String namespace = '',
-  String Function(String)? readDescription,
+  required String description,
 }) {
   final override = linuxUserConfigOverride(environment);
   final home = override == null ? linuxUserHome(environment) : null;
@@ -126,26 +92,31 @@ GuiSettingsLocation resolveLinuxGuiSettings({
     executable: executable,
     userConfigRoot: override ?? (home == null ? null : '$home/.config'),
     namespace: namespace,
-    readDescription: readDescription,
+    description: description,
   );
 }
 
 GuiSettingsStore createPlatformGuiSettingsStore({
   String namespace = '',
   String? privateDirectory,
+  String? desktopDescription,
 }) {
-  if (Platform.isLinux || Platform.isWindows) {
+  if (usesDesktopLayoutDescription) {
+    final description = desktopDescription;
+    if (description == null) throw const FormatException('layout_missing');
     final executable = Platform.resolvedExecutable;
     final location = Platform.isLinux
         ? resolveLinuxGuiSettings(
             executable: executable,
             environment: Platform.environment,
             namespace: namespace,
+            description: description,
           )
         : resolveWindowsGuiSettings(
             executable: executable,
             userConfigRoot: Platform.environment['APPDATA'],
             namespace: namespace,
+            description: description,
           );
     final manager = _join(
       File(executable).parent.path,
@@ -153,21 +124,7 @@ GuiSettingsStore createPlatformGuiSettingsStore({
     );
     return FileGuiSettingsStore(
       location.path,
-      confirmWrite: () async {
-        final result = await Process.run(manager, const [
-          'status',
-          '--layout',
-        ]).timeout(const Duration(seconds: 5));
-        final response = jsonDecode(result.stdout as String);
-        if (result.exitCode != 0 ||
-            response is! Map<String, dynamic> ||
-            response['version'] != 1 ||
-            response['ok'] != true ||
-            response['installation'] is! Map<String, dynamic> ||
-            response['installation']['dataMode'] != location.mode) {
-          throw const FormatException('layout_confirmation_failed');
-        }
-      },
+      confirmWrite: () => _confirmLayout(manager, location.mode),
     );
   }
   if (needsPrivateGuiDirectory &&
@@ -186,6 +143,47 @@ GuiSettingsStore createPlatformGuiSettingsStore({
   );
 }
 
+Future<void> _confirmLayout(String manager, String dataMode) async {
+  final child = await Process.start(manager, const ['status', '--layout']);
+  final bytes = BytesBuilder(copy: false);
+  var exited = false;
+  final exit = child.exitCode.then((code) {
+    exited = true;
+    return code;
+  });
+  Future<void> collect() async {
+    await for (final chunk in child.stdout) {
+      if (bytes.length + chunk.length > 4096) {
+        throw const FormatException('layout_confirmation_failed');
+      }
+      bytes.add(chunk);
+    }
+  }
+
+  try {
+    await Future.wait<void>([
+      exit.then<void>((_) {}),
+      child.stdin.close().then<void>((_) {}),
+      collect(),
+      child.stderr.drain<void>(),
+    ], eagerError: true).timeout(const Duration(seconds: 5));
+    final response = jsonDecode(utf8.decode(bytes.takeBytes()));
+    if (await exit != 0 ||
+        response is! Map<String, dynamic> ||
+        response['version'] != 1 ||
+        response['ok'] != true ||
+        response['installation'] is! Map<String, dynamic> ||
+        response['installation']['dataMode'] != dataMode) {
+      throw const FormatException('layout_confirmation_failed');
+    }
+  } finally {
+    if (!exited) {
+      child.kill(ProcessSignal.sigkill);
+      await exit;
+    }
+  }
+}
+
 GuiSettingsStore createIsolatedGuiSettingsStore(String directory) {
   if (!Directory(directory).isAbsolute) {
     throw const FormatException('Demo directory must be absolute');
@@ -200,9 +198,8 @@ class FileGuiSettingsStore implements GuiSettingsStore {
   FileGuiSettingsStore(
     this.path, {
     Future<void> Function(File, String)? replace,
-    Future<void> Function()? confirmWrite,
-  }) : _confirmWrite = confirmWrite,
-       _replace =
+    this._confirmWrite,
+  }) : _replace =
            replace ??
            ((source, destination) async {
              await source.rename(destination);

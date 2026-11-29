@@ -11,7 +11,7 @@ func systemPackage(directory string) (string, bool, error) {
 	var isCore bool
 	for _, manager := range []string{"rpm", "deb"} {
 		base := "sidravia." + manager
-		payload, found, err := readMetadata(filepath.Join(directory, base), descriptionLimit)
+		found, err := CheckPackageMarker(directory, manager)
 		if err != nil {
 			return "", false, err
 		}
@@ -27,7 +27,6 @@ func systemPackage(directory string) (string, bool, error) {
 			continue
 		}
 		if !found || !hasLifecycle || directory != PackageDirectory(manager) || owner != "" ||
-			payload != "sidravia-"+manager+"-v1\n" ||
 			(hasLifecycle && lifecycle != "sidravia-"+manager+"-lifecycle-v1\n") ||
 			(hasCore && core != "sidravia-"+manager+"-core-v1\n") {
 			return "", false, &installationError{"layout_conflict", nil}

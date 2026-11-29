@@ -1,5 +1,7 @@
 package layout
 
+import "path/filepath"
+
 const RPMExecutableDirectory = "/usr/lib64/sidravia"
 const DEBExecutableDirectory = "/usr/lib/sidravia"
 
@@ -30,4 +32,20 @@ func PackageDirectory(manager string) string {
 		return DEBExecutableDirectory
 	}
 	return ""
+}
+
+// CheckPackageMarker checks the package identity required by the start gate.
+// Missing markers are reported separately for compatibility with the RPM gate.
+func CheckPackageMarker(directory, manager string) (bool, error) {
+	if PackageDirectory(manager) == "" {
+		return false, &installationError{"layout_invalid", nil}
+	}
+	value, found, err := readMetadata(filepath.Join(directory, "sidravia."+manager), descriptionLimit)
+	if err != nil {
+		return found, err
+	}
+	if found && value != "sidravia-"+manager+"-v1\n" {
+		return true, &installationError{"layout_invalid", nil}
+	}
+	return found, nil
 }

@@ -31,7 +31,11 @@ func main() {
 		if runtime.GOOS == "linux" {
 			release, err := startgate.AcquireRun()
 			if err != nil {
-				return shellintegration.Result{Version: 1, Capabilities: []string{}}, &shellintegration.Failure{Code: "installation_busy", Cause: err}
+				code := layout.Diagnostic(err)
+				if code == "" {
+					code = "installation_busy"
+				}
+				return shellintegration.Result{Version: 1, Capabilities: []string{}}, &shellintegration.Failure{Code: code, Cause: err}
 			}
 			defer release()
 		}

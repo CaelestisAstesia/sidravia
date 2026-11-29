@@ -174,6 +174,7 @@ time.sleep(120)
   test('update checks bound CTL output', () async {
     final f = _Fixture();
     final manager = f.manager;
+    await manager.status();
     File('${f.product.path}/sidraviactl')
         .writeAsStringSync('''#!/usr/bin/python3
 import sys
@@ -194,29 +195,30 @@ sys.stdout.write('x' * ((2 << 20) + 1))
 
   for (final format in ['rpm', 'deb']) {
     test(
-      '$format commands are package managed while autostart remains explicit',
+      '$format marker in a portable root fails before changing integration',
       () async {
         final f = _Fixture();
         File('${f.product.path}/sidravia.$format')
             .writeAsStringSync('sidravia-$format-v1\n');
         final manager = f.manager;
-        final status = await manager.status();
-        expect(status.userPathSupported, isFalse);
-        expect(status.pathEnabled, isTrue);
-        expect(status.pathNotice, contains('系统包管理器'));
+        addTearDown(manager.close);
+        await expectLater(manager.status(), throwsA(isA<IntegrationFailure>()));
         for (final action in [
           IntegrationChange.pathEnable,
           IntegrationChange.pathDisable,
+          IntegrationChange.startGui,
         ]) {
           await expectLater(
             manager.change(action),
             throwsA(isA<IntegrationFailure>()),
           );
         }
+        expect(manager.supportsUpdateCheck, isFalse);
         expect(Directory('${f.home.path}/.local/bin').existsSync(), isFalse);
-        expect(status.autostart, 'disabled');
-        expect(status.daemonAutostartSupported, isTrue);
-        await manager.close();
+        expect(
+          Directory('${f.root.path}/config/autostart').existsSync(),
+          isFalse,
+        );
       },
       skip: !Platform.isLinux,
     );
