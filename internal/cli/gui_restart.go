@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"sidravia/internal/background/daemonctl"
+	"sidravia/internal/background/serviceswitch"
 )
 
 // runGUIRestart refuses a foreign owner before sending any stop request.
@@ -31,10 +32,22 @@ func runGUIRestart(owner int, level string, ops daemonOperations, start guiBoots
 }
 func newGUIRestartCommand(identity daemonctl.Identity, output io.Writer) *cobra.Command {
 	var ownerText, level string
-	c := &cobra.Command{Use: "restart", Hidden: true, Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+	c := &cobra.Command{Use: "restart", Hidden: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		owner, err := strconv.Atoi(ownerText)
-		if err != nil {
+		if err != nil || owner <= 0 || (level != "info" && level != "debug" && level != "trace") {
 			return wrapCommandOperation(invalidGUIBootstrapArguments(errCommandUsage))
+		}
+		if registered, err := daemonctl.HasService(); err != nil || registered {
+			if err != nil {
+				return wrapCommandOperation(classifyGUIBootstrapFailure(err))
+			}
+			state, boot, err := serviceswitch.RestartService(cmd.Context(), identity, level)
+			if err != nil {
+				return wrapCommandOperation(newGUIBootstrapFailure("service_restart_unconfirmed", serviceRestartFailure(state, err).Error(), 17, err))
+			}
+			return wrapCommandOperation(guiBootstrap(identity, owner, output, func(daemonctl.Identity, int) (daemonctl.DesktopBootstrapResult, error) {
+				return boot, nil
+			}))
 		}
 		start := func(id daemonctl.Identity, pid int) (daemonctl.DesktopBootstrapResult, error) {
 			return daemonctl.BootstrapDesktopWithLogLevel(id, pid, level, true)

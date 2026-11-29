@@ -8,7 +8,7 @@ import (
 	productlayout "sidravia/internal/installation/layout"
 )
 
-func userService(context.Context, string, productlayout.Layout, func(context.Context, productlayout.Layout) error) (ServiceState, error) {
+func userService(context.Context, string, productlayout.Layout, func(context.Context, productlayout.Layout) error, logLevelRestart) (ServiceState, error) {
 	return ServiceState{}, ErrServiceUnavailable
 }
 

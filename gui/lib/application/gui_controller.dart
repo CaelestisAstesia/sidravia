@@ -298,8 +298,7 @@ class GuiController extends ChangeNotifier {
   bool get usesSystemdLogs =>
       _serviceManaged || _userServiceStatus?.canControl == true;
 
-  bool get supportsCoreRestart =>
-      !_serviceManaged && bootstrapper is GuiCoreRestarter;
+  bool get supportsCoreRestart => bootstrapper is GuiCoreRestarter;
   bool get canRestartCore =>
       supportsCoreRestart &&
       !busy &&
@@ -355,7 +354,9 @@ class GuiController extends ChangeNotifier {
       if (!_canContinue(generation)) return;
       if (!boot.isSuccess) {
         _setFailure(boot.failure!);
-        _notice = '核心重启失败，请检查状态后手动重试。';
+        _notice = boot.failure!.code == 'service_restart_unconfirmed'
+            ? boot.failure!.message
+            : '核心重启失败，请检查状态后手动重试。';
         return;
       }
       // The core launch committed. Subsequent failures belong to IPC or
@@ -374,7 +375,11 @@ class GuiController extends ChangeNotifier {
       if (!_canContinue(generation) || _state != GuiConnectionState.ready) {
         return;
       }
-      if (restore != null) {
+      if (restore != null &&
+          !(snapshot?.sessions.any(
+                (session) => session.configurationId == restore,
+              ) ??
+              false)) {
         try {
           await client.sessionStartConfiguration(restore);
         } on IpcRequestFailure catch (error) {

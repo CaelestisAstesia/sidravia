@@ -178,7 +178,7 @@ func hasCustomDropIns(paths string) bool {
 	return false
 }
 
-func userService(ctx context.Context, action string, layout productlayout.Layout, ready func(context.Context, productlayout.Layout) error) (state ServiceState, resultErr error) {
+func userService(ctx context.Context, action string, layout productlayout.Layout, ready func(context.Context, productlayout.Layout) error, restart logLevelRestart) (state ServiceState, resultErr error) {
 	path, err := registration.UnitPath()
 	if err != nil || !layout.Namespace.IsProduction() {
 		return state, errors.Join(ErrServiceUnavailable, err)
@@ -209,7 +209,11 @@ func userService(ctx context.Context, action string, layout productlayout.Layout
 	}
 	defer func() { resultErr = errors.Join(resultErr, core.close()) }()
 	err = core.run(ctx, func(path string) error {
-		state, err = applyService(ctx, path, action, layout, ready, nil, false)
+		if restart.observe != nil {
+			state, err = restart.run(ctx, path, layout)
+		} else {
+			state, err = applyService(ctx, path, action, layout, ready, nil, false)
+		}
 		return err
 	})
 	return state, err
@@ -254,6 +258,7 @@ func applyService(ctx context.Context, path, action string, layout productlayout
 		return serviceSwitchStatus(path, state), err
 	}
 	before, err := readServiceState(ctx, path, oldLayout, oldData != nil)
+	before.ConfiguredLogLevel = registration.UnitLogLevel(oldLayout, oldData)
 	if err != nil || action == "status" {
 		return before, err
 	}
@@ -286,7 +291,20 @@ func applyService(ctx context.Context, path, action string, layout productlayout
 			if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
 				return before, ErrServiceUnavailable
 			}
-			next, err = registration.Encode(layout)
+			level := before.ConfiguredLogLevel
+			if switching {
+				pending, exists, journalErr := loadServiceSwitch(switchPath(path))
+				if journalErr != nil {
+					return before, journalErr
+				}
+				if exists && pending.Layout == layout && pending.LogLevel != "" {
+					level = pending.LogLevel
+				}
+			}
+			if level == "" {
+				level = "info"
+			}
+			next, err = registration.EncodeWithLogLevel(layout, level)
 			if err != nil {
 				return before, err
 			}

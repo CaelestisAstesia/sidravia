@@ -10,6 +10,7 @@ import (
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/serviceswitch"
 	"sidravia/internal/cli/internal/terminal"
+	"sidravia/internal/installation/userservice"
 	"sidravia/internal/ipc/contract"
 )
 
@@ -265,6 +266,13 @@ func daemonRestart(identity daemonctl.Identity, logLevel string) error {
 		if err != nil {
 			return err
 		}
+		if logLevel != "" {
+			state, _, err := serviceswitch.RestartService(context.Background(), identity, logLevel)
+			if err != nil {
+				return serviceRestartFailure(state, err)
+			}
+			return writeDaemonRestarted(os.Stdout)
+		}
 		if _, err := serviceswitch.ServiceOperation(context.Background(), identity, "restart"); err != nil {
 			return err
 		}
@@ -279,4 +287,18 @@ func daemonRestart(identity daemonctl.Identity, logLevel string) error {
 		return terminal.Failure("显示 daemon 状态", p.Complete(terminal.RenderDaemonStartedFromStopped()))
 	}
 	return writeDaemonRestarted(os.Stdout)
+}
+
+func serviceRestartFailure(state userservice.ServiceState, err error) error {
+	configured, running := state.ConfiguredLogLevel, state.RunningLogLevel
+	if configured != "info" && configured != "debug" && configured != "trace" {
+		configured = "未知"
+	}
+	if running != "info" && running != "debug" && running != "trace" {
+		running = "未知"
+		if state.RegistrationKnown && !state.Running {
+			running = "后台已停止"
+		}
+	}
+	return terminal.Failure(fmt.Sprintf("用户服务日志等级未确认。已保存等级为 %s，实际运行等级为 %s。请检查用户服务状态后重试。", configured, running), err)
 }

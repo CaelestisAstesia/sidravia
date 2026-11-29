@@ -256,7 +256,7 @@ func runCommand(args []string, deps commandDependencies) error {
 }
 
 func isGUIBootstrapPath(args []string) bool {
-	return len(args) >= 2 && args[0] == "gui" && args[1] == "bootstrap"
+	return len(args) >= 2 && args[0] == "gui" && (args[1] == "bootstrap" || args[1] == "restart")
 }
 
 // usageErrorFor uses only recognized static command tokens. It never includes

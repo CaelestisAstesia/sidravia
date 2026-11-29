@@ -55,16 +55,25 @@ func connectService(ctx context.Context, identity Identity, layout productlayout
 
 // WaitForService confirms the registered unit's IPC, not merely systemd ActiveState.
 func WaitForService(ctx context.Context, identity Identity, layout productlayout.Layout) error {
+	_, err := WaitForRegisteredService(ctx, identity, layout)
+	return err
+}
+
+// WaitForRegisteredService returns the IPC status that established readiness.
+func WaitForRegisteredService(ctx context.Context, identity Identity, layout productlayout.Layout) (ProbeResult, error) {
 	deps := defaultDependencies()
 	ctx, cancel := context.WithTimeout(ctx, deps.totalWait)
 	defer cancel()
-	return waitForReadinessInContext(ctx, deps.totalWait, deps.pollInterval, nil, func() (bool, error) {
-		result, err := ProbeRegisteredService(ctx, identity, layout)
+	var result ProbeResult
+	err := waitForReadinessInContext(ctx, deps.totalWait, deps.pollInterval, nil, func() (bool, error) {
+		var err error
+		result, err = ProbeRegisteredService(ctx, identity, layout)
 		if err == nil && result.State == ProbeIncompatible {
 			err = ErrIncompatibleGeneration
 		}
 		return result.State == ProbeReachable, err
 	}, nil)
+	return result, err
 }
 
 func bootstrapService(identity Identity, layout productlayout.Layout) (DesktopBootstrapResult, error) {

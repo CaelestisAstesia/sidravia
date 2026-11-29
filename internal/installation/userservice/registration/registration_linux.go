@@ -34,7 +34,11 @@ func UnitPath() (string, error) {
 
 // Encode renders the canonical registration header and systemd unit together.
 func Encode(layout productlayout.Layout) ([]byte, error) {
-	body, err := renderUserUnit(layout)
+	return EncodeWithLogLevel(layout, "info")
+}
+
+func EncodeWithLogLevel(layout productlayout.Layout, level string) ([]byte, error) {
+	body, err := renderUserUnitWithLogLevel(layout, level)
 	if err != nil {
 		return nil, err
 	}
@@ -77,11 +81,21 @@ func Read(path string) (productlayout.Layout, []byte, error) {
 	if err != nil || json.Unmarshal(fields, &layout) != nil || !filepath.IsAbs(layout.ExecutableDirectory) {
 		return productlayout.Layout{}, nil, ErrConflict
 	}
-	expected, err := Encode(layout)
-	if err != nil || !bytes.Equal(data, expected) {
+	if UnitLogLevel(layout, data) == "" {
 		return productlayout.Layout{}, nil, ErrConflict
 	}
 	return layout, data, nil
+}
+
+// UnitLogLevel returns the level only if the complete unit is canonical.
+func UnitLogLevel(layout productlayout.Layout, data []byte) string {
+	for _, level := range []string{"info", "debug", "trace"} {
+		expected, err := EncodeWithLogLevel(layout, level)
+		if err == nil && bytes.Equal(data, expected) {
+			return level
+		}
+	}
+	return ""
 }
 
 // Lookup reads this account’s registration without contacting systemd.

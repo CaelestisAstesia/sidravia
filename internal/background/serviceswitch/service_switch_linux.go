@@ -322,7 +322,7 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 	}()
 	state = userservice.ServiceSwitch{
 		ID: id, Layout: layout, Mode: observed.Status.Mode, ConfigurationID: intent.Intent.ConfigurationID,
-		Enabled: before.Enabled, RuntimePID: observed.Info.PID, Expires: time.Now().Add(15 * time.Minute).UTC(),
+		Enabled: before.Enabled, LogLevel: before.ConfiguredLogLevel, RuntimePID: observed.Info.PID, Expires: time.Now().Add(15 * time.Minute).UTC(),
 	}
 	if owner != 0 {
 		targetOwner, err := linuxproc.Observe(owner)

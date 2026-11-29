@@ -90,6 +90,11 @@ func discardDamagedServiceSwitch(path string) error {
 }
 
 func validServiceSwitch(state ServiceSwitch) bool {
+	switch state.LogLevel {
+	case "", "info", "debug", "trace":
+	default:
+		return false
+	}
 	raw, err := hex.DecodeString(state.ID)
 	if err != nil || len(raw) != 16 || hex.EncodeToString(raw) != state.ID ||
 		!filepath.IsAbs(state.Layout.ExecutableDirectory) || filepath.Clean(state.Layout.ExecutableDirectory) != state.Layout.ExecutableDirectory ||
