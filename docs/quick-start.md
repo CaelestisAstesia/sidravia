@@ -10,17 +10,17 @@
 
 ### Windows
 
-Windows GUI 需要匹配架构的 Microsoft Visual C++ 运行库，例如 [x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。学校公告还需要系统的 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+Windows GUI 需要匹配架构的 Microsoft Visual C++ 运行库，例如 [x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。内嵌公告需要系统的 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。内嵌打不开时可以改用浏览器。
 
-- **安装版**（`…-qt-setup.exe`）：以日常 Windows 账户运行安装器。默认安装 Core 和 GUI，可取消 GUI 只安装 Core。需要自启时可在应用设置中开启。若本机还有旧 Inno 版，先按[迁移说明](guide.md#更新移动与卸载)卸载旧版并保留数据。
-- **GUI 便携版**（`…-windows-<架构>-gui-portable.zip`）：完整解压到固定、可写的目录，运行 `Sidravia.exe`。保留 `sidravia.portable` 及其他随包文件，不要在 ZIP 内运行或只复制 EXE。
+- **安装版**（`…-windows-<架构>-setup.msi`）用日常 Windows 账户打开。默认装核心和图形界面，可勾选只装核心。已经安装旧版时，先按[旧版替换步骤](guide.md#更新移动与卸载)卸载旧程序。
+- **GUI 便携版**（`…-windows-<架构>-gui-portable.zip`）：完整解压到固定、可写的目录，运行 `Sidravia.exe`。保留 `sidravia.layout` 及其他随包文件，不要在 ZIP 内运行或只复制 EXE。
 
 安装版将账号配置保存在 `%APPDATA%\Sidravia`，便携版保存在程序目录下的 `config` 文件夹，两者不会自动迁移数据。不要把安装版覆盖到便携目录。完整数据位置见[数据与隐私](privacy.md#数据位置)；从旧版本升级时，请先阅读对应版本的发行说明并备份配置。
 
-### Linux x64
+### Linux
 
-- **GUI 便携版**（`…-linux-amd64-gui-portable.tar.gz`）：先安装[运行依赖](linux-portable.md#运行环境)，完整解压到可写目录，在包根目录运行 `./sidravia_gui`。保留 `gui-runtime/` 和其他随包文件。
-- **Fedora RPM**：按 [0.5.0-alpha.2 的 RPM 说明](https://github.com/CaelestisAstesia/sidravia/blob/v0.5.0-alpha.2/docs/linux-rpm.md)使用 `dnf` 安装 GUI 包，然后从应用菜单打开 Sidravia。RPM 的配置位于当前用户的 XDG 目录，不会自动导入便携版数据。
+- **GUI 便携版**（`…-linux-<架构>-gui-portable.tar.gz`）：先安装[运行依赖](linux-portable.md#运行环境)，完整解压到可写目录，在包根目录运行 `./sidravia_gui`。保留 `lib/`、`data/` 和其他随包文件。
+- **系统安装包**使用 [Fedora RPM](linux-rpm.md) 或 [Debian DEB](linux-deb.md)。图形版装好后从应用菜单打开 Sidravia。两种包都使用当前用户的 XDG 目录。
 
 Linux 的自启在登录桌面后生效，自动认证需另行开启。便携版保留程序目录内的数据，具体位置见[数据与隐私](privacy.md#linux)。
 
@@ -29,7 +29,7 @@ Linux 的自启在登录桌面后生效，自动认证需另行开启。便携�
 同时下载该版本的 `SHA256SUMS.txt`，与程序包放在同一目录。Windows 在该目录打开 PowerShell，文件名替换为实际下载的名称：
 
 ```powershell
-Get-FileHash .\sidravia-v0.5.0-alpha.2-windows-amd64-gui-portable.zip -Algorithm SHA256
+Get-FileHash .\sidravia-v0.6.0-windows-amd64-setup.msi -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -43,7 +43,7 @@ Linux 可用 `sha256sum <下载文件名>` 计算哈希，与清单中对应项�
 4. 点击「保存修改」，在确认窗口选择「保存并连接」。
 5. 等待界面显示认证成功，再打开网页确认网络可用。若认证失败，或认证成功后仍无法访问网页，请参阅[常见问题](troubleshooting.md)。
 
-**密码会以明文保存在本地，未加密，依靠文件权限保护。** 配置文件及其备份请妥善保管，不要公开上传。出现存储保护提示时，请先阅读[密码保存说明](privacy.md#账号与密码)，了解后再决定是否继续保存。
+默认使用系统密钥环保存密码。也可以在连接配置中选择明文文件。若系统缺少密钥环服务，Sidravia 会提示后使用私有文件。密钥环暂时锁定时等待解锁。详见[密码保存说明](privacy.md#账号与密码)。
 
 ## 以后怎么用
 

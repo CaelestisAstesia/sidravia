@@ -16,6 +16,6 @@ Sidravia 采用 [GNU Affero General Public License v3](../LICENSE)。使用、�
 
 ## 第三方依赖
 
-Go 依赖见 [go.mod](../go.mod)，Flutter 依赖见 [gui/pubspec.yaml](../gui/pubspec.yaml)。各组件的使用与分发遵循各自许可证；发行包和程序中的许可材料应随相应组件保留。
+Go 依赖见 [go.mod](../go.mod)，Flutter 依赖见 [gui/pubspec.yaml](../gui/pubspec.yaml)。各组件的使用与分发遵循各自许可证。发行包和程序中的许可材料应随相应组件保留。Linux 使用系统 libsecret。Windows 的 MSI 使用固定的 [msitools／Wixl 构建工具](../packaging/windows/msi/build-toolchain.sh) 生成。
 
 返回[项目首页](../README.md)。

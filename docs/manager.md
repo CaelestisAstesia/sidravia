@@ -1,17 +1,17 @@
-# Windows 维护工具（MGR）
+# 系统维护工具（MGR）
 
-`sidraviamgr.exe`（下文简称 **MGR**）负责 Windows 当前用户范围的 PATH 和登录自启。它每次执行一项操作后退出，不管理认证会话。
+`sidraviamanager.exe`（下文简称 **MGR**）负责 Windows 当前用户范围的 PATH 和登录自启。它每次执行一项操作后退出，不管理认证会话。
 
 日常连接与配置使用 GUI 或 [CTL](advance.md)；普通安装版卸载从 Windows 应用列表进行。仅在需要命令行维护、排查系统集成时，使用本页命令。
 
-本文描述当前源码的六项 MGR 操作。Linux 的 GUI 使用独立的平台集成实现，见 [Linux 便携版](linux-portable.md)。非 Windows 的 MGR 构建执行维护操作时返回 `unsupported`。
+本页以 Windows 命令举例。Linux 同样随包交付 MGR，管理当前用户的命令链接、登录自启和 systemd 用户服务。可先用 `sidraviamanager status` 查看当前安装能力，具体服务流程见 [Linux 便携版](linux-portable.md)。
 
 ## 调用范围与参数规则
 
 在目标安装或便携目录打开 PowerShell，使用配套的 MGR：
 
 ```powershell
-.\sidraviamgr.exe status
+.\sidraviamanager.exe status
 ```
 
 **维护目标由 MGR 自身所在目录确定，不由终端当前目录决定。** 不要将 MGR 单独复制到其他目录执行维护。
@@ -27,7 +27,7 @@ MGR 使用当前用户的串行锁协调维护。无法取得锁、确认相关�
 下表列出完整命令路径，除上述只读查询目录外，各操作不接受额外选项或位置参数。查看帮助可单独运行：
 
 ```powershell
-.\sidraviamgr.exe --help
+.\sidraviamanager.exe --help
 ```
 
 无参数、`help` 和 `-h` 也可显示帮助。**MGR 不支持在具体操作后追加 `--help`**，例如 `path enable --help` 会被视为参数无效。
@@ -42,16 +42,16 @@ MGR 使用当前用户的串行锁协调维护。无法取得锁、确认相关�
 | `autostart disable` | 删除已确认归属于本目录和当前用户的自启任务 | 不停止当前程序；不存在任务也可成功 |
 
 
-MGR 不提供安装、升级、修复或删除程序文件的命令，这些工作由安装器承担。CTL 的 `integration` 仅转发状态查询、PATH 和自启六项操作；MGR 不再提供卸载检查、卸载准备或数据删除命令。
+MGR 不提供安装、升级、修复或删除程序文件的命令，这些工作由安装器承担。CTL 的 `integration` 和 GUI 共用这些管理能力。Linux 的服务入口可用 `sidraviamanager service <动作>` 或 `sidraviactl integration service <动作>`。
 
 ## 查询、PATH 与自启
 
 按需要分别执行，不要把启用和禁用示例当作一段批处理：
 
 ```powershell
-.\sidraviamgr.exe status
-.\sidraviamgr.exe path enable
-.\sidraviamgr.exe path disable
+.\sidraviamanager.exe status
+.\sidraviamanager.exe path enable
+.\sidraviamanager.exe path disable
 ```
 
 PATH 写入保留其他条目和原有字符串类型，目录匹配忽略大小写和末尾路径分隔符；维护时请使用完整路径。写后会校验并广播环境变更，现有终端不会自动刷新其环境，请打开新终端。
@@ -59,28 +59,28 @@ PATH 写入保留其他条目和原有字符串类型，目录匹配忽略大小
 自启模式二选一：
 
 ```powershell
-.\sidraviamgr.exe autostart set gui
+.\sidraviamanager.exe autostart set gui
 ```
 
 或：
 
 ```powershell
-.\sidraviamgr.exe autostart set daemon
+.\sidraviamanager.exe autostart set daemon
 ```
 
 关闭自启：
 
 ```powershell
-.\sidraviamgr.exe autostart disable
+.\sidraviamanager.exe autostart disable
 ```
 
 MGR 管理计划任务根目录中的 `SidraviaDaemon`，按当前用户登录触发、使用普通用户权限。GUI 模式执行 `Sidravia.exe`，窗口可见性按 GUI 的启动偏好决定。旧的托盘启动任务仍可识别，重新选择 GUI 自启会按当前方式登记。后台模式执行 `sidraviactl.exe daemon start --log-level debug`。只有保存配置启用了自动登录，后台启动后才会按该配置自动认证。
 
-已有同名任务若无法确认属于当前用户、本目录及预期动作，会显示 `conflict`。查询 `status` 会返回这一冲突状态。MGR 会拒绝修改有冲突的任务，Qt 卸载会保留该任务。不要靠覆盖或删除未知任务来消除提示。移动便携目录前，应从旧目录正常撤销自启和 PATH，移动后再从新目录设置。
+已有同名任务若无法确认属于当前用户、本目录及预期动作，会显示 `conflict`。查询 `status` 会返回这一冲突状态。MGR 会拒绝修改有冲突的任务，MSI 卸载会保留该任务。不要靠覆盖或删除未知任务来消除提示。移动便携目录前，应从旧目录正常撤销自启和 PATH，移动后再从新目录设置。
 
 ## 安装与卸载
 
-Qt 负责程序文件的安装、更新及卸载。普通更新保留自启和 PATH 设置。卸载时，Qt 调用 MGR 撤销该安装拥有的登录任务和 PATH。遇到冲突时会保留其他安装或用户拥有的任务，未完成的操作可通过 `status` 核对。
+MSI 负责程序文件的安装、更新和卸载。日常更新保留自启和 PATH 设置。最终卸载尝试清理该安装拥有的登录任务及 PATH，保留其他应用的登记。若卸载后仍启动旧版，请核对任务计划里的执行路径和账户，以及 PATH 指向的旧目录。
 
 ## JSON 输出与退出码
 
@@ -104,7 +104,7 @@ Qt 负责程序文件的安装、更新及卸载。普通更新保留自启和 P
 PowerShell 脚本应先保存退出码，再解析并核对 JSON；缺失、格式错误或不支持的结构版本均应报错：
 
 ```powershell
-$managerOutput = & .\sidraviamgr.exe status
+$managerOutput = & .\sidraviamanager.exe status
 $managerExit = $LASTEXITCODE
 try {
     $managerResult = $managerOutput | ConvertFrom-Json -ErrorAction Stop
@@ -149,6 +149,6 @@ CTL `integration ...` 也输出相同的公开结果字段，但其失败退出�
 
 ## 实现与验收边界
 
-入口见 [MGR 命令解析](../cmd/sidraviamgr/main.go)、[结果结构与 PATH](../internal/installation/shellintegration/path.go)、[Windows 操作分派](../internal/installation/shellintegration/platform_windows.go)、[计划任务规则](../internal/installation/shellintegration/task.ps1)、[Qt 安装与卸载集成](../packaging/windows/ifw)。
+入口见 [MGR 命令解析](../cmd/sidraviamanager/main.go)、[结果结构与 PATH](../internal/installation/shellintegration/path.go)、[Windows 操作分派](../internal/installation/shellintegration/platform_windows.go)、[计划任务规则](../internal/installation/shellintegration/task.ps1)、[MSI 安装与卸载集成](../packaging/windows/msi)。
 
 返回：[CTL 高级使用](advance.md) · [使用指南](guide.md) · [数据与隐私](privacy.md)

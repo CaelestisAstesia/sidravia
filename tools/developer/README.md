@@ -34,9 +34,10 @@ Run [actionlint](https://github.com/rhysd/actionlint) from the repository root
 after changing `.github/workflows/`. Verify uses the same Go/Python verifier
 as `dev.py verify`; its Windows GUI job runs native CMake policy tests, Flutter
 analysis and tests, then builds the runner.
-Package preflight checks the Qt candidate version, toolkit inputs and artifact
-availability before the Windows build matrix starts. Linux jobs start independently. Each Windows job still verifies the downloaded
-ZIP and its build receipt. Fix invalid dispatch inputs in a new dispatch.
+Package builds the Windows payload on its target architecture, then authors one
+MSI per architecture using the pinned Wixl toolchain in Fedora. The author
+checks the MSI database and payload before uploading it. Linux jobs run
+independently. Fix invalid dispatch inputs in a new dispatch.
 For a transient job failure with unchanged inputs, rerun failed jobs from
 the existing run to retain its successful checks and artifacts.
 
@@ -119,11 +120,10 @@ Run from Windows or WSL with Windows PowerShell interop:
 ```bash
 python3 tools/developer/dev.py windows
 python3 tools/developer/dev.py windows --check-gui
-python3 tools/developer/dev.py windows --package --version 0.6.0-alpha.1 --windows-python 'C:\Python314\python.exe' --ifw 'C:\Tools\Sidravia\qt-toolkit'
+python3 tools/developer/dev.py windows --package --version 0.6.0-alpha.1 --windows-python 'C:\Python314\python.exe'
 ```
 
-The last command's Python and Qt toolkit paths are examples; supply installed native
-executables. Defaults are `D:\Tools\Flutter\3.47.0\flutter\bin\flutter.bat`,
+The Python path is an example. Supply your installed native executable. Defaults are `D:\Tools\Flutter\3.47.0\flutter\bin\flutter.bat`,
 `C:\Program Files\Go\bin\go.exe`, and workspace
 `D:\Tools\Sidravia\build-workspace`. Override with `--flutter`, `--windows-go`,
 `--workspace`, and `--version`. No tool is downloaded or installed automatically.
@@ -143,7 +143,7 @@ on failure. Plain build-only success is not test acceptance. The package path
 requires a clean commit, rechecks staged source bytes after compilation, invokes
 `tools/build`, then `verify_distribution.py --smoke`. It also produces and verifies
 a separate Windows core portable archive without GUI or an installer. The
-report records `distribution` (GUI portable + setup) and `core_distribution`. Smoke invokes only allowed
+report records `distribution` (GUI portable) and `core_distribution`. Smoke invokes only allowed
 help commands, never the installer or GUI. Reports/logs/artifacts are in the
 workspace's unique `runs/` directory. Each stage streams stdout and stderr to
 separate files. The helper bounds stage execution to 900 seconds and output
@@ -162,10 +162,10 @@ OS, architecture and package format:
 
 | Target | Graphical program | Complete headless program |
 | --- | --- | --- |
-| Windows x64 and ARM64 | Architecture-specific Setup EXE, GUI portable ZIP | Core portable ZIP or core-only selection in the same Setup |
+| Windows x64 and ARM64 | Architecture-specific MSI and GUI portable ZIP | Core portable ZIP or Core selection in the same MSI |
 | Linux amd64 and arm64 | GUI portable tar, Fedora RPM, Debian DEB | Core portable tar, Fedora core RPM, Debian core DEB |
 
-The packaging matrix publishes portable archives, signed Qt installers and update repositories, and distro packages. On Windows ARM64 the installer host runs under x64 emulation and installs ARM64 payloads. The OS and architecture in an artifact receipt identify its payload. Native execution, installation and update acceptance are recorded separately for each candidate. Linux distribution jobs build on the target distribution and architecture.
+The packaging workflow produces Windows MSI packages, portable archives and Linux system packages. Windows ARM64 uses a native ARM64 payload and Windows Installer. The artifact receipt identifies the OS and architecture. Native lifecycle acceptance and formal signing are separate steps.
 
 Distribution archives use `-gui-portable` or `-core-portable` before `.zip`/`.tar.gz`, matching updater asset selection. Windows GUI and core archives therefore have distinct public asset names.
 ZIP and gzip archives use the standard library's best compression level; their
@@ -209,48 +209,17 @@ its result is no longer needed. Preserve the shared cache and active candidate.
 ## Updater commands
 
 `sidraviactl update check` reads release metadata directly. For portable
-installations it offers the matching release without staging or replacing files.
-On Linux, DNF/RPM and APT/dpkg own their respective installed payloads.
+installations it offers the matching release for a manual replacement.
+Linux RPM and DEB follow their system package managers.
 
-Windows Qt Setup installs `sidraviaupdater` with Core. Use `update download
---candidate ID` to prepare a repository, `update apply --candidate ID --confirm`
-to start the update, and `update status` or `update version` to inspect the
-result. `--channel stable|preview` selects the release stream. The installed
-Qt inventory determines the component profile. The updater authenticates the
-publisher and exact archive before staging the update, then asks the active
-desktop and background process to exit. It hands off to the verified
-maintenance tool once the application is ready. `handed_over` means the
-maintenance tool took over. `update status` reports its outcome.
-
-The GUI and Go programs check the same current-user installation mutex that
-the maintenance tool holds during an update. If maintenance registration or
-the verified maintenance image needs replacement, use a trusted offline Setup.
-
-Portable distributions use CTL to check release metadata. The archive does
-not contain an updater, and CTL rejects deployment operations in portable
-mode. To upgrade, unpack the new distribution into a new directory and carry
-over user configuration as described in the user guide.
-
-For installed update acceptance, prepare the two-version fixture with
-`tools/developer/prepare_qt_acceptance.py`, using real Setup and signed
-repositories and a test publisher. Run `task accept:windows-qt` from an
-isolated ordinary-user Windows desktop. Set `SIDRAVIA_IFW_ISOLATED_WINDOWS=1`
-and `SIDRAVIA_QT_ACCEPTANCE_REQUEST` to the fixture JSON. This drives the
-product CLI through discovery, download and apply for Core and GUI, verifies
-publisher rejection before exit, and checks repair, uninstall and retained data.
-
-To additionally run the real Windows GUI lifecycle, set
-`SIDRAVIA_GUI_TEST_DIRECTORY` to the fixed builder's current Release directory.
-The fixture copies only GUI runtime files into its owned portable target, uses a
-fresh namespace and no credentials, checks bounded startup refusal under the
-installer mutex, and exercises prepare/cancel, normal exit and cold recovery.
-This may briefly show an empty test GUI. A failure preserves the fixture and
-logs; success waits for its owned processes to exit before removing files.
-
-After producer/consumer verification, `SIDRAVIA_CANDIDATE_ARCHIVE` may name the
-exact GUI/core portable ZIP to repeat the real lifecycle on its unmodified
-binaries. The fixture reads the package BUILD-INFO identity and reports it in
-the receipt; it never executes the setup package or changes an existing install.
+Windows MSI includes `sidraviaupdater` with Core. Run `update download
+--candidate ID`, `update apply --candidate ID --confirm`, and `update status`.
+The MSI's installed features determine whether the existing installation has
+Core only or both Core and Desktop. The updater authenticates the signed
+release manifest and whole package, coordinates application exit, and resumes
+the accepted installation after Windows Installer finishes. If the new MSI
+commits and the old product stays registered, `update recover --confirm`
+retries cleanup. The install gate protects startup during the transaction.
 
 ## Native Linux desktop development
 
@@ -444,18 +413,17 @@ interactive desktop. Test processes run with its limited InteractiveToken;
 QGA's SYSTEM token is used only for transport, scoped setup and task management.
 
 ```bash
-python3 tools/developer/dev.py vm --request tools/developer/requests/windows-native.json \
-  --guest-root 'C:\Users\astesia\dv' \
-  --guest-user astesia --windows-python 'C:\DevTools\Python\python.exe'
+python3 tools/developer/dev.py vm --request tools/developer/requests/windows-native.json --domain sidravia-test \
+  --guest-root 'C:\Users\testuser\dv' \
+  --guest-user testuser --windows-python 'C:\DevTools\Python\python.exe'
 ```
 
-These are example paths matching the local test VM; adapt them to your VM once.
+Supply the identity and paths of an authorized isolated VM and its ordinary-user desktop.
 Keep the dedicated root short because some Windows file APIs retain MAX_PATH limits. No machine-wide long-path
 policy is changed by this tool.
-`--domain` defaults to `windows11-sidravia`, `--uri` to `qemu:///session`.
+`--domain` names the authorized VM. `--uri` defaults to `qemu:///session`.
 The sample request invokes the command-runner contracts, existing Windows builder
-safety tests. Its Go and Python paths must already exist. The Qt release
-lifecycle runs separately with a fixture built for the target architecture.
+safety tests. Its Go and Python paths must already exist. The MSI lifecycle runs separately with a fixture built for the target architecture.
 
 The root must be an empty/new dedicated directory below that user's profile or
 already carry this tool's ownership marker. Runs are unique, source is copied
@@ -655,7 +623,8 @@ only explicitly selected receipts. Unknown kinds, malformed receipts, duplicate
 inputs and native `--stage` filtering fail rather than guessing a schema.
 Standalone Windows build reports and other integration tools' free-form logs
 are not native acceptance receipts; supply the existing VM stage report for
-execution evidence. Use the `accept:windows-qt` JUnit report and its VM receipt for current Windows installer acceptance.
+execution evidence. Keep the native MSI console logs and per-scenario results
+with the exact MSI and source identity.
 
 Text and JSON now include an `acceptance` section. Each receipt has independent
 `execution`, `evidence`, `cleanup`, source identity, errors and `not_covered`
@@ -1024,54 +993,24 @@ and `verification.json`. The JUnit report records each profile independently,
 including a failed profile when it cannot produce a successful receipt.
 
 
-## Assembling a local Qt release candidate
+## Assembling a local release candidate
 
-Use the existing release staging tool with the trusted publisher public key.
+Download the exact Package workflow artifact `release-inputs-v<VERSION>` from the
+desired build and unpack its lanes under `$CANDIDATE/inputs/`. Retain each
+Windows lane's `msi/` package and its adjacent JSON receipt.
 
 ```sh
-python3 tools/developer/stage_release.py --directory "$CANDIDATE" --version "$VERSION" --build-id "$BUILD_ID" --qt-publisher-key "$PUBLIC_KEY"
+python3 tools/developer/stage_release.py --directory "$CANDIDATE" --version "$VERSION" --build-id "$BUILD_ID" --publisher-key "$PUBLIC_KEY"
 ```
 
-Place the signed Qt manifest, signature, both profile repository ZIPs per Windows
-architecture, and one offline Setup per architecture in
-`inputs/qt-release/assets/`. Place the corresponding reference executables in
-`inputs/qt-release/toolchains/windows-{amd64,arm64}/installerbase.exe`.
-The Windows `--ifw` build writes its portable ZIP and checksum to `portable/`
-and the unsigned installer and component repositories to `qt/`. Use the
-`portable/` directory as the Windows GUI input to `accept:distribution`,
-then stage it under the Windows input lane as `gui/`. Sign
-the files in `qt/` before adding them to the signed Qt lane. Linux inputs
-follow the usual staging layout.
-
-Staging checks the signed build identity, both architectures, and the exact
-copied installer and repository bytes before exposing the assembled assets.
-Keep each `qt-toolkit.json` in its original Windows input lane. Staging
-compares its publisher with the supplied public key and checks that the
-maintenance image matches the receipt.
-The public key and reference executables are inputs only. The verified Qt
-manifest and signature go into `assets/` alongside `SHA256SUMS.txt`. The
-other release manifest requests still go into `requests/` for separate signing.
-
-Run **Build Windows Qt toolkits** when the reviewed toolchain changes. Supply
-the public verification key and retain the two approved ZIPs and their
-`toolkit-build.json` receipts together. The Package workflow accepts that
-artifact run and a SHA-256 per Windows target. Reuse the approved maintenance
-image for subsequent product releases on the same target. Keep the original
-ZIP bytes available for re-upload after hosted artifact expiration.
-
-The workflow emits `release-inputs-v<VERSION>`. In each Windows lane, `qt/`
-contains the unsigned Qt files and `installerbase.exe` is the matching
-reference. Use a controlled signing environment to combine the two lanes into
-`inputs/qt-release/` as described above. Pass the approved public key to
-`stage_release.py` after signing.
-
-During migration, uninstall the old Inno version while keeping user data
-before running Qt Setup. The default x64 installation directory was also used
-by Inno. Confirm removal of the old installation before accepting that target.
+Staging verifies the package inventory, build identity and artifact hashes.
+It writes verified assets and `SHA256SUMS.txt` under `assets/` and the unsigned
+manifest material under `requests/`. The MSI request is
+`sidravia-release-msi.json`. Formal signing and publication take place separately.
 
 ## Campus field acceptance
 
-Use the exact Windows Qt or portable candidate in an authorized test session.
+Use the exact Windows MSI or portable candidate in an authorized test session.
 Record the artifact SHA-256, the build ID, the architecture, and the installed
 component profile. Start with the candidate's own GUI or CTL.
 
@@ -1088,60 +1027,30 @@ component profile. Start with the candidate's own GUI or CTL.
   status and logs to distinguish a failed check from an unavailable network.
 
 The old interactive field harness belonged to the historical CLI archive.
-The Qt native suite covers installation and updates using isolated data.
+The native MSI lifecycle uses isolated data.
 
-## Windows Qt release acceptance
+## Windows MSI lifecycle acceptance
+
+Use a disposable ordinary-user Windows desktop for each architecture. Install
+two real, same-architecture candidate versions and use only a test publisher
+and an isolated feed. Record the exact source, install composition and package
+hashes. Cover the following user-visible results.
+
+- First install offers GUI plus Core by default and a Core-only selection.
+- A confirmed update preserves composition. With the application running,
+  record backend and GUI recovery separately. One GUI scenario should start
+  from the actual update confirmation.
+- Inject a precommit installer failure and verify the old application recovers.
+  Inject predecessor removal failure after the new version commits and verify
+  repeated recovery finishes with one registered product and the right files.
+- Final uninstall removes owned files, shortcuts, PATH and autostart, and
+  preserves user data and unrelated entries. Keep the MSI logs and a structured
+  case result. Native updates and campus connectivity have distinct evidence.
 
 The Windows updater embeds `cmd/sidraviaupdater/updater.manifest` to declare
-current-user execution. If it changes, regenerate its two checked-in resource
-objects from `cmd/sidraviaupdater` with the pinned Go toolchain.
+current-user execution. If it changes, regenerate the two architecture
+resource objects from `cmd/sidraviaupdater` with the pinned Go toolchain.
 
 ```sh
 go run github.com/tc-hib/go-winres@v0.3.3 make --in winres.json --arch amd64,arm64 --out updater
 ```
-
-Run the Qt lifecycle suite in a disposable Windows account without an existing
-Sidravia installation. The suite creates and removes real per-user installations
-and checks their PATH registration. Use one test worker per account. The
-fixture architecture must match the Windows host. The suite checks the
-installed Core and GUI executables before and after the update and fails
-when the required fixture is absent.
-
-Build the Qt Installer Framework toolchain from `packaging/windows/ifw/build.ps1`.
-Use the verified IFW 4.11.0 source archive. For a new archive, check out the
-upstream Git tree at `aac2cf9c93b80a0f5959ab6c8a00bc378c54fdec` and run
-`git -c core.autocrlf=false -c core.eol=lf archive --format=tar --prefix=ifw/ -o ifw-4.11.0-source.tar HEAD`.
-The build verifies the exact archive SHA-256 before extracting it.
-Use the same maintenance image for both versions and build both distributions
-with `tools/build --ifw`. Use a disposable test key. For each version, sign both
-profile repositories with `signrelease qt-repository`, then prepare and sign the
-Qt release manifest with `signrelease qt-manifest --qt-installers --qt-maintenance`
-and `signrelease`. Keep each version's signed manifest, detached signature,
-offline Setup and both signed repository ZIPs together. The maintenance image
-belongs at `$Toolchains/windows-$Arch/installerbase.exe`.
-
-Build the native test program with `go test -c ./internal/update`.
-Generate the pytest request from the two signed release directories. The helper
-checks both releases, rejects a target at or below the installed version, and
-uses the older signed Setup and newer signed repositories. It uses only the
-disposable fixture public key. Before executing Setup, pytest checks its private
-copy against the signed size and checksum recorded in the request.
-
-```powershell
-$env:SIDRAVIA_QT_ACCEPTANCE_REQUEST = Join-Path $PWD 'qt-request.json'
-$request = python tools/developer/prepare_qt_acceptance.py --arch $Arch --previous $Previous --target $Target --maintenance $Toolchains --public-key $PublicKey --test-program $TestProgram --command-fixture $FixtureCommands
-if ($LASTEXITCODE -ne 0) { throw 'Qt acceptance request preparation failed' }
-[IO.File]::WriteAllText($env:SIDRAVIA_QT_ACCEPTANCE_REQUEST, ($request -join "`n"), [Text.UTF8Encoding]::new($false))
-$env:SIDRAVIA_IFW_ISOLATED_WINDOWS = '1'
-task --exit-code accept:windows-qt -- --junitxml qt-acceptance.xml
-```
-
-The pytest temporary directory contains the installer output, the Qt maintenance
-log, the final update result and the application's startup diagnostics.
-
-Set `$FixtureCommands` to a new directory in the disposable workspace. The
-helper builds fixture copies of CTL and the updater with the disposable
-publisher and a file-backed release feed. The two lifecycle cases use them to
-check and download while the old daemon is running, then confirm and launch the
-update. The target binaries still come from the signed Qt repository. Keep the
-fixture commands within the acceptance workspace.

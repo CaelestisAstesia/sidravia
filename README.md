@@ -35,12 +35,12 @@ Sidravia 使用共享的 Go 认证核心与 Flutter 桌面界面，面向 Window
 
 ## 当前源码文档
 
-- [Linux 便携版](docs/linux-portable.md) · [Fedora RPM](docs/linux-rpm.md)：运行依赖、系统集成和包管理。
+- [Linux 便携版](docs/linux-portable.md) · [Fedora RPM](docs/linux-rpm.md) · [Debian DEB](docs/linux-deb.md)介绍运行依赖、系统集成和包管理。
 - [使用指南](docs/guide.md)：连接设置、托盘、自启和公告。
 - [常见问题](docs/troubleshooting.md)：连不上、断线与问题反馈。
 - [数据与隐私](docs/privacy.md)：密码保存位置、日志和卸载数据。
 - [命令行高级使用](docs/advance.md)：配置管理、认证操作、诊断与脚本。
-- [Windows 维护工具](docs/manager.md)：用户 PATH、开机自启及安装器职责边界。
+- [系统维护工具](docs/manager.md)介绍用户命令、登录自启和后台服务的管理。
 - [协议上报覆写](docs/override.md)：字段格式、保存和清除覆写。
 
 开发相关：[构建与测试](docs/development.md) · [架构](docs/architecture.md) · [协议适配](docs/protocols.md)

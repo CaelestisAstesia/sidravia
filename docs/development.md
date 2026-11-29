@@ -6,7 +6,7 @@
 
 ## 工具与验证入口
 
-当前仓库固定 Go **1.26.4**、Flutter **3.47.0**，CI 使用 Python **3.14.4**。工具版本与完整参数见 [developer 工具说明](../tools/developer/README.md)和[验证工作流](../.github/workflows/verify.yml)。不需要为每次修改创建新编译环境或清理缓存。
+当前仓库固定 Go **1.26.11**、Flutter **3.47.0**，CI 使用 Python **3.14.4**。工具版本与完整参数见 [developer 工具说明](../tools/developer/README.md)和[验证工作流](../.github/workflows/verify.yml)。不需要为每次修改创建新编译环境或清理缓存。
 
 将固定 Go 放入 PATH。从仓库根目录使用统一入口，GUI 命令中的路径替换为本机 Flutter 可执行文件：
 
@@ -48,21 +48,21 @@ python3 tools/developer/dev.py linux --check-gui --flutter /absolute/path/to/flu
 发行包构建要求干净的源码提交与尚不存在的输出目录。请填写候选版本，并把以下 Windows 工具路径换成本机路径。
 
 ```bash
-python3 tools/developer/dev.py windows --package --version 0.6.0-alpha.1 --windows-python 'C:\Python314\python.exe' --ifw 'C:\Tools\Sidravia\qt-toolkit'
+python3 tools/developer/dev.py windows --package --version 0.6.0-alpha.1 --windows-python 'C:\Python314\python.exe'
 ```
 
-该入口从当前检出编译 Windows GUI 和 Core，构建并检查便携包。传入已核验的 Qt Installer Framework 工具包时，同时产生安装器和待签名的组件仓库。以下命令从 Linux amd64 干净检出构建核心便携包，版本号仅作示例。
+该入口从当前检出编译 Windows GUI 和 Core，构建并检查便携包。MSI 作者在 Fedora 环境中用固定 Wixl 从目标架构的 Windows 构建输入制包，由 Package 工作流连接两步。以下命令从 Linux amd64 干净检出构建核心便携包，版本号仅作示例。
 
 ```bash
 mkdir -p dist
 python3 tools/developer/dev.py package --version 0.6.0-alpha.1 --output dist/linux-amd64
 ```
 
-同一入口支持 `--target linux-arm64` 和 `--target windows-arm64`，应分别使用尚不存在的输出目录。核心包可交叉编译。GUI 构建需匹配架构的 Flutter 和原生插件。分发矩阵包括 Windows 双架构 ZIP／Setup、Linux 双架构便携包、Fedora RPM 和 Debian DEB；逐架构实跑结果以对应候选回执为准。
+同一入口支持 `--target linux-arm64` 和 `--target windows-arm64`，应分别使用尚不存在的输出目录。核心包可交叉编译。GUI 构建需匹配架构的 Flutter 和原生插件。分发矩阵包括 Windows 双架构 ZIP／MSI、Linux 双架构便携包、Fedora RPM 和 Debian DEB；逐架构实跑结果以对应候选回执为准。
 
 输出目录的父目录需存在。以上入口不会安装程序、启动 GUI、真实认证、签名或发布。包内容、哈希与 help smoke 检查也不能代替实际安装和网络验证。
 
-手动触发 [Package 工作流](../.github/workflows/package.yml)时，填写不带 `v` 的版本号、已审核的 Qt 工具包运行编号，以及两个 Windows 架构各自的工具包 SHA-256。Core、GUI 和各平台制品共用同一个分发构建入口。
+手动触发 [Package 工作流](../.github/workflows/package.yml)时，填写不带 `v` 的版本号。每个 Windows 架构生成一份 MSI、对应的校验回执和便携归档。Core、GUI 和各平台制品共用同一个分发构建入口。
 
 ## 代码入口
 
@@ -74,13 +74,13 @@ python3 tools/developer/dev.py package --version 0.6.0-alpha.1 --output dist/lin
 | `cmd/sidraviad`、`internal/daemon` | 后台组合、配置、会话、网络与协议 |
 | `internal/ipc` | 本机通信契约、客户端与服务端 |
 | `internal/background/daemonctl` | 后台探测、启动与连接 |
-| `cmd/sidraviamgr`、`internal/installation/shellintegration` | Windows 当前用户 PATH 与登录自启 |
+| `cmd/sidraviamanager`、`internal/background/management` | 当前用户命令入口、登录自启与后台管理方式 |
 | `internal/installation/userservice` | Linux systemd 用户服务登记和切换租约 |
 | `cmd/sidraviaupdater`、`internal/update` | 更新候选选择、下载、校验与受限生命周期协作 |
 | `gui/lib` | Flutter 应用、通信与界面 |
 | `packaging`、`tools/build`、`tools/developer` | 安装模板、包生产和独立验证工具 |
 
-CLI 中，`cli.go` 负责命令装配与分派，`help.go` 保存确定性的帮助规格，`presentation.go` 负责安全呈现。`read_only.go` 是连接已有后台的查询边界；认证、配置和其他命令在各自文件中执行用例，不另持有后台状态。
+CLI 中，`cli.go` 负责命令装配与分派，`help.go` 保存帮助规格。分组用例在 `internal/cli/internal/` 下复用公共的 daemon 查询和诊断契约。`read_only.go` 是连接已有后台的查询边界；认证、配置和其他命令在各自文件中执行用例，不另持有后台状态。
 
 核心应用层的 `application.go` 负责依赖装配和共享状态边界，`configuration_operations.go` 负责配置写入与关联会话退役，`session_operations.go` 负责会话意图，`read_models.go` 负责可管理的只读视图。它们仍属于同一个 `Application`；文件拆分不新增状态所有者或改变锁顺序。IPC handler 只做契约转换，认证执行继续由 Supervisor、Session 和协议 Run 各自拥有。
 

@@ -11,19 +11,19 @@ GUI 便携版初始运行环境为 **Fedora 45 x86_64、KDE Plasma / Wayland**�
 Fedora 安装 GUI 运行依赖：
 
 ```bash
-sudo dnf install gtk3 libayatana-appindicator-gtk3 webkit2gtk4.1
+sudo dnf install gtk3 libayatana-appindicator-gtk3 webkit2gtk4.1 libsecret
 ```
 
 GTK 3、GLib、glibc、libstdc++、Wayland 等系统库也需可用。中文界面使用系统字体；缺字时可安装 `google-noto-sans-cjk-vf-fonts`。随包只携带诊断文本使用的 Source Code Pro。
 
-核心便携包不含 Flutter GUI、托盘或公告窗口，不需要上述 GUI 库。开发版的 GUI 和核心分别构建 amd64 与 arm64 制品，选择与本机匹配的架构和发行说明中列明的运行环境。
+核心便携包没有图形组件。GUI 与核心版都通过系统 libsecret 和 Secret Service 使用密钥环。开发版的 GUI 和核心分别构建 amd64 与 arm64 制品，选择与本机匹配的架构和发行说明中列明的运行环境。
 
 ## 解压与启动
 
 完整解压到当前用户可写的固定目录。以下命令可解压 `.tar.gz` 或 `.tar.xz`，把变量值改成实际下载文件名：
 
 ```sh
-archive='sidravia-v0.5.0-alpha.2-linux-amd64-gui-portable.tar.gz'
+archive='sidravia-v0.6.0-linux-amd64-gui-portable.tar.gz'
 mkdir -p "$HOME/Applications"
 tar -xf "$archive" -C "$HOME/Applications"
 ```
@@ -34,15 +34,15 @@ tar -xf "$archive" -C "$HOME/Applications"
 ./sidravia_gui
 ```
 
-保留 `sidravia.portable`、`gui-runtime/`、机构资源和配套程序。`gui-runtime/` 含实际 Flutter 程序、`lib/` 与 `data/`；应始终通过包根入口启动，不能绕过启动器直接运行内部 GUI。如果旧版更新中断并留下启动保护文件，请将新包完整解压到另一目录，然后迁移配置。
+保留 `sidravia.layout`、`lib/`、`data/`、机构资源和配套程序。从包根的 `sidravia_gui` 入口启动。包维护期间原生 Runner 会在创建窗口或启动后台前检查维护状态。
 
-无法启动时可用 `ldd ./gui-runtime/sidravia_gui` 查找缺失系统库。不要以 root 运行 GUI，也不要在不互信的账户间共用可写便携目录。仅解压或打开 GUI 不会登记自启。
+无法启动时可用 `ldd ./sidravia_gui` 查找缺失系统库。不要以 root 运行 GUI，也不要在不互信的账户间共用可写便携目录。仅解压或打开 GUI 不会登记自启。
 
 首次连接时，打开「设置 → 连接配置」，选择机构，填写账号与密码，保存并连接。核心包先从包根运行 `./sidraviactl daemon start`，再使用 `./sidraviactl config create` 创建配置，并运行 `./sidraviactl auth start --config <配置 ID>`。详细选项见[快速开始](quick-start.md)和[命令行指南](advance.md)。随包说明中的扩展阅读链接需要联网。
 
 ## 数据与系统集成
 
-默认数据位于本副本的 `config/`、`runtime/` 和 `logs/`，GUI 设置为 `config/gui-settings.json`。指定 `SIDRAVIA_NAMESPACE` 的隔离实例使用 `namespaces/<namespace>/`。密码以明文保存，权限和备份要求见[数据与隐私](privacy.md)。
+默认数据位于本副本的 `config/`、`runtime/` 和 `logs/`，GUI 设置为 `config/gui-settings.json`。指定 `SIDRAVIA_NAMESPACE` 的隔离实例使用 `namespaces/<namespace>/`。密码默认进入系统密钥环，明文选项与备份要求见[数据与隐私](privacy.md)。
 
 「自动启动」可选关闭、仅后台或图形界面和后台。是否在 GUI 启动时隐藏到托盘是独立设置。桌面自启文件位于 `$XDG_CONFIG_HOME/autostart`，未设置或不是绝对路径时使用 `~/.config/autostart`。应用管理模式的「仅后台」会运行本包的 `sidraviactl daemon start --log-level info`，systemd 模式由用户服务启动后台。需要后台启动后自动认证时，另行开启「启动时自动登录」。
 

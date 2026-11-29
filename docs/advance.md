@@ -183,7 +183,7 @@ sidraviactl auth start --session SESSION_ID
 
 **修改认证输入可能结束旧会话。** 账号、机构、网卡绑定或协议覆写实际变化后，旧会话会退役，需要重新连接；调用 `set-password` 即使输入相同密码，也会清理旧会话。仅修改显示名称或自动连接偏好，不会立即替换当前会话。
 
-配置含明文密码，保存与备份前请了解[数据与隐私](privacy.md#账号与密码)。
+`config create` 和 `config set-password` 默认使用 `--password-storage keyring`，可指定 `--password-storage plaintext` 保存为明文。保存与备份前请了解[数据与隐私](privacy.md#账号与密码)。
 
 ## 创建参数、脚本与多配置
 
@@ -317,7 +317,7 @@ sidraviactl config remove ID [--yes] [--allow-insecure-storage]
 
 ## Windows 自启与 PATH
 
-Windows 包通过同目录的 `sidraviamgr.exe`（MGR）维护当前 Windows 用户的系统集成。CTL 的 `integration` 命令转交 MGR 执行，不要求认证后台已启动。请使用完整程序包中的配套工具。
+Windows 和 Linux 包包含独立的 `sidraviamanager`。CTL 的 `integration` 调用同一维护能力，查询自启或命令入口时不要求认证后台已启动。请使用完整程序包中的配套工具。
 
 **查询状态：**
 
@@ -350,7 +350,7 @@ Windows 包通过同目录的 `sidraviamgr.exe`（MGR）维护当前 Windows 用
 
 系统集成操作返回 JSON，失败时退出码非零。发生超时或结果未确认时，先重新查询状态。遇到自启任务冲突，请核实任务归属，不要覆盖或删除未知任务。
 
-Linux 不支持这些 Windows 专用命令。MGR 的完整参数、返回字段、错误码及其与安装器的职责边界，见 [Windows 维护工具](manager.md)。
+Linux 可用相同的 `integration status`、`integration path` 和 `integration autostart` 命令，省略 PowerShell 的路径前缀与 `.exe`。Linux 的 PATH 维护使用命令链接。服务托管和日志等级见 [systemd 用户服务](linux-portable.md#systemd-用户服务)，结果字段见[维护工具说明](manager.md)。
 
 ## 协议上报覆写
 
@@ -374,12 +374,13 @@ D520 支持通过 `--protocol-override-file PATH` 调整实现明确允许的认
 | `update status` | Windows 安装版查询缓存及安装执行状态 |
 | `update download --candidate ID` | Windows 安装版在程序运行时下载并校验指定候选 |
 | `update apply --candidate ID --confirm` | Windows 安装版确认应用已准备的更新 |
+| `update recover --confirm` | 按更新记录重试已提交更新的旧产品清理 |
 
 可在检查时用 `--channel stable|preview` 选择通道。Windows 安装版检查、下载和应用使用同一通道，候选编号取自检查结果。包型默认按当前布局选择。
 
 ### Windows 安装版
 
-应用从 GitHub 检查当前组件组合的新版，并用程序内的发布者公钥核验目标仓库。更新前还会核验当前的 Qt 维护工具。旧版迁移和离线修复见[使用指南](guide.md#更新移动与卸载)。
+应用从 GitHub 检查当前架构的新版 MSI，使用程序内的发布者公钥核验发行清单和整包。卸载旧版与离线替换见[使用指南](guide.md#更新移动与卸载)。
 
 先运行 `update check`，再用候选 ID 执行：
 
@@ -389,9 +390,9 @@ D520 支持通过 `--protocol-override-file PATH` 调整实现明确允许的认
 .\sidraviactl.exe update status
 ```
 
-应用前请保存正在编辑的配置。校验通过后，程序会协调图形界面和后台退出，由 Qt 维护工具安装同一组件组合的新版。返回 `handed_over` 表示维护工具已接管。安装结束后可用 `update status` 查询结果，并重新打开 Sidravia。
+应用前请保存正在编辑的配置。校验通过后，程序会协调图形界面和后台退出，由 Windows Installer 更新到同一安装形态。返回 `handed_over` 表示更新工作进程已接管，最终结果用 `update status` 查询。后台和 GUI 会按更新前的运行状态尝试恢复。
 
-遇到与准备、文件占用或安装相关的失败时，先按 `update status` 的提示重试。如果维护工具缺失或提示需要更换维护工具，请按发行说明使用可信离线安装器。
+遇到与准备、文件占用或安装相关的失败时，先按 `update status` 的提示重试。若提交后仍有旧产品待移除，可执行 `update recover --confirm`。离线替换可先卸载，再使用可信发行页上的同架构 MSI 重装。
 
 ## 命令速查
 

@@ -38,7 +38,7 @@ GUI 依赖由系统 RPM 提供，包括 GTK 3、WebKitGTK 4.1 和 Ayatana AppInd
 
 ## 配置与登录自启
 
-账号配置和 GUI 设置默认位于 `~/.config/Sidravia`，后台运行信息与日志位于 `~/.cache/Sidravia`。绝对的 `XDG_CONFIG_HOME`、`XDG_CACHE_HOME` 可分别改变这两个根目录。namespace 路径及明文密码保护说明见[数据与隐私](privacy.md#linux)。RPM 不自动迁移便携版数据。
+账号配置和 GUI 设置默认位于 `~/.config/Sidravia`，后台运行信息与日志位于 `~/.cache/Sidravia`。绝对的 `XDG_CONFIG_HOME`、`XDG_CACHE_HOME` 可分别改变这两个根目录。namespace 路径及凭据保存说明见[数据与隐私](privacy.md#linux)。RPM 不自动迁移便携版数据。
 
 RPM 事务不会首次启用自启或登记用户服务。升级会恢复原先运行的已登记用户服务，具体行为见下节。GUI 用户可自行选择登录桌面会话后启动 GUI 或仅后台；自动认证需另行开启自动登录。
 
