@@ -3,14 +3,14 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:sidravia_gui/app/sidravia_app.dart';
-import 'package:sidravia_gui/application/gui_controller.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/dev/offline_demo_client.dart';
 import 'package:sidravia_gui/features/home/home_page.dart';
-import 'package:sidravia_gui/application/preferences/gui_preferences.dart';
+import 'package:sidravia_gui/preferences/gui_preferences.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/platform/settings/gui_settings_storage_io.dart';
-import 'package:sidravia_gui/application/preferences/gui_settings.dart';
+import 'package:sidravia_gui/preferences/gui_settings.dart';
 
 import '../support/offline_gui_controller.dart';
 

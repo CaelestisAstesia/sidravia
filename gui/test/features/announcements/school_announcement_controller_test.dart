@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sidravia_gui/application/gui_connection_state.dart';
+import 'package:sidravia_gui/connection/state/gui_connection_state.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_controller.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_notifications.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_window.dart';
-import 'package:sidravia_gui/application/preferences/gui_preferences.dart';
-import 'package:sidravia_gui/application/preferences/gui_settings.dart';
+import 'package:sidravia_gui/preferences/gui_preferences.dart';
+import 'package:sidravia_gui/preferences/gui_settings.dart';
 
 import '../../support/announcement_state.dart' as data;
 

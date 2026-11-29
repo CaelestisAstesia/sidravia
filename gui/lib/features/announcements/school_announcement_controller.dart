@@ -2,15 +2,15 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:sidravia_gui/application/gui_capabilities.dart';
+import 'package:sidravia_gui/connection/state/gui_capabilities.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_notifications.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_policy.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_window.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/platform/paths/product_namespace.dart';
-import 'package:sidravia_gui/application/preferences/gui_preferences.dart';
-import 'package:sidravia_gui/application/preferences/gui_settings.dart';
+import 'package:sidravia_gui/preferences/gui_preferences.dart';
+import 'package:sidravia_gui/preferences/gui_settings.dart';
 
 /// Dispatches frontend announcement intents; daemon and preferences retain authority.
 class SchoolAnnouncementController extends ChangeNotifier {

@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:sidravia_gui/application/gui_controller.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 
 // Keep the backend projection in sync with diagnostic_snapshot.go. Only named

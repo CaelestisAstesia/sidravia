@@ -6,10 +6,10 @@ import 'package:sidravia_gui/shared/widgets/insecure_storage_confirmation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
-import 'package:sidravia_gui/application/preferences/gui_settings.dart';
+import 'package:sidravia_gui/preferences/gui_settings.dart';
 import 'package:sidravia_gui/app/navigation/app_destination.dart';
-import 'package:sidravia_gui/application/gui_controller.dart';
-import 'package:sidravia_gui/application/preferences/gui_preferences.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
+import 'package:sidravia_gui/preferences/gui_preferences.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
 import 'package:sidravia_gui/platform/installation/installation_manager.dart';

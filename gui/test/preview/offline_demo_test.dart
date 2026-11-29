@@ -4,14 +4,14 @@ import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:flutter/material.dart';
 import 'package:sidravia_gui/window/sidravia_window_frame.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sidravia_gui/application/gui_controller.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/dev/interactive_demo_main.dart';
 import 'package:sidravia_gui/dev/offline_demo_client.dart';
 import 'package:sidravia_gui/features/diagnostics/connection_diagnostics_page.dart';
 import 'package:sidravia_gui/features/configuration/configuration_page.dart';
 import 'package:sidravia_gui/features/home/home_page.dart';
 import 'package:sidravia_gui/features/settings/settings_page.dart';
-import 'package:sidravia_gui/features/shell/sidravia_shell.dart';
+import 'package:sidravia_gui/app/sidravia_shell.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
 
 import '../support/offline_gui_controller.dart';

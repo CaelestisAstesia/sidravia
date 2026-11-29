@@ -1,4 +1,4 @@
-part of 'gui_controller.dart';
+part of '../gui_controller.dart';
 
 // GuiController owns the snapshot, timers and subscription for each connection.
 extension _GuiStateSubscription on GuiController {

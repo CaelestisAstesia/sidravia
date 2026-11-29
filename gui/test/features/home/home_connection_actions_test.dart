@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sidravia_gui/application/gui_controller.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/dev/offline_demo_client.dart';
 import 'package:sidravia_gui/features/home/home_page.dart';
-import 'package:sidravia_gui/features/shell/sidravia_shell.dart';
+import 'package:sidravia_gui/app/sidravia_shell.dart';
 
 const _states = {
   'authenticated': ['已连接', '断开连接', '连接与诊断', 'session.stop'],

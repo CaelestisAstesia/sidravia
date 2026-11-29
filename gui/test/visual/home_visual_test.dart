@@ -2,7 +2,7 @@ import 'package:sidravia_gui/dev/offline_demo_client.dart';
 
 import '../support/announcement_shell_fixture.dart' as school_dispatch;
 
-import 'package:sidravia_gui/application/gui_snapshot.dart';
+import 'package:sidravia_gui/connection/state/gui_snapshot.dart';
 import 'package:flutter/material.dart';
 
 import 'dart:convert';
@@ -12,7 +12,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sidravia_gui/application/gui_controller.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 import 'package:sidravia_gui/features/home/home_page.dart';

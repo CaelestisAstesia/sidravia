@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:sidravia_gui/app/navigation/app_destination.dart';
-import 'package:sidravia_gui/application/connection_presentation.dart';
-import 'package:sidravia_gui/application/gui_capabilities.dart';
-import 'package:sidravia_gui/application/gui_controller.dart';
-import 'package:sidravia_gui/application/preferences/gui_preferences.dart';
+import 'package:sidravia_gui/connection/presentation/connection_presentation.dart';
+import 'package:sidravia_gui/connection/state/gui_capabilities.dart';
+import 'package:sidravia_gui/connection/gui_controller.dart';
+import 'package:sidravia_gui/preferences/gui_preferences.dart';
 import 'package:sidravia_gui/desktop/connection_notifications.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_controller.dart';
 import 'package:sidravia_gui/features/home/connection_information_view.dart';
-import 'package:sidravia_gui/features/home/server_messages_panel.dart';
+import 'package:sidravia_gui/business/server_messages_panel.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/features/home/home_view.dart';
 
-export 'package:sidravia_gui/application/connection_presentation.dart'
+export 'package:sidravia_gui/connection/presentation/connection_presentation.dart'
     show HomeTone, HomeButtonKind;
 export 'package:sidravia_gui/features/home/home_view.dart'
     show

@@ -3,8 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sidravia_gui/application/business_controller.dart';
-import 'package:sidravia_gui/features/home/server_messages_panel.dart';
+import 'package:sidravia_gui/business/business_controller.dart';
+import 'package:sidravia_gui/business/server_messages_panel.dart';
 import 'package:sidravia_gui/features/home/connection_information_view.dart';
 import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';

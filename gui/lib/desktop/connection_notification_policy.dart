@@ -1,4 +1,4 @@
-import 'package:sidravia_gui/application/preferences/gui_settings.dart';
+import 'package:sidravia_gui/preferences/gui_settings.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 
 enum ConnectionNoticeKind { success, recovery, error, progress, delayed }

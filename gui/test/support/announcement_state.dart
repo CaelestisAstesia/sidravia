@@ -1,6 +1,6 @@
-import 'package:sidravia_gui/application/gui_capabilities.dart';
-import 'package:sidravia_gui/application/gui_connection_state.dart';
-import 'package:sidravia_gui/application/gui_snapshot.dart';
+import 'package:sidravia_gui/connection/state/gui_capabilities.dart';
+import 'package:sidravia_gui/connection/state/gui_connection_state.dart';
+import 'package:sidravia_gui/connection/state/gui_snapshot.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 
 const school = InstitutionProfile(

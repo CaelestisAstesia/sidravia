@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sidravia_gui/application/connection_clock.dart';
+import 'package:sidravia_gui/connection/presentation/connection_clock.dart';
 
 void main() {
   testWidgets(

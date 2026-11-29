@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:sidravia_gui/application/connection_presentation.dart';
+import 'package:sidravia_gui/connection/presentation/connection_presentation.dart';
 
 /// A small immutable projection of the existing connection read model.
 /// It crosses the desktop channel only as display data and typed user intent.
