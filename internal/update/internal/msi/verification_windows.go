@@ -78,11 +78,7 @@ func (tx msiTransaction) registrations(directory string) (old, target bool, err 
 	return old, target, nil
 }
 
-func (tx msiTransaction) targetFiles(directory string, proof release.VerifiedRelease) error {
-	desktop, err := msiinstall.HasDesktop(tx.Target)
-	if err != nil || desktop != tx.Desktop {
-		return errors.Join(release.ErrMetadata, err)
-	}
+func (tx msiTransaction) targetFiles(directory string, desktop bool, proof release.VerifiedRelease) error {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return err

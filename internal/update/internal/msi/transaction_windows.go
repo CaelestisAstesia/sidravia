@@ -57,7 +57,11 @@ func (tx msiTransaction) state(directory string, proof release.VerifiedRelease) 
 		}
 		return msiNotCommitted, nil
 	}
-	if err := tx.targetFiles(directory, proof); err != nil {
+	desktop, err := msiinstall.HasDesktop(tx.Target)
+	if err != nil || desktop != tx.Desktop {
+		return msiUnconfirmed, errors.Join(release.ErrMetadata, err)
+	}
+	if err := tx.targetFiles(directory, desktop, proof); err != nil {
 		return msiUnconfirmed, err
 	}
 	if old {
@@ -125,6 +129,9 @@ func reconcileMSI(ctx context.Context, directory string) (msiTransaction, error)
 		return tx, errors.New("restart required before MSI recovery")
 	}
 	state, err := tx.state(directory, proof)
+	if err != nil && tx.adoptReinstalledProfile(directory, proof) {
+		return tx, tx.saveResult()
+	}
 	if err == nil && state == msiCleanupPending {
 		logRoot, logErr := layout.UpdateCacheRoot()
 		if logErr != nil {
@@ -179,6 +186,9 @@ func clearPriorMSIProof(directory string) error {
 		tx.Outcome.State = state
 		return tx.saveResult()
 	}
+	if tx.adoptReinstalledProfile(directory, proof) {
+		return tx.saveResult()
+	}
 	// A new installation after normal uninstall can have a different
 	// ProductCode at the same root. A terminal receipt may retire only its
 	// proof file once both of its original registrations are absent.
@@ -190,4 +200,42 @@ func clearPriorMSIProof(directory string) error {
 		}
 	}
 	return errors.Join(errors.New("previous MSI transaction needs recovery"), err)
+}
+
+// A manual uninstall and fresh install can reuse a ProductCode and choose
+// the other feature. A terminal receipt may adopt that observed shape only
+// when its sole prior product and executable identity are still verifiable.
+func (tx *msiTransaction) adoptReinstalledProfile(directory string, proof release.VerifiedRelease) bool {
+	completed := tx.Outcome.State == msiCompleted
+	if !completed && tx.Outcome.State != msiNotCommitted {
+		return false
+	}
+	old, target, err := tx.registrations(directory)
+	if err != nil || old == completed || target != completed {
+		return false
+	}
+	current := tx.Old
+	if completed {
+		current = tx.Target
+	}
+	desktop, err := msiinstall.HasDesktop(current)
+	if err != nil || desktop == tx.Desktop {
+		return false
+	}
+	if completed {
+		err = tx.targetFiles(directory, desktop, proof)
+	} else {
+		// Only the verified Core launch images are common to both selections.
+		// A subsequent transaction captures a new baseline for the observed shape.
+		err = verifyMSILaunchFiles(directory, false, tx.Baseline)
+	}
+	if err != nil {
+		return false
+	}
+	tx.Desktop = desktop
+	tx.RestartMode = ""
+	tx.Outcome.Recovery = "not_requested"
+	tx.Outcome.RestartPID = 0
+	tx.Outcome.RestartRequestedAt = time.Time{}
+	return true
 }
