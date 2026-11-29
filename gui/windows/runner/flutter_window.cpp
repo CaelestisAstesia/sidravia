@@ -581,6 +581,7 @@ flutter::EncodableMap FlutterWindow::WindowState() {
         EncodableValue(static_cast<int>(r.right-r.left)),
         EncodableValue(static_cast<int>(r.bottom-r.top))});
   };
+  const double top = custom_frame_enabled() ? sidravia_frame::kTop : 0.0;
   return {
     {EncodableValue("maximized"), EncodableValue(IsZoomed(hwnd) != FALSE)},
     {EncodableValue("active"), EncodableValue(GetForegroundWindow() == hwnd)},
@@ -593,9 +594,9 @@ flutter::EncodableMap FlutterWindow::WindowState() {
     {EncodableValue("clientPhysical"), rectangle(client)},
     {EncodableValue("clientLogicalWidth"), EncodableValue(client.right/scale)},
     {EncodableValue("clientLogicalHeight"), EncodableValue(client.bottom/scale)},
-    {EncodableValue("topLogical"), EncodableValue(custom_frame_enabled() ? 46.0 : 0.0)},
+    {EncodableValue("topLogical"), EncodableValue(top)},
     {EncodableValue("contentLogicalHeight"), EncodableValue(
-        client.bottom/scale - (custom_frame_enabled() ? 46.0 : 0.0))},
+        client.bottom / scale - top)},
     {EncodableValue("customFrame"), EncodableValue(custom_frame_enabled())},
     {EncodableValue("darkFrame"), EncodableValue(frame_dark_mode())},
     {EncodableValue("cornerHRESULT"), EncodableValue(static_cast<int>(corner_result()))},

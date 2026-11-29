@@ -65,6 +65,15 @@ void main() {
       expect(flutterWindow, contains(field));
     }
     expect(flutterWindow, contains('WM_NCHITTEST'));
+    expect(
+      flutterWindow,
+      contains('custom_frame_enabled() ? sidravia_frame::kTop'),
+    );
+    expect(
+      flutterWindow,
+      contains('EncodableValue("topLogical"), EncodableValue(top)'),
+    );
+    expect(flutterWindow, contains('client.bottom / scale - top'));
     expect(flutterWindow, contains('setDarkMode'));
     expect(
       runner,
