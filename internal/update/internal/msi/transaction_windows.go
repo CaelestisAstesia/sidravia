@@ -223,14 +223,20 @@ func (tx *msiTransaction) adoptReinstalledProfile(directory string, proof releas
 		return false
 	}
 	if completed {
-		err = tx.targetFiles(directory, desktop, proof)
+		if err := tx.targetFiles(directory, desktop, proof); err != nil {
+			return false
+		}
 	} else {
-		// Only the verified Core launch images are common to both selections.
-		// A subsequent transaction captures a new baseline for the observed shape.
-		err = verifyMSILaunchFiles(directory, false, tx.Baseline)
-	}
-	if err != nil {
-		return false
+		// Authenticate the previous Core first. Capture a coherent baseline for
+		// the fresh role while the installation gate protects the observation.
+		if err := verifyMSILaunchFiles(directory, false, tx.Baseline); err != nil {
+			return false
+		}
+		baseline, err := snapshotMSILaunchFiles(directory, desktop)
+		if err != nil {
+			return false
+		}
+		tx.Baseline = baseline
 	}
 	tx.Desktop = desktop
 	tx.RestartMode = ""
