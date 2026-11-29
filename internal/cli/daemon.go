@@ -10,7 +10,6 @@ import (
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/management/servicecommand"
 	"sidravia/internal/cli/internal/terminal"
-	"sidravia/internal/installation/userservice"
 	"sidravia/internal/ipc/contract"
 )
 
@@ -272,7 +271,7 @@ func daemonRestart(identity daemonctl.Identity, logLevel string) error {
 		}
 		result, err := requestManagerService(context.Background(), invokeInstallationManager, servicecommand.Request{Action: "restart", LogLevel: logLevel}, false)
 		if err != nil {
-			return serviceRestartFailure(result.State, err)
+			return serviceRestartFailure(result, err)
 		}
 		return writeDaemonRestarted(os.Stdout)
 	}
@@ -287,7 +286,8 @@ func daemonRestart(identity daemonctl.Identity, logLevel string) error {
 	return writeDaemonRestarted(os.Stdout)
 }
 
-func serviceRestartFailure(state userservice.ServiceState, err error) error {
+func serviceRestartFailure(result servicecommand.Response, err error) error {
+	state := result.State
 	configured, running := state.ConfiguredLogLevel, state.RunningLogLevel
 	if configured != "info" && configured != "debug" && configured != "trace" {
 		configured = "未知"

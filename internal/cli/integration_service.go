@@ -34,7 +34,7 @@ func newUserServiceCommand(out io.Writer, invoke func(context.Context, []string)
 				message := "用户服务操作失败，请刷新并检查实际状态。"
 				switch {
 				case action == "restart" && result.Version == 1 && result.Code != "invalid_arguments":
-					return wrapCommandOperation(serviceRestartFailure(result.State, err))
+					return wrapCommandOperation(serviceRestartFailure(result, err))
 				case result.Code == "invalid_arguments":
 					message = "用户服务参数无效。"
 				case result.Code == "service_journal_damaged":

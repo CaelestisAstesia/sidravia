@@ -48,15 +48,15 @@ func LoginStartup(ctx context.Context, layout productlayout.Layout, startup shel
 	}
 	apply := func(lease *userservice.SwitchLease) error {
 		state := userservice.ServiceState{RegistrationKnown: true}
-		var service func(string) (userservice.ServiceState, error)
+		var service func(context.Context, string) (userservice.ServiceState, error)
 		if layout.Namespace.IsProduction() {
-			service = func(action string) (userservice.ServiceState, error) {
+			service = func(ctx context.Context, action string) (userservice.ServiceState, error) {
 				if lease != nil {
 					return lease.Service(ctx, action, layout, nil)
 				}
 				return userservice.Service(ctx, action, layout, nil)
 			}
-			state = observeLoginService(service)
+			state = observeLoginService(ctx, service)
 		}
 		entry, readErr := startup.Read()
 		observe(state, entry)
@@ -72,10 +72,22 @@ func LoginStartup(ctx context.Context, layout productlayout.Layout, startup shel
 		if readErr != nil || snapshot.Intent == shellintegration.StartupConflict {
 			return &shellintegration.Failure{Code: "autostart_conflict", Cause: errors.Join(userservice.ErrServiceConflict, readErr)}
 		}
-		changeErr := setLoginStartup(startup, entry, state, mode, service)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// An explicit login change may require both systemd enablement and
+		// an XDG write. Once admitted, finish or compensate under the same
+		// lease even if the UI closes after the first write.
+		commit, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+		defer cancel()
+		changeErr := setLoginStartup(startup, entry, state, mode, func(action string) (userservice.ServiceState, error) {
+			return service(commit, action)
+		})
 		after := state
 		if service != nil {
-			after = observeLoginService(service)
+			verify, cancelVerify := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
+			defer cancelVerify()
+			after = observeLoginService(verify, service)
 		}
 		current, err := startup.Read()
 		snapshot.Changed = err == nil && current != entry ||
@@ -98,8 +110,8 @@ func LoginStartup(ctx context.Context, layout productlayout.Layout, startup shel
 	return snapshot, err
 }
 
-func observeLoginService(service func(string) (userservice.ServiceState, error)) userservice.ServiceState {
-	state, err := service("status")
+func observeLoginService(ctx context.Context, service func(context.Context, string) (userservice.ServiceState, error)) userservice.ServiceState {
+	state, err := service(ctx, "status")
 	if err != nil {
 		state.Supported = false
 	}

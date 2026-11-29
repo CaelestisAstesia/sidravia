@@ -44,7 +44,7 @@ func newGUIRestartCommand(identity daemonctl.Identity, output io.Writer) *cobra.
 			}
 			result, err := requestManagerService(cmd.Context(), invokeInstallationManager, servicecommand.Request{Action: "restart", LogLevel: level}, false)
 			if err != nil {
-				return wrapCommandOperation(newGUIBootstrapFailure("service_restart_unconfirmed", serviceRestartFailure(result.State, err).Error(), 17, err))
+				return wrapCommandOperation(newGUIBootstrapFailure("service_restart_unconfirmed", serviceRestartFailure(result, err).Error(), 17, err))
 			}
 			return wrapCommandOperation(guiBootstrap(identity, owner, output, func(daemonctl.Identity, int) (daemonctl.DesktopBootstrapResult, error) {
 				confirmed, err := daemonctl.BootstrapManagedDesktop(identity, owner)
