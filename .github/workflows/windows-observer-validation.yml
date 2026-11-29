@@ -16,8 +16,10 @@ jobs:
         include:
           - runner: windows-latest
             arch: amd64
+            setup_arch: x64
           - runner: windows-11-arm
             arch: arm64
+            setup_arch: arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     env:
@@ -34,12 +36,20 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version-file: go.mod
+          architecture: ${{ matrix.setup_arch }}
           cache-dependency-path: go.sum
       - name: Verify candidate source and Windows architecture
         run: |
           $ErrorActionPreference = 'Stop'
-          git diff --exit-code 49ce607 -- internal go.mod go.sum
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $objects = @(git rev-parse HEAD:internal HEAD:go.mod HEAD:go.sum)
+          $expected = @(
+            '941ee17cc0e496f6d2c6bd694943d2eeb4542e7b'
+            'f4d9d07c6d3a26aa470545d4bb64b7425ca5e965'
+            '1fdd737f1c582591bc5b82f21ad6647d051d3683'
+          )
+          if ($LASTEXITCODE -or (Compare-Object -ReferenceObject $expected -DifferenceObject $objects)) {
+            throw 'Candidate product source differs from 49ce607'
+          }
           $arch = (go env GOHOSTARCH).Trim()
           $machine = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
           Write-Output "os_architecture=$machine go_architecture=$arch os_build=$([Environment]::OSVersion.Version)"
