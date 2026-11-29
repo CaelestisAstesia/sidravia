@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"sidravia/internal/connection/auth/protocol"
+	app "sidravia/internal/daemon/internal/application"
 	"sidravia/internal/daemon/internal/session"
 )
 
@@ -240,4 +241,12 @@ func newPostCommitDiagnosticWarning(logger *slog.Logger) func(error) {
 
 func (d *protocolDiagnosticsAdapter) DecisionEvent(decision string, value int) {
 	d.logger.Debug("协议协商与恢复决定", slog.String("event", "protocol_decision"), slog.String("session_id", d.sessionID), slog.String("decision", decision), slog.Int("value", value))
+}
+
+func (rt *composedRuntime) logAutomaticLoginCredential(event app.AutomaticLoginCredentialEvent) {
+	fields := []any{slog.String("event", "automatic_login_credential"), slog.String("phase", event.Phase)}
+	if event.ReasonCode != "" {
+		fields = append(fields, slog.String("reason_code", event.ReasonCode))
+	}
+	rt.logger.Info("自动登录凭据处理进度", fields...)
 }

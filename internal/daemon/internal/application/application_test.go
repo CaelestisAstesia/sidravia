@@ -17,6 +17,7 @@ import (
 	profilevalue "sidravia/internal/connection/profile"
 	profilecatalog "sidravia/internal/connection/profile/catalog"
 	config "sidravia/internal/daemon/internal/application/internal/configstore"
+	"sidravia/internal/daemon/internal/application/internal/configstore/credentialstore"
 	"sidravia/internal/daemon/internal/session"
 	"sidravia/internal/daemon/internal/supervisor"
 	"sidravia/internal/document/securefile"
@@ -108,9 +109,21 @@ func (appNoOpRetryCancellation) Cancel() {}
 
 func newApplicationTestSetup(t *testing.T) *applicationTestSetup {
 	t.Helper()
+	return newApplicationTestSetupWithWallet(t, nil)
+}
+
+func newApplicationTestSetupWithWallet(t *testing.T, backend credentialstore.Backend) *applicationTestSetup {
+	t.Helper()
 	ctx := context.Background()
 	store := newControlledAppStore()
-	catalog, err := config.OpenCatalog(ctx, store, filepath.Join(t.TempDir(), "configurations.json"))
+	path := filepath.Join(t.TempDir(), "configurations.json")
+	var catalog *config.Catalog
+	var err error
+	if backend == nil {
+		catalog, err = config.OpenCatalog(ctx, store, path)
+	} else {
+		catalog, err = config.OpenCatalogWithCredentials(ctx, store, path, backend)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

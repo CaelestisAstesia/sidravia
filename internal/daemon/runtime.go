@@ -62,7 +62,7 @@ type networkSnapshotSink interface {
 }
 
 type automaticLoginPerformer interface {
-	PerformAutomaticLogin(context.Context) error
+	PerformAutomaticLogin(context.Context, func(app.AutomaticLoginCredentialEvent)) error
 }
 
 type shutdownBoundary interface {

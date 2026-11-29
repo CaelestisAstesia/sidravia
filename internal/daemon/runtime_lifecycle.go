@@ -260,7 +260,7 @@ func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-ch
 				}
 				automaticLoginPerformed = true
 				login.Go(func() {
-					if err := rt.automaticLogin.PerformAutomaticLogin(loginCtx); err != nil && loginCtx.Err() == nil {
+					if err := rt.automaticLogin.PerformAutomaticLogin(loginCtx, rt.logAutomaticLoginCredential); err != nil && loginCtx.Err() == nil {
 						fields := []any{slog.String("event", eventAutomaticLoginFailed)}
 						if code := app.AutomaticLoginFailureCode(err); code != "" {
 							fields = append(fields, slog.String("reason_code", code))
