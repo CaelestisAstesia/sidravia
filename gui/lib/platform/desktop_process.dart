@@ -29,7 +29,6 @@ abstract interface class GuiBootstrapProcess {
 typedef GuiBootstrapLauncher = Future<GuiBootstrapProcess> Function(
   String executable,
   List<String> arguments,
-  String ownerStart,
 );
 
 class SystemDesktopProcess implements GuiBootstrapProcess {

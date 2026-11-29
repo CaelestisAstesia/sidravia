@@ -6,6 +6,12 @@ import '../platform/desktop_process.dart';
 
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 
+typedef DesktopBootstrapLauncher = Future<GuiBootstrapProcess> Function(
+  String executable,
+  List<String> arguments,
+  String ownerStart,
+);
+
 class ProcessGuiBootstrap
     implements GuiBootstrapper, GuiManagedBootstrapper, GuiCoreRestarter {
   ProcessGuiBootstrap({
@@ -17,7 +23,7 @@ class ProcessGuiBootstrap
     bool Function()? isLinux,
     String Function()? resolvedExecutable,
     Future<DesktopOwnerIdentity> Function()? ownerIdentity,
-    GuiBootstrapLauncher? launch,
+    DesktopBootstrapLauncher? launch,
   }) : _isWindows = isWindows ?? (() => Platform.isWindows),
        _isLinux = isLinux ?? (() => isWindows == null && Platform.isLinux),
        _resolvedExecutable =
@@ -32,7 +38,7 @@ class ProcessGuiBootstrap
   final bool Function() _isLinux;
   final String Function() _resolvedExecutable;
   final Future<DesktopOwnerIdentity> Function() _ownerIdentity;
-  final GuiBootstrapLauncher _launch;
+  final DesktopBootstrapLauncher _launch;
 
   static Future<GuiBootstrapProcess> _defaultLaunch(
     String executable,
