@@ -50,6 +50,7 @@ def author(payload, inputs, work):
     element(product, "Condition", Message="A later Sidravia version is already installed.").text = "Installed OR NOT SIDRAVIA_NEWER_PRODUCTS"
     element(product, "Property", Id="ARPNOMODIFY", Value="1")
     element(product, "Property", Id="SIDRAVIACOREONLY", Secure="yes")
+    element(product, "Property", Id="SIDRAVIAPRESERVEUSERINTEGRATION", Secure="yes")
     element(product, "Condition", Message="Select the installation type only when first installing Sidravia.").text = (
         "NOT ADDLOCAL AND NOT ADDSOURCE AND NOT ADDDEFAULT AND NOT REINSTALL AND NOT ADVERTISE "
         'AND (NOT REMOVE OR (Installed AND REMOVE="ALL"))'
@@ -67,7 +68,8 @@ def author(payload, inputs, work):
     element(sequence, "Custom", Action="SetInstallLocation", After="CostFinalize")
     element(sequence, "RemoveExistingProducts", After="InstallFinalize")
     manager = "f" + component_id("sidraviamanager.exe")
-    uninstall = 'Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE'
+    uninstall = ('Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE '
+                 'AND NOT SIDRAVIAPRESERVEUSERINTEGRATION')
     for action, command, position in (
         ("RemoveUserAutostart", "autostart disable", "RemoveUserPath"),
         ("RemoveUserPath", "path disable", "RemoveFiles"),

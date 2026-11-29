@@ -66,7 +66,7 @@ func (tx msiTransaction) state(directory string, proof release.VerifiedRelease) 
 	return msiCompleted, nil
 }
 
-func runInstaller(operation, target, log string) (int, error) {
+func runInstaller(operation, target, log string, properties ...string) (int, error) {
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		return -1, err
@@ -75,7 +75,7 @@ func runInstaller(operation, target, log string) (int, error) {
 	if log != "" {
 		args = append(args, "/L*V", log)
 	}
-	cmd := exec.Command(filepath.Join(system, "msiexec.exe"), args...)
+	cmd := exec.Command(filepath.Join(system, "msiexec.exe"), append(args, properties...)...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if err := cmd.Run(); err != nil {
 		var status *exec.ExitError
@@ -95,7 +95,9 @@ func (tx *msiTransaction) removeOldMSI(directory string, proof release.VerifiedR
 	if err != nil || state != msiCleanupPending {
 		return err
 	}
-	code, removeErr := runInstaller("/x", tx.Old.Code, log)
+	// This direct removal is an upgrade continuation, so keep the user's
+	// integration for the verified replacement at the same directory.
+	code, removeErr := runInstaller("/x", tx.Old.Code, log, "SIDRAVIAPRESERVEUSERINTEGRATION=1")
 	tx.Outcome.CleanupExitCode = &code
 	tx.Outcome.CleanupFinishedAt = time.Now().UTC()
 	tx.Outcome.State, err = tx.state(directory, proof)
