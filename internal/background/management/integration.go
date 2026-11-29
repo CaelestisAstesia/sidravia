@@ -1,3 +1,6 @@
+// Package management applies user requests for background service mode, login
+// startup and command availability. It delegates operating-system changes to
+// the installer integration packages. The daemon owns authentication state.
 package management
 
 import (

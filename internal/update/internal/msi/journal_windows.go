@@ -1,5 +1,8 @@
 //go:build windows
 
+// The journal records an update across the installer and application process
+// lifetimes. Receipt I/O has its own mutex so status reads and recovery writes
+// cannot hold the installation startup gate while a new process checks it.
 package msi
 
 import (
