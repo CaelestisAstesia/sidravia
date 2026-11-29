@@ -49,6 +49,9 @@ func newGUIRestartCommand(identity daemonctl.Identity, output io.Writer) *cobra.
 				return result.Confirmed, nil
 			}))
 		}
+		if _, err := daemonctl.VerifyDesktopOwner(owner); err != nil {
+			return wrapCommandOperation(classifyGUIBootstrapFailure(err))
+		}
 		start := func(id daemonctl.Identity, pid int) (daemonctl.DesktopBootstrapResult, error) {
 			return daemonctl.BootstrapDesktopWithLogLevel(id, pid, level, true)
 		}

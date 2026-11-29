@@ -140,6 +140,9 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 		return nil, fmt.Errorf("sidraviad: parse launch options: %w", err)
 	}
 	launchOptions.SkipAutoLogin = os.Getenv(launchcontract.EnvSkipAutoLogin) == "1"
+	if launchOptions.Mode == launchcontract.ModeDesktop {
+		launchOptions.DesktopOwnerStart = os.Getenv(launchcontract.EnvDesktopOwnerStart)
+	}
 	if err := launchOptions.Validate(); err != nil {
 		return nil, err
 	}
@@ -149,7 +152,7 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 	}
 	var owner desktopowner.Watcher
 	if launchOptions.Mode == launchcontract.ModeDesktop {
-		owner, err = desktopowner.Open(launchOptions.DesktopOwnerPID)
+		owner, err = desktopowner.Open(launchOptions.DesktopOwnerPID, launchOptions.DesktopOwnerStart)
 		if err != nil {
 			return nil, fmt.Errorf("sidraviad: open desktop owner: %w", err)
 		}

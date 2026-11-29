@@ -1,6 +1,9 @@
 package daemonctl
 
 import (
+	"errors"
+	"os"
+
 	launchcontract "sidravia/internal/background/launch"
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/ipc/contract"
@@ -55,12 +58,9 @@ func bootstrapDesktopWithDependencies(identity Identity, ownerPID int, deps depe
 }
 
 func bootstrapDesktopWithNamespace(identity Identity, ownerPID int, ns productlayout.Namespace, deps dependencies) (DesktopBootstrapResult, error) {
-	options, err := desktopOptions(ownerPID, ns)
+	options, err := desktopOptionsFromCaller(ownerPID, ns)
 	if err != nil {
 		return DesktopBootstrapResult{}, err
-	}
-	if !desktopBootstrapSupported() {
-		return DesktopBootstrapResult{}, ErrDesktopUnsupported
 	}
 	return bootstrapDesktop(identity, options, deps)
 }
@@ -79,6 +79,35 @@ func desktopOptions(ownerPID int, ns productlayout.Namespace) (launchcontract.Op
 		return launchcontract.Options{}, err
 	}
 	return options, nil
+}
+
+// VerifyDesktopOwner checks the caller-supplied generation before desktop
+// bootstrap or restart changes a daemon. The daemon independently pins it.
+func VerifyDesktopOwner(pid int) (string, error) {
+	if !desktopBootstrapSupported() {
+		return "", ErrDesktopUnsupported
+	}
+	start := os.Getenv(launchcontract.EnvDesktopOwnerStart)
+	options := launchcontract.Options{
+		Mode: launchcontract.ModeDesktop, DesktopOwnerPID: pid, DesktopOwnerStart: start,
+	}
+	if start == "" || options.Validate() != nil {
+		return "", ErrInvalidIdentity
+	}
+	alive, err := desktopOwnerRunning(pid, start)
+	if err != nil || !alive {
+		return "", errors.Join(ErrInvalidIdentity, err)
+	}
+	return start, nil
+}
+
+func desktopOptionsFromCaller(pid int, ns productlayout.Namespace) (launchcontract.Options, error) {
+	options, err := desktopOptions(pid, ns)
+	if err != nil {
+		return launchcontract.Options{}, err
+	}
+	options.DesktopOwnerStart, err = VerifyDesktopOwner(pid)
+	return options, err
 }
 
 func bootstrapDesktop(identity Identity, options launchcontract.Options, deps dependencies) (DesktopBootstrapResult, error) {
@@ -118,12 +147,9 @@ func BootstrapDesktopWithLogLevel(identity Identity, ownerPID int, level string,
 		return bootstrapService(identity, layout)
 	}
 
-	options, err := desktopOptions(ownerPID, ns)
+	options, err := desktopOptionsFromCaller(ownerPID, ns)
 	if err != nil {
 		return DesktopBootstrapResult{}, err
-	}
-	if !desktopBootstrapSupported() {
-		return DesktopBootstrapResult{}, ErrDesktopUnsupported
 	}
 	options.LogLevel = level
 	options.SkipAutoLogin = skipAutoLogin

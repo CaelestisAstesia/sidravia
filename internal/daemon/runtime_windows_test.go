@@ -8,11 +8,15 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	launchcontract "sidravia/internal/background/launch"
 	"sidravia/internal/daemon/internal/desktopowner"
+	"sidravia/internal/process/winproc"
 )
 
 const windowsDesktopOwnerHelperEnv = "SIDRAVIA_TEST_DESKTOP_OWNER_HELPER_7E1A9C2F"
@@ -61,7 +65,22 @@ func TestWindowsDesktopOwnerExitUsesRealProcessHandle(t *testing.T) {
 		}
 	})
 
-	owner, err = desktopowner.Open(cmd.Process.Pid)
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(cmd.Process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, err := winproc.CreationTime(handle)
+	windows.CloseHandle(handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{"", strconv.FormatUint(start+1, 10)} {
+		if wrong, err := desktopowner.Open(cmd.Process.Pid, invalid); err == nil {
+			wrong.Close()
+			t.Fatal("accepted invalid desktop owner identity")
+		}
+	}
+	owner, err = desktopowner.Open(cmd.Process.Pid, strconv.FormatUint(start, 10))
 	if err != nil {
 		t.Fatalf("open desktop owner: %v", err)
 	}
@@ -94,6 +113,10 @@ func TestWindowsDesktopOwnerExitUsesRealProcessHandle(t *testing.T) {
 		t.Fatalf("helper exit: %v", err)
 	}
 	helperReaped = true
+	if exited, err := desktopowner.Open(cmd.Process.Pid, strconv.FormatUint(start, 10)); err == nil {
+		exited.Close()
+		t.Fatal("accepted exited desktop owner")
+	}
 
 	if err := waitForRuntimeResult(t, runtimeResult); err != nil {
 		runtimeReaped = true

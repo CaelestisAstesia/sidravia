@@ -7,7 +7,6 @@
 #include <webkit2/webkit2.h>
 #include <glib-unix.h>
 #include <csignal>
-#include <fstream>
 #include <sstream>
 #include <unistd.h>
 #ifdef GDK_WINDOWING_WAYLAND
@@ -155,9 +154,9 @@ static void set_intent(FlValue** target, FlValue* value) {
 }
 
 static FlValue* desktop_owner_identity() {
-  std::ifstream stat("/proc/self/stat");
-  std::string record;
-  if (!std::getline(stat, record)) return nullptr;
+  g_autofree gchar* stat = nullptr;
+  if (!g_file_get_contents("/proc/self/stat", &stat, nullptr, nullptr)) return nullptr;
+  const std::string record(stat);
   const auto end = record.rfind(')');
   if (end == std::string::npos) return nullptr;
   // Field 22 (starttime) is the twentieth field after comm, which may

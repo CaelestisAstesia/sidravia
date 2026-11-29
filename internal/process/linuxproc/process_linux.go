@@ -162,34 +162,42 @@ func DescendsFrom(pid, coordinator int, start string) error {
 	return ErrPeer
 }
 
+// ObserveGeneration pins a live process with the requested kernel start ticks.
+// The caller owns the returned process. A missing, exited or changed generation
+// returns nil without an error so callers can distinguish it from query failure.
+func ObserveGeneration(pid int, start string) (*Process, error) {
+	if pid <= 0 || start == "" {
+		return nil, ErrPeer
+	}
+	fd, err := unix.PidfdOpen(pid, 0)
+	if errors.Is(err, unix.ESRCH) || errors.Is(err, unix.ENOENT) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	p := &Process{PID: pid, fd: fd, owned: true}
+	actual, _, err := statFields(pid)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH) {
+		return nil, p.Close()
+	}
+	if err != nil || actual != start {
+		return nil, errors.Join(err, p.Close())
+	}
+	p.Start = actual
+	alive, err := p.Running()
+	if err != nil || !alive {
+		return nil, errors.Join(err, p.Close())
+	}
+	return p, nil
+}
+
 // GenerationRunning observes only liveness/start ticks; restricted executable
 // links do not turn an unknown peer into a claimed-dead coordinator.
 func GenerationRunning(pid int, start string) (bool, error) {
-	fd, err := unix.PidfdOpen(pid, 0)
-	if errors.Is(err, unix.ESRCH) || errors.Is(err, unix.ENOENT) {
-		return false, nil
-	}
-	if err != nil {
+	p, err := ObserveGeneration(pid, start)
+	if p == nil {
 		return false, err
 	}
-	defer unix.Close(fd)
-	actual, _, err := statFields(pid)
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if actual != start {
-		return false, nil
-	}
-	poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
-	_, err = unix.Poll(poll, 0)
-	if err != nil {
-		return false, err
-	}
-	if poll[0].Revents&(unix.POLLERR|unix.POLLNVAL) != 0 {
-		return false, ErrPeer
-	}
-	return poll[0].Revents == 0, nil
+	return true, p.Close()
 }
