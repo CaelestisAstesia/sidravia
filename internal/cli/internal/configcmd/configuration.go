@@ -19,6 +19,7 @@ const insecureStorageWarning = "警告：可访问便携目录的用户可能读
 type CreateOptions struct {
 	Binding                                  bindingargs.Flags
 	ID, Name, Profile, Username              string
+	PasswordStorage                          string
 	ProtocolOverrideFile                     string
 	ProtocolOverrideFileSet                  bool
 	PasswordStdin, AllowInsecure             bool
@@ -37,7 +38,7 @@ type UpdateOptions struct {
 }
 
 type PasswordOptions struct {
-	ID                           string
+	ID, PasswordStorage          string
 	PasswordStdin, AllowInsecure bool
 }
 
@@ -231,9 +232,12 @@ func runConfigCreate(options CreateOptions, deps dependencies) error {
 				}
 			}
 		}
+		if err := writePasswordStorageNotice(deps, options.PasswordStorage); err != nil {
+			return err
+		}
 		raw, err := callConfiguration(connection, contract.MethodConfigurationCreate, contract.ConfigurationCreatePayload{
 			NetworkBindingPolicy: *policy, ConfigurationID: options.ID, DisplayName: options.Name, InstitutionProfileID: options.Profile,
-			Username: options.Username, Password: password, AllowInsecureStorage: options.AllowInsecure,
+			Username: options.Username, Password: password, PasswordStorage: options.PasswordStorage, AllowInsecureStorage: options.AllowInsecure,
 			AutoLogin: options.AutoLogin, AutoReconnect: options.AutoReconnect,
 			ProtocolContextOverride: protocolOverride,
 		})
@@ -332,7 +336,12 @@ func runConfigSetPassword(options PasswordOptions, deps dependencies) error {
 		return err
 	}
 	return daemonconn.With(deps.connection, func(connection daemonconn.Client) error {
-		raw, err := callConfiguration(connection, contract.MethodConfigurationSetPassword, contract.ConfigurationSetPasswordPayload{ConfigurationID: options.ID, Password: password, AllowInsecureStorage: options.AllowInsecure})
+		if err := writePasswordStorageNotice(deps, options.PasswordStorage); err != nil {
+			return err
+		}
+		raw, err := callConfiguration(connection, contract.MethodConfigurationSetPassword, contract.ConfigurationSetPasswordPayload{
+			ConfigurationID: options.ID, Password: password, PasswordStorage: options.PasswordStorage, AllowInsecureStorage: options.AllowInsecure,
+		})
 		if err != nil {
 			return err
 		}
@@ -394,4 +403,15 @@ func decodeConfiguration(data []byte) (contract.ConfigurationResult, error) {
 }
 func decodeConfigurationList(data []byte) (contract.ConfigurationListResult, error) {
 	return contract.DecodeConfigurationListResult(data)
+}
+
+func writePasswordStorageNotice(deps dependencies, mode string) error {
+	notice := "默认使用系统密钥环。确认环境没有系统密钥环时，密码将以明文保存在受文件权限保护的配置文件中。\n"
+	if mode == "plaintext" {
+		notice = "密码将以明文保存在受文件权限保护的配置文件中。\n"
+	}
+	if err := terminal.Write(deps.Stderr, notice); err != nil {
+		return terminal.Failure("写入密码存储提示", err)
+	}
+	return nil
 }

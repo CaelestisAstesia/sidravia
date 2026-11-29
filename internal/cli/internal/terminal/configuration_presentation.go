@@ -73,6 +73,12 @@ func RenderConfiguration(result contract.ConfigurationResult) string {
 	b.WriteString(Sanitize(result.Username))
 	b.WriteString("\n凭据：")
 	b.WriteString(credentialStored)
+	switch result.PasswordStorage {
+	case "keyring":
+		b.WriteString("（系统密钥环）")
+	case "plaintext":
+		b.WriteString("（受文件权限保护的明文）")
+	}
 	b.WriteString("\n存储保护：")
 	b.WriteString(protection)
 	b.WriteString("\n自动登录：")

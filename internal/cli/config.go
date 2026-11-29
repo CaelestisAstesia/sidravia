@@ -16,6 +16,9 @@ func newConfigCommand(deps commandDependencies) *cobra.Command {
 
 	var create configcmd.CreateOptions
 	createCommand := &cobra.Command{Use: "create", Short: "创建认证配置", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if !validPasswordStorageFlag(create.PasswordStorage) {
+			return errCommandUsage
+		}
 		create.ProtocolOverrideFileSet = cmd.Flags().Changed("protocol-override-file")
 		if create.ProtocolOverrideFileSet && (create.ProtocolOverrideFile == "" || strings.ContainsRune(create.ProtocolOverrideFile, 0)) {
 			return errCommandUsage
@@ -36,6 +39,7 @@ func newConfigCommand(deps commandDependencies) *cobra.Command {
 	createCommand.Flags().StringVar(&create.Profile, "profile", "", "Profile ID")
 	createCommand.Flags().StringVar(&create.Username, "username", "", "账号")
 	createCommand.Flags().BoolVar(&create.PasswordStdin, "password-stdin", false, "从 stdin 读取密码")
+	createCommand.Flags().StringVar(&create.PasswordStorage, "password-storage", "keyring", "密码存储方式（keyring 或 plaintext）")
 	createCommand.Flags().BoolVar(&create.AllowInsecure, "allow-insecure-storage", false, "允许未保护存储")
 	createCommand.Flags().BoolVar(&create.AutoLogin, "auto-login", false, "自动登录")
 	createCommand.Flags().BoolVar(&create.AutoReconnect, "auto-reconnect", true, "自动重连")
@@ -106,10 +110,14 @@ func newConfigCommand(deps commandDependencies) *cobra.Command {
 
 	var password configcmd.PasswordOptions
 	passwordCommand := &cobra.Command{Use: "set-password <configuration-id>", Short: "更新认证密码", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
+		if !validPasswordStorageFlag(password.PasswordStorage) {
+			return errCommandUsage
+		}
 		password.ID = args[0]
 		return wrapCommandOperation(deps.configSetPassword(password))
 	}}
 	passwordCommand.Flags().BoolVar(&password.PasswordStdin, "password-stdin", false, "从 stdin 读取密码")
+	passwordCommand.Flags().StringVar(&password.PasswordStorage, "password-storage", "keyring", "密码存储方式（keyring 或 plaintext）")
 	passwordCommand.Flags().BoolVar(&password.AllowInsecure, "allow-insecure-storage", false, "允许未保护存储")
 
 	var yes, allowRemove bool
@@ -120,4 +128,8 @@ func newConfigCommand(deps commandDependencies) *cobra.Command {
 	removeCommand.Flags().BoolVar(&yes, "yes", false, "确认删除")
 	root.AddCommand(createCommand, updateCommand, passwordCommand, removeCommand)
 	return root
+}
+
+func validPasswordStorageFlag(value string) bool {
+	return value == "keyring" || value == "plaintext"
 }

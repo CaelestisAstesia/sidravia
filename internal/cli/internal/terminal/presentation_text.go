@@ -176,6 +176,24 @@ func IPCErrorText(code string) string {
 		return "认证配置操作失败"
 	case "configuration_auto_login_conflict":
 		return "已有其他配置启用了自动登录"
+	case "credential_missing":
+		return "找不到已保存的密码，请重新输入"
+	case "credential_locked":
+		return "系统密钥环已锁定，请解锁后重试"
+	case "credential_store_unavailable":
+		return "系统密钥环暂不可用"
+	case "credential_store_no_provider", "credential_store_unsupported":
+		return "当前环境没有可用的系统密钥环"
+	case "credential_helper_failure":
+		return "凭据助手缺失或运行失败"
+	case "credential_insecure_transport":
+		return "无法与系统密钥环建立加密会话"
+	case "credential_store_timeout":
+		return "凭据操作超时"
+	case "credential_operation_canceled":
+		return "凭据操作已取消"
+	case "credential_store_failure":
+		return "系统密钥环操作失败"
 	case "insecure_storage_confirmation_required":
 		return "需要确认不安全存储"
 	default:

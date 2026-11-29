@@ -224,8 +224,8 @@ var helpSpecs = map[string]helpNode{
 	"sidraviactl config show": {description: "显示认证配置。", usage: []string{"sidraviactl config show <configuration-id>"}, args: []string{"<configuration-id>：配置 ID"}, examples: []string{"sidraviactl config show campus"}},
 	"sidraviactl config create": {
 		description: "创建认证配置。交互模式下默认提供自动绑定，并可按已观察网卡选择接口和 IPv4；非交互模式不提示并默认自动绑定。使用时 Session 会重新核对网卡事实。",
-		usage:       []string{"sidraviactl config create", "sidraviactl config create --id <id> --profile <profile-id> --username <username> --password-stdin [--name <display-name>] [--auto-login] [--auto-reconnect=false] [--allow-insecure-storage] [--protocol-override-file PATH]"},
-		options:     []string{"--interface-id <id> 与 --local-ipv4 <IPv4>：同时提供以跳过交互选择并指定真实绑定；非交互未指定时自动绑定", "--id <id>：配置 ID（交互模式可输入）", "--profile <profile-id>：机构 Profile ID（交互模式可选择）", "--username <username>：认证账号（交互模式可输入）", "--name <display-name>：显示名称", "--password-stdin：从 stdin 读取密码；非交互模式必需", "--protocol-override-file PATH：读取替换用的严格 JSON 对象；保存后结束旧 Session，不自动连接", "--auto-login：启用自动登录，默认 false", "--auto-reconnect[=true|false]：自动重连，默认 true", "--allow-insecure-storage：确认未保护存储风险"},
+		usage:       []string{"sidraviactl config create", "sidraviactl config create --id <id> --profile <profile-id> --username <username> --password-stdin [--password-storage keyring|plaintext] [--name <display-name>] [--auto-login] [--auto-reconnect=false] [--allow-insecure-storage] [--protocol-override-file PATH]"},
+		options:     []string{"--interface-id <id> 与 --local-ipv4 <IPv4>：同时提供以跳过交互选择并指定真实绑定；非交互未指定时自动绑定", "--id <id>：配置 ID（交互模式可输入）", "--profile <profile-id>：机构 Profile ID（交互模式可选择）", "--username <username>：认证账号（交互模式可输入）", "--name <display-name>：显示名称", "--password-stdin：从 stdin 读取密码；非交互模式必需", "--password-storage keyring|plaintext：默认系统密钥环；明文依赖配置文件权限保护", "--protocol-override-file PATH：读取替换用的严格 JSON 对象；保存后结束旧 Session，不自动连接", "--auto-login：启用自动登录，默认 false", "--auto-reconnect[=true|false]：自动重连，默认 true", "--allow-insecure-storage：确认未保护存储风险"},
 		examples:    []string{"sidraviactl config create", "sidraviactl config create --id campus --profile jlu --username <username> --password-stdin", "sidraviactl config create --id campus --profile jlu --username <username> --password-stdin --auto-login --auto-reconnect=false"},
 	},
 	"sidraviactl config update": {
@@ -237,9 +237,9 @@ var helpSpecs = map[string]helpNode{
 	},
 	"sidraviactl config set-password": {
 		description: "更新认证密码。",
-		usage:       []string{"sidraviactl config set-password <configuration-id> [--password-stdin] [--allow-insecure-storage]"},
+		usage:       []string{"sidraviactl config set-password <configuration-id> [--password-stdin] [--password-storage keyring|plaintext] [--allow-insecure-storage]"},
 		args:        []string{"<configuration-id>：配置 ID"},
-		options:     []string{"--password-stdin：从 stdin 读取密码；非交互模式必需", "--allow-insecure-storage：确认未保护存储风险"},
+		options:     []string{"--password-stdin：从 stdin 读取密码；非交互模式必需", "--password-storage keyring|plaintext：默认系统密钥环；明文依赖配置文件权限保护", "--allow-insecure-storage：确认未保护存储风险"},
 		examples:    []string{"sidraviactl config set-password campus", "sidraviactl config set-password campus --password-stdin"},
 	},
 	"sidraviactl config remove": {
