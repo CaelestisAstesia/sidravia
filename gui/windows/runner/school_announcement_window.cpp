@@ -30,6 +30,7 @@ constexpr DWORD kStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU |
 constexpr UINT_PTR kLoadTimer = 1;
 constexpr UINT kLoadTimeout = 30000;
 constexpr UINT kOpenExternalLink = WM_APP + 42;
+constexpr UINT kShowRecoveryPrompt = WM_APP + 43;
 constexpr wchar_t kLinkFailed[] = L"\u65e0\u6cd5\u6253\u5f00\u94fe\u63a5\uff0c\u8bf7\u68c0\u67e5\u9ed8\u8ba4\u6d4f\u89c8\u5668\u8bbe\u7f6e";
 
 bool ConvertUtf8(const std::string& source, std::wstring* target) {
@@ -269,9 +270,17 @@ struct SchoolAnnouncementWindow::State {
     CancelTimer();
     ReleaseBrowser();
     if (!window) return;
-    recovery_button = CreateWindowExW(0, L"BUTTON", kOpenSchoolPage,
-        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | BS_MULTILINE,
-        0, 0, 0, 0, window, nullptr, GetModuleHandleW(nullptr), nullptr);
+    // Keep institution-configured client dimensions. An unusually small
+    // window cannot fit both the failure text and a usable recovery control.
+    if (width >= 220 && height >= 80) {
+      recovery_button = CreateWindowExW(0, L"BUTTON", kOpenSchoolPage,
+          WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | BS_MULTILINE,
+          0, 0, 0, 0, window, nullptr, GetModuleHandleW(nullptr), nullptr);
+    }
+    if (!recovery_button) {
+      // Present the prompt outside WebView2 callbacks.
+      PostMessageW(window, kShowRecoveryPrompt, 0, 0);
+    }
     LayoutRecoveryButton();
     if (recovery_button && GetForegroundWindow() == window) {
       SetFocus(recovery_button);
@@ -572,6 +581,17 @@ LRESULT CALLBACK SchoolAnnouncementWindow::WindowProc(HWND window, UINT message,
   switch (message) {
     case kOpenExternalLink:
       state->OpenQueuedLinks();
+      return 0;
+    case kShowRecoveryPrompt:
+      if (state->active && state->failed && !state->recovery_button) {
+        const std::wstring question = std::wstring(kFailed) + L"\n\n" +
+            kOpenSchoolPage + L"\uff1f";
+        if (MessageBoxW(window, question.c_str(), kTitle,
+                        MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) == IDYES &&
+            state->active && state->window == window) {
+          state->OpenInBrowser(state->url);
+        }
+      }
       return 0;
     case WM_COMMAND:
       if (state->active && state->failed && state->recovery_button &&
