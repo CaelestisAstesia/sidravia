@@ -1,4 +1,8 @@
-param([Parameter(Mandatory)][string]$Architecture, [Parameter(Mandatory)][string]$Output)
+param(
+    [Parameter(Mandatory)][string]$Architecture,
+    [Parameter(Mandatory)][string]$Output,
+    [switch]$StableOnly
+)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $candidate = '5919caa9136a774d11d7a24fb88015d03f8450aa'
@@ -18,11 +22,14 @@ $out = (New-Item -ItemType Directory -Path $Output).FullName
 Push-Location gui
 try {
     & $flutter pub get --enforce-lockfile
-    foreach ($version in '0.6.0-rc.1','0.6.0') {
-        & $flutter build windows --release --no-pub --target lib/main.dart --build-name $version --build-number 1
+    $versions = if ($StableOnly) { @('0.6.0') } else { @('0.6.0-rc.1','0.6.0') }
+    foreach ($version in $versions) {
+        $buildNumber = if ($version -eq '0.6.0') { 2 } else { 1 }
+        & $flutter build windows --release --no-pub --target lib/main.dart --build-name $version --build-number $buildNumber
         $runtime = (Resolve-Path "build/windows/$flutterArch/runner/Release").Path
         $image = Join-Path $runtime 'Sidravia.exe'
-        if ((Get-Item -LiteralPath $image).VersionInfo.ProductVersion -cne ($version + '+1')) {
+        $info = (Get-Item -LiteralPath $image).VersionInfo
+        if ($info.ProductVersion -cne "$version+$buildNumber" -or $info.FilePrivatePart -ne $buildNumber) {
             throw "Wrong Flutter product version for $version"
         }
         Copy-Item -LiteralPath $runtime -Destination (Join-Path $out $version) -Recurse

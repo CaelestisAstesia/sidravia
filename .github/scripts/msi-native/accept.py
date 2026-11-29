@@ -47,6 +47,7 @@ class FeatureFixture(Fixture):
                 assert features["Core"] == 3, features
                 assert features["Desktop"] == (3 if self.composition == "gui" else 2), features
         desired = self.metadata["fileHashes"].get(expected, {})
+        snapshot["versionedFiles"] = {}
         installed = set()
         for rel, actual in snapshot["files"].items():
             if rel == self.metadata["unowned"]:
@@ -57,6 +58,15 @@ class FeatureFixture(Fixture):
             assert {row["productCode"] for row in clients} == (({codes[expected], codes["old"]} if predecessor else {codes[expected]}) if digest else set()), (stage, rel, clients)
             if digest:
                 installed.add(rel)
+        if expected:
+            inputs = next(details for relative, details in self.metadata["inputs"].items()
+                          if relative.startswith("good/") and details["productCode"] == codes[expected])
+            for rel, declared in inputs["versionedFiles"].items():
+                if rel not in installed:
+                    continue
+                actual = self.installer.file_version(self.installation / rel)
+                snapshot["versionedFiles"][rel] = actual
+                assert actual == declared, (stage, rel, actual, declared)
         if stage != "clean":
             assert snapshot["files"][self.metadata["unowned"]], stage
         (self.evidence / f"{stage}.json").write_text(json.dumps(snapshot, indent=2), encoding="utf-8")

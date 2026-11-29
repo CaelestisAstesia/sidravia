@@ -122,6 +122,23 @@ def installer(payload, package, arch, technical, work):
     run("wixl", "-a", target, "-o", package, wxs.name, cwd=work)
 
 
+def versioned_files(package, file_hashes, expected_runner):
+    names = {"f" + uuid5(author.UPGRADE, path.casefold()).hex: path for path in file_hashes}
+    entries = {row["File"]: row for row in msi_table(package, "File")}
+    hashed = {row["File_"] for row in msi_table(package, "MsiFileHash")}
+    if entries.keys() != names.keys():
+        raise ValueError("MSI file table differs from the signed payload")
+    versioned = {names[identifier]: {
+        "version": row["Version"], "language": row["Language"],
+    } for identifier, row in entries.items() if row["Version"]}
+    if hashed != {identifier for identifier, row in entries.items() if not row["Version"]}:
+        raise ValueError("MSI hashes must cover exactly its unversioned files")
+    runner = versioned.get("Sidravia.exe")
+    if runner != {"version": expected_runner, "language": "1033"}:
+        raise ValueError(f"Incorrect MSI version or language for Sidravia.exe: {runner!r}")
+    return versioned
+
+
 def fault(package, work, stage):
     name = "FixtureRemovalFailure" if stage == "old" else "FixturePrecommitFailure"
     custom = ("INSERT INTO `CustomAction` (`Action`,`Type`,`Target`) "
@@ -149,6 +166,7 @@ def prepare(gui, out, arch):
     out.mkdir()
     metadata = dict(source=CANDIDATE, arch=arch, installDir="Programs/Sidravia-MSI-PoC",
                     unowned="third-party-note.txt", packages={}, components={}, core=[], fileHashes={}, inputs={})
+    old_versioned = {}
     with tempfile.TemporaryDirectory(prefix="msi-authoring-") as temporary:
         work = Path(temporary)
         key = work / "publisher.pem"
@@ -181,11 +199,21 @@ def prepare(gui, out, arch):
                 fields = {row["Property"]: row["Value"] for row in msi_table(file, "Property")}
                 if fields["UpgradeCode"] != author.guid(author.UPGRADE) or fields["ProductVersion"] != VERSIONS[version]:
                     raise ValueError("MSI database identity mismatch")
+                versioned = versioned_files(file, file_hashes, "0.6.0.1" if old else "0.6.0.2")
+                if old:
+                    old_versioned = versioned
+                else:
+                    for path, record in old_versioned.items():
+                        if path not in file_hashes or metadata["fileHashes"]["old"][path] == file_hashes[path]:
+                            continue
+                        next_version = tuple(map(int, versioned[path]["version"].split("."))) if path in versioned else ()
+                        if next_version <= tuple(map(int, record["version"].split("."))):
+                            raise ValueError(f"Changed Windows file did not advance its resource version: {path}")
                 asset = dict(os="windows", arch=arch, kind="gui-msi", name=file.name, size=file.stat().st_size,
                              sha256=digest(file), filesSha256=digest(index), payloadKind="gui")
                 relative = file.relative_to(out).as_posix()
                 metadata["inputs"][relative] = dict(sha256=asset["sha256"], architecture=template, pe=pe,
-                                                    productCode=fields["ProductCode"])
+                                                    productCode=fields["ProductCode"], versionedFiles=versioned)
                 if profile == "good":
                     metadata["packages"][label] = dict(productCode=fields["ProductCode"], version=VERSIONS[version])
                     for rel in file_hashes:

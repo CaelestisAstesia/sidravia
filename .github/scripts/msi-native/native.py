@@ -28,6 +28,8 @@ class Installer:
         self.api.MsiGetComponentPathExW.restype = c_int
         self.api.MsiQueryProductStateW.argtypes = [LPCWSTR]
         self.api.MsiQueryProductStateW.restype = c_int
+        self.api.MsiGetFileVersionW.argtypes = [LPCWSTR, LPWSTR, POINTER(DWORD), LPWSTR, POINTER(DWORD)]
+        self.api.MsiGetFileVersionW.restype = UINT
         self.binary = Path(os.environ["SystemRoot"]) / "System32/msiexec.exe"
         self.evidence = evidence
 
@@ -66,6 +68,14 @@ class Installer:
                                                product["sid"] or None, product["contextId"],
                                                value, byref(length))
         return {"state": state, "path": value.value}
+
+    def file_version(self, path):
+        version, language = create_unicode_buffer(64), create_unicode_buffer(256)
+        vlen, llen = DWORD(len(version)), DWORD(len(language))
+        code = self.api.MsiGetFileVersionW(str(path), version, byref(vlen), language, byref(llen))
+        if code:
+            raise RuntimeError(f"MsiGetFileVersionW failed for {path.name}: {code}")
+        return {"version": version.value, "language": language.value}
 
     def snapshot(self, case, path):
         products = {}
