@@ -176,6 +176,7 @@ func TestCompositionOpensCatalogBeforeProfileTraversal(t *testing.T) {
 }
 
 func TestDeriveDefaultPathsIsolatesNamespace(t *testing.T) {
+	t.Setenv("SIDRAVIA_DEVELOPMENT", "1")
 	prod, err := deriveDefaultPaths("")
 	if err != nil {
 		t.Fatal(err)

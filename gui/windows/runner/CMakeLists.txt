@@ -15,6 +15,7 @@ add_executable(${BINARY_NAME} WIN32
   "tray_menu.cpp"
   "main.cpp"
   "installation_gate.cpp"
+  "layout_description.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"

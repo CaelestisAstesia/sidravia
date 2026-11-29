@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"time"
 
+	"sidravia/internal/installation/layout"
 	"sidravia/internal/release"
 	packagefiles "sidravia/internal/release/files"
 	"sidravia/internal/release/qtinstaller"
@@ -72,6 +73,7 @@ func buildQtDistribution(cfg config, stage, base string, template []byte, entrie
 	for _, entry := range gui {
 		guiPaths[entry.name] = true
 	}
+	entries = append(entries, archiveEntry{layout.DescriptionName, []byte(layout.InstalledDescription), 0644})
 	for _, entry := range entries {
 		if entry.name == packagefiles.Name {
 			continue // Qt owns the installed component inventory.

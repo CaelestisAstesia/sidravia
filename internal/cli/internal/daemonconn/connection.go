@@ -44,7 +44,7 @@ func With(deps Connection, operation func(Client) error) error {
 		if daemonctl.IsReadinessUnconfirmed(err) {
 			return err
 		}
-		return terminal.Failure("无法连接 sidraviad（请确认 daemon 已启动；若刚增删过 sidravia.portable 标记，请先停止并重启 daemon）", err)
+		return terminal.Failure("无法连接 sidraviad（请确认当前安装完整且 daemon 已启动）", err)
 	}
 
 	operationErr := operation(connection)

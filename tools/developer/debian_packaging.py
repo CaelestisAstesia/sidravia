@@ -74,8 +74,8 @@ def portable_payload(root, archive, architecture, source, *, core, version, go):
     files = read_archive(archive, target, base)
     if digest(archive) != expected:
         raise ValueError('portable input changed during Debian staging')
-    for excluded in ('sidravia.portable', 'sidravia-files.json'):
-        del files[excluded]
+    del files['sidravia-files.json']
+    files['sidravia.layout'] = b'sidravia-layout-v1 installed\n'
     if not core:
         del files['data/linux-portable.md']
     for suffix in ('', '-lifecycle') + (('-core',) if core else ()):

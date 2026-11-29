@@ -207,7 +207,8 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
     require(set(checksums) == outputs, 'missing_checksum')
     contents = read_archive(directory / archive_name, target, base)
     expected = {'LICENSE': (repo / 'LICENSE').read_bytes(),
-                'THIRD-PARTY-NOTICES.txt': (repo / 'THIRD-PARTY-NOTICES.txt').read_bytes(), 'sidravia.portable': b'',
+                'THIRD-PARTY-NOTICES.txt': (repo / 'THIRD-PARTY-NOTICES.txt').read_bytes(),
+                'sidravia.layout': b'sidravia-layout-v1 portable ' + (b'gui' if gui is not None else b'core') + b'\n',
                 'BUILD-INFO.txt': (f'ProductVersion: {version}\nBuildID: {build_id}\nTarget: {target}\nArtifactKind: distribution\n').encode()}
     for profile in (repo / 'internal/connection/profile/data').glob('*.json'):
         expected['institution-profiles/' + profile.name] = profile.read_bytes()
@@ -261,7 +262,7 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
             result[key] = value
         return result
     ownership = json.loads(ownership_bytes.decode('utf-8'), object_pairs_hook=unique_fields)
-    product = {name: data for name, data in expected.items() if name != 'sidravia.portable'}
+    product = dict(expected)
     product.update({name: contents[name] for name in (*binaries, *native_helpers)})
     wanted_ownership = {'schemaVersion': 1, 'version': version, 'buildId': build_id,
                         'os': target.split('-')[0], 'arch': target.split('-')[1],
@@ -284,6 +285,8 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
             for folder in (root, local, roaming):
                 folder.mkdir()
             smoke_env = dict(os.environ, LOCALAPPDATA=str(local), APPDATA=str(roaming))
+        if smoke:
+            (root / 'sidravia.layout').write_bytes(expected['sidravia.layout'])
         for name, role in binaries.items():
             path = root / name
             require((matches_pe if windows else matches_elf)(contents[name], arch), 'binary_image_target_mismatch: ' + name)

@@ -121,8 +121,11 @@ def verify(package, receipt):
     for row in rows.splitlines():
         name, mode, checksum, link = row.split('\t')
         actual[name] = {'mode': int(mode, 8), 'digest': checksum, 'link': link}
-    if any(Path(name).name in ('sidraviaupdater','sidravia-files.json') for name in actual):
+    if any(Path(name).name in ('sidraviaupdater', 'sidravia-files.json', 'sidravia.portable') for name in actual):
         raise ValueError('RPM must not carry portable updater metadata or executable')
+    installed = actual.get(str(APP / 'sidravia.layout'))
+    if installed != {'mode': 0o100644, 'digest': hashlib.sha256(b'sidravia-layout-v1 installed\n').hexdigest(), 'link': ''}:
+        raise ValueError('RPM installed layout declaration differs from the contract')
     if actual != receipt['files']:
         raise ValueError('RPM payload paths/modes/digests/links differ from the verified stage')
     requirements = query(package, '--requires').splitlines()
@@ -194,12 +197,13 @@ def build(root, archive, output, release, env, source, current_source, *, core=F
                 raise ValueError('unsafe portable RPM input')
             tar.extractall(extracted, filter='data')
         bundle, = extracted.iterdir()
-        if not (bundle / 'sidravia.portable').is_file():
+        profile = 'core' if core else 'gui'
+        if (bundle / 'sidravia.layout').read_bytes() != f'sidravia-layout-v1 portable {profile}\n'.encode():
             raise ValueError('not a portable input')
         # RPM owns its own file inventory; the portable ownership index also
         # describes the portable docs deliberately removed from this payload.
         (bundle / 'sidravia-files.json').unlink()
-        (bundle / 'sidravia.portable').unlink()
+        (bundle / 'sidravia.layout').write_bytes(b'sidravia-layout-v1 installed\n')
         if not core:
             (bundle / 'data/linux-portable.md').unlink()
         # Explicit ownership boundary consumed by GUI and updater. No runtime data.

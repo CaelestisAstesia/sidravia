@@ -8,15 +8,14 @@ import (
 )
 
 // testResolver builds a resolver whose executable lives in exeDir, with the
-// supplied OS user directories. lstat defaults to the real os.Lstat so the
-// marker check exercises the filesystem.
+// supplied OS user directories. Each test controls package evidence independently of user directories.
 func testResolver(t *testing.T, exeDir, configDir, cacheDir string) osResolver {
 	t.Helper()
 	return osResolver{
 		executable:    func() (string, error) { return filepath.Join(exeDir, "sidravia"), nil },
 		userConfigDir: func() (string, error) { return configDir, nil },
 		userCacheDir:  func() (string, error) { return cacheDir, nil },
-		lstat:         os.Lstat,
+		inspect:       Inspect,
 	}
 }
 
@@ -42,9 +41,10 @@ func assertAbsoluteClean(t *testing.T, layout Layout) {
 	}
 }
 
-// 1. Without a marker, installed mode maps the five product paths onto the two
+// Explicit development mode maps product paths onto the two
 // OS user directories exactly.
-func TestResolveInstalledModeWithoutMarker(t *testing.T) {
+func TestResolveDevelopmentModeUsesInstalledDataPaths(t *testing.T) {
+	t.Setenv("SIDRAVIA_DEVELOPMENT", "1")
 	exeDir := t.TempDir()
 	configDir := t.TempDir()
 	cacheDir := t.TempDir()
@@ -76,12 +76,12 @@ func TestResolveInstalledModeWithoutMarker(t *testing.T) {
 	assertAbsoluteClean(t, layout)
 }
 
-// 2. A regular empty marker enables portable mode and places all five product
-// paths under the executable directory; 3. portable mode never calls the OS
+// A portable declaration places product paths under the executable
+// directory. Portable mode never calls the OS
 // user directory resolvers.
 func TestResolvePortableModeWithRegularMarker(t *testing.T) {
 	exeDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(exeDir, portableMarker), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(exeDir, DescriptionName), []byte(PortableCoreDescription), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -90,7 +90,7 @@ func TestResolvePortableModeWithRegularMarker(t *testing.T) {
 		executable:    func() (string, error) { return filepath.Join(exeDir, "sidravia"), nil },
 		userConfigDir: func() (string, error) { userDirCalls++; return "", errors.New("userConfigDir must not be called") },
 		userCacheDir:  func() (string, error) { userDirCalls++; return "", errors.New("userCacheDir must not be called") },
-		lstat:         os.Lstat,
+		inspect:       Inspect,
 	}
 
 	layout, err := resolve(r)
@@ -123,7 +123,7 @@ func TestResolvePortableModeWithRegularMarker(t *testing.T) {
 func TestResolveFailsWhenMarkerIsNotRegular(t *testing.T) {
 	t.Run("directory marker", func(t *testing.T) {
 		exeDir := t.TempDir()
-		if err := os.Mkdir(filepath.Join(exeDir, portableMarker), 0o700); err != nil {
+		if err := os.Mkdir(filepath.Join(exeDir, DescriptionName), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := resolve(testResolver(t, exeDir, t.TempDir(), t.TempDir())); err == nil {
@@ -137,7 +137,7 @@ func TestResolveFailsWhenMarkerIsNotRegular(t *testing.T) {
 		if err := os.WriteFile(target, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(target, filepath.Join(exeDir, portableMarker)); err != nil {
+		if err := os.Symlink(target, filepath.Join(exeDir, DescriptionName)); err != nil {
 			t.Skipf("cannot create symlink: %v", err)
 		}
 		if _, err := resolve(testResolver(t, exeDir, t.TempDir(), t.TempDir())); err == nil {
@@ -149,13 +149,14 @@ func TestResolveFailsWhenMarkerIsNotRegular(t *testing.T) {
 // 5. The executable failure, marker IO cause and user directory failures are
 // observable through errors.Is/As.
 func TestResolvePreservesCauses(t *testing.T) {
+	t.Setenv("SIDRAVIA_DEVELOPMENT", "1")
 	t.Run("executable failure", func(t *testing.T) {
 		exeErr := errors.New("executable sentinel")
 		r := osResolver{
 			executable:    func() (string, error) { return "", exeErr },
 			userConfigDir: func() (string, error) { return t.TempDir(), nil },
 			userCacheDir:  func() (string, error) { return t.TempDir(), nil },
-			lstat:         os.Lstat,
+			inspect:       Inspect,
 		}
 		_, err := resolve(r)
 		if !errors.Is(err, exeErr) {
@@ -165,12 +166,12 @@ func TestResolvePreservesCauses(t *testing.T) {
 
 	t.Run("marker io cause", func(t *testing.T) {
 		exeDir := t.TempDir()
-		ioErr := &os.PathError{Op: "lstat", Path: filepath.Join(exeDir, portableMarker), Err: os.ErrPermission}
+		ioErr := &os.PathError{Op: "lstat", Path: filepath.Join(exeDir, DescriptionName), Err: os.ErrPermission}
 		r := osResolver{
 			executable:    func() (string, error) { return filepath.Join(exeDir, "sidravia"), nil },
 			userConfigDir: func() (string, error) { return t.TempDir(), nil },
 			userCacheDir:  func() (string, error) { return t.TempDir(), nil },
-			lstat:         func(string) (os.FileInfo, error) { return nil, ioErr },
+			inspect:       func(string) (Installation, error) { return Installation{}, ioErr },
 		}
 		_, err := resolve(r)
 		if !errors.Is(err, os.ErrPermission) {
@@ -189,7 +190,7 @@ func TestResolvePreservesCauses(t *testing.T) {
 			executable:    func() (string, error) { return filepath.Join(exeDir, "sidravia"), nil },
 			userConfigDir: func() (string, error) { return "", configErr },
 			userCacheDir:  func() (string, error) { return t.TempDir(), nil },
-			lstat:         os.Lstat,
+			inspect:       Inspect,
 		}
 		_, err := resolve(r)
 		if !errors.Is(err, configErr) {
@@ -204,7 +205,7 @@ func TestResolvePreservesCauses(t *testing.T) {
 			executable:    func() (string, error) { return filepath.Join(exeDir, "sidravia"), nil },
 			userConfigDir: func() (string, error) { return t.TempDir(), nil },
 			userCacheDir:  func() (string, error) { return "", cacheErr },
-			lstat:         os.Lstat,
+			inspect:       Inspect,
 		}
 		_, err := resolve(r)
 		if !errors.Is(err, cacheErr) {
@@ -215,6 +216,7 @@ func TestResolvePreservesCauses(t *testing.T) {
 
 // 7. Resolution never creates config, runtime, logs or any product file.
 func TestResolveDoesNotCreateFilesOrDirectories(t *testing.T) {
+	t.Setenv("SIDRAVIA_DEVELOPMENT", "1")
 	t.Run("installed", func(t *testing.T) {
 		exeDir := t.TempDir()
 		configDir := t.TempDir()
@@ -232,7 +234,7 @@ func TestResolveDoesNotCreateFilesOrDirectories(t *testing.T) {
 
 	t.Run("portable", func(t *testing.T) {
 		exeDir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(exeDir, portableMarker), nil, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(exeDir, DescriptionName), []byte(PortableCoreDescription), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		layout, err := resolve(testResolver(t, exeDir, t.TempDir(), t.TempDir()))
@@ -256,6 +258,7 @@ func TestResolveDoesNotCreateFilesOrDirectories(t *testing.T) {
 // real host calls and returns an absolute, clean installed layout for the test
 // binary (which has no portable marker next to it).
 func TestResolveDefaultReturnsInstalledLayout(t *testing.T) {
+	t.Setenv("SIDRAVIA_DEVELOPMENT", "1")
 	layout, err := Resolve()
 	if err != nil {
 		t.Fatalf("Resolve() error = %v", err)
@@ -267,6 +270,7 @@ func TestResolveDefaultReturnsInstalledLayout(t *testing.T) {
 }
 
 func TestResolveNamespaceProductionIsByteIdentical(t *testing.T) {
+	t.Setenv("SIDRAVIA_DEVELOPMENT", "1")
 	exeDir := t.TempDir()
 	configDir := t.TempDir()
 	cacheDir := t.TempDir()
@@ -285,6 +289,7 @@ func TestResolveNamespaceProductionIsByteIdentical(t *testing.T) {
 }
 
 func TestResolveNamespaceInstalledIsolatedRoot(t *testing.T) {
+	t.Setenv("SIDRAVIA_DEVELOPMENT", "1")
 	exeDir := t.TempDir()
 	configDir := t.TempDir()
 	cacheDir := t.TempDir()
@@ -317,7 +322,7 @@ func TestResolveNamespaceInstalledIsolatedRoot(t *testing.T) {
 
 func TestResolveNamespacePortableIsolatedRoot(t *testing.T) {
 	exeDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(exeDir, portableMarker), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(exeDir, DescriptionName), []byte(PortableCoreDescription), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	ns, err := NewNamespace("mock-test")

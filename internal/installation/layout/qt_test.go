@@ -1,13 +1,9 @@
-package request
+package layout
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
-
-	productlayout "sidravia/internal/installation/layout"
-	"sidravia/internal/release"
 )
 
 func TestQtProfileComesFromInstalledComponents(t *testing.T) {
@@ -17,23 +13,22 @@ func TestQtProfileComesFromInstalledComponents(t *testing.T) {
 		name, packages, kind string
 		valid                bool
 	}{
-		{"core", core, release.QtCoreRepository, true},
-		{"gui even with missing GUI executable", core + gui, release.QtGUIRepository, true},
+		{"core", core, "core", true},
+		{"gui even with missing GUI executable", core + gui, "gui", true},
 		{"missing mandatory Core", gui, "", false},
 		{"duplicate components", core + core, "", false},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			directory := t.TempDir()
-			layout := productlayout.Layout{Mode: productlayout.ModeInstalled, ExecutableDirectory: directory}
-			if err := os.WriteFile(filepath.Join(directory, "sidravia-maintenance.exe"), nil, 0600); err != nil {
+			if err := os.WriteFile(filepath.Join(directory, "sidravia-maintenance.exe"), nil, 0700); err != nil {
 				t.Fatal(err)
 			}
 			inventory := "<Packages><ApplicationName>Sidravia</ApplicationName>" + scenario.packages + "</Packages>"
 			if err := os.WriteFile(filepath.Join(directory, "components.xml"), []byte(inventory), 0600); err != nil {
 				t.Fatal(err)
 			}
-			kind, err := windowsInstalledKind(layout)
-			if kind != scenario.kind || scenario.valid && err != nil || !scenario.valid && !errors.Is(err, release.ErrMetadata) {
+			kind, err := qtProfile(directory)
+			if kind != scenario.kind || scenario.valid && err != nil || !scenario.valid && (err == nil || ErrorCode(err) != "layout_conflict") {
 				t.Fatalf("got kind=%q, err=%v for %v", kind, err, scenario.name)
 			}
 		})
@@ -42,15 +37,14 @@ func TestQtProfileComesFromInstalledComponents(t *testing.T) {
 
 func TestMissingQtMaintenanceRequiresRepair(t *testing.T) {
 	directory := t.TempDir()
-	layout := productlayout.Layout{Mode: productlayout.ModeInstalled, ExecutableDirectory: directory}
-	if kind, err := windowsInstalledKind(layout); kind != "" || !errors.Is(err, release.ErrMetadata) {
+	if kind, err := qtProfile(directory); kind != "" || (err == nil || ErrorCode(err) != "layout_conflict") {
 		t.Fatalf("missing Qt registration resolved to %q, %v", kind, err)
 	}
 
-	if err := os.WriteFile(filepath.Join(directory, "components.xml"), nil, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, "components.xml"), nil, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if kind, err := windowsInstalledKind(layout); kind != "" || !errors.Is(err, release.ErrMetadata) {
+	if kind, err := qtProfile(directory); kind != "" || (err == nil || ErrorCode(err) != "layout_conflict") {
 		t.Fatalf("partially missing Qt registration resolved to %q, %v", kind, err)
 	}
 }

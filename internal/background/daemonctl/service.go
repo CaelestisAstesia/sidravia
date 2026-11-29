@@ -25,6 +25,13 @@ func serviceLayout(ns productlayout.Namespace) (productlayout.Layout, bool, erro
 	if filepath.Dir(exe) != layout.ExecutableDirectory {
 		return layout, false, ErrModeConflict
 	}
+	facts, err := productlayout.Inspect(layout.ExecutableDirectory)
+	if err != nil {
+		return layout, false, err
+	}
+	if facts.DataMode != layout.Mode {
+		return layout, false, ErrModeConflict
+	}
 	return layout, true, nil
 }
 

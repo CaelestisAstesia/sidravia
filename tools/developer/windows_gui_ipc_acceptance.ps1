@@ -26,7 +26,7 @@ function Invoke-Flutter([string[]]$Arguments, [string]$Name) {
 function Prepare-Bundle([string]$Bundle, [string]$Namespace) {
   Copy-Item (Join-Path $OwnedRoot 'sidraviactl.exe') $Bundle
   Copy-Item (Join-Path $OwnedRoot 'sidraviad.exe') $Bundle
-  [IO.File]::WriteAllText((Join-Path $Bundle 'sidravia.portable'), '')
+  [IO.File]::WriteAllText((Join-Path $Bundle 'sidravia.layout'), "sidravia-layout-v1 portable gui`n")
   $state = Join-Path $Bundle "namespaces\$Namespace"
   if (Test-Path $state) { throw 'Refusing pre-existing namespace' }
   New-Item -ItemType Directory (Join-Path $state 'institution-profiles') -Force | Out-Null

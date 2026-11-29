@@ -16,7 +16,11 @@ void main() {
             executable: executable,
             environment: env,
             namespace: ns,
+            description: File('${root.path}/sidravia.layout')
+                .readAsStringSync(),
           );
+      File('${root.path}/sidravia.layout')
+          .writeAsStringSync('sidravia-layout-v1 development\n');
       expect(
         resolve({'XDG_CONFIG_HOME': '${root.path}/xdg'}).path,
         '${root.path}/xdg/Sidravia/gui-settings.json',
@@ -26,7 +30,8 @@ void main() {
         '${root.path}/.config/Sidravia/namespaces/a/gui-settings.json',
       );
       expect(() => resolve({}), throwsFormatException);
-      File('${root.path}/sidravia.portable').writeAsStringSync('');
+      File('${root.path}/sidravia.layout')
+          .writeAsStringSync('sidravia-layout-v1 portable gui\n');
       expect(resolve({}).path, '${root.path}/config/gui-settings.json');
       final a = resolve({}, 'a'), b = resolve({}, 'b');
       final store = FileGuiSettingsStore(a.path);

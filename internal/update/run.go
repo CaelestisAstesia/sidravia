@@ -94,7 +94,7 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 		}
 
 		if operation == "apply" {
-			if !request.ValidApplyTarget(layout, kind) {
+			if len(request.QtMaintenanceDigest) != 64 || !request.ValidApplyTarget(layout, kind) {
 				return request.Fail("invalid_target", "仅支持保持现有包型的受支持安装目标", nil)
 			}
 			if result.State != "available" || result.Candidate == nil {

@@ -106,7 +106,7 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	var binarySums strings.Builder
 	for _, program := range programs {
 		fmt.Fprintln(stderr, "building", program+suffix)
-		data, err := t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, program+suffix), "./cmd/"+program, t.cfg.version, t.cfg.buildID, qtSymbols...))
+		data, err := t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, program+suffix), "./cmd/"+program, t.cfg.version, t.cfg.buildID))
 		if err != nil {
 			return err
 		}
@@ -132,8 +132,8 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 		entries = append(entries, archiveEntry{updater, data, 0755})
 	}
 	entries[buildInfoIndex].data = append(entries[buildInfoIndex].data, []byte(binarySums.String())...)
-	// The ownership index describes product bytes only: runtime data, the
-	// portable marker and this index itself are deliberately outside its scope.
+	// The ownership index describes product bytes. The portable producer
+	// adds its layout declaration and excludes the installer-only updater.
 	payloadKind := "core"
 	if len(gui) > 0 {
 		payloadKind = "gui"

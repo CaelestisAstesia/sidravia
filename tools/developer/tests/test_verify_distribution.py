@@ -270,6 +270,7 @@ class DistributionContract(unittest.TestCase):
             if name == 'sidravia_gui' or name.endswith('.so'):
                 path.write_bytes(b'\x7fELF\x02\x01' + b'\0' * 12 + b'\x3e\0')
             payload[name] = path.read_bytes()
+        payload['sidravia.layout'] = b'sidravia-layout-v1 portable gui\n'
         payload['sidravia-files.json'] = self.fixture.ownership('linux-amd64', payload, 'gui')
         self.fixture.package('linux-amd64', payload)
         with mock.patch.object(module, 'binary_identity') as identity:

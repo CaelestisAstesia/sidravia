@@ -19,6 +19,7 @@ func TestRenderUserUnitUsesResolvedPackagePaths(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", cache)
 
 	installed := filepath.Join(root, "installed")
+	t.Setenv("SIDRAVIA_DEVELOPMENT", "1")
 	layout, err := productlayout.ResolveTarget(installed, productlayout.Namespace{})
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +42,7 @@ func TestRenderUserUnitUsesResolvedPackagePaths(t *testing.T) {
 	if err := os.Mkdir(portable, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(portable, "sidravia.portable"), nil, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(portable, productlayout.DescriptionName), []byte(productlayout.PortableCoreDescription), 0600); err != nil {
 		t.Fatal(err)
 	}
 	layout, err = productlayout.ResolveTarget(portable, productlayout.Namespace{})
@@ -66,6 +67,7 @@ func TestUnitPathCannotInjectDirectives(t *testing.T) {
 
 func TestReadCanonicalLogLevels(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("SIDRAVIA_DEVELOPMENT", "1")
 	layout, err := productlayout.ResolveTarget(root, productlayout.Namespace{})
 	if err != nil {
 		t.Fatal(err)

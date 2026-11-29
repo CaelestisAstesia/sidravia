@@ -349,7 +349,7 @@ func buildEnv(parent []string) []string {
 
 // buildArgv returns the full go build argv for one binary.
 func buildArgv(goBin, outPath, pkgPath, version, buildID string, symbols ...string) []string {
-	ldflags := "-s -w -buildid= -X main.ProductVersion=" + version + " -X main.BuildID=" + buildID
+	ldflags := "-s -w -buildid= -X main.ProductVersion=" + version + " -X main.BuildID=" + buildID + " -X sidravia/internal/installation/layout.releaseBuild=yes"
 	for _, symbol := range symbols {
 		ldflags += " -X " + symbol
 	}
