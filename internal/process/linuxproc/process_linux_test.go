@@ -11,12 +11,7 @@ import (
 	"time"
 )
 
-func TestPidfdIdentityExitAndAncestry(t *testing.T) {
-	self, err := Observe(os.Getpid())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer self.Close()
+func TestPidfdIdentityAndExit(t *testing.T) {
 	child := exec.Command("/usr/bin/sleep", "30")
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
@@ -27,11 +22,13 @@ func TestPidfdIdentityExitAndAncestry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer peer.Close()
-	if err := DescendsFrom(peer.PID, self.PID, self.Start); err != nil {
-		t.Fatal(err)
+	confirmed, err := ObserveGeneration(peer.PID, peer.Start)
+	if err != nil || confirmed == nil {
+		t.Fatalf("observe child generation: %v", err)
 	}
-	if err := DescendsFrom(peer.PID, self.PID, "1"); err == nil {
-		t.Fatal("wrong coordinator generation accepted")
+	defer confirmed.Close()
+	if changed, err := ObserveGeneration(peer.PID, peer.Start+"0"); err != nil || changed != nil {
+		t.Fatalf("wrong generation accepted: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

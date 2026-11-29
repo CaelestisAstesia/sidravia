@@ -22,7 +22,6 @@ type Process struct {
 	PID        int
 	Start      string
 	Executable string
-	UID        uint32
 	fd         int
 	owned      bool
 }
@@ -53,7 +52,7 @@ func Observe(pid int) (*Process, error) {
 	if !ok || stat.Uid != uint32(os.Geteuid()) {
 		return fail(ErrPeer)
 	}
-	start, _, err := statFields(pid)
+	start, err := processStart(pid)
 	if err != nil {
 		return fail(err)
 	}
@@ -61,7 +60,7 @@ func Observe(pid int) (*Process, error) {
 	if err != nil {
 		return fail(err)
 	}
-	p.Start, p.Executable, p.UID = start, exe, stat.Uid
+	p.Start, p.Executable = start, exe
 	alive, err := p.Running()
 	if err != nil || !alive {
 		return fail(errors.Join(ErrPeer, err))
@@ -115,59 +114,25 @@ func (p *Process) Wait(ctx context.Context) error {
 		}
 	}
 }
-func statFields(pid int) (string, int, error) {
+func processStart(pid int) (string, error) {
 	data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
 	if err != nil {
-		return "", 0, err
+		return "", err
 	}
 	at := strings.LastIndexByte(string(data), ')')
 	if at < 0 {
-		return "", 0, ErrPeer
+		return "", ErrPeer
 	}
+	const startTimeField = 19
 	fields := strings.Fields(string(data)[at+1:])
-	if len(fields) <= 19 {
-		return "", 0, ErrPeer
+	if len(fields) <= startTimeField {
+		return "", ErrPeer
 	}
-	parent, err := strconv.Atoi(fields[1])
-	if err != nil {
-		return "", 0, ErrPeer
+	start := fields[startTimeField]
+	if _, err := strconv.ParseUint(start, 10, 64); err != nil {
+		return "", ErrPeer
 	}
-	if _, err := strconv.ParseUint(fields[19], 10, 64); err != nil {
-		return "", 0, ErrPeer
-	}
-	return fields[19], parent, nil
-}
-
-// DescendsFrom proves the live coordinator generation is an ancestor. Process
-// reparenting, PID reuse, unreadable peers and overly deep chains fail closed.
-func DescendsFrom(pid, coordinator int, start string) error {
-	owner, err := Observe(coordinator)
-	if err != nil {
-		return err
-	}
-	defer owner.Close()
-	if owner.Start != start {
-		return ErrPeer
-	}
-	for depth := 0; depth < 64 && pid > 1; depth++ {
-		observed, err := Observe(pid)
-		if err != nil {
-			return err
-		}
-		ownStart, parent, err := statFields(pid)
-		observed.Close()
-		if err != nil || ownStart != observed.Start {
-			return ErrPeer
-		}
-		if pid == coordinator {
-			if ownStart == start {
-				return nil
-			}
-			return ErrPeer
-		}
-		pid = parent
-	}
-	return ErrPeer
+	return start, nil
 }
 
 // ObserveGeneration pins a live process with the requested kernel start ticks.
@@ -184,7 +149,7 @@ func ObserveGeneration(pid int, start string) (*Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	actual, _, err := statFields(pid)
+	actual, err := processStart(pid)
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH) {
 		return nil, p.Close()
 	}
