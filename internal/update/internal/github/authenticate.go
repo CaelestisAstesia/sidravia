@@ -50,13 +50,6 @@ func (g *GitHub) AuthenticateCandidate(ctx context.Context, c release.Candidate)
 	return verified, nil
 }
 
-// AuthenticateVersion retrieves only fixed publisher metadata for this exact
-// canonical version. It is also used to prove the installed source inventory.
-func (g *GitHub) AuthenticateVersion(ctx context.Context, version, arch, kind string) (release.VerifiedRelease, error) {
-	manifest, signature := release.ManifestNames(arch, kind, false)
-	return g.authenticateVersion(ctx, version, manifest, signature)
-}
-
 func (g *GitHub) authenticateVersion(ctx context.Context, version, manifestName, signatureName string) (release.VerifiedRelease, error) {
 	if _, err := release.ParseVersion(version); err != nil {
 		return release.VerifiedRelease{}, release.ErrMetadata
