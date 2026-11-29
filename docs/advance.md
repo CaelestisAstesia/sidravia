@@ -420,8 +420,8 @@ D520 支持通过 `--protocol-override-file PATH` 调整实现明确允许的认
 
 | 内部命令 | 参数与职责 |
 | --- | --- |
-| `gui bootstrap --owner-pid PID [--log-level LEVEL]` | 正整数 PID 必填，绑定 GUI 进程身份，启动或确认 desktop 后台；日志等级省略则采用启动默认行为，显式值仅允许 `info`、`debug`、`trace` |
-| `gui restart --owner-pid PID [--log-level LEVEL]` | 同一 GUI 所有者才能重启 desktop 后台；日志等级默认 `debug`，允许值同上 |
+| `gui bootstrap --owner-pid PID [--log-level LEVEL]` | 正整数 PID 和由同一进程取得的 `SIDRAVIA_DESKTOP_OWNER_START` 创建代次必填，启动或确认 desktop 后台；日志等级省略则采用启动默认行为，显式值仅允许 `info`、`debug`、`trace` |
+| `gui restart --owner-pid PID [--log-level LEVEL]` | PID 和创建代次均匹配的 GUI 所有者才能重启 desktop 后台；日志等级默认 `debug`，允许值同上 |
 | `gui open-log-directory` | 无业务参数；在 Windows 或 Linux 打开当前实例已存在的日志目录，不创建目录、不启动后台 |
 | 旧顶层 `status` | 已退役，仅提示改用 `daemon status` 并返回失败；旧脚本应更新命令 |
 

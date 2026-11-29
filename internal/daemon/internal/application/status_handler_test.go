@@ -78,6 +78,7 @@ func TestStatusHandlerReportsDesktopOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	options.DesktopOwnerStart = "133800000000000001"
 	handler := testStatusHandler("0.1.0-dev", "dev", options)
 	result, cerr := handler(context.Background(), contract.MethodDaemonStatus, []byte(`{}`))
 	if cerr != nil {
@@ -87,7 +88,7 @@ func TestStatusHandlerReportsDesktopOwner(t *testing.T) {
 	if err := json.Unmarshal(result, &status); err != nil {
 		t.Fatal(err)
 	}
-	if status.Mode != "desktop" || status.DesktopOwnerPID == nil || *status.DesktopOwnerPID != 42 {
+	if status.Mode != "desktop" || status.DesktopOwnerPID == nil || *status.DesktopOwnerPID != 42 || status.DesktopOwnerStart != options.DesktopOwnerStart {
 		t.Fatalf("status=%+v", status)
 	}
 }

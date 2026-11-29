@@ -36,11 +36,10 @@ func Observe(pid uint32) (*Process, error) {
 	}
 	p := &Process{handle: h, PID: pid}
 	fail := func(err error) (*Process, error) { p.Close(); return nil, err }
-	var created, exited, kernel, user windows.Filetime
-	if err = windows.GetProcessTimes(h, &created, &exited, &kernel, &user); err != nil {
+	p.Created, err = CreationTime(h)
+	if err != nil {
 		return fail(err)
 	}
-	p.Created = uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime)
 	name := make([]uint16, 32768)
 	n := uint32(len(name))
 	if err = windows.QueryFullProcessImageName(h, 0, &name[0], &n); err != nil {
@@ -97,41 +96,48 @@ func (p *Process) Wait(ctx context.Context) error {
 	}
 }
 
-// GenerationRunning checks only the recorded generation's liveness. An exited
-// process may remain addressable while an observer holds its handle, although
-// its image or token can no longer be queried. Identity checks for live peers
-// still belong to Observe; errors opening or waiting on a process fail closed.
-func GenerationRunning(pid uint32, created uint64) (bool, error) {
+// CreationTime reads the exact process creation FILETIME from a queried handle.
+func CreationTime(h windows.Handle) (uint64, error) {
+	var created, exited, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(h, &created, &exited, &kernel, &user); err != nil {
+		return 0, err
+	}
+	return uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime), nil
+}
+
+// OpenGeneration returns a handle to the live process with the requested
+// creation time. Validation and future waits refer to this same handle.
+func OpenGeneration(pid uint32, created uint64) (windows.Handle, error) {
 	if pid == 0 || created == 0 {
-		return false, ErrPeer
+		return 0, ErrPeer
 	}
 	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
-		return false, nil
+		return 0, nil
 	}
 	if err != nil {
+		return 0, err
+	}
+	actual, err := CreationTime(h)
+	if err != nil || actual != created {
+		return 0, errors.Join(err, windows.CloseHandle(h))
+	}
+	p := &Process{handle: h}
+	exited, err := p.PollExit()
+	if err != nil || exited {
+		return 0, errors.Join(err, p.Close())
+	}
+	return h, nil
+}
+
+// GenerationRunning checks only the recorded generation's liveness. An exited
+// process can remain addressable while another component still holds a handle.
+func GenerationRunning(pid uint32, created uint64) (bool, error) {
+	h, err := OpenGeneration(pid, created)
+	if h == 0 {
 		return false, err
 	}
-	defer windows.CloseHandle(h)
-	var start, exit, kernel, user windows.Filetime
-	if err = windows.GetProcessTimes(h, &start, &exit, &kernel, &user); err != nil {
-		return false, err
-	}
-	if uint64(start.HighDateTime)<<32|uint64(start.LowDateTime) != created {
-		return false, nil
-	}
-	status, err := windows.WaitForSingleObject(h, 0)
-	if err != nil {
-		return false, err
-	}
-	switch status {
-	case windows.WAIT_OBJECT_0:
-		return false, nil
-	case uint32(windows.WAIT_TIMEOUT):
-		return true, nil
-	default:
-		return false, fmt.Errorf("unexpected process wait result: %d", status)
-	}
+	return true, windows.CloseHandle(h)
 }
 
 // StartApplication restores an ordinary application in the caller's job

@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"testing"
 	"time"
+
+	"sidravia/internal/process/linuxproc"
 )
 
 func TestExactOwnerExitAndCancellation(t *testing.T) {
@@ -16,12 +18,7 @@ func TestExactOwnerExitAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = child.Process.Kill(); _ = child.Wait() }()
-	start, err := processStart(child.Process.Pid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("SIDRAVIA_DESKTOP_OWNER_START", start)
-	w, err := Open(child.Process.Pid)
+	w, err := Open(child.Process.Pid, observedStart(t, child.Process.Pid))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,12 +45,7 @@ func TestExactOwnerExitAndCancellation(t *testing.T) {
 	if err := w.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	start, err = processStart(os.Getpid())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("SIDRAVIA_DESKTOP_OWNER_START", start)
-	self, err := Open(os.Getpid())
+	self, err := Open(os.Getpid(), observedStart(t, os.Getpid()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +64,7 @@ func TestExactOwnerExitAndCancellation(t *testing.T) {
 }
 func TestRejectInvalidAndMissingOwner(t *testing.T) {
 	for _, pid := range []int{0, -1, 1 << 30} {
-		if w, err := Open(pid); err == nil {
+		if w, err := Open(pid, "1"); err == nil {
 			w.Close()
 			t.Fatalf("accepted pid %d", pid)
 		}
@@ -80,14 +72,22 @@ func TestRejectInvalidAndMissingOwner(t *testing.T) {
 }
 
 func TestRejectChangedOwnerIdentity(t *testing.T) {
-	t.Setenv("SIDRAVIA_DESKTOP_OWNER_START", "0")
-	if w, err := Open(os.Getpid()); err == nil {
+	if w, err := Open(os.Getpid(), "0"); err == nil {
 		w.Close()
 		t.Fatal("accepted changed identity")
 	}
-	t.Setenv("SIDRAVIA_DESKTOP_OWNER_START", "")
-	if w, err := Open(os.Getpid()); err == nil {
+	if w, err := Open(os.Getpid(), ""); err == nil {
 		w.Close()
 		t.Fatal("accepted missing identity")
 	}
+}
+
+func observedStart(t *testing.T, pid int) string {
+	t.Helper()
+	process, err := linuxproc.Observe(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer process.Close()
+	return process.Start
 }

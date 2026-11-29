@@ -5,10 +5,13 @@ package desktopowner
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	"sidravia/internal/process/winproc"
 )
 
 const waitSlice = 100 * time.Millisecond
@@ -36,11 +39,18 @@ type watcher struct {
 	closeErr error
 }
 
-func Open(pid int) (Watcher, error) {
+func Open(pid int, expected string) (Watcher, error) {
+	created, err := strconv.ParseUint(expected, 10, 64)
+	if err != nil || created == 0 || pid <= 0 || uint64(pid) > uint64(^uint32(0)) {
+		return nil, ErrIdentityUnavailable
+	}
 	return openWith(pid, func(pid uint32) (processHandle, error) {
-		h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
+		h, err := winproc.OpenGeneration(pid, created)
 		if err != nil {
 			return nil, err
+		}
+		if h == 0 {
+			return nil, ErrIdentityUnavailable
 		}
 		return windowsHandle(h), nil
 	})

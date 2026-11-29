@@ -27,7 +27,7 @@ type Process struct {
 	owned      bool
 }
 
-func Observe(pid int) (*Process, error) {
+func openProcess(pid int) (*Process, error) {
 	if pid <= 0 {
 		return nil, ErrPeer
 	}
@@ -35,7 +35,15 @@ func Observe(pid int) (*Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	fail := func(err error) (*Process, error) { unix.Close(fd); return nil, err }
+	return &Process{PID: pid, fd: fd, owned: true}, nil
+}
+
+func Observe(pid int) (*Process, error) {
+	p, err := openProcess(pid)
+	if err != nil {
+		return nil, err
+	}
+	fail := func(err error) (*Process, error) { return nil, errors.Join(err, p.Close()) }
 	directory := filepath.Join("/proc", strconv.Itoa(pid))
 	info, err := os.Stat(directory)
 	if err != nil {
@@ -53,7 +61,7 @@ func Observe(pid int) (*Process, error) {
 	if err != nil {
 		return fail(err)
 	}
-	p := &Process{PID: pid, Start: start, Executable: exe, UID: stat.Uid, fd: fd, owned: true}
+	p.Start, p.Executable, p.UID = start, exe, stat.Uid
 	alive, err := p.Running()
 	if err != nil || !alive {
 		return fail(errors.Join(ErrPeer, err))
@@ -162,34 +170,41 @@ func DescendsFrom(pid, coordinator int, start string) error {
 	return ErrPeer
 }
 
+// ObserveGeneration pins a live process with the requested kernel start ticks.
+// The caller owns the returned process and may use its PID, Start and wait
+// methods. A missing, exited or changed generation returns nil without error.
+func ObserveGeneration(pid int, start string) (*Process, error) {
+	if start == "" {
+		return nil, ErrPeer
+	}
+	p, err := openProcess(pid)
+	if errors.Is(err, unix.ESRCH) || errors.Is(err, unix.ENOENT) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	actual, _, err := statFields(pid)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH) {
+		return nil, p.Close()
+	}
+	if err != nil || actual != start {
+		return nil, errors.Join(err, p.Close())
+	}
+	p.Start = actual
+	alive, err := p.Running()
+	if err != nil || !alive {
+		return nil, errors.Join(err, p.Close())
+	}
+	return p, nil
+}
+
 // GenerationRunning observes only liveness/start ticks; restricted executable
 // links do not turn an unknown peer into a claimed-dead coordinator.
 func GenerationRunning(pid int, start string) (bool, error) {
-	fd, err := unix.PidfdOpen(pid, 0)
-	if errors.Is(err, unix.ESRCH) || errors.Is(err, unix.ENOENT) {
-		return false, nil
-	}
-	if err != nil {
+	p, err := ObserveGeneration(pid, start)
+	if p == nil {
 		return false, err
 	}
-	defer unix.Close(fd)
-	actual, _, err := statFields(pid)
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if actual != start {
-		return false, nil
-	}
-	poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
-	_, err = unix.Poll(poll, 0)
-	if err != nil {
-		return false, err
-	}
-	if poll[0].Revents&(unix.POLLERR|unix.POLLNVAL) != 0 {
-		return false, ErrPeer
-	}
-	return poll[0].Revents == 0, nil
+	return true, p.Close()
 }

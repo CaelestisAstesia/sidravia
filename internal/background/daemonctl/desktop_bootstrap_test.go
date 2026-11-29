@@ -2,6 +2,7 @@ package daemonctl
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"testing"
@@ -77,18 +78,32 @@ func TestBootstrapDesktopNamespaceFailureStopsBeforeProbeOrLaunch(t *testing.T) 
 
 func TestDesktopSameOwnerReusesAndDifferentOwnerConflicts(t *testing.T) {
 	owner := 42
+	status := contract.StatusResult{
+		ProductVersion: "1.0.0", BuildID: "build", PID: 1, Status: "running",
+		Mode: "desktop", DesktopOwnerPID: &owner, DesktopOwnerStart: "123",
+	}
 	deps := testDependencies(func(string) (contract.RuntimeInfo, error) { return runtime(1), nil }, func(context.Context, contract.RuntimeInfo, Identity) (Client, error) {
-		return statusClient(t, "desktop", &owner), nil
+		return &fakeClient{call: func(string, json.RawMessage) (contract.Response, error) {
+			return statusResponseValue(t, status), nil
+		}}, nil
 	})
 	launches := 0
 	deps.launch = func(launchcontract.Options, string) (daemonLaunch, error) { launches++; return daemonLaunch{}, nil }
-	matching, _ := launchcontract.Desktop(owner)
+	matching := mustDesktop(t, owner)
+	matching.DesktopOwnerStart = "123"
 	if outcome, err := ensure(testIdentity(t), matching, "", deps); err != nil || outcome != AlreadyRunning || launches != 0 {
 		t.Fatalf("same owner outcome=%q err=%v launches=%d", outcome, err, launches)
 	}
-	different, _ := launchcontract.Desktop(99)
+	different := matching
+	different.DesktopOwnerPID = 99
 	if _, err := ensure(testIdentity(t), different, "", deps); !errors.Is(err, ErrModeConflict) || launches != 0 {
 		t.Fatalf("different owner err=%v launches=%d", err, launches)
+	}
+	for _, stale := range []string{"", "122"} {
+		status.DesktopOwnerStart = stale
+		if _, err := ensure(testIdentity(t), matching, "", deps); !errors.Is(err, ErrModeConflict) || launches != 0 {
+			t.Fatalf("daemon owner generation=%q err=%v launches=%d", stale, err, launches)
+		}
 	}
 }
 

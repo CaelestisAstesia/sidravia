@@ -90,7 +90,7 @@ func New(mode Mode, ownerPID int, namespace string) (Options, error) {
 func (o Options) Validate() error {
 	if o.DesktopOwnerStart != "" {
 		n, err := strconv.ParseUint(o.DesktopOwnerStart, 10, 64)
-		if o.Mode != ModeDesktop || err != nil || n == 0 {
+		if o.Mode != ModeDesktop || err != nil || n == 0 || strconv.FormatUint(n, 10) != o.DesktopOwnerStart {
 			return ErrInvalidOptions
 		}
 	}
@@ -123,7 +123,7 @@ func ChildEnvironment(parent []string, options Options, logLevel string) ([]stri
 	result := make([]string, 0, len(parent)+4)
 	for _, entry := range parent {
 		name, _, _ := strings.Cut(entry, "=")
-		if strings.EqualFold(name, EnvDesktopOwnerStart) && (options.Mode != ModeDesktop || options.DesktopOwnerStart != "") || strings.EqualFold(name, EnvManagedLog) || strings.EqualFold(name, EnvMode) || strings.EqualFold(name, EnvDesktopOwnerPID) || strings.EqualFold(name, EnvLogLevel) || strings.EqualFold(name, EnvNamespace) || strings.EqualFold(name, EnvSkipAutoLogin) || strings.EqualFold(name, EnvRecoveryOperation) || strings.EqualFold(name, EnvRecoveryToken) || strings.EqualFold(name, EnvRecoveryConfiguration) {
+		if strings.EqualFold(name, EnvDesktopOwnerStart) || strings.EqualFold(name, EnvManagedLog) || strings.EqualFold(name, EnvMode) || strings.EqualFold(name, EnvDesktopOwnerPID) || strings.EqualFold(name, EnvLogLevel) || strings.EqualFold(name, EnvNamespace) || strings.EqualFold(name, EnvSkipAutoLogin) || strings.EqualFold(name, EnvRecoveryOperation) || strings.EqualFold(name, EnvRecoveryToken) || strings.EqualFold(name, EnvRecoveryConfiguration) {
 			continue
 		}
 		result = append(result, entry)

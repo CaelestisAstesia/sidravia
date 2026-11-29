@@ -2,9 +2,4 @@
 
 package desktopowner
 
-func Open(pid int) (Watcher, error) {
-	if pid <= 0 {
-		return nil, ErrUnsupported
-	}
-	return nil, ErrUnsupported
-}
+func Open(int, string) (Watcher, error) { return nil, ErrUnsupported }

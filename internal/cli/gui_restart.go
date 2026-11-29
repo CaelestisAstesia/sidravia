@@ -12,8 +12,8 @@ import (
 )
 
 // runGUIRestart refuses a foreign owner before sending any stop request.
-func runGUIRestart(owner int, level string, ops daemonOperations, start guiBootstrapper, identity daemonctl.Identity, output io.Writer) error {
-	if owner <= 0 || (level != "info" && level != "debug" && level != "trace") {
+func runGUIRestart(owner int, ownerStart, level string, ops daemonOperations, start guiBootstrapper, identity daemonctl.Identity, output io.Writer) error {
+	if owner <= 0 || ownerStart == "" || (level != "info" && level != "debug" && level != "trace") {
 		return invalidGUIBootstrapArguments(errCommandUsage)
 	}
 	result, err := ops.inspect()
@@ -23,7 +23,7 @@ func runGUIRestart(owner int, level string, ops daemonOperations, start guiBoots
 	if result.State == daemonctl.ProbeStopped {
 		return guiBootstrap(identity, owner, output, start)
 	}
-	if result.State != daemonctl.ProbeReachable || result.Status == nil || result.Status.Mode != "desktop" || result.Status.DesktopOwnerPID == nil || *result.Status.DesktopOwnerPID != owner {
+	if result.State != daemonctl.ProbeReachable || !daemonctl.MatchesDesktopOwner(result.Status, owner, ownerStart) {
 		return classifyGUIBootstrapFailure(daemonctl.ErrModeConflict)
 	}
 	if err := stopGeneration(ops, result.Info); err != nil {
@@ -54,10 +54,14 @@ func newGUIRestartCommand(identity daemonctl.Identity, output io.Writer) *cobra.
 				return confirmed, err
 			}))
 		}
+		ownerStart, err := daemonctl.VerifyDesktopOwner(owner)
+		if err != nil {
+			return wrapCommandOperation(classifyGUIBootstrapFailure(err))
+		}
 		start := func(id daemonctl.Identity, pid int) (daemonctl.DesktopBootstrapResult, error) {
 			return daemonctl.BootstrapDesktopWithLogLevel(id, pid, level, true)
 		}
-		return wrapCommandOperation(runGUIRestart(owner, level, defaultDaemonOperations(identity), start, identity, output))
+		return wrapCommandOperation(runGUIRestart(owner, ownerStart, level, defaultDaemonOperations(identity), start, identity, output))
 	}}
 	c.Flags().StringVar(&ownerText, "owner-pid", "", "")
 	c.MarkFlagRequired("owner-pid")

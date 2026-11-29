@@ -7,6 +7,8 @@
 #include <webkit2/webkit2.h>
 #include <glib-unix.h>
 #include <csignal>
+#include <sstream>
+#include <unistd.h>
 #ifdef GDK_WINDOWING_WAYLAND
 #include <gdk/gdkwayland.h>
 #endif
@@ -151,12 +153,37 @@ static void set_intent(FlValue** target, FlValue* value) {
   *target = value ? fl_value_ref(value) : nullptr;
 }
 
+static FlValue* desktop_owner_identity() {
+  g_autofree gchar* stat = nullptr;
+  if (!g_file_get_contents("/proc/self/stat", &stat, nullptr, nullptr)) return nullptr;
+  const std::string record(stat);
+  const auto end = record.rfind(')');
+  if (end == std::string::npos) return nullptr;
+  // Field 22 (starttime) is the twentieth field after comm, which may
+  // contain spaces and parentheses.
+  std::istringstream fields(record.substr(end + 1));
+  std::string start;
+  for (int index = 0; index < 20; ++index) {
+    if (!(fields >> start)) return nullptr;
+  }
+  if (start.find_first_not_of("0123456789") != std::string::npos ||
+      start == "0") return nullptr;
+  auto* identity = fl_value_new_map();
+  fl_value_set_string_take(identity, "pid", fl_value_new_int(getpid()));
+  fl_value_set_string_take(identity, "start", fl_value_new_string(start.c_str()));
+  return identity;
+}
+
 static void desktop_call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
   auto* s = static_cast<DesktopShell*>(data);
   const char* method = fl_method_call_get_name(call);
   auto* args = fl_method_call_get_args(call);
   if (g_str_equal(method, "initialize")) {
     g_autoptr(FlValue) value = fl_value_new_string("primary"); reply(call, value);
+  } else if (g_str_equal(method, "getOwnerIdentity")) {
+    g_autoptr(FlValue) identity = desktop_owner_identity();
+    if (!identity) fail(call, "Desktop process identity unavailable.");
+    else reply(call, identity);
   } else if (g_str_equal(method, "getVisibility")) {
     g_autoptr(FlValue) value = main_visibility(s); reply(call, value);
   } else if (g_str_equal(method, "configurePreferences")) {

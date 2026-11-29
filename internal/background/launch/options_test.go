@@ -40,17 +40,18 @@ func TestParseValidatesModesAndOwner(t *testing.T) {
 }
 
 func TestChildEnvironmentIsExactAndDoesNotMutateParent(t *testing.T) {
-	parent := []string{"PATH=x", "sidravia_daemon_mode=desktop", "SIDRAVIA_DESKTOP_OWNER_PID=99", "sidravia_log_level=trace"}
+	parent := []string{"PATH=x", "sidravia_daemon_mode=desktop", "SIDRAVIA_DESKTOP_OWNER_PID=99", "sidravia_desktop_owner_start=99", "sidravia_log_level=trace"}
 	before := append([]string(nil), parent...)
 	opts, err := Desktop(42)
 	if err != nil {
 		t.Fatal(err)
 	}
+	opts.DesktopOwnerStart = "123"
 	got, err := ChildEnvironment(parent, opts, "debug")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"PATH=x", "SIDRAVIA_DAEMON_MODE=desktop", "SIDRAVIA_LOG_LEVEL=debug", "SIDRAVIA_MANAGED_LOG=1", "SIDRAVIA_DESKTOP_OWNER_PID=42"}
+	want := []string{"PATH=x", "SIDRAVIA_DAEMON_MODE=desktop", "SIDRAVIA_LOG_LEVEL=debug", "SIDRAVIA_MANAGED_LOG=1", "SIDRAVIA_DESKTOP_OWNER_PID=42", "SIDRAVIA_DESKTOP_OWNER_START=123"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("env=%v want %v", got, want)
 	}

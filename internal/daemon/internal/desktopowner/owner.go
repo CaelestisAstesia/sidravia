@@ -7,6 +7,8 @@ import (
 	"errors"
 )
 
+var ErrIdentityUnavailable = errors.New("desktop owner identity unavailable or changed")
+
 var ErrUnsupported = errors.New("desktop owner watching is unsupported on this platform")
 
 type Watcher interface {

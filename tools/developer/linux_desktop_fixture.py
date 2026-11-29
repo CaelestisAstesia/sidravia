@@ -308,6 +308,20 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             driver('path-enable')
             command(['/bin/bash','--noprofile','--norc','-c','command -v sidraviactl && sidraviactl --help'],'owned-path-commands',cwd=owned)
             events.append('owned-HOME-command-links-executed-in-new-shell')
+        def gui_generation(pid):
+            stat = Path(f'/proc/{pid}/stat').read_text()
+            return stat[stat.rfind(')') + 2:].split()[19]
+
+        def assert_identity_rejected(owner_pid, owner_start, operation):
+            result = subprocess.run(
+                [str(binary.parent / 'sidraviactl'), 'gui', operation, '--owner-pid', str(owner_pid)],
+                env=dict(env, SIDRAVIA_DESKTOP_OWNER_START=owner_start),
+                capture_output=True, text=True, timeout=12)
+            if result.returncode != 10 or result.stdout:
+                raise RuntimeError(f'GUI {operation} returned unexpected output for an invalid owner')
+            if json.loads(result.stderr)['error']['code'] != 'invalid_client_identity':
+                raise RuntimeError(f'GUI {operation} did not reject the desktop identity')
+
         def start_gui():
             log = (owned / f"gui-{len(events)}.log").open("w")
             process = subprocess.Popen([str(home / ".local/bin/sidravia_gui") if portable_archive else str(binary), "--skip-auto-login", "--start-visible"], env=dict(env, WAYLAND_DEBUG="client"), stdout=log, stderr=subprocess.STDOUT)
@@ -317,6 +331,12 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
         gui = start_gui()
         wait_for(runtime.exists, "release GUI real daemon")
         daemon = json.loads(runtime.read_text())["pid"]
+        owner_start = gui_generation(gui.pid)
+        for operation in ('bootstrap', 'restart'):
+            assert_identity_rejected(gui.pid, str(int(owner_start) + 1), operation)
+        if json.loads(runtime.read_text())["pid"] != daemon:
+            raise RuntimeError('invalid desktop owner changed the running daemon')
+        events.append('wrong-owner-generation-rejected-before-bootstrap-and-restart')
         if portable_archive is not None:
             if not os.path.samefile(f'/proc/{gui.pid}/exe', binary):
                 raise RuntimeError('public command did not start the bundled Runner')
@@ -328,8 +348,6 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             raise RuntimeError("second instance changed daemon generation")
         if portable_archive is not None:
             driver('prepare')
-            stat = Path(f'/proc/{gui.pid}/stat').read_text()
-            owner_start = stat[stat.rfind(')') + 2:].split()[19]
             for index in range(3):
                 with (owned / f'core-restart-{index}.log').open('w') as log:
                     subprocess.run([str(binary.parent / 'sidraviactl'), 'gui', 'restart', '--owner-pid', str(gui.pid)], env=dict(env, SIDRAVIA_DESKTOP_OWNER_START=owner_start), stdout=log, stderr=subprocess.STDOUT, check=True, timeout=35)
@@ -368,11 +386,21 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             driver('autostart-disable')
             events.append('portable-config-preferences-restored-after-relocation-and-session-cancelled')
 
+        owner_start = gui_generation(gui.pid)
         start = time.monotonic()
         gui.kill()
         gui.wait(timeout=5)
         wait_for(lambda: not runtime.exists(), "crashed owner bounded cleanup", timeout=10)
         events.append(f"owner-crash-cleanup-{time.monotonic() - start:.3f}s")
+        assert_identity_rejected(gui.pid, owner_start, 'bootstrap')
+        stopped_owner = subprocess.run(
+            [str(binary.parent / 'sidraviad')],
+            env=dict(env, SIDRAVIA_DAEMON_MODE='desktop', SIDRAVIA_DESKTOP_OWNER_PID=str(gui.pid),
+                     SIDRAVIA_DESKTOP_OWNER_START=owner_start, SIDRAVIA_SKIP_AUTO_LOGIN='1'),
+            capture_output=True, text=True, timeout=12)
+        if stopped_owner.returncode != 1 or runtime.exists():
+            raise RuntimeError('desktop daemon started after the original GUI exited')
+        events.append('exited-owner-rejected-by-ctl-and-daemon')
         if portable_archive is not None:
             driver('autostart-daemon')
             headless_attempted = True
