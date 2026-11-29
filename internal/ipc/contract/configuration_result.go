@@ -7,7 +7,7 @@ import (
 )
 
 func (value *ConfigurationResult) UnmarshalJSON(data []byte) error {
-	if err := networkObject(data, []string{"configurationId", "displayName", "institutionProfileId", "institutionDisplayName", "authenticationProtocolId", "username", "credentialStored", "storageProtection", "autoLogin", "autoReconnect", "networkBindingPolicy", "runtimeAvailability"}, "version", "overrideState", "overrideSchemaVersion"); err != nil {
+	if err := networkObject(data, []string{"configurationId", "displayName", "institutionProfileId", "institutionDisplayName", "authenticationProtocolId", "username", "credentialStored", "storageProtection", "autoLogin", "autoReconnect", "networkBindingPolicy", "runtimeAvailability"}, "version", "overrideState", "overrideSchemaVersion", "passwordStorage"); err != nil {
 		return err
 	}
 	type plain ConfigurationResult
@@ -23,7 +23,7 @@ func (value *ConfigurationResult) UnmarshalJSON(data []byte) error {
 }
 
 func (value ConfigurationResult) validate() error {
-	if value.ConfigurationID == "" || value.InstitutionProfileID == "" || value.Username == "" || !resultProtection(value.StorageProtection) {
+	if value.ConfigurationID == "" || value.InstitutionProfileID == "" || value.Username == "" || !resultProtection(value.StorageProtection) || !validPasswordStorage(value.PasswordStorage) {
 		return errors.New("invalid configuration result")
 	}
 	policy := value.NetworkBindingPolicy

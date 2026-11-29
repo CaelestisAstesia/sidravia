@@ -49,7 +49,11 @@ func (application *Application) describeConfiguration(ctx context.Context, value
 	if err != nil {
 		return ConfigurationResult{}, err
 	}
-	result := ConfigurationResult{Version: version, Configuration: value.Clone(), CredentialStored: stored, StorageProtection: application.catalog.StorageProtection()}
+	storage, err := application.catalog.CredentialStorage(ctx, value.ConfigurationID)
+	if err != nil {
+		return ConfigurationResult{}, err
+	}
+	result := ConfigurationResult{Version: version, Configuration: value.Clone(), CredentialStored: stored, PasswordStorage: storage, StorageProtection: application.catalog.StorageProtection()}
 	profile, err := application.profiles.Get(ctx, value.InstitutionProfileID)
 	if contextErr := readModelContextError(ctx); contextErr != nil {
 		return ConfigurationResult{}, errors.Join(err, contextErr)

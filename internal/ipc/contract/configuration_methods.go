@@ -27,6 +27,7 @@ type ConfigurationCreatePayload struct {
 	InstitutionProfileID    string               `json:"institutionProfileId"`
 	Username                string               `json:"username"`
 	Password                string               `json:"password"`
+	PasswordStorage         string               `json:"passwordStorage,omitempty"`
 	AllowInsecureStorage    bool                 `json:"allowInsecureStorage"`
 	AutoLogin               bool                 `json:"autoLogin"`
 	AutoReconnect           bool                 `json:"autoReconnect"`
@@ -37,6 +38,7 @@ type ConfigurationUpdatePayload struct {
 	ProtocolContextOverride json.RawMessage       `json:"protocolContextOverride,omitempty"`
 	NetworkBindingPolicy    *NetworkBindingPolicy `json:"networkBindingPolicy,omitempty"`
 	Password                *string               `json:"password,omitempty"`
+	PasswordStorage         string                `json:"passwordStorage,omitempty"`
 	AllowInsecureStorage    bool                  `json:"allowInsecureStorage,omitempty"`
 	ConfigurationID         string                `json:"configurationId"`
 	DisplayName             *string               `json:"displayName,omitempty"`
@@ -48,6 +50,7 @@ type ConfigurationUpdatePayload struct {
 type ConfigurationSetPasswordPayload struct {
 	ConfigurationID      string `json:"configurationId"`
 	Password             string `json:"password"`
+	PasswordStorage      string `json:"passwordStorage,omitempty"`
 	AllowInsecureStorage bool   `json:"allowInsecureStorage"`
 }
 type ConfigurationResult struct {
@@ -62,6 +65,7 @@ type ConfigurationResult struct {
 	AuthenticationProtocolID string               `json:"authenticationProtocolId"`
 	Username                 string               `json:"username"`
 	CredentialStored         bool                 `json:"credentialStored"`
+	PasswordStorage          string               `json:"passwordStorage,omitempty"`
 	StorageProtection        string               `json:"storageProtection"`
 	AutoLogin                bool                 `json:"autoLogin"`
 	AutoReconnect            bool                 `json:"autoReconnect"`
@@ -124,23 +128,24 @@ func DecodeConfigurationCreatePayload(data []byte) (ConfigurationCreatePayload, 
 		InstitutionProfileID    *string               `json:"institutionProfileId"`
 		Username                *string               `json:"username"`
 		Password                *string               `json:"password"`
+		PasswordStorage         string                `json:"passwordStorage"`
 		AllowInsecureStorage    *bool                 `json:"allowInsecureStorage"`
 		AutoLogin               *bool                 `json:"autoLogin"`
 		AutoReconnect           *bool                 `json:"autoReconnect"`
 	}
-	if err := decodeRequestPayload(data, &wire, "overrideDocument", "protocolContextOverride", "networkBindingPolicy", "configurationId", "displayName", "institutionProfileId", "username", "password", "allowInsecureStorage", "autoLogin", "autoReconnect"); err != nil {
+	if err := decodeRequestPayload(data, &wire, "overrideDocument", "protocolContextOverride", "networkBindingPolicy", "configurationId", "displayName", "institutionProfileId", "username", "password", "passwordStorage", "allowInsecureStorage", "autoLogin", "autoReconnect"); err != nil {
 		return ConfigurationCreatePayload{}, err
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return ConfigurationCreatePayload{}, err
 	}
-	for _, name := range []string{"configurationId", "displayName"} {
+	for _, name := range []string{"configurationId", "displayName", "passwordStorage"} {
 		if raw, present := fields[name]; present && string(raw) == "null" {
 			return ConfigurationCreatePayload{}, fmt.Errorf("configuration create %s must be a string", name)
 		}
 	}
-	if wire.NetworkBindingPolicy == nil || wire.InstitutionProfileID == nil ||
+	if !validPasswordStorage(wire.PasswordStorage) || wire.NetworkBindingPolicy == nil || wire.InstitutionProfileID == nil ||
 		wire.Username == nil || wire.Password == nil || wire.AllowInsecureStorage == nil || wire.AutoLogin == nil || wire.AutoReconnect == nil ||
 		wire.ConfigurationID != nil && *wire.ConfigurationID == "" || *wire.InstitutionProfileID == "" || *wire.Username == "" {
 		return ConfigurationCreatePayload{}, fmt.Errorf("missing required configuration field")
@@ -160,7 +165,7 @@ func DecodeConfigurationCreatePayload(data []byte) (ConfigurationCreatePayload, 
 		ProtocolContextOverride: override,
 		NetworkBindingPolicy:    *wire.NetworkBindingPolicy,
 		InstitutionProfileID:    *wire.InstitutionProfileID, Username: *wire.Username,
-		Password: *wire.Password, AllowInsecureStorage: *wire.AllowInsecureStorage,
+		Password: *wire.Password, PasswordStorage: wire.PasswordStorage, AllowInsecureStorage: *wire.AllowInsecureStorage,
 		AutoLogin: *wire.AutoLogin, AutoReconnect: *wire.AutoReconnect,
 	}
 	if wire.ConfigurationID != nil {
@@ -205,11 +210,14 @@ func rejectNullFields(data []byte, names ...string) error {
 }
 func DecodeConfigurationUpdatePayload(data []byte) (ConfigurationUpdatePayload, error) {
 	var value ConfigurationUpdatePayload
-	if err := decodeRequestPayload(data, &value, "expectedVersion", "overrideDocument", "protocolContextOverride", "networkBindingPolicy", "password", "allowInsecureStorage", "configurationId", "displayName", "institutionProfileId", "username", "autoLogin", "autoReconnect"); err != nil {
+	if err := decodeRequestPayload(data, &value, "expectedVersion", "overrideDocument", "protocolContextOverride", "networkBindingPolicy", "password", "passwordStorage", "allowInsecureStorage", "configurationId", "displayName", "institutionProfileId", "username", "autoLogin", "autoReconnect"); err != nil {
 		return ConfigurationUpdatePayload{}, err
 	}
-	if err := rejectNullFields(data, "expectedVersion", "displayName", "institutionProfileId", "username", "password", "autoLogin", "autoReconnect", "allowInsecureStorage", "networkBindingPolicy"); err != nil {
+	if err := rejectNullFields(data, "expectedVersion", "displayName", "institutionProfileId", "username", "password", "passwordStorage", "autoLogin", "autoReconnect", "allowInsecureStorage", "networkBindingPolicy"); err != nil {
 		return ConfigurationUpdatePayload{}, err
+	}
+	if !validPasswordStorage(value.PasswordStorage) || value.PasswordStorage != "" && value.Password == nil {
+		return ConfigurationUpdatePayload{}, fmt.Errorf("password storage requires a password update")
 	}
 	if err := readOverrideDocument(data, value.OverrideDocument, &value.ProtocolContextOverride); err != nil {
 		return ConfigurationUpdatePayload{}, err
@@ -233,17 +241,21 @@ func DecodeConfigurationSetPasswordPayload(data []byte) (ConfigurationSetPasswor
 	var wire struct {
 		ConfigurationID      *string `json:"configurationId"`
 		Password             *string `json:"password"`
+		PasswordStorage      string  `json:"passwordStorage"`
 		AllowInsecureStorage *bool   `json:"allowInsecureStorage"`
 	}
-	if err := decodeRequestPayload(data, &wire, "configurationId", "password", "allowInsecureStorage"); err != nil {
+	if err := decodeRequestPayload(data, &wire, "configurationId", "password", "passwordStorage", "allowInsecureStorage"); err != nil {
 		return ConfigurationSetPasswordPayload{}, err
+	}
+	if err := rejectNullFields(data, "passwordStorage"); err != nil || !validPasswordStorage(wire.PasswordStorage) {
+		return ConfigurationSetPasswordPayload{}, fmt.Errorf("invalid password storage")
 	}
 	if wire.ConfigurationID == nil || wire.Password == nil || wire.AllowInsecureStorage == nil ||
 		*wire.ConfigurationID == "" {
 		return ConfigurationSetPasswordPayload{}, fmt.Errorf("missing configurationId")
 	}
 	return ConfigurationSetPasswordPayload{
-		ConfigurationID: *wire.ConfigurationID, Password: *wire.Password,
+		ConfigurationID: *wire.ConfigurationID, Password: *wire.Password, PasswordStorage: wire.PasswordStorage,
 		AllowInsecureStorage: *wire.AllowInsecureStorage,
 	}, nil
 }
@@ -265,4 +277,8 @@ func DecodeConfigurationRemoveResult(data []byte, expectedConfigurationID string
 		return ConfigurationRemoveResult{}, fmt.Errorf("invalid configuration removal result")
 	}
 	return result, nil
+}
+
+func validPasswordStorage(value string) bool {
+	return value == "" || value == "keyring" || value == "plaintext"
 }

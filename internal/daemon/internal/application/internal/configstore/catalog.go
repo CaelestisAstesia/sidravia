@@ -15,6 +15,7 @@ import (
 
 	connectionconfig "sidravia/internal/connection/config"
 	"sidravia/internal/connection/credential"
+	"sidravia/internal/daemon/internal/application/internal/configstore/credentialstore"
 	"sidravia/internal/document"
 	"sidravia/internal/document/securefile"
 )
@@ -24,6 +25,7 @@ const catalogFileSizeLimit int64 = 1 * 1024 * 1024
 type catalogRecord struct {
 	configuration connectionconfig.Configuration
 	password      string
+	reference     credentialstore.Reference
 	version       string
 }
 
@@ -45,22 +47,50 @@ type Catalog struct {
 	records            map[connectionconfig.ID]catalogRecord
 	unprotectedConsent bool
 	migrationOriginal  []byte
+	backend            credentialstore.Backend
+	credentialCleanup  []credentialCleanup
+	cleanupCursor      int
+	cleanupWake        chan struct{}
 }
 
 func OpenCatalog(ctx context.Context, store securefile.SensitiveStore, path string) (*Catalog, error) {
+	return openCatalog(ctx, store, path, nil)
+}
+
+// OpenCatalogWithCredentials opens the current format at its private path.
+// Alpha records and keyring references are never imported implicitly.
+func OpenCatalogWithCredentials(ctx context.Context, store securefile.SensitiveStore, path string, backend credentialstore.Backend) (*Catalog, error) {
+	if backend == nil {
+		return nil, catalogInvalidArgument(nil)
+	}
+	return openCatalog(ctx, store, path, backend)
+}
+
+func openCatalog(ctx context.Context, store securefile.SensitiveStore, path string, backend credentialstore.Backend) (*Catalog, error) {
 	if store == nil || !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return nil, catalogInvalidArgument(nil)
 	}
 	if err := validateCatalogContext(ctx); err != nil {
 		return nil, err
 	}
+	if backend != nil && store.ProtectionStatus() != securefile.ProtectionProtected {
+		return nil, document.NewFailure(document.FailurePermissionDenied, nil)
+	}
 	data, exists, err := store.Read(ctx, path, catalogFileSizeLimit)
 	if err != nil {
 		return nil, err
 	}
+	if backend != nil && store.ProtectionStatus() != securefile.ProtectionProtected {
+		return nil, document.NewFailure(document.FailurePermissionDenied, nil)
+	}
 	records := make(map[connectionconfig.ID]catalogRecord)
+	var cleanup []credentialCleanup
 	if exists {
-		records, err = decodeCatalogDocument(data)
+		if backend == nil {
+			records, err = decodeCatalogDocument(data)
+		} else {
+			records, cleanup, err = decodeCredentialCatalogDocument(data)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -73,8 +103,12 @@ func OpenCatalog(ctx context.Context, store securefile.SensitiveStore, path stri
 		record.version = version
 		records[id] = record
 	}
-	catalog := &Catalog{store: store, path: path, records: records}
-	if exists {
+	catalog := &Catalog{store: store, path: path, records: records, backend: backend, credentialCleanup: cleanup}
+	if backend != nil {
+		catalog.cleanupWake = make(chan struct{}, 1)
+		catalog.signalCredentialCleanup()
+	}
+	if exists && backend == nil {
 		// decodeCatalogDocument already validated this envelope and version.
 		var envelope catalogDocumentEnvelope
 		if err := json.Unmarshal(data, &envelope); err != nil {
@@ -168,6 +202,10 @@ func (catalog *Catalog) List(ctx context.Context) ([]connectionconfig.Configurat
 }
 
 func (catalog *Catalog) Create(ctx context.Context, value connectionconfig.Configuration, password string, allowUnprotected bool) (connectionconfig.Configuration, error) {
+	return catalog.CreateWithStorage(ctx, value, password, allowUnprotected, "")
+}
+
+func (catalog *Catalog) CreateWithStorage(ctx context.Context, value connectionconfig.Configuration, password string, allowUnprotected bool, mode StorageMode) (connectionconfig.Configuration, error) {
 	if err := validateCatalogContext(ctx); err != nil {
 		return connectionconfig.Configuration{}, err
 	}
@@ -197,8 +235,8 @@ func (catalog *Catalog) Create(ctx context.Context, value connectionconfig.Confi
 		}
 	}
 	candidate := cloneRecords(catalog.records)
-	candidate[value.ConfigurationID] = catalogRecord{configuration: value.Clone(), password: password}
-	if err := catalog.commit(ctx, candidate, allowUnprotected); err != nil {
+	candidate[value.ConfigurationID] = catalogRecord{configuration: value.Clone()}
+	if err := catalog.saveCredential(ctx, candidate, value.ConfigurationID, password, allowUnprotected, mode); err != nil {
 		return connectionconfig.Configuration{}, err
 	}
 	return value.Clone(), nil
@@ -223,13 +261,14 @@ type Update struct {
 	ExpectedVersion      string
 	Password             *string
 	AllowInsecureStorage bool
+	StorageMode          StorageMode
 }
 
 func (catalog *Catalog) Update(ctx context.Context, id connectionconfig.ID, update Update) (connectionconfig.Configuration, error) {
 	if err := validateCatalogContext(ctx); err != nil {
 		return connectionconfig.Configuration{}, err
 	}
-	if !id.Valid() || update.Patch.Empty() && update.Password == nil {
+	if !id.Valid() || update.Password == nil && (update.Patch.Empty() || update.StorageMode != "") {
 		return connectionconfig.Configuration{}, catalogInvalidArgument(nil)
 	}
 	catalog.mu.Lock()
@@ -245,9 +284,6 @@ func (catalog *Catalog) Update(ctx context.Context, id connectionconfig.ID, upda
 		return connectionconfig.Configuration{}, ErrVersionConflict
 	}
 	record.configuration = update.Patch.Apply(record.configuration)
-	if update.Password != nil {
-		record.password = *update.Password
-	}
 	if err := record.configuration.Validate(); err != nil {
 		return connectionconfig.Configuration{}, catalogInvalidArgument(err)
 	}
@@ -260,13 +296,23 @@ func (catalog *Catalog) Update(ctx context.Context, id connectionconfig.ID, upda
 	}
 	candidate := cloneRecords(catalog.records)
 	candidate[id] = record
-	if err := catalog.commit(ctx, candidate, update.AllowInsecureStorage || update.Password == nil && catalog.unprotectedConsent); err != nil {
+	var err error
+	if update.Password == nil {
+		err = catalog.commit(ctx, candidate, update.AllowInsecureStorage || catalog.unprotectedConsent)
+	} else {
+		err = catalog.saveCredential(ctx, candidate, id, *update.Password, update.AllowInsecureStorage, update.StorageMode)
+	}
+	if err != nil {
 		return connectionconfig.Configuration{}, err
 	}
 	return record.configuration.Clone(), nil
 }
 
 func (catalog *Catalog) SetPassword(ctx context.Context, id connectionconfig.ID, password string, allowUnprotected bool) (connectionconfig.Configuration, error) {
+	return catalog.SetPasswordWithStorage(ctx, id, password, allowUnprotected, "")
+}
+
+func (catalog *Catalog) SetPasswordWithStorage(ctx context.Context, id connectionconfig.ID, password string, allowUnprotected bool, mode StorageMode) (connectionconfig.Configuration, error) {
 	if err := validateCatalogContext(ctx); err != nil {
 		return connectionconfig.Configuration{}, err
 	}
@@ -282,10 +328,8 @@ func (catalog *Catalog) SetPassword(ctx context.Context, id connectionconfig.ID,
 	if !exists {
 		return connectionconfig.Configuration{}, document.NewFailure(document.FailureNotFound, nil)
 	}
-	record.password = password
 	candidate := cloneRecords(catalog.records)
-	candidate[id] = record
-	if err := catalog.commit(ctx, candidate, allowUnprotected); err != nil {
+	if err := catalog.saveCredential(ctx, candidate, id, password, allowUnprotected, mode); err != nil {
 		return connectionconfig.Configuration{}, err
 	}
 	return record.configuration.Clone(), nil
@@ -312,7 +356,15 @@ func (catalog *Catalog) Delete(ctx context.Context, id connectionconfig.ID, expe
 	}
 	candidate := cloneRecords(catalog.records)
 	delete(candidate, id)
-	return catalog.commit(ctx, candidate, len(allow) > 0 && allow[0])
+	if catalog.backend == nil {
+		return catalog.commit(ctx, candidate, len(allow) > 0 && allow[0])
+	}
+	cleanup := appendCredentialCleanup(catalog.credentialCleanup, record.reference, false)
+	if err := catalog.commitCatalog(ctx, candidate, cleanup, false); err != nil {
+		return err
+	}
+	catalog.tryCredentialCleanup(ctx)
+	return nil
 }
 
 func (catalog *Catalog) Resolve(ctx context.Context, id connectionconfig.ID) (connectionconfig.Configuration, credential.AuthenticationCredential, error) {
@@ -331,7 +383,16 @@ func (catalog *Catalog) Resolve(ctx context.Context, id connectionconfig.ID) (co
 	if !exists {
 		return connectionconfig.Configuration{}, credential.AuthenticationCredential{}, document.NewFailure(document.FailureNotFound, nil)
 	}
-	return record.configuration.Clone(), credential.AuthenticationCredential{Username: record.configuration.Username, Password: record.password}, nil
+	password := record.password
+	if record.reference != "" {
+		secret, err := catalog.backend.Read(ctx, record.reference)
+		if err != nil {
+			return connectionconfig.Configuration{}, credential.AuthenticationCredential{}, knownCredentialStatus(err)
+		}
+		password = string(secret)
+		clear(secret)
+	}
+	return record.configuration.Clone(), credential.AuthenticationCredential{Username: record.configuration.Username, Password: password}, nil
 }
 
 func (catalog *Catalog) StorageProtection() securefile.ProtectionStatus {
@@ -341,6 +402,10 @@ func (catalog *Catalog) StorageProtection() securefile.ProtectionStatus {
 var ErrVersionConflict = errors.New("configuration version changed")
 
 func (catalog *Catalog) commit(ctx context.Context, candidate map[connectionconfig.ID]catalogRecord, allow bool) error {
+	return catalog.commitCatalog(ctx, candidate, catalog.credentialCleanup, allow)
+}
+
+func (catalog *Catalog) commitCatalog(ctx context.Context, candidate map[connectionconfig.ID]catalogRecord, cleanup []credentialCleanup, allow bool) error {
 	for id, record := range candidate {
 		old, exists := catalog.records[id]
 		if !exists || !reflect.DeepEqual(old, record) {
@@ -352,7 +417,17 @@ func (catalog *Catalog) commit(ctx context.Context, candidate map[connectionconf
 			candidate[id] = record
 		}
 	}
-	data, err := encodeCatalogDocument(candidate)
+	var data []byte
+	var err error
+	if catalog.backend == nil {
+		data, err = encodeCatalogDocument(candidate)
+	} else {
+		if catalog.store.ProtectionStatus() != securefile.ProtectionProtected {
+			return document.NewFailure(document.FailurePermissionDenied, nil)
+		}
+		data, err = encodeCredentialCatalogDocument(candidate, cleanup)
+		allow = false
+	}
 	if err != nil {
 		return err
 	}
@@ -373,6 +448,8 @@ func (catalog *Catalog) commit(ctx context.Context, candidate map[connectionconf
 	}
 	catalog.migrationOriginal = nil
 	catalog.records = candidate
+	catalog.credentialCleanup = cleanup
+	catalog.signalCredentialCleanup()
 	catalog.unprotectedConsent = allow && catalog.store.ProtectionStatus() == securefile.ProtectionUnprotected
 	return nil
 }

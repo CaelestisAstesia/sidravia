@@ -49,10 +49,12 @@ const (
 )
 
 type defaultPaths struct {
-	profiles       string
-	configurations string
-	runtimeInfo    string
-	portable       bool
+	profiles         string
+	configurations   string
+	runtimeInfo      string
+	portable         bool
+	credentialLayout *productlayout.Layout
+	credentialFiles  securefile.SensitiveStore
 }
 
 type networkSnapshotSink interface {
@@ -107,10 +109,11 @@ func deriveLaunchPaths(namespace, packageMode string) (defaultPaths, error) {
 		return defaultPaths{}, errors.New("sidraviad: registered package layout changed")
 	}
 	return defaultPaths{
-		profiles:       layout.InstitutionProfilesDirectory,
-		configurations: layout.ConfigurationsPath,
-		runtimeInfo:    layout.RuntimeInfoPath,
-		portable:       layout.Mode == productlayout.ModePortable,
+		profiles:         layout.InstitutionProfilesDirectory,
+		configurations:   layout.ConfigurationsPath,
+		runtimeInfo:      layout.RuntimeInfoPath,
+		portable:         layout.Mode == productlayout.ModePortable,
+		credentialLayout: &layout,
 	}, nil
 }
 
@@ -188,6 +191,16 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 			_ = owner.Close()
 		}
 		return nil, fmt.Errorf("sidraviad: create secure store: %w", err)
+	}
+
+	paths.credentialFiles, err = securefile.NewSecureStore(securefile.SecureStoreOptions{
+		OnPostCommitDiagnostic: newPostCommitDiagnosticWarning(logger),
+	})
+	if err != nil {
+		if owner != nil {
+			_ = owner.Close()
+		}
+		return nil, fmt.Errorf("sidraviad: create protected credential file store: %w", err)
 	}
 
 	hostInfo, err := environment.ReadSystemHostInformation()
@@ -310,9 +323,14 @@ func composeObjectGraphWithLaunchOptions(
 	}
 
 	networkTrace := newNetworkTraceRecorder(logger)
-	application, err := app.Open(ctx, store, app.Paths{
-		Configurations: paths.configurations,
-		Profiles:       paths.profiles,
+	configurationFiles := store
+	if paths.credentialFiles != nil {
+		configurationFiles = paths.credentialFiles
+	}
+	application, err := app.Open(ctx, configurationFiles, app.Paths{
+		Configurations:   paths.configurations,
+		Profiles:         paths.profiles,
+		CredentialLayout: paths.credentialLayout,
 	}, registry, hostInfo, supervisor.Dependencies{
 		RetryPolicy:                session.NewDefaultRetryPolicy(),
 		RetryScheduler:             session.NewTimerRetryScheduler(),

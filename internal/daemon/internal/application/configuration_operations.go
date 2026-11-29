@@ -21,6 +21,7 @@ type ConfigurationResult struct {
 	InstitutionDisplayName   string
 	AuthenticationProtocolID string
 	CredentialStored         bool
+	PasswordStorage          config.StorageMode
 	StorageProtection        securefile.ProtectionStatus
 }
 
@@ -74,6 +75,10 @@ func (application *Application) GetConfiguration(ctx context.Context, id connect
 }
 
 func (application *Application) CreateConfiguration(ctx context.Context, value connectionconfig.Configuration, password string, allow bool) (ConfigurationResult, error) {
+	return application.CreateConfigurationWithStorage(ctx, value, password, allow, "")
+}
+
+func (application *Application) CreateConfigurationWithStorage(ctx context.Context, value connectionconfig.Configuration, password string, allow bool, mode config.StorageMode) (ConfigurationResult, error) {
 	application.operationMu.Lock()
 	defer application.operationMu.Unlock()
 	value = value.Clone()
@@ -87,7 +92,7 @@ func (application *Application) CreateConfiguration(ctx context.Context, value c
 	if err != nil {
 		return ConfigurationResult{}, err
 	}
-	persisted, err := application.catalog.Create(ctx, value, password, allow)
+	persisted, err := application.catalog.CreateWithStorage(ctx, value, password, allow, mode)
 	if err != nil {
 		return ConfigurationResult{}, err
 	}
@@ -160,7 +165,11 @@ func (application *Application) UpdateConfiguration(ctx context.Context, id conn
 }
 
 func (application *Application) SetConfigurationPassword(ctx context.Context, id connectionconfig.ID, password string, allow bool) (ConfigurationResult, error) {
-	return application.UpdateConfiguration(ctx, id, config.Update{Password: &password, AllowInsecureStorage: allow})
+	return application.SetConfigurationPasswordWithStorage(ctx, id, password, allow, "")
+}
+
+func (application *Application) SetConfigurationPasswordWithStorage(ctx context.Context, id connectionconfig.ID, password string, allow bool, mode config.StorageMode) (ConfigurationResult, error) {
+	return application.UpdateConfiguration(ctx, id, config.Update{Password: &password, AllowInsecureStorage: allow, StorageMode: mode})
 }
 
 // prepareConfigurationWrite validates the public candidate and resolves the
@@ -201,6 +210,11 @@ func (application *Application) completeConfigurationWrite(ctx context.Context, 
 	if err != nil {
 		return ConfigurationResult{}, err
 	}
+	storage, err := application.catalog.CredentialStorage(context.WithoutCancel(ctx), value.ConfigurationID)
+	if err != nil {
+		return ConfigurationResult{}, err
+	}
+	receipt.PasswordStorage = storage
 	receipt.Configuration = value
 	receipt.Version = version
 	receipt.CredentialStored = true

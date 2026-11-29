@@ -11,17 +11,20 @@ import (
 	binding "sidravia/internal/connection/binding"
 	connectionconfig "sidravia/internal/connection/config"
 	profilevalue "sidravia/internal/connection/profile"
+	"sidravia/internal/daemon/internal/application/internal/configstore/credentialstore"
 	persistence "sidravia/internal/document"
 	"sidravia/internal/document/jsondoc"
 )
 
+const credentialCatalogSchemaVersion uint64 = 5
 const catalogSchemaVersion uint64 = 4
 const catalogSchemaVersion3 uint64 = 3
 const catalogSchemaVersion2 uint64 = 2
 
 type catalogDocumentEnvelope struct {
-	SchemaVersion  *uint64            `json:"schemaVersion"`
-	Configurations *[]json.RawMessage `json:"configurations"`
+	SchemaVersion     *uint64              `json:"schemaVersion"`
+	Configurations    *[]json.RawMessage   `json:"configurations"`
+	CredentialCleanup *[]credentialCleanup `json:"credentialCleanup"`
 }
 type persistentNetworkBindingPolicy struct {
 	Mode             *binding.Mode `json:"mode"`
@@ -38,7 +41,8 @@ type persistentConfiguration struct {
 	DisplayName             *string              `json:"displayName"`
 	InstitutionProfileID    *profilevalue.ID     `json:"institutionProfileId"`
 	Username                *string              `json:"username"`
-	Password                *string              `json:"password"`
+	Password                json.RawMessage      `json:"password"`
+	CredentialReference     json.RawMessage      `json:"credentialReference"`
 	NetworkBindingPolicy    json.RawMessage      `json:"networkBindingPolicy"`
 	ProtocolContextOverride json.RawMessage      `json:"protocolContextOverride"`
 	AutoLogin               *bool                `json:"autoLogin"`
@@ -49,7 +53,8 @@ type persistentConfigurationOutput struct {
 	DisplayName             string                               `json:"displayName"`
 	InstitutionProfileID    profilevalue.ID                      `json:"institutionProfileId"`
 	Username                string                               `json:"username"`
-	Password                string                               `json:"password"`
+	Password                *string                              `json:"password,omitempty"`
+	CredentialReference     credentialstore.Reference            `json:"credentialReference,omitempty"`
 	NetworkBindingPolicy    persistentNetworkBindingPolicyOutput `json:"networkBindingPolicy"`
 	ProtocolContextOverride json.RawMessage                      `json:"protocolContextOverride"`
 	AutoLogin               bool                                 `json:"autoLogin"`
@@ -61,40 +66,86 @@ type catalogDocumentOutput struct {
 }
 
 func decodeCatalogDocument(data []byte) (map[connectionconfig.ID]catalogRecord, error) {
+	document, err := decodeCatalogEnvelope(data, false)
+	if err != nil {
+		return nil, err
+	}
+	return decodeCatalogConfigurations(*document.Configurations, *document.SchemaVersion)
+}
+
+func decodeCredentialCatalogDocument(data []byte) (map[connectionconfig.ID]catalogRecord, []credentialCleanup, error) {
+	document, err := decodeCatalogEnvelope(data, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	records, err := decodeCatalogConfigurations(*document.Configurations, *document.SchemaVersion)
+	if err != nil {
+		return nil, nil, err
+	}
+	cleanup := *document.CredentialCleanup
+	if !validCredentialReferences(records, cleanup) {
+		return nil, nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
+	}
+	return records, cleanup, nil
+}
+
+func decodeCatalogEnvelope(data []byte, withCredentials bool) (catalogDocumentEnvelope, error) {
+	var empty catalogDocumentEnvelope
 	var preliminary struct {
 		Configurations []json.RawMessage `json:"configurations"`
 	}
 	if err := json.Unmarshal(data, &preliminary); err != nil {
-		return nil, persistence.NewFailure(persistence.FailureInvalidDocument, err)
+		return empty, persistence.NewFailure(persistence.FailureInvalidDocument, err)
 	}
 	pointers := make([]string, len(preliminary.Configurations))
 	for i := range pointers {
 		pointers[i] = fmt.Sprintf("/configurations/%d/protocolContextOverride", i)
 	}
+	allowed := []string{"schemaVersion", "configurations"}
+	if withCredentials {
+		allowed = append(allowed, "credentialCleanup")
+	}
 	var document catalogDocumentEnvelope
-	if err := decodeCatalogObject(data, &document, []string{"schemaVersion", "configurations"}, pointers...); err != nil {
-		return nil, err
+	if err := decodeCatalogObject(data, &document, allowed, pointers...); err != nil {
+		return empty, err
 	}
 	if document.SchemaVersion == nil || document.Configurations == nil {
-		return nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
+		return empty, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
 	}
 	switch *document.SchemaVersion {
 	case catalogSchemaVersion2, catalogSchemaVersion3, catalogSchemaVersion:
+		if withCredentials {
+			return empty, persistence.NewFailure(persistence.FailureUnsupportedSchemaVersion, nil)
+		}
+	case credentialCatalogSchemaVersion:
+		if !withCredentials {
+			return empty, persistence.NewFailure(persistence.FailureUnsupportedSchemaVersion, nil)
+		}
+		if document.CredentialCleanup == nil {
+			return empty, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
+		}
 	default:
-		return nil, persistence.NewFailure(persistence.FailureUnsupportedSchemaVersion, nil)
+		return empty, persistence.NewFailure(persistence.FailureUnsupportedSchemaVersion, nil)
 	}
-	schemaIsV2 := *document.SchemaVersion == catalogSchemaVersion2
-	result := make(map[connectionconfig.ID]catalogRecord, len(*document.Configurations))
-	for _, raw := range *document.Configurations {
+	return document, nil
+}
+
+func decodeCatalogConfigurations(rawConfigurations []json.RawMessage, schemaVersion uint64) (map[connectionconfig.ID]catalogRecord, error) {
+	result := make(map[connectionconfig.ID]catalogRecord, len(rawConfigurations))
+	allowed := []string{"configurationId", "displayName", "institutionProfileId", "username", "password", "networkBindingPolicy", "protocolContextOverride", "autoLogin", "autoReconnect"}
+	if schemaVersion == credentialCatalogSchemaVersion {
+		allowed = append(allowed, "credentialReference")
+	}
+	for _, raw := range rawConfigurations {
 		var in persistentConfiguration
-		if err := decodeCatalogObject(raw, &in, []string{"configurationId", "displayName", "institutionProfileId", "username", "password", "networkBindingPolicy", "protocolContextOverride", "autoLogin", "autoReconnect"}, "/protocolContextOverride"); err != nil {
+		if err := decodeCatalogObject(raw, &in, allowed, "/protocolContextOverride"); err != nil {
 			return nil, err
 		}
-		if in.ConfigurationID == nil || in.DisplayName == nil || in.InstitutionProfileID == nil || in.Username == nil || in.Password == nil || len(in.NetworkBindingPolicy) == 0 || len(in.ProtocolContextOverride) == 0 {
+		if in.ConfigurationID == nil || in.DisplayName == nil || in.InstitutionProfileID == nil || in.Username == nil || len(in.NetworkBindingPolicy) == 0 || len(in.ProtocolContextOverride) == 0 {
 			return nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
 		}
 		var autoLogin, autoReconnect bool
-		if schemaIsV2 {
+		if schemaVersion == catalogSchemaVersion2 {
 			autoLogin = false
 			autoReconnect = true
 		} else {
@@ -113,7 +164,7 @@ func decodeCatalogDocument(data []byte) (map[connectionconfig.ID]catalogRecord, 
 		if err := json.Unmarshal(in.NetworkBindingPolicy, &policyFields); err != nil {
 			return nil, persistence.NewFailure(persistence.FailureInvalidDocument, err)
 		}
-		if *document.SchemaVersion != catalogSchemaVersion {
+		if schemaVersion < catalogSchemaVersion {
 			if len(policyFields) != 1 || storedBinding.InterfaceID != nil || storedBinding.LocalIPv4Address != nil || policy.Mode != binding.AutomaticallySelectLatestAvailable {
 				return nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
 			}
@@ -159,12 +210,55 @@ func decodeCatalogDocument(data []byte) (map[connectionconfig.ID]catalogRecord, 
 				}
 			}
 		}
-		result[value.ConfigurationID] = catalogRecord{configuration: value, password: *in.Password}
+		record := catalogRecord{configuration: value}
+		switch {
+		case len(in.Password) != 0 && len(in.CredentialReference) == 0:
+			var password *string
+			if err := json.Unmarshal(in.Password, &password); err != nil || password == nil {
+				return nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
+			}
+			record.password = *password
+		case len(in.Password) == 0 && len(in.CredentialReference) != 0:
+			if err := json.Unmarshal(in.CredentialReference, &record.reference); err != nil || !record.reference.Valid() {
+				return nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
+			}
+		default:
+			return nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
+		}
+		result[value.ConfigurationID] = record
 	}
 	return result, nil
 }
 
 func encodeCatalogDocument(records map[connectionconfig.ID]catalogRecord) ([]byte, error) {
+	configurations, err := encodeCatalogConfigurations(records)
+	if err != nil {
+		return nil, err
+	}
+	return jsondoc.MarshalDeterministic(catalogDocumentOutput{SchemaVersion: catalogSchemaVersion, Configurations: configurations})
+}
+
+func encodeCredentialCatalogDocument(records map[connectionconfig.ID]catalogRecord, cleanup []credentialCleanup) ([]byte, error) {
+	if !validCredentialReferences(records, cleanup) {
+		return nil, persistence.NewFailure(persistence.FailureInvalidArgument, nil)
+	}
+	configurations, err := encodeCatalogConfigurations(records)
+	if err != nil {
+		return nil, err
+	}
+	if cleanup == nil {
+		cleanup = []credentialCleanup{}
+	}
+	return jsondoc.MarshalDeterministic(struct {
+		catalogDocumentOutput
+		CredentialCleanup []credentialCleanup `json:"credentialCleanup"`
+	}{
+		catalogDocumentOutput{SchemaVersion: credentialCatalogSchemaVersion, Configurations: configurations},
+		cleanup,
+	})
+}
+
+func encodeCatalogConfigurations(records map[connectionconfig.ID]catalogRecord) ([]persistentConfigurationOutput, error) {
 	ids := make([]connectionconfig.ID, 0, len(records))
 	for id := range records {
 		ids = append(ids, id)
@@ -180,9 +274,13 @@ func encodeCatalogDocument(records map[connectionconfig.ID]catalogRecord) ([]byt
 		if len(record.configuration.ProtocolContextOverride) > 0 {
 			override = append(json.RawMessage(nil), record.configuration.ProtocolContextOverride...)
 		}
-		out = append(out, persistentConfigurationOutput{ConfigurationID: id, DisplayName: record.configuration.DisplayName, InstitutionProfileID: record.configuration.InstitutionProfileID, Username: record.configuration.Username, Password: record.password, NetworkBindingPolicy: persistentPolicyOutput(record.configuration.NetworkBindingPolicy), ProtocolContextOverride: override, AutoLogin: record.configuration.AutoLogin, AutoReconnect: record.configuration.AutoReconnect})
+		var password *string
+		if record.reference == "" {
+			password = &record.password
+		}
+		out = append(out, persistentConfigurationOutput{ConfigurationID: id, DisplayName: record.configuration.DisplayName, InstitutionProfileID: record.configuration.InstitutionProfileID, Username: record.configuration.Username, Password: password, CredentialReference: record.reference, NetworkBindingPolicy: persistentPolicyOutput(record.configuration.NetworkBindingPolicy), ProtocolContextOverride: override, AutoLogin: record.configuration.AutoLogin, AutoReconnect: record.configuration.AutoReconnect})
 	}
-	return jsondoc.MarshalDeterministic(catalogDocumentOutput{SchemaVersion: catalogSchemaVersion, Configurations: out})
+	return out, nil
 }
 
 func persistentPolicyOutput(policy binding.Policy) persistentNetworkBindingPolicyOutput {

@@ -227,6 +227,9 @@ func invalidArgumentError() *contract.Error {
 // every other failure maps to session_operation_failed. The message is generic
 // and never includes the username, password, opaque override or wrapped cause.
 func sessionError(err error) *contract.Error {
+	if result := credentialRequestError(err); result != nil {
+		return result
+	}
 	if errors.Is(err, config.ErrVersionConflict) {
 		return configurationVersionConflict()
 	}

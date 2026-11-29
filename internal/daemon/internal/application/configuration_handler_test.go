@@ -121,7 +121,7 @@ func (fake *fakeConfigurationApplication) GetConfiguration(_ context.Context, id
 	fake.method, fake.id = contract.MethodConfigurationGet, id
 	return fake.result, fake.err
 }
-func (fake *fakeConfigurationApplication) CreateConfiguration(_ context.Context, value connectionconfig.Configuration, password string, allow bool) (ConfigurationResult, error) {
+func (fake *fakeConfigurationApplication) CreateConfigurationWithStorage(_ context.Context, value connectionconfig.Configuration, password string, allow bool, _ config.StorageMode) (ConfigurationResult, error) {
 	fake.created = value
 	fake.method, fake.id, fake.password, fake.allow = contract.MethodConfigurationCreate, value.ConfigurationID, password, allow
 	return fake.result, fake.err
@@ -130,7 +130,7 @@ func (fake *fakeConfigurationApplication) UpdateConfiguration(_ context.Context,
 	fake.method, fake.id, fake.update = contract.MethodConfigurationUpdate, id, update
 	return fake.result, fake.err
 }
-func (fake *fakeConfigurationApplication) SetConfigurationPassword(_ context.Context, id connectionconfig.ID, password string, allow bool) (ConfigurationResult, error) {
+func (fake *fakeConfigurationApplication) SetConfigurationPasswordWithStorage(_ context.Context, id connectionconfig.ID, password string, allow bool, _ config.StorageMode) (ConfigurationResult, error) {
 	fake.method, fake.id, fake.password, fake.allow = contract.MethodConfigurationSetPassword, id, password, allow
 	return fake.result, fake.err
 }

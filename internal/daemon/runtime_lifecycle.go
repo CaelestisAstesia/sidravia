@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"sidravia/internal/connection/environment"
+	app "sidravia/internal/daemon/internal/application"
 )
 
 type runtimeActivity uint8
@@ -207,6 +208,13 @@ func (rt *composedRuntime) closeAndWait(initiator error) error {
 
 func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-chan environment.Snapshot, hostReady <-chan struct{}) error {
 	automaticLoginPerformed := false
+	credentialsRecovered := false
+	loginCtx, cancelLogin := context.WithCancel(ctx)
+	var login sync.WaitGroup
+	defer func() {
+		cancelLogin()
+		login.Wait()
+	}()
 	for {
 		select {
 		case <-ctx.Done():
@@ -226,6 +234,16 @@ func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-ch
 				slog.Uint64("revision", snapshot.Revision),
 				slog.Int("interface_count", len(snapshot.Interfaces())),
 			)
+			if !credentialsRecovered {
+				credentialsRecovered = true
+				if recovery, ok := rt.automaticLogin.(interface{ RecoverCredentials(context.Context) error }); ok {
+					login.Go(func() {
+						if err := recovery.RecoverCredentials(loginCtx); err != nil && loginCtx.Err() == nil {
+							rt.logger.Warn("凭据清理待重试", slog.String("event", "credential_cleanup_pending"))
+						}
+					})
+				}
+			}
 			if !automaticLoginPerformed && !rt.launchOptions.SkipAutoLogin {
 				select {
 				case <-hostReady:
@@ -236,11 +254,15 @@ func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-ch
 					return nil
 				}
 				automaticLoginPerformed = true
-				if err := rt.automaticLogin.PerformAutomaticLogin(ctx); err != nil {
-					rt.logger.Warn(msgAutomaticLoginFailed,
-						slog.String("event", eventAutomaticLoginFailed),
-					)
-				}
+				login.Go(func() {
+					if err := rt.automaticLogin.PerformAutomaticLogin(loginCtx); err != nil && loginCtx.Err() == nil {
+						fields := []any{slog.String("event", eventAutomaticLoginFailed)}
+						if code := app.AutomaticLoginFailureCode(err); code != "" {
+							fields = append(fields, slog.String("reason_code", code))
+						}
+						rt.logger.Warn(msgAutomaticLoginFailed, fields...)
+					}
+				})
 			}
 		}
 	}
