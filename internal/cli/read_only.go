@@ -15,7 +15,7 @@ type readOnlyCommandDependencies struct {
 
 func defaultReadOnlyCommandDependencies(identity daemonctl.Identity) readOnlyCommandDependencies {
 	return readOnlyCommandDependencies{
-		connection: daemonconn.Existing(identity),
+		connection: daemonconn.ForObservation(identity),
 		stdout:     os.Stdout,
 	}
 }

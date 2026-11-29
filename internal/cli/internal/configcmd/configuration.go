@@ -52,10 +52,10 @@ func commandDependencies(connection daemonconn.Connection) dependencies {
 }
 
 func List(identity daemonctl.Identity) error {
-	return runConfigList(commandDependencies(daemonconn.Existing(identity)))
+	return runConfigList(commandDependencies(daemonconn.ForObservation(identity)))
 }
 func Show(identity daemonctl.Identity, id string) error {
-	return runConfigShow(id, commandDependencies(daemonconn.Existing(identity)))
+	return runConfigShow(id, commandDependencies(daemonconn.ForObservation(identity)))
 }
 
 func Create(identity daemonctl.Identity, options CreateOptions) error {

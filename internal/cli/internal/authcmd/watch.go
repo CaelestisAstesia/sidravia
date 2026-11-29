@@ -99,11 +99,13 @@ func subscribeAuthWatch(ctx context.Context, connectionDeps daemonconn.Connectio
 	cancelAcquire()
 	if err != nil {
 		cleanupErr := closeAuthWatchConnection(connection)
-		retryable := cleanupErr == nil && !errors.Is(err, daemonctl.ErrIncompatibleGeneration) && !errors.Is(err, daemonctl.ErrModeConflict)
+		retryable := cleanupErr == nil && !errors.Is(err, daemonctl.ErrIncompatibleGeneration) && !errors.Is(err, daemonctl.ErrModeConflict) && !errors.Is(err, daemonctl.ErrInstallationMismatch)
 		cause := errors.Join(err, acquireContextErr, acquireCause, context.Cause(ctx))
 		message := "无法连接已有 daemon；请确认 daemon 已启动"
 		if errors.Is(err, daemonctl.ErrIncompatibleGeneration) {
 			message = "当前 daemon 与此 CTL 版本不兼容；请使用同版本的 sidraviactl"
+		} else if errors.Is(err, daemonctl.ErrInstallationMismatch) {
+			message = daemonctl.ErrInstallationMismatch.Error()
 		}
 		return empty, retryable, errors.Join(safeAuthWatchFailure(message, cause), cleanupErr)
 	}

@@ -33,6 +33,7 @@ type msiTransaction struct {
 	Archive                          string              `json:"archive"`
 	Baseline                         []packagefiles.File `json:"baseline"`
 	Old, Target                      msiinstall.Product
+	OldGeneration                    string            `json:"oldGeneration,omitempty"`
 	Candidate                        release.Candidate `json:"candidate"`
 	Manifest, Signature              []byte
 	Desktop                          bool       `json:"desktop"`
@@ -165,7 +166,8 @@ func (tx msiTransaction) saveResult() error {
 	if err := tx.save(); err != nil {
 		return err
 	}
-	if (tx.Outcome.State != msiCompleted && tx.Outcome.State != msiNotCommitted) || tx.Outcome.needsReboot() {
+	if !tx.Outcome.InstallationReplaced &&
+		((tx.Outcome.State != msiCompleted && tx.Outcome.State != msiNotCommitted) || tx.Outcome.needsReboot()) {
 		return nil
 	}
 	base, err := layout.UpdateCacheRoot()

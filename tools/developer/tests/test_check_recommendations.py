@@ -85,6 +85,24 @@ class Recommendations(unittest.TestCase):
         self.assertFalse((self.root / '.project').exists())
         self.assertFalse((self.root / '.local').exists())
 
+    def test_workflow_only_suggests_actionlint_without_expanding_product_matrix(self):
+        for path in ('.github/workflows/package.yml', '.github/actionlint.yaml'):
+            self.write(path, '# changed')
+        result = self.recommend()
+        self.assertEqual(result['scopes'], [])
+        self.assertEqual(result['request']['stages'], [])
+        self.assertIsNone(result['command'])
+        for change in result['changes']:
+            self.assertIn('actionlint', change['manual'])
+            self.assertIn('exact hosted ref', change['manual'])
+
+    def test_workflow_edit_preserves_checks_for_changed_product_code(self):
+        self.write('.github/workflows/verify.yml', '# changed')
+        self.write('internal/sample/sample.go', 'package changed')
+        result = self.recommend()
+        self.assertEqual(result['scopes'], ['go'])
+        self.assertEqual([stage['name'] for stage in result['request']['stages']], ['go'])
+
     def test_go_avoids_narrow_package_guess_and_platform_adds_cross_contracts(self):
         self.write('internal/sample/sample.go', 'package changed\n')
         result = self.recommend()

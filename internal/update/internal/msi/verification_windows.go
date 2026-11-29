@@ -25,8 +25,7 @@ func (tx msiTransaction) verify() (release.VerifiedRelease, error) {
 	if err != nil {
 		return release.VerifiedRelease{}, err
 	}
-	token, tokenErr := hex.DecodeString(tx.Token)
-	if tokenErr != nil || len(token) != 16 || hex.EncodeToString(token) != tx.Token {
+	if !msiinstall.ValidGeneration(tx.Token) || (tx.OldGeneration != "" && !msiinstall.ValidGeneration(tx.OldGeneration)) {
 		return release.VerifiedRelease{}, release.ErrMetadata
 	}
 	ns, err := layout.NewNamespace(tx.Namespace)

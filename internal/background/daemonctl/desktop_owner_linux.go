@@ -9,3 +9,11 @@ func desktopOwnerRunning(pid int, start string) (bool, error) {
 }
 
 func desktopBootstrapSupported() bool { return true }
+
+func desktopDaemonExecutable(pid int) (string, error) {
+	process, err := linuxproc.Observe(pid)
+	if err != nil {
+		return "", err
+	}
+	return process.Executable, process.Close()
+}

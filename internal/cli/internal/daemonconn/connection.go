@@ -29,10 +29,11 @@ func MayStart(identity daemonctl.Identity) Connection {
 	}
 }
 
-func Existing(identity daemonctl.Identity) Connection {
+// ForObservation is the existing-daemon connection for read-only commands.
+func ForObservation(identity daemonctl.Identity) Connection {
 	return Connection{
 		Acquire: func(ctx context.Context) (Client, error) {
-			return daemonctl.ConnectExistingHeadless(ctx, identity)
+			return daemonctl.ConnectExistingForObservation(ctx, identity)
 		},
 		Timeout: 2 * time.Second,
 	}
@@ -41,7 +42,7 @@ func Existing(identity daemonctl.Identity) Connection {
 func With(deps Connection, operation func(Client) error) error {
 	connection, err := Connect(deps)
 	if err != nil {
-		if daemonctl.IsReadinessUnconfirmed(err) {
+		if daemonctl.IsReadinessUnconfirmed(err) || errors.Is(err, daemonctl.ErrInstallationMismatch) {
 			return err
 		}
 		return terminal.Failure("无法连接 sidraviad（请确认当前安装完整且 daemon 已启动）", err)

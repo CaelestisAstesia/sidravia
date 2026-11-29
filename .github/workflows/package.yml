@@ -16,7 +16,31 @@ env:
   FLUTTER_FRAMEWORK_SHA: '4cf24164269a5ebf0c16a028a00727d0e77bbb05'
 
 jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      windows-build-number: ${{ steps.version.outputs.windows-build-number }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Validate the shared package version
+        id: version
+        shell: bash
+        env:
+          BUILD_VERSION: ${{ inputs.version }}
+        run: |
+          number=$(go run -mod=readonly ./tools/build --windows-build-number "$BUILD_VERSION")
+          [[ "$number" =~ ^[0-9]+$ ]]
+          printf 'windows-build-number=%s\n' "$number" >> "$GITHUB_OUTPUT"
+
   windows:
+    needs: preflight
     permissions:
       contents: read
       actions: read
@@ -37,6 +61,7 @@ jobs:
       BUILD_ID: ${{ github.sha }}
       BUILD_TARGET: ${{ matrix.target }}
       FLUTTER_ARCH: ${{ matrix.flutterArch }}
+      WINDOWS_BUILD_NUMBER: ${{ needs.preflight.outputs.windows-build-number }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -71,12 +96,6 @@ jobs:
           git clone --depth 1 --branch 3.47.0 https://github.com/flutter/flutter.git $sdk
           if ($LASTEXITCODE -ne 0 -or (git -C $sdk rev-parse HEAD) -cne $env:FLUTTER_FRAMEWORK_SHA) { throw 'flutter_source_mismatch' }
           (Join-Path $sdk 'bin') >> $env:GITHUB_PATH
-      - name: Resolve the Windows file build number
-        shell: pwsh
-        run: |
-          $number = go run -mod=readonly ./tools/build --windows-build-number $env:BUILD_VERSION
-          if ($LASTEXITCODE -ne 0 -or $number -cnotmatch '^[0-9]+$') { throw 'windows_version_invalid' }
-          "WINDOWS_BUILD_NUMBER=$number" >> $env:GITHUB_ENV
       - name: Build fresh Windows GUI Release
         shell: pwsh
         working-directory: gui
@@ -192,9 +211,10 @@ jobs:
         with:
           name: sidravia-windows-input-${{ matrix.target }}
           path: windows-candidate
+      - name: Build the pinned MSI authoring toolchain
+        run: bash packaging/windows/msi/build-toolchain.sh msi-tools
       - name: Author and verify the unsigned Windows Installer package
         run: |
-          bash packaging/windows/msi/build-toolchain.sh msi-tools
           mkdir windows-candidate/msi
           tools="$PWD/msi-tools/build/tools"
           base="sidravia-v$BUILD_VERSION-$BUILD_TARGET-setup.msi"
@@ -211,6 +231,7 @@ jobs:
           if-no-files-found: error
 
   linux:
+    needs: preflight
     strategy:
       fail-fast: false
       matrix:
@@ -280,16 +301,20 @@ jobs:
           cmake --build "$encoder/build" --target xz
           test "$("$encoder/build/xz" --version | head -n 1)" = 'xz (XZ Utils) 5.8.3'
           echo "$encoder/build" >> "$GITHUB_PATH"
-      - name: Build and verify native Linux packages
+      - name: Build and verify native Linux portable inputs
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          out="$GITHUB_WORKSPACE/.local/ci-artifacts"
-          mkdir -p "$out/work" "$out/system/gui" "$out/system/core"
-          work="$out/work"
+          work="$GITHUB_WORKSPACE/.local/ci-artifacts/work"
+          mkdir -p "$work"
           python3 tools/developer/dev.py linux --package --version "$BUILD_VERSION" \
             --flutter "$(command -v flutter)" --output "$work/gui"
           python3 tools/developer/dev.py package --target "$BUILD_TARGET" --version "$BUILD_VERSION" \
             --output "$work/core" --reports "$work/checks"
+      - name: Build and verify the target Linux system packages
+        run: |
+          out="$GITHUB_WORKSPACE/.local/ci-artifacts"
+          work="$out/work"
+          mkdir -p "$out/system/gui" "$out/system/core"
           tarname="sidravia-v$BUILD_VERSION-$BUILD_TARGET"
           python3 tools/developer/dev.py linux "--$PACKAGE_TYPE" "$work/gui/$tarname-gui-portable.tar.gz" \
             --output "$work/system-gui"

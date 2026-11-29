@@ -17,3 +17,10 @@ func desktopOwnerRunning(pid int, start string) (bool, error) {
 }
 
 func desktopBootstrapSupported() bool { return true }
+
+func desktopDaemonExecutable(pid int) (string, error) {
+	if pid <= 0 || uint64(pid) > uint64(^uint32(0)) {
+		return "", ErrInvalidIdentity
+	}
+	return winproc.ExecutablePath(uint32(pid))
+}

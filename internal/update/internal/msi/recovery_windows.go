@@ -83,9 +83,13 @@ func (tx *msiTransaction) resume(directory string) error {
 	if err != nil {
 		return err
 	}
-	identity := tx.Before
+	identity, product, generation := tx.Before, tx.Old, tx.OldGeneration
 	if tx.Outcome.State != msiNotCommitted {
 		identity = daemonctl.Identity{ProductVersion: tx.Candidate.Version, BuildID: proof.BuildID()}
+		product, generation = tx.Target, tx.Token
+	}
+	if err := verifyMSIGeneration(product, generation); err != nil {
+		return err
 	}
 	ns, err := layout.NewNamespace(tx.Namespace)
 	if err != nil {

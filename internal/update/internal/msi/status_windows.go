@@ -32,6 +32,9 @@ func ReadStatus(ctx context.Context, directory, version string) (any, string, er
 		}
 	}
 	result := tx.Outcome
+	if result.InstallationReplaced {
+		return result, "已重新安装 Sidravia，上一次更新的应用恢复记录已失效。", nil
+	}
 	if result.needsReboot() {
 		return result, "Windows 安装需要重新启动电脑。", nil
 	}
