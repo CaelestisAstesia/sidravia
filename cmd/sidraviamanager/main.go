@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 
 	"sidravia/internal/background/management"
 	"sidravia/internal/installation/shellintegration"
@@ -20,13 +23,23 @@ var BuildID = "dev"
 const usage = "sidraviamanager: status [--directory absolute-path] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported user services. Installation, upgrade, uninstall and data cleanup belong to the installer.\n"
 
 func main() {
-	args := os.Args[1:]
-	if len(args) > 0 && args[0] == "service" {
-		os.Exit(runService(args[1:], os.Stdout))
+	ctx := context.Background()
+	if runtime.GOOS != "linux" {
+		os.Exit(runCommand(ctx, os.Args[1:]))
 	}
-	os.Exit(run(args, os.Stdout, os.Executable, func(directory string, operation shellintegration.Operation, confirmation string) (shellintegration.Result, error) {
-		return management.RunIntegration(context.Background(), directory, operation, confirmation)
-	}))
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	code := runCommand(ctx, os.Args[1:])
+	stop()
+	os.Exit(code)
+}
+
+func runCommand(ctx context.Context, args []string) int {
+	if len(args) > 0 && args[0] == "service" {
+		return runService(ctx, args[1:], os.Stdout)
+	}
+	return run(args, os.Stdout, os.Executable, func(directory string, operation shellintegration.Operation, confirmation string) (shellintegration.Result, error) {
+		return management.RunIntegration(ctx, directory, operation, confirmation)
+	})
 }
 
 func run(args []string, out io.Writer, executable func() (string, error), execute func(string, shellintegration.Operation, string) (shellintegration.Result, error)) int {

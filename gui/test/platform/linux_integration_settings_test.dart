@@ -118,6 +118,43 @@ print(json.dumps(dict(version=1, ok=True, code='ok',
   }, skip: !Platform.isLinux);
 
   test(
+    'closing the Linux adapter waits for the service command to terminate',
+    () async {
+      final f = _Fixture();
+      f.environment.remove('SIDRAVIA_NAMESPACE');
+      final ready = File('${f.root.path}/service-ready');
+      final restored = File('${f.root.path}/service-restored');
+      File('${f.product.path}/sidraviamanager')
+          .writeAsStringSync('''#!/usr/bin/python3
+import pathlib, signal, sys, time
+assert sys.argv[1:] == ['service', 'takeover', '--interrupt-session']
+def restore(*_):
+    time.sleep(0.2)
+    pathlib.Path(${jsonEncode(restored.path)}).touch()
+    sys.exit(1)
+signal.signal(signal.SIGTERM, restore)
+pathlib.Path(${jsonEncode(ready.path)}).touch()
+signal.pause()
+''');
+      final manager = f.manager;
+      addTearDown(manager.close);
+      final pending = expectLater(
+        manager.userService('takeover'),
+        throwsA(isA<IntegrationFailure>()),
+      );
+      final startup = Stopwatch()..start();
+      while (!await ready.exists()) {
+        expect(startup.elapsed, lessThan(const Duration(seconds: 5)));
+        await Future<void>.delayed(const Duration(milliseconds: 15));
+      }
+      await manager.close().timeout(const Duration(seconds: 5));
+      await pending;
+      expect(restored.existsSync(), isTrue);
+    },
+    skip: !Platform.isLinux,
+  );
+
+  test(
     'portable and RPM checks use bundled CTL and close a pending query',
     () async {
       final f = _Fixture();

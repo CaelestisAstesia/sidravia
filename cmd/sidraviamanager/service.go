@@ -15,7 +15,7 @@ import (
 	"sidravia/internal/installation/userservice"
 )
 
-func runService(args []string, out io.Writer) int {
+func runService(ctx context.Context, args []string, out io.Writer) int {
 	response := servicecommand.Response{Version: 1}
 	write := func(code string, exit int) int {
 		response.Code = code
@@ -59,7 +59,7 @@ func runService(args []string, out io.Writer) int {
 		return write("installation_busy", 1)
 	}
 	defer release()
-	result, err := management.RunService(context.Background(), identity, request)
+	result, err := management.RunService(ctx, identity, request)
 	response.State = result.State
 	response.DaemonPID = result.Confirmed.Info.PID
 	switch {

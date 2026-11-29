@@ -8,6 +8,7 @@ import '../update/update_check_process.dart';
 import '../update/update_check_response.dart';
 import '../update/update_release_version.dart';
 import 'installation_manager.dart';
+import 'manager_process.dart';
 
 /// Adapts the Linux management commands to the settings page.
 class LinuxInstallationManager
@@ -24,6 +25,7 @@ class LinuxInstallationManager
   final String executable;
   final Map<String, String> environment;
   final UpdateCheckProcess _updateCheck;
+  final _managerProcess = ManagerProcess();
   bool _closed = false;
   Future<void>? _startupWork;
 
@@ -210,23 +212,19 @@ class LinuxInstallationManager
       );
 
   Future<Map<String, dynamic>> _invokeManager(List<String> args) async {
-    try {
-      final result = await Process.run(
-        _manager,
-        args,
-        environment: environment,
-        includeParentEnvironment: false,
-      );
-      final value = decodeManagerEnvelope(result.stdout as String);
-      if (value['ok'] != (result.exitCode == 0)) {
-        throw const IntegrationFailure('维护工具退出状态与结果不一致。');
-      }
-      return value;
-    } on IntegrationFailure {
-      rethrow;
-    } on Object {
-      throw const IntegrationFailure('无法取得 Linux 系统集成结果。');
+    final (:code, :output) = await _managerProcess.run(
+      _manager,
+      args,
+      environment: environment,
+      // The service switch may run for 75 seconds before attempting recovery.
+      timeout: const Duration(seconds: 135),
+      terminationGrace: const Duration(seconds: 60),
+    );
+    final value = decodeManagerEnvelope(output);
+    if (value['ok'] != (code == 0)) {
+      throw const IntegrationFailure('维护工具退出状态与结果不一致。');
     }
+    return value;
   }
 
   @override
@@ -284,7 +282,10 @@ class LinuxInstallationManager
   @override
   Future<void> close() async {
     _closed = true;
-    await _updateCheck.cancel();
-    await _startupWork;
+    await Future.wait<void>([
+      _managerProcess.close(),
+      _updateCheck.cancel(),
+      ?_startupWork,
+    ]);
   }
 }
