@@ -16,7 +16,7 @@ $python = (Get-Command python.exe).Source.Replace("'", "''")
 $failed = $false
 
 foreach ($composition in 'core') {
-    foreach ($scenario in 'generation','baseline') {
+    foreach ($scenario in 'commit-single','commit-pair','commit-fault') {
         $id = [Guid]::NewGuid().ToString('N')
         $name = 'smsi-' + $id.Substring(0,12)
         $password = ConvertTo-SecureString ($id + 'sM8!') -AsPlainText -Force

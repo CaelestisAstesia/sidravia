@@ -376,6 +376,64 @@ class FeatureFixture(Fixture):
             self.installed = False
             self.owns_installation = False
 
+    def commit_probe(self):
+        base = self.installation.parent.parent
+        code_old = self.metadata["packages"]["old"]["productCode"]
+        code_new = self.metadata["packages"]["good"]["productCode"]
+        paired = self.scenario == "commit-pair"
+        fault = self.scenario == "commit-fault"
+        first = "paired_old" if paired else ("fault" if fault else "single")
+        expected_sid = None
+        for name, code, expected_after in [(first, code_old, {code_new} if paired else set())] + (
+                [("paired_new", code_new, set())] if paired else []):
+            self.installed = True
+            if name == first:
+                self.install_dialog("probe-initial-install", self.root / (name + ".msi"))
+                self.owns_installation = True
+                (self.installation / self.metadata["unowned"]).write_bytes(b"probe test owned data")
+                self.inspect("probe-initial-state", "old")
+                records = self.installer.snapshot(self.metadata, self.installation)
+                expected_sid = records["products"][code_old]["instances"][0]["sid"]
+                self.command("probe-enable-path", self.mgr, "path", "enable")
+                self.command("probe-enable-autostart", self.mgr, "autostart", "set", "daemon")
+                if paired:
+                    self.command("probe-create-dual-registration", self.msiexec, "/i", self.root / "paired_new.msi",
+                                 "/qn", "/norestart", "/L*V", self.evidence / "probe-create-dual-registration.msi.log")
+                    self.inspect("probe-dual-state", "good", predecessor=True)
+
+            report_pre = base / "Sidravia-probe-prepare.json"
+            report_commit = base / "Sidravia-probe-commit.json"
+            report_pre.unlink(missing_ok=True)
+            report_commit.unlink(missing_ok=True)
+            log = self.evidence / (name + "-probe-uninstall.msi.log")
+            self.command(name + "-probe-uninstall", self.msiexec, "/x", code, "/qn", "/norestart",
+                         "/L*V", log, expected=1603 if fault else 0)
+            observations = {}
+            for phase, receipt in [("prepare", report_pre), ("commit", report_commit)]:
+                report = read_json(receipt) if receipt.is_file() else None
+                observations[phase] = report
+            out = self.evidence / (name + "-probe-result.json")
+            out.write_text(json.dumps(observations, indent=2), encoding="utf-8")
+            before, after = observations["prepare"], observations["commit"]
+            assert before and before["sid"] == expected_sid and not before["elevated"], observations
+            assert before["product"] == code and before["managerFilePresent"], observations
+            if fault:
+                self.installed = False
+                self.owns_installation = False
+                assert "CustomAction ProbeFail returned actual error code 91" in log.read_text(encoding="utf-16")
+                assert after is None, observations
+            else:
+                assert after and after["sid"] == expected_sid and not after["elevated"], observations
+                assert after["product"] == code and not after.get("inventoryError"), observations
+                assert set(after["products"]) == expected_after, observations
+                assert after["managerFilePresent"] == bool(expected_after), observations
+                if expected_after:
+                    self.inspect("probe-new-remains", "good")
+                    assert self.autostart("probe-new-autostart") == "daemon" and self.user_path()
+                else:
+                    self.inspect("probe-uninstalled", None)
+                    self.installed = False
+
     def reinstall_after_rollback(self, prior, sentinel):
         assert self.composition == "core"
         self.upgrade("rollback", prior, BEFORE, 1603, "not_committed")
@@ -502,15 +560,12 @@ if __name__ == "__main__":
         if hashlib.sha256((root / file).read_bytes()).hexdigest() != proof["sha256"]:
             raise ValueError(f"MSI fixture has changed: {file}")
     scenario = sys.argv[4] if len(sys.argv) > 4 else "recovery"
-    assert scenario in ("generation", "baseline")
+    assert scenario in ("commit-single", "commit-pair", "commit-fault")
     if composition == "gui" and scenario == "recovery":
         native_go_tests(root, evidence)
     fixture = FeatureFixture(root, evidence, composition, metadata, scenario)
     try:
-        if scenario == "generation":
-            fixture.edge_cases()
-        else:
-            fixture.baseline_rollback()
+        fixture.commit_probe()
     finally:
         fixture.close()
         if fixture.owns_installation and fixture.installation.exists():
