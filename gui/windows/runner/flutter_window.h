@@ -67,6 +67,8 @@ class FlutterWindow : public Win32Window {
   bool destroying_ = false;
   bool first_frame_received_ = false;
   bool tray_menu_open_ = false;
+  enum class TrayFailure { none, registration, menu };
+  TrayFailure tray_failure_ = TrayFailure::none;
   std::optional<bool> last_published_visibility_;
   bool exit_request_pending_ = false;
   HANDLE single_instance_mutex_ = nullptr;
@@ -86,7 +88,9 @@ class FlutterWindow : public Win32Window {
   void RestoreWindow();
   bool StartWatchingTray();
   bool CheckTrayIcon();
-  void RecoverFromUnavailableTray();
+  void RecoverFromUnavailableTray(
+      TrayFailure failure = TrayFailure::registration);
+  void ReportTrayRecovered();
   void ShowTrayMenu(POINT anchor);
   void HandleTrayMessage(WPARAM wparam, LPARAM lparam);
   void ScheduleVisibilityUpdate();

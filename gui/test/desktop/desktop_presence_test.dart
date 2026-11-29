@@ -8,15 +8,86 @@ import 'package:sidravia_gui/desktop/desktop_presence.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<void> visibilityCallback(bool value) =>
+  Future<void> nativeCallback(MethodCall call) =>
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(
             desktopPresenceChannelName,
-            const StandardMethodCodec().encodeMethodCall(
-              MethodCall('visibilityChanged', value),
-            ),
+            const StandardMethodCodec().encodeMethodCall(call),
             (_) {},
           );
+
+  Future<void> visibilityCallback(bool value) =>
+      nativeCallback(MethodCall('visibilityChanged', value));
+
+  test(
+    'tray recovery removes the outage feedback without another alert',
+    () async {
+      final presence = DesktopPresence();
+      addTearDown(presence.dispose);
+      var failures = 0;
+      var updates = 0;
+      presence.onTrayUnavailable = () => failures++;
+      presence.addListener(() => updates++);
+
+      await nativeCallback(const MethodCall('trayUnavailable', true));
+      expect(presence.feedback, '托盘暂不可用，请在主界面继续操作');
+      expect(failures, 1);
+      expect(updates, 1);
+      await nativeCallback(const MethodCall('trayRecovered'));
+      await nativeCallback(const MethodCall('trayRecovered'));
+      expect(presence.feedback, isNull);
+      expect(failures, 1);
+      expect(updates, 2);
+    },
+  );
+
+  test(
+    'tray recovery preserves overlapping desktop command failures',
+    () async {
+      const channel = MethodChannel(desktopPresenceChannelName);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var failPreferences = true;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'initialize') return 'primary';
+        if (call.method == 'beginExit' ||
+            (call.method == 'configurePreferences' && failPreferences)) {
+          throw PlatformException(code: 'failed');
+        }
+        return null;
+      });
+      final presence = DesktopPresence(channel: channel);
+      addTearDown(() {
+        presence.dispose();
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+      await presence.initialize();
+      Future<bool> configure() => presence.configurePreferences(
+        closeBehavior: GuiCloseBehavior.hideToTray,
+        startHidden: false,
+      );
+
+      expect(await configure(), isFalse);
+      final preferencesFailure = presence.feedback;
+      expect(preferencesFailure, contains('未能应用'));
+      await nativeCallback(const MethodCall('trayUnavailable', true));
+      expect(presence.feedback, preferencesFailure);
+      await nativeCallback(const MethodCall('trayRecovered'));
+      expect(presence.feedback, preferencesFailure);
+
+      await nativeCallback(const MethodCall('trayUnavailable', true));
+      failPreferences = false;
+      expect(await configure(), isTrue);
+      expect(presence.feedback, contains('托盘暂不可用'));
+      expect(await presence.beginExit(), isFalse);
+      final exitFailure = presence.feedback;
+      expect(exitFailure, contains('无法开始退出'));
+      await nativeCallback(const MethodCall('trayRecovered'));
+      expect(presence.feedback, exitFailure);
+      expect(await configure(), isTrue);
+      expect(presence.feedback, isNull);
+    },
+  );
 
   test(
     'current query updates owner and callback including duplicate wins',
@@ -205,6 +276,8 @@ void main() {
       expect(presence.enabled, false);
       await presence.initialize();
       expect(presence.enabled, true);
+      await nativeCallback(const MethodCall('trayUnavailable'));
+      expect(presence.feedback, contains('托盘暂不可用'));
       expect(
         await presence.configurePreferences(
           closeBehavior: GuiCloseBehavior.exit,
@@ -212,6 +285,7 @@ void main() {
         ),
         true,
       );
+      expect(presence.feedback, isNull);
       expect(calls.last.arguments, {'closeToTray': false, 'startHidden': true});
       expect(await presence.beginExit(), true);
       await presence.cancelExit();

@@ -55,6 +55,9 @@ void FlutterWindow::CreateTrayIcon() {
   icon.uVersion = NOTIFYICON_VERSION_4;
   tray_available_ = registered && Shell_NotifyIconW(NIM_SETVERSION, &icon);
   if (registered && !tray_available_) RemoveTrayIcon();
+  if (tray_failure_ == TrayFailure::registration && StartWatchingTray()) {
+    ReportTrayRecovered();
+  }
 }
 
 void FlutterWindow::RemoveTrayIcon() {
@@ -86,11 +89,21 @@ bool FlutterWindow::StartWatchingTray() {
   return false;
 }
 
-void FlutterWindow::RecoverFromUnavailableTray() {
+void FlutterWindow::RecoverFromUnavailableTray(TrayFailure failure) {
   const HWND window = GetHandle();
   if (!window || destroying_ || exit_armed_) return;
+  // Shell registration alone cannot confirm that a failed menu works again.
+  if (tray_failure_ != TrayFailure::menu) tray_failure_ = failure;
   if (!IsWindowVisible(window)) RestoreWindow();
-  if (desktop_channel_) desktop_channel_->InvokeMethod("trayUnavailable", nullptr);
+  if (desktop_channel_) {
+    desktop_channel_->InvokeMethod(
+        "trayUnavailable", std::make_unique<flutter::EncodableValue>(true));
+  }
+}
+
+void FlutterWindow::ReportTrayRecovered() {
+  tray_failure_ = TrayFailure::none;
+  if (desktop_channel_) desktop_channel_->InvokeMethod("trayRecovered", nullptr);
 }
 
 void FlutterWindow::ShowTrayMenu(POINT anchor) {
@@ -125,7 +138,7 @@ void FlutterWindow::ShowTrayMenu(POINT anchor) {
       AppendMenuW(menu, MF_STRING, kExit, L"\u9000\u51fa");
   if (!populated) {
     if (menu) DestroyMenu(menu);
-    RecoverFromUnavailableTray();
+    RecoverFromUnavailableTray(TrayFailure::menu);
     return;
   }
 
@@ -142,6 +155,9 @@ void FlutterWindow::ShowTrayMenu(POINT anchor) {
   DestroyMenu(menu);
   tray_menu_open_ = false;
   if (destroying_ || exit_request_pending_ || !tray_available_) return;
+  if (command != 0 && tray_failure_ == TrayFailure::menu) {
+    ReportTrayRecovered();
+  }
 
   switch (command) {
     case kConnection:
@@ -158,7 +174,7 @@ void FlutterWindow::ShowTrayMenu(POINT anchor) {
       break;
     case 0: {
       if (error != ERROR_SUCCESS) {
-        RecoverFromUnavailableTray();
+        RecoverFromUnavailableTray(TrayFailure::menu);
       } else {
         auto icon = TrayIcon(window);
         Shell_NotifyIconW(NIM_SETFOCUS, &icon);
@@ -189,7 +205,7 @@ void FlutterWindow::HandleTrayMessage(WPARAM wparam, LPARAM lparam) {
       if (SUCCEEDED(Shell_NotifyIconGetRect(&icon, &rect))) {
         anchor = {rect.left, rect.top};
       } else if (!GetCursorPos(&anchor)) {
-        RecoverFromUnavailableTray();
+        RecoverFromUnavailableTray(TrayFailure::menu);
         break;
       }
       ShowTrayMenu(anchor);
