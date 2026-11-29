@@ -10,7 +10,7 @@ import (
 )
 
 func newNetworkCommand(networkInterfaces func() error) *cobra.Command {
-	network := &cobra.Command{Use: "network", Short: "查看网络观察", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return wrapCommandOperation(renderHelpCompletion(cmd)) }}
+	network := &cobra.Command{Use: "network", Short: "查看网络观察", Args: cobra.NoArgs, RunE: showCommandHelp}
 	network.AddCommand(newNoArgsCommand("interfaces", "列出已观察网卡", networkInterfaces))
 	return network
 }

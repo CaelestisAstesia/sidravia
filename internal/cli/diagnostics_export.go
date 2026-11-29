@@ -12,7 +12,7 @@ import (
 )
 
 func newDiagnosticsCommand(diagnosticsExport func(string, bool) error) *cobra.Command {
-	diagnostics := &cobra.Command{Use: "diagnostics", Short: "导出安全诊断摘要", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return wrapCommandOperation(renderHelpCompletion(cmd)) }}
+	diagnostics := &cobra.Command{Use: "diagnostics", Short: "导出安全诊断摘要", Args: cobra.NoArgs, RunE: showCommandHelp}
 	diagnostics.AddCommand(newDiagnosticsExportCommand(diagnosticsExport))
 	return diagnostics
 }

@@ -11,9 +11,7 @@ func newDaemonCommand(deps commandDependencies) *cobra.Command {
 		Use:   "daemon",
 		Short: "管理本地 daemon 进程",
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return wrapCommandOperation(renderHelpCompletion(cmd))
-		},
+		RunE:  showCommandHelp,
 	}
 	daemon.AddCommand(
 		&cobra.Command{

@@ -18,9 +18,7 @@ func newAuthCommand(deps commandDependencies) *cobra.Command {
 		Use:   "auth",
 		Short: "管理认证 Session",
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return wrapCommandOperation(renderHelpCompletion(cmd))
-		},
+		RunE:  showCommandHelp,
 	}
 	auth.AddCommand(
 		newNoArgsCommand("list", "列出 Session", deps.authList),

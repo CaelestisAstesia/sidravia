@@ -171,37 +171,7 @@ func runCommand(args []string, deps commandDependencies) error {
 	if errors.Is(err, errStatusMoved) {
 		return errStatusMoved
 	}
-	return usageErrorFor(args)
-}
-
-// usageErrorFor uses only recognized static command tokens. It never includes
-// a caller-supplied value in output, while still pointing to the nearest help
-// page for a malformed command invocation.
-func usageErrorFor(args []string) error {
-	path := ""
-	if len(args) > 0 {
-		switch args[0] {
-		case "daemon", "auth", "profile", "config", "network", "diagnostics":
-			path = args[0]
-		}
-	}
-	if len(args) > 1 {
-		valid := map[string]map[string]bool{
-			"daemon":      {"status": true, "start": true, "stop": true, "restart": true},
-			"auth":        {"list": true, "start": true, "status": true, "stop": true, "restart": true, "remove": true, "watch": true},
-			"profile":     {"list": true},
-			"network":     {"interfaces": true},
-			"diagnostics": {"export": true},
-			"config":      {"list": true, "show": true, "create": true, "update": true, "set-password": true, "remove": true},
-		}
-		if valid[path][args[1]] {
-			path += " " + args[1]
-		}
-	}
-	if path == "" {
-		return errCommandUsage
-	}
-	return errors.New("用法错误，请运行 sidraviactl help " + path + " 查看帮助")
+	return usageErrorFor(root, args)
 }
 
 type commandOperationError struct {
@@ -230,9 +200,7 @@ func newRootCommand(deps commandDependencies, output io.Writer, helpErr *error) 
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		Args:          cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return wrapCommandOperation(renderHelpCompletion(cmd))
-		},
+		RunE:          showCommandHelp,
 	}
 	root.SetOut(output)
 	root.SetErr(io.Discard)

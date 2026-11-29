@@ -14,9 +14,7 @@ func newProfileCommand(profileList func() error) *cobra.Command {
 		Use:   "profile",
 		Short: "查看机构 Profile",
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return wrapCommandOperation(renderHelpCompletion(cmd))
-		},
+		RunE:  showCommandHelp,
 	}
 	profile.AddCommand(newNoArgsCommand("list", "列出机构 Profile", profileList))
 	return profile

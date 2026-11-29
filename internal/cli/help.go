@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -18,8 +19,8 @@ func newHelpCommand(root *cobra.Command) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target := root
 			for _, name := range args {
-				next, _, err := target.Find([]string{name})
-				if err != nil || next == target || next.Hidden || next.Name() != name {
+				next := exactHelpChild(target, name)
+				if next == nil {
 					return errCommandUsage
 				}
 				target = next
@@ -31,6 +32,44 @@ func newHelpCommand(root *cobra.Command) *cobra.Command {
 			return wrapCommandOperation(renderHelpCompletion(target))
 		},
 	}
+}
+
+// exactHelpChild resolves a public canonical token, excluding aliases and
+// prefixes. Help and usage errors must never echo a caller-supplied value.
+func exactHelpChild(parent *cobra.Command, name string) *cobra.Command {
+	child, _, err := parent.Find([]string{name})
+	if err != nil || child == parent || child.Parent() != parent || child.Hidden || child.Name() != name {
+		return nil
+	}
+	return child
+}
+
+func usageErrorFor(root *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return errCommandUsage
+	}
+	switch args[0] {
+	case "daemon", "auth", "profile", "config", "network", "diagnostics":
+		// These groups have historically offered contextual usage guidance.
+	default:
+		return errCommandUsage
+	}
+	group := exactHelpChild(root, args[0])
+	if group == nil {
+		return errCommandUsage
+	}
+	target := group
+	// The business command historically points invalid invocations to auth help.
+	if len(args) > 1 && !(group.Name() == "auth" && args[1] == "business") {
+		if child := exactHelpChild(group, args[1]); child != nil {
+			target = child
+		}
+	}
+	return errors.New("用法错误，请运行 sidraviactl help " + strings.TrimPrefix(target.CommandPath(), root.Name()+" ") + " 查看帮助")
+}
+
+func showCommandHelp(cmd *cobra.Command, _ []string) error {
+	return wrapCommandOperation(renderHelpCompletion(cmd))
 }
 
 // helpChild is one entry in a help node’s 可用命令 section.

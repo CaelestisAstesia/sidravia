@@ -93,6 +93,10 @@ func writeGUIBootstrapFailure(w io.Writer, bootstrapFailure *guiBootstrapFailure
 	document.SchemaVersion = guiBootstrapSchemaVersion
 	document.Error.Code = bootstrapFailure.code
 	document.Error.Message = bootstrapFailure.message
+	return writeGUIBootstrapDocument(w, document)
+}
+
+func writeGUIBootstrapDocument(w io.Writer, document any) error {
 	encoded, marshalErr := json.Marshal(document)
 	if marshalErr != nil {
 		return marshalErr
@@ -139,16 +143,8 @@ func guiBootstrap(identity daemonctl.Identity, ownerPID int, output io.Writer, b
 		result.Status.PID <= 0 || result.Info.PID <= 0 || result.Status.PID != result.Info.PID {
 		return unconfirmedGUIBootstrap(errors.New("GUI bootstrap authoritative confirmation failed"))
 	}
-	value := guiBootstrapSuccess{LogLevel: result.Status.LogLevel, SchemaVersion: 1, Endpoint: result.Info.Endpoint, Token: result.Info.Token, ProductVersion: identity.ProductVersion, BuildID: identity.BuildID, DaemonPID: result.Status.PID, Mode: result.Status.Mode}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return outputGUIBootstrapFailure(err)
-	}
-	encoded = append(encoded, '\n')
-	if n, err := output.Write(encoded); err != nil || n != len(encoded) {
-		if err == nil {
-			err = io.ErrShortWrite
-		}
+	value := guiBootstrapSuccess{LogLevel: result.Status.LogLevel, SchemaVersion: guiBootstrapSchemaVersion, Endpoint: result.Info.Endpoint, Token: result.Info.Token, ProductVersion: identity.ProductVersion, BuildID: identity.BuildID, DaemonPID: result.Status.PID, Mode: result.Status.Mode}
+	if err := writeGUIBootstrapDocument(output, value); err != nil {
 		return outputGUIBootstrapFailure(err)
 	}
 	return nil
