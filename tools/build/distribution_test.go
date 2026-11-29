@@ -46,13 +46,16 @@ func TestThirdPartyNoticesCoverPinnedGoDependencies(t *testing.T) {
 	}
 
 	modules := map[string]string{}
-	for osName, platformCommand := range map[string]string{
-		"linux": "./cmd/sidravia-gui-launcher", "windows": "./cmd/sidraviamgr",
-	} {
+	for _, osName := range []string{"linux", "windows"} {
+		programs := []string{"./cmd/sidraviactl", "./cmd/sidraviad"}
+		if osName == "windows" {
+			programs = append(programs, "./cmd/sidraviamgr")
+		}
 		for _, arch := range []string{"amd64", "arm64"} {
-			cmd := exec.Command("go", "list", "-mod=readonly", "-deps", "-f",
+			args := []string{"list", "-mod=readonly", "-deps", "-f",
 				"{{with .Module}}{{if .Version}}{{.Path}}@{{.Version}}\t{{.Dir}}{{end}}{{end}}",
-				"./cmd/sidraviactl", "./cmd/sidraviad", platformCommand)
+			}
+			cmd := exec.Command("go", append(args, programs...)...)
 			cmd.Dir = root
 			cmd.Env = append(os.Environ(), "GOOS="+osName, "GOARCH="+arch, "CGO_ENABLED=0")
 			output, err := cmd.Output()
@@ -404,10 +407,9 @@ func TestLinuxGUIBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, e := range entries {
-		if e.name == "gui-runtime/sidravia_gui" && e.mode != 0755 {
-			t.Fatal("GUI not executable")
-		}
+	runner := slices.IndexFunc(entries, func(e archiveEntry) bool { return e.name == "sidravia_gui" })
+	if runner < 0 || entries[runner].mode != 0755 {
+		t.Fatal("missing executable Runner at the public path")
 	}
 	if _, err := readLinuxGUI(root, nil, "arm64"); err == nil {
 		t.Fatal("accepted x64 ELF runner in ARM64 distribution")

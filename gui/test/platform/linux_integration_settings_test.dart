@@ -633,15 +633,10 @@ sys.stdout.write('x' * ((2 << 20) + 1))
   );
 
   test(
-    'runtime layout keeps public commands and nested autostart icon',
+    'portable desktop integration uses the public Runner and its bundled icon',
     () async {
-      final f = _Fixture(productLeaf: 'runtime layout');
-      final runtime = Directory('${f.product.path}/gui-runtime')..createSync();
-      File('${runtime.path}/sidravia_gui').writeAsStringSync('runtime');
-      final manager = LinuxInstallationManager(
-        executable: '${runtime.path}/sidravia_gui',
-        environment: f.environment,
-      );
+      final f = _Fixture(productLeaf: 'gui-runtime');
+      final manager = f.manager;
       await manager.change(IntegrationChange.pathEnable);
       expect(
         Link('${f.home.path}/.local/bin/sidravia_gui').targetSync(),
@@ -650,11 +645,11 @@ sys.stdout.write('x' * ((2 << 20) + 1))
       await manager.change(IntegrationChange.startGui);
       expect(
         f.desktop.readAsStringSync(),
-        contains('Icon=${runtime.path}/data/icons/sidravia.png'),
+        contains('Icon=${f.product.path}/data/icons/sidravia.png'),
       );
       expect(
         f.desktop.readAsStringSync(),
-        isNot(contains('--chdir=${runtime.path}')),
+        contains('--chdir "${f.product.path}"'),
       );
       await manager.close();
     },

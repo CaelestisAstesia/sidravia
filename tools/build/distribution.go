@@ -48,7 +48,7 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	if targetOS == "linux" && len(gui) > 0 {
 		var version map[string]interface{}
 		for _, entry := range gui {
-			if entry.name == "gui-runtime/data/flutter_assets/version.json" {
+			if entry.name == "data/flutter_assets/version.json" {
 				err = json.Unmarshal(entry.data, &version)
 				if err != nil {
 					return fmt.Errorf("invalid Linux GUI version: %w", err)
@@ -94,9 +94,6 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 		suffix = ""
 	}
 	programs := []string{"sidraviactl", "sidraviad"}
-	if targetOS == "linux" && len(gui) > 0 {
-		programs = append(programs, "sidravia_gui")
-	}
 	if targetOS == "windows" {
 		programs = append(programs, "sidraviamgr")
 	}
@@ -111,12 +108,8 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	}
 	var binarySums strings.Builder
 	for _, program := range programs {
-		sourcePackage := "./cmd/" + program
-		if program == "sidravia_gui" {
-			sourcePackage = "./cmd/sidravia-gui-launcher"
-		}
 		fmt.Fprintln(stderr, "building", program+suffix)
-		data, err := t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, program+suffix), sourcePackage, t.cfg.version, t.cfg.buildID, qtSymbols...))
+		data, err := t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, program+suffix), "./cmd/"+program, t.cfg.version, t.cfg.buildID, qtSymbols...))
 		if err != nil {
 			return err
 		}

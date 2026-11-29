@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../platform/desktop_process.dart';
-import '../platform/paths/linux_product_executable.dart';
 
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 
@@ -75,9 +74,7 @@ class ProcessGuiBootstrap
     var exited = false;
     try {
       final executable = desktopCtlPath(
-        _isLinux()
-            ? linuxProductExecutable(_resolvedExecutable())
-            : _resolvedExecutable(),
+        _resolvedExecutable(),
         windows: _isWindows(),
       );
       child = await _launch(executable, [

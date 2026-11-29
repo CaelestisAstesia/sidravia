@@ -133,7 +133,7 @@ def read_archive(path: Path, target: str, base: str) -> dict[str, bytes]:
                 require(member.isfile() and member.name.startswith(base + '/'), 'non_file_archive_member')
                 name = member.name[len(base) + 1:]
                 require(name and not name.startswith('/') and all(part not in ('', '.', '..') for part in name.split('/')), 'unsafe_archive_path')
-                require(member.mode == (0o755 if name in ('sidravia_gui', 'gui-runtime/sidravia_gui', 'sidraviactl', 'sidraviad', 'sidraviaupdater') else 0o644), 'archive_mode_mismatch')
+                require(member.mode == (0o755 if name in ('sidravia_gui', 'sidraviactl', 'sidraviad', 'sidraviaupdater') else 0o644), 'archive_mode_mismatch')
                 stream = archive.extractfile(member)
                 require(stream is not None, 'unreadable_archive_member')
                 with stream:
@@ -145,7 +145,7 @@ def binary_identity(path: Path, role: str, target: str, version: str, build_id: 
     result = subprocess.run([go, 'version', '-m', '-json', str(path)], capture_output=True, text=True, check=True, timeout=30)
     info = json.loads(result.stdout)
     settings = {row['Key']: row['Value'] for row in info.get('Settings', [])}
-    package = 'sidravia/cmd/sidravia-gui-launcher' if role == 'sidravia_gui' else 'sidravia/cmd/' + role
+    package = 'sidravia/cmd/' + role
     require(info.get('Path') == package, 'binary_package_mismatch')
     require(settings.get('GOOS') == target.split('-')[0] and settings.get('GOARCH') == target.split('-')[1], 'binary_target_mismatch')
     require(settings.get('CGO_ENABLED') == '0', 'binary_cgo_mismatch')
@@ -158,6 +158,17 @@ def binary_identity(path: Path, role: str, target: str, version: str, build_id: 
     for key, value in (('main.ProductVersion', version), ('main.BuildID', build_id)):
         require([entry for entry in assignments if entry.startswith(key + '=')] == [key + '=' + value], 'binary_identity_mismatch')
     return True
+
+
+def smoke_help(path: Path, root: Path, env: dict | None) -> None:
+    path.chmod(0o700)
+    try:
+        result = subprocess.run([str(path), '--help'], cwd=root, capture_output=True,
+                                check=True, timeout=30, env=env)
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or b'').decode('utf-8', errors='replace')[:400].strip()
+        raise VerificationError(f'help_smoke_failed: {path.name}: exit {exc.returncode}: {detail}') from exc
+    require(bool(result.stdout.strip()), 'empty_help_smoke')
 
 
 def verify(directory: Path, repo: Path, target: str, version: str, build_id: str,
@@ -205,7 +216,7 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
                 name = path.relative_to(gui).as_posix()
                 require(name.casefold() not in {key.casefold() for key in expected}, 'gui_source_collision')
                 data = path.read_bytes()
-                expected[name if windows else 'gui-runtime/' + name] = data
+                expected[name] = data
                 gui_files[name] = data
         verify_gui_runtime(gui_files, windows, arch)
         if 'data/flutter_assets/fonts/MaterialIcons-Regular.otf' in gui_files:
@@ -219,14 +230,11 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
         runtime_required = ('Sidravia.exe', 'flutter_windows.dll', 'msvcp140.dll', 'vcruntime140.dll', 'data/app.so', 'data/icudtl.dat', 'data/flutter_assets/AssetManifest.bin', 'data/flutter_assets/FontManifest.json', 'data/flutter_assets/NOTICES.Z') if windows else ('sidravia_gui', 'lib/libflutter_linux_gtk.so', 'lib/libapp.so', 'data/icudtl.dat', 'data/flutter_assets/NOTICES.Z', 'data/flutter_assets/version.json', 'data/icons/sidravia.png', 'FLUTTER-LICENSE')
         if windows and arch == 'amd64':
             runtime_required += ('vcruntime140_1.dll',)
-        required_gui = runtime_required if windows else tuple('gui-runtime/' + name for name in runtime_required)
-        require(all(name in expected for name in required_gui), 'gui_source_incomplete')
+        require(all(name in gui_files for name in runtime_required), 'gui_source_incomplete')
         if not windows:
-            gui_version = json.loads(expected['gui-runtime/data/flutter_assets/version.json'])
+            gui_version = json.loads(gui_files['data/flutter_assets/version.json'])
             require(gui_version.get('version') == version and gui_version.get('app_name') == 'sidravia_gui', 'gui_version_mismatch')
             require(all(p.relative_to(gui).as_posix() == 'sidravia_gui' or p.relative_to(gui).as_posix() == 'FLUTTER-LICENSE' or p.relative_to(gui).parts[0] in ('lib', 'data') for p in gui.rglob('*') if p.is_file()), 'unexpected_linux_gui_source')
-    if gui is not None and not windows:
-        roles.append('sidravia_gui')
     suffix = '.exe' if windows else ''
     binaries = {role + suffix: role for role in roles}
     require(not any(name.casefold() in {key.casefold() for key in expected} for name in binaries), 'gui_binary_collision')
@@ -250,7 +258,7 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
                         'os': target.split('-')[0], 'arch': target.split('-')[1],
                         'payloadKind': 'gui' if gui is not None else 'core',
                         'files': [{'path': name, 'size': len(data), 'sha256': digest(data),
-                                   'mode': 0o755 if not windows and name in (*binaries, 'gui-runtime/sidravia_gui') else 0o644}
+                                   'mode': 0o755 if not windows and (name in binaries or name == 'sidravia_gui') else 0o644}
                                   for name, data in sorted(product.items())]}
     validate_product_ownership(ownership)
     require(ownership == wanted_ownership, 'ownership_source_mismatch')
@@ -273,14 +281,14 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
             path.write_bytes(contents[name])
             embedded_identities.append(binary_identity(path, role, target, version, build_id, go))
             if smoke and role != 'sidraviad':
-                path.chmod(0o700)
-                try:
-                    result = subprocess.run([str(path), '--help'], cwd=root, capture_output=True,
-                                            check=True, timeout=30, env=smoke_env)
-                except subprocess.CalledProcessError as exc:
-                    detail = (exc.stderr or b'').decode('utf-8', errors='replace')[:400].strip()
-                    raise VerificationError(f'help_smoke_failed: {name}: exit {exc.returncode}: {detail}') from exc
-                require(bool(result.stdout.strip()), 'empty_help_smoke')
+                smoke_help(path, root, smoke_env)
+        if smoke and gui is not None and not windows:
+            # The native Runner needs its sibling libraries even for --help.
+            for name, data in gui_files.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            smoke_help(root / 'sidravia_gui', root, smoke_env)
     return {'buildId': build_id, 'version': version, 'target': target, 'artifactHashes': checksums,
             'archiveFiles': len(contents), 'checksums': 'passed', 'sourceContents': 'passed',
             'productOwnershipSha256': digest(ownership_bytes), 'payloadKind': ownership['payloadKind'],

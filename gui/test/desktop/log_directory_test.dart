@@ -68,8 +68,7 @@ void main() {
       final adapter = DesktopLogDirectory(
         isWindows: () => false,
         isLinux: () => true,
-        resolvedExecutable: () =>
-            root.uri.resolve('gui-runtime/sidravia_gui').toFilePath(),
+        resolvedExecutable: () => root.uri.resolve('sidravia_gui').toFilePath(),
         launch: (exe, args) async {
           launched = exe;
           expect(args, ['gui', 'open-log-directory']);

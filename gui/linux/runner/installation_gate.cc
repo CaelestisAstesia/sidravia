@@ -11,10 +11,7 @@
 bool sidravia_can_start() {
   g_autofree gchar* exe = g_file_read_link("/proc/self/exe", nullptr);
   if (!exe) return false;
-  g_autofree gchar* executable_directory = g_path_get_dirname(exe);
-  const bool wrapped = g_str_has_suffix(executable_directory, "/gui-runtime");
-  g_autofree gchar* product_directory = wrapped ? g_path_get_dirname(executable_directory) : nullptr;
-  const gchar* directory = wrapped ? product_directory : executable_directory;
+  g_autofree gchar* directory = g_path_get_dirname(exe);
   const bool deb = strcmp(directory, "/usr/lib/sidravia") == 0;
   if (!deb && strcmp(directory, "/usr/lib64/sidravia") != 0) {
     struct stat seal = {};

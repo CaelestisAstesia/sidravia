@@ -188,24 +188,6 @@ class DistributionContract(unittest.TestCase):
             with mock.patch.object(module.subprocess, 'run', return_value=mock.Mock(stdout=json.dumps(info))):
                 with self.assertRaises(module.VerificationError): module.binary_identity(Path('inert'), 'sidraviactl', 'linux-amd64', VERSION, SHA, 'go')
 
-    def test_linux_gui_launcher_package_is_distinct_from_artifact_name(self):
-        info = {
-            'Path': 'sidravia/cmd/sidravia-gui-launcher',
-            'Settings': [
-                {'Key': 'GOOS', 'Value': 'linux'},
-                {'Key': 'GOARCH', 'Value': 'amd64'},
-                {'Key': 'CGO_ENABLED', 'Value': '0'},
-                {'Key': '-ldflags', 'Value': f'-X main.ProductVersion={VERSION} -X main.BuildID={SHA}'},
-            ],
-        }
-        artifact = Path('sidravia_gui')
-        with mock.patch.object(module.subprocess, 'run', return_value=mock.Mock(stdout=json.dumps(info))):
-            self.assertTrue(module.binary_identity(artifact, artifact.name, 'linux-amd64', VERSION, SHA, 'go'))
-        info['Path'] = 'sidravia/cmd/sidraviactl'
-        with mock.patch.object(module.subprocess, 'run', return_value=mock.Mock(stdout=json.dumps(info))):
-            with self.assertRaisesRegex(module.VerificationError, 'binary_package_mismatch'):
-                module.binary_identity(artifact, artifact.name, 'linux-amd64', VERSION, SHA, 'go')
-
     def test_smoke_executes_help_only_and_never_daemon(self):
         self.fixture.package('windows-amd64', self.fixture.payload('windows-amd64'))
         with mock.patch.object(module, 'binary_identity'), mock.patch.object(module.platform, 'system', return_value='Windows'), mock.patch.object(module.platform, 'machine', return_value='AMD64'), mock.patch.object(module.subprocess, 'run', return_value=mock.Mock(stdout=b'help')) as run:
@@ -272,15 +254,24 @@ class DistributionContract(unittest.TestCase):
             path.write_bytes(json.dumps({'version': VERSION, 'app_name': 'sidravia_gui'}).encode() if name.endswith('version.json') else name.encode())
             if name == 'sidravia_gui' or name.endswith('.so'):
                 path.write_bytes(b'\x7fELF\x02\x01' + b'\0' * 12 + b'\x3e\0')
-            payload['gui-runtime/' + name] = path.read_bytes()
-        payload['sidravia_gui'] = elf('amd64', b'static launcher')
-        payload['BUILD-INFO.txt'] += f'BinarySHA256: {module.digest(payload["sidravia_gui"])}  sidravia_gui\n'.encode()
+            payload[name] = path.read_bytes()
         payload['sidravia-files.json'] = self.fixture.ownership('linux-amd64', payload, 'gui')
         self.fixture.package('linux-amd64', payload)
-        with mock.patch.object(module, 'binary_identity'):
+        with mock.patch.object(module, 'binary_identity') as identity:
             result = module.verify(self.fixture.out,self.fixture.repo,'linux-amd64',VERSION,SHA,self.fixture.gui)
         self.assertEqual(result['sourceContents'], 'passed')
-        (self.fixture.gui / 'lib/libapp.so').write_bytes(payload['gui-runtime/lib/libapp.so'] + b'stale')
+        self.assertEqual([call.args[1] for call in identity.call_args_list], ['sidraviactl', 'sidraviad'])
+        for name in ('sidravia_gui', 'lib/libapp.so'):
+            with self.subTest(name=name):
+                self.fixture.clear_output()
+                altered = dict(payload, **{name: payload[name] + b'stale'})
+                altered['sidravia-files.json'] = self.fixture.ownership('linux-amd64', altered, 'gui')
+                self.fixture.package('linux-amd64', altered)
+                with self.assertRaisesRegex(module.VerificationError, 'archive_source_mismatch: ' + name):
+                    module.verify(self.fixture.out,self.fixture.repo,'linux-amd64',VERSION,SHA,self.fixture.gui)
+        self.fixture.clear_output()
+        self.fixture.package('linux-amd64', payload)
+        (self.fixture.gui / 'lib/libapp.so').write_bytes(payload['lib/libapp.so'] + b'stale')
         with self.assertRaisesRegex(module.VerificationError, 'archive_source_mismatch'):
             module.verify(self.fixture.out,self.fixture.repo,'linux-amd64',VERSION,SHA,self.fixture.gui)
 

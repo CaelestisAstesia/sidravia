@@ -5,12 +5,10 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-// CMake places this fixture under gui-runtime, exercising the packaged gate.
 int main() {
   g_autofree gchar* executable = g_file_read_link("/proc/self/exe", nullptr);
   assert(executable);
-  g_autofree gchar* runtime = g_path_get_dirname(executable);
-  g_autofree gchar* directory = g_path_get_dirname(runtime);
+  g_autofree gchar* directory = g_path_get_dirname(executable);
   g_autofree gchar* seal = g_build_filename(directory, "sidravia.update", nullptr);
 
   assert(sidravia_can_start());

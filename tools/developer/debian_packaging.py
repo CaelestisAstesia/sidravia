@@ -76,14 +76,14 @@ def portable_payload(root, archive, architecture, source, *, core, version, go):
     for excluded in ('sidravia.portable', 'sidravia-files.json'):
         del files[excluded]
     if not core:
-        del files['gui-runtime/data/linux-portable.md']
+        del files['data/linux-portable.md']
     for suffix in ('', '-lifecycle') + (('-core',) if core else ()):
         files['sidravia.deb' + suffix] = f'sidravia-deb{suffix}-v1\n'.encode()
     return version, expected, files
 
 
 def executable(name):
-    return name in (*COMMANDS, 'sidravia_gui', 'gui-runtime/sidravia_gui')
+    return name in (*COMMANDS, 'sidravia_gui')
 
 
 def stage_payload(root, stage, payload, *, core):
@@ -100,7 +100,7 @@ def stage_payload(root, stage, payload, *, core):
     if not core:
         for relative, source in {
                 f'share/applications/{DESKTOP}.desktop': root / 'packaging/linux/sidravia.desktop',
-                f'share/icons/hicolor/256x256/apps/{DESKTOP}.png': app / 'gui-runtime/data/icons/sidravia.png',
+                f'share/icons/hicolor/256x256/apps/{DESKTOP}.png': app / 'data/icons/sidravia.png',
         }.items():
             target = stage / 'usr' / relative
             target.parent.mkdir(parents=True)

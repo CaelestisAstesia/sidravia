@@ -19,7 +19,7 @@ override_dh_auto_install:
 
 override_dh_shlibdeps:
 	if [ "$(package)" = sidravia ]; then \
-		dh_shlibdeps -l"$(stage)/usr/lib/sidravia/gui-runtime/lib"; \
+		dh_shlibdeps -l"$(stage)/usr/lib/sidravia/lib"; \
 	else \
 		dh_shlibdeps; \
 	fi

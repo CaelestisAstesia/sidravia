@@ -225,7 +225,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
         wait_for(registered, "owned StatusNotifier registration", timeout=5)
         service, item_path = owner
         icon = call(service, item_path, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", ("org.kde.StatusNotifierItem", "IconName")))[0]
-        expected_icon = binary.parent / ("gui-runtime/data/icons/sidravia.png" if (binary.parent / "gui-runtime").is_dir() else "data/icons/sidravia.png")
+        expected_icon = binary.parent / "data/icons/sidravia.png"
         if icon != str(expected_icon) or expected_icon.read_bytes() != (root / "gui/linux/runner/resources/sidravia.png").read_bytes():
             raise RuntimeError("tray application icon does not match the accepted resource")
         menu = call(service, item_path, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", ("org.kde.StatusNotifierItem", "Menu")))[0]
@@ -299,12 +299,12 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             # Refuse before the dynamic loader touches product runtime bytes.
             seal = package_root / 'sidravia.update'
             seal.write_text('synthetic-interrupted-update\n')
-            blocked = subprocess.run([str(binary), '--skip-auto-login'], env=dict(env, LD_DEBUG='libs'),
+            blocked = subprocess.run([str(binary), '--skip-auto-login'], env=env,
                                      capture_output=True, text=True, timeout=10)
-            if blocked.returncode != 1 or 'libflutter_linux_gtk' in blocked.stderr or runtime.exists():
-                raise RuntimeError('portable pre-loader startup seal was bypassed')
+            if blocked.returncode != 1 or 'startup admission is unavailable' not in blocked.stderr or runtime.exists():
+                raise RuntimeError('portable Runner startup seal was bypassed')
             seal.unlink()
-            events.append('portable-seal-refused-before-Flutter-load')
+            events.append('portable-runner-refused-sealed-directory')
             driver('path-enable')
             command(['/bin/bash','--noprofile','--norc','-c','command -v sidraviactl && sidraviactl --help'],'owned-path-commands',cwd=owned)
             events.append('owned-HOME-command-links-executed-in-new-shell')
@@ -318,12 +318,11 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
         wait_for(runtime.exists, "release GUI real daemon")
         daemon = json.loads(runtime.read_text())["pid"]
         if portable_archive is not None:
-            runtime_binary = binary.parent / 'gui-runtime' / 'sidravia_gui'
-            if not os.path.samefile(f'/proc/{gui.pid}/exe', runtime_binary):
-                raise RuntimeError('launcher did not exec the bundled GUI runtime')
+            if not os.path.samefile(f'/proc/{gui.pid}/exe', binary):
+                raise RuntimeError('public command did not start the bundled Runner')
             if (Path(env['XDG_CACHE_HOME']) / 'Sidravia/updates/operations').exists():
                 raise RuntimeError('portable startup reopened the retired update operation store')
-            events.append('GUI-exec-keeps-PID-without-update-lease')
+            events.append('public-command-runs-bundled-Runner-without-update-lease')
         command([str(binary), "--start-visible"], "single-instance-activation", timeout=15)
         if json.loads(runtime.read_text())["pid"] != daemon:
             raise RuntimeError("second instance changed daemon generation")

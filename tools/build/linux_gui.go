@@ -61,19 +61,14 @@ func readLinuxGUI(root string, existing []archiveEntry, arch string) ([]archiveE
 		if name == "sidravia_gui" {
 			mode = 0755
 		}
-		entries = append(entries, archiveEntry{"gui-runtime/" + name, data, mode})
+		entries = append(entries, archiveEntry{name, data, mode})
 		found[name] = true
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	runtimeEntries := make([]archiveEntry, len(entries))
-	for i, entry := range entries {
-		runtimeEntries[i] = entry
-		runtimeEntries[i].name = strings.TrimPrefix(entry.name, "gui-runtime/")
-	}
-	if err := checkGUIRuntime(runtimeEntries, false); err != nil {
+	if err := checkGUIRuntime(entries, false); err != nil {
 		return nil, err
 	}
 	for _, name := range []string{"sidravia_gui", "lib/libflutter_linux_gtk.so", "lib/libapp.so", "data/icudtl.dat", "data/flutter_assets/NOTICES.Z", "data/flutter_assets/version.json", "data/icons/sidravia.png", "FLUTTER-LICENSE"} {

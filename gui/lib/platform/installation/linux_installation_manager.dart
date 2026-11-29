@@ -7,7 +7,6 @@ import 'dart:math';
 import 'package:ffi/ffi.dart';
 
 import '../integration_failure.dart';
-import '../paths/linux_product_executable.dart';
 import '../paths/linux_user_directories.dart';
 import '../paths/product_namespace.dart';
 import '../update/package_update_checker.dart';
@@ -27,11 +26,10 @@ class LinuxInstallationManager
         StartupMigration,
         PackageUpdateChecker {
   LinuxInstallationManager({
-    required String executable,
+    required this.executable,
     required this.environment,
     UpdateCheckProcess? updateCheck,
-  }) : _updateCheck = updateCheck ?? UpdateCheckProcess(),
-       executable = linuxProductExecutable(executable);
+  }) : _updateCheck = updateCheck ?? UpdateCheckProcess();
   final String executable;
   final Map<String, String> environment;
   final UpdateCheckProcess _updateCheck;
@@ -237,13 +235,9 @@ class LinuxInstallationManager
     return '"${value.replaceAll('\\', '\\\\\\\\').replaceAll('"', '\\\\"').replaceAll('`', '\\\\`').replaceAll(r'$', r'\\$').replaceAll('%', '%%')}"';
   }
 
-  String get _iconDirectory => Directory('$_directory/gui-runtime').existsSync()
-      ? '$_directory/gui-runtime'
-      : _directory;
-
   String _header() =>
       '[Desktop Entry]\nType=Application\nName=Sidravia\n'
-      'Comment=Sidravia session autostart\nIcon=${_iconDirectory.replaceAll('\\', '\\\\')}/data/icons/sidravia.png\nTerminal=false\n';
+      'Comment=Sidravia session autostart\nIcon=${_directory.replaceAll('\\', '\\\\')}/data/icons/sidravia.png\nTerminal=false\n';
   String _entry(String mode, {bool guarded = true, bool legacyHidden = false}) {
     final name = mode == 'gui' ? executable.split('/').last : 'sidraviactl';
     // GNU env treats any NAME=VALUE operand as an assignment, even when it

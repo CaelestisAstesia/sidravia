@@ -30,7 +30,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_executable(installation_gate_test installation_gate_test.cpp
     ../../linux/runner/installation_gate.cc)
   set_target_properties(installation_gate_test PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/gui-runtime")
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/installation_gate_fixture")
   target_link_libraries(installation_gate_test PRIVATE PkgConfig::GLIB)
   add_executable(announcement_window_integration
     announcement_window_integration.cpp

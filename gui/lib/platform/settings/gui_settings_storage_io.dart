@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import '../paths/linux_product_executable.dart';
 import '../paths/linux_user_directories.dart';
 import '../paths/product_namespace.dart';
 
@@ -110,7 +109,7 @@ GuiSettingsLocation resolveLinuxGuiSettings({
   final override = linuxUserConfigOverride(environment);
   final home = override == null ? linuxUserHome(environment) : null;
   return resolveWindowsGuiSettings(
-    executable: linuxProductExecutable(executable),
+    executable: executable,
     userConfigRoot: override ?? (home == null ? null : '$home/.config'),
     namespace: namespace,
     inspectMarker: inspectMarker,

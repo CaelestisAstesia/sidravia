@@ -22,11 +22,10 @@ func AcquireStart() (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	return AcquireStartIn(filepath.Dir(exe))
+	return acquireStartIn(filepath.Dir(exe))
 }
 
-// AcquireStartIn also serves the static GUI launcher before it loads GTK.
-func AcquireStartIn(directory string) (func(), error) {
+func acquireStartIn(directory string) (func(), error) {
 	switch directory {
 	case productlayout.DEBExecutableDirectory:
 		return acquirePackageStart(directory, "/var/lib/sidravia/deb-maintenance/lock", "deb", "/var/lib/sidravia/deb-maintenance/block")

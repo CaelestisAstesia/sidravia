@@ -90,7 +90,7 @@ func TestDebianStartupRequiresPersistentGateAndUnblockedTransaction(t *testing.T
 
 func TestPortableStartupRejectsLegacySeal(t *testing.T) {
 	target := t.TempDir()
-	release, err := AcquireStartIn(target)
+	release, err := acquireStartIn(target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestPortableStartupRejectsLegacySeal(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(target, "sidravia.update"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AcquireStartIn(target); !errors.Is(err, ErrBusy) {
+	if _, err := acquireStartIn(target); !errors.Is(err, ErrBusy) {
 		t.Fatalf("sealed directory admitted: %v", err)
 	}
 }

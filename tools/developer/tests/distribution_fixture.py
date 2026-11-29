@@ -14,7 +14,7 @@ VERSION = '0.3.0-alpha.1'
 SHA = 'a' * 40
 LINUX_EXECUTABLES = {
     'sidraviactl', 'sidraviad', 'sidraviaupdater',
-    'sidravia_gui', 'gui-runtime/sidravia_gui',
+    'sidravia_gui',
 }
 
 
