@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -90,6 +91,24 @@ func discardDamagedServiceSwitch(path string) error {
 }
 
 func validServiceSwitch(state ServiceSwitch) bool {
+	switch state.LogLevel {
+	case "", "info", "debug", "trace":
+	default:
+		return false
+	}
+	switch state.LoginIntent {
+	case "":
+		if state.LoginRoot != "" {
+			return false
+		}
+	case "disabled", "daemon", "gui":
+		if !filepath.IsAbs(state.LoginRoot) || filepath.Clean(state.LoginRoot) != state.LoginRoot ||
+			len(state.LoginRoot) >= 4096 || strings.ContainsRune(state.LoginRoot, 0) || state.Mode == "replacement" {
+			return false
+		}
+	default:
+		return false
+	}
 	raw, err := hex.DecodeString(state.ID)
 	if err != nil || len(raw) != 16 || hex.EncodeToString(raw) != state.ID ||
 		!filepath.IsAbs(state.Layout.ExecutableDirectory) || filepath.Clean(state.Layout.ExecutableDirectory) != state.Layout.ExecutableDirectory ||
@@ -104,7 +123,11 @@ func validServiceSwitch(state ServiceSwitch) bool {
 			(state.RuntimePID == 0 && state.SourceVersion == "" && state.SourceBuild == "" ||
 				state.RuntimePID > 0 && state.SourceVersion != "" && state.SourceBuild != "")
 	}
-	if state.RuntimePID == 0 || state.TargetDirectory != "" || state.SourceVersion != "" || state.SourceBuild != "" {
+	if state.TargetDirectory != "" || state.SourceVersion != "" || state.SourceBuild != "" {
+		return false
+	}
+	if state.RuntimePID == 0 && (state.LoginIntent == "" || state.ConfigurationID != "" ||
+		state.Mode == "desktop" || state.TargetOwnerPID != 0) {
 		return false
 	}
 	switch state.Mode {

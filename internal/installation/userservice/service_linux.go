@@ -47,7 +47,7 @@ func serviceSwitchStatus(path string, state ServiceState) ServiceState {
 
 func readServiceState(ctx context.Context, path string, layout productlayout.Layout, owned bool) (ServiceState, error) {
 	state := serviceSwitchStatus(path, ServiceState{Registered: owned, Directory: layout.ExecutableDirectory})
-	out, err := control(ctx, "show", "--property=LoadState,ActiveState,UnitFileState,FragmentPath,DropInPaths", registration.UnitName)
+	out, err := control(ctx, "show", "--property=LoadState,ActiveState,UnitFileState,FragmentPath,DropInPaths,MainPID", registration.UnitName)
 	if err != nil {
 		// With no systemd instance and with no unit or switch record on
 		// disk, the application can still own its ordinary XDG startup.
@@ -71,6 +71,10 @@ func readServiceState(ctx context.Context, path string, layout productlayout.Lay
 	}
 	switch fields["ActiveState"] {
 	case "active":
+		state.MainPID, err = strconv.Atoi(fields["MainPID"])
+		if err != nil || state.MainPID <= 0 {
+			return state, errors.Join(ErrServiceConflict, err)
+		}
 		state.Running = true
 	case "inactive", "failed":
 	default:
@@ -178,7 +182,7 @@ func hasCustomDropIns(paths string) bool {
 	return false
 }
 
-func userService(ctx context.Context, action string, layout productlayout.Layout, ready func(context.Context, productlayout.Layout) error) (state ServiceState, resultErr error) {
+func userService(ctx context.Context, action string, layout productlayout.Layout, ready func(context.Context, productlayout.Layout) error, restart logLevelRestart) (state ServiceState, resultErr error) {
 	path, err := registration.UnitPath()
 	if err != nil || !layout.Namespace.IsProduction() {
 		return state, errors.Join(ErrServiceUnavailable, err)
@@ -209,7 +213,11 @@ func userService(ctx context.Context, action string, layout productlayout.Layout
 	}
 	defer func() { resultErr = errors.Join(resultErr, core.close()) }()
 	err = core.run(ctx, func(path string) error {
-		state, err = applyService(ctx, path, action, layout, ready, nil, false)
+		if restart.observe != nil {
+			state, err = restart.run(ctx, path, layout)
+		} else {
+			state, err = applyService(ctx, path, action, layout, ready, nil, false)
+		}
 		return err
 	})
 	return state, err
@@ -254,6 +262,7 @@ func applyService(ctx context.Context, path, action string, layout productlayout
 		return serviceSwitchStatus(path, state), err
 	}
 	before, err := readServiceState(ctx, path, oldLayout, oldData != nil)
+	before.ConfiguredLogLevel = registration.UnitLogLevel(oldLayout, oldData)
 	if err != nil || action == "status" {
 		return before, err
 	}
@@ -286,7 +295,20 @@ func applyService(ctx context.Context, path, action string, layout productlayout
 			if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
 				return before, ErrServiceUnavailable
 			}
-			next, err = registration.Encode(layout)
+			level := before.ConfiguredLogLevel
+			if switching {
+				pending, exists, journalErr := loadServiceSwitch(switchPath(path))
+				if journalErr != nil {
+					return before, journalErr
+				}
+				if exists && pending.Layout == layout && pending.LogLevel != "" {
+					level = pending.LogLevel
+				}
+			}
+			if level == "" {
+				level = "info"
+			}
+			next, err = registration.EncodeWithLogLevel(layout, level)
 			if err != nil {
 				return before, err
 			}
@@ -327,8 +349,10 @@ func applyService(ctx context.Context, path, action string, layout productlayout
 		err = stopService(ctx, before.Running)
 	case "start", "recover-start":
 		if !before.Running {
-			err = startService(ctx)
-			startedHere = err == nil
+			if err = reloadLogLevel(ctx, path, before.ConfiguredLogLevel); err == nil {
+				err = startService(ctx)
+				startedHere = err == nil
+			}
 		}
 	case "restart":
 		if err = stopService(ctx, before.Running); err == nil {

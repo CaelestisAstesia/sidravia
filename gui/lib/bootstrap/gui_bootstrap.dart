@@ -209,6 +209,14 @@ GuiBootstrapFailure decodeGuiBootstrapFailure(String source, int exitCode) {
         error['message'] is! String) {
       return GuiBootstrapFailure.failed;
     }
+    if (error['code'] == 'service_restart_unconfirmed' && exitCode == 17) {
+      final message = error['message'] as String;
+      if (RegExp(
+        r'^用户服务日志等级未确认。已保存等级为 (info|debug|trace|未知)，实际运行等级为 (info|debug|trace|未知|后台已停止)。请检查用户服务状态后重试。$',
+      ).hasMatch(message)) {
+        return GuiBootstrapFailure('service_restart_unconfirmed', message);
+      }
+    }
     final mapped = guiBootstrapFailures[error['code']];
     if (mapped == null ||
         mapped.message != error['message'] ||

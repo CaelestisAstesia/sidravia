@@ -95,10 +95,16 @@ class ProcessGuiBootstrap
       });
       // Observe all three futures immediately. Either pipe may fail while the
       // process is alive, and its exit alone does not guarantee both pipes end.
-      final result = await Future.wait<Object>(
-        [exitCode, _readBounded(out), _readBounded(err)],
-        eagerError: true,
-      ).timeout(operation == 'restart' ? const Duration(seconds: 30) : timeout);
+      final result =
+          await Future.wait<Object>([
+            exitCode,
+            _readBounded(out),
+            _readBounded(err),
+          ], eagerError: true).timeout(
+            operation == 'restart'
+                ? Duration(seconds: _isLinux() ? 100 : 30)
+                : timeout,
+          );
       final exit = result[0] as int;
       final stdout = result[1] as List<int>;
       final stderr = result[2] as List<int>;

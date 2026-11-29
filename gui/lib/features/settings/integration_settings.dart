@@ -168,7 +168,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
     }
   }
 
-  List<Widget> _serviceRows(UserServiceStatus state) {
+  List<Widget> _serviceRows(UserServiceStatus state, Widget loginStartup) {
     final canChoose =
         state.available &&
         !state.recoveryBlocked &&
@@ -211,6 +211,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
             child: Text(state.running ? '停止后台' : '启动后台'),
           ),
         ),
+      loginStartup,
       if (state.available)
         DesignRow(
           title: '注销后保留用户服务',
@@ -360,21 +361,23 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
       ),
     );
     final startupRows = <Widget>[
-      withRetry(autostartRow),
       if (service != null &&
           (service.available ||
               !service.registrationKnown ||
               service.directory != null))
-        ..._serviceRows(service)
-      else if (_serviceError != null)
-        DesignRow(
-          title: '后台管理方式',
-          subtitle: _serviceError,
-          trailing: TextButton(
-            onPressed: _busy ? null : () => _perform(),
-            child: const Text('重试'),
+        ..._serviceRows(service, withRetry(autostartRow))
+      else ...[
+        if (_serviceError != null)
+          DesignRow(
+            title: '后台管理方式',
+            subtitle: _serviceError,
+            trailing: TextButton(
+              onPressed: _busy ? null : () => _perform(),
+              child: const Text('重试'),
+            ),
           ),
-        ),
+        withRetry(autostartRow),
+      ],
     ];
     final manager = _manager;
     final checker = manager is PackageUpdateChecker

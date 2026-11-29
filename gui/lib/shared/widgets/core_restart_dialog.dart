@@ -21,7 +21,11 @@ Future<void> confirmCoreRestart(
     context: context,
     builder: (context) => DesignConfirmationDialog(
       title: const Text('重启核心？'),
-      content: const Text('重启会中断当前网络连接。完成后将恢复重启前的连接状态。'),
+      content: Text(
+        controller.usesSystemdLogs
+            ? '重启会中断当前网络连接。后台按「启动时自动登录」的设置决定是否重新认证。'
+            : '重启会中断当前网络连接。完成后将恢复重启前的连接状态。',
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),

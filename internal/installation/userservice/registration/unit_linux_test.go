@@ -63,3 +63,34 @@ func TestUnitPathCannotInjectDirectives(t *testing.T) {
 		t.Fatal("accepted a path containing a newline")
 	}
 }
+
+func TestReadCanonicalLogLevels(t *testing.T) {
+	root := t.TempDir()
+	layout, err := productlayout.ResolveTarget(root, productlayout.Namespace{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, UnitName)
+	for _, level := range []string{"info", "debug", "trace"} {
+		t.Run(level, func(t *testing.T) {
+			data, err := EncodeWithLogLevel(layout, level)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			actual, canonical, err := Read(path)
+			if err != nil || actual != layout || UnitLogLevel(actual, canonical) != level {
+				t.Fatalf("Read canonical %s registration: %v", level, err)
+			}
+			tampered := strings.Replace(string(data), "Type=exec", "Type=simple", 1)
+			if err := os.WriteFile(path, []byte(tampered), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := Read(path); err != ErrConflict {
+				t.Fatalf("tampered registration: %v", err)
+			}
+		})
+	}
+}

@@ -17,6 +17,7 @@ import (
 	launchcontract "sidravia/internal/background/launch"
 	"sidravia/internal/background/maintenance"
 	productlayout "sidravia/internal/installation/layout"
+	"sidravia/internal/installation/shellintegration"
 
 	"sidravia/internal/installation/userservice"
 	"sidravia/internal/installation/userservice/registration"
@@ -39,14 +40,19 @@ func SwitchService(ctx context.Context, identity daemonctl.Identity, action stri
 	var result userservice.ServiceState
 	err = userservice.WithServiceSwitch(ctx, func(lease *userservice.SwitchLease) error {
 		var operationErr error
-		result, operationErr = switchService(ctx, lease, identity, layout, ns, action, owner, interruptOneShot)
+		result, operationErr = withSwitchLoginStartup(ctx, lease, layout, action, func(login switchLoginStartup) (userservice.ServiceState, error) {
+			if action == "unregister" && login.intent == "" {
+				return lease.Service(ctx, action, layout, nil)
+			}
+			return switchService(ctx, lease, identity, layout, ns, action, owner, interruptOneShot, login)
+		})
 		return operationErr
 	})
 	return result, err
 }
 
 func switchService(ctx context.Context, lease *userservice.SwitchLease, identity daemonctl.Identity,
-	layout productlayout.Layout, ns productlayout.Namespace, action string, owner int, interruptOneShot bool,
+	layout productlayout.Layout, ns productlayout.Namespace, action string, owner int, interruptOneShot bool, login switchLoginStartup,
 ) (userservice.ServiceState, error) {
 	var empty userservice.ServiceState
 	state, pending, err := userservice.PendingServiceSwitch()
@@ -85,6 +91,17 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 			return empty, daemonctl.ErrModeConflict
 		}
 	}
+	if pending && action == "recover" {
+		if state.Layout.ExecutableDirectory != layout.ExecutableDirectory ||
+			state.Layout.ConfigurationsPath != layout.ConfigurationsPath || state.Layout.RuntimeInfoPath != layout.RuntimeInfoPath {
+			return empty, userservice.ErrServiceRecovery
+		}
+		if !found && state.Mode == string(launchcontract.ModeSystemd) {
+			// Restoring an unregistered portable service must re-use the cache
+			// root captured by its previous registration.
+			layout = state.Layout
+		}
+	}
 	service := func(ctx context.Context, action string) (userservice.ServiceState, error) {
 		return lease.Service(ctx, action, layout, func(ctx context.Context, layout productlayout.Layout) error {
 			return daemonctl.WaitForService(ctx, identity, layout)
@@ -98,6 +115,31 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 	before, err := service(ctx, "status")
 	if err != nil {
 		return before, err
+	}
+	syncLogin := func(ctx context.Context, state userservice.ServiceSwitch, expect *shellintegration.DesktopStartupEntry) error {
+		if state.LoginIntent == "" {
+			return nil
+		}
+		// Recovery binds the exact XDG root selected before changing modes.
+		manager, _ := productlayout.SystemPackage(layout)
+		desktop := shellintegration.DesktopStartup{Root: state.LoginRoot, Directory: layout.ExecutableDirectory, Package: manager}
+		current, err := desktop.Read()
+		if err != nil || current.Mode == shellintegration.StartupConflict || (expect != nil && *expect != current) {
+			return errors.Join(userservice.ErrServiceConflict, err)
+		}
+		actual, err := service(ctx, "status")
+		if err != nil {
+			return err
+		}
+		return setLoginStartup(desktop, current, actual, state.LoginIntent, func(action string) (userservice.ServiceState, error) {
+			return service(ctx, action)
+		})
+	}
+	finish := func(ctx context.Context, expect *shellintegration.DesktopStartupEntry) error {
+		if err := syncLogin(ctx, state, expect); err != nil {
+			return err
+		}
+		return lease.Clear(ctx)
 	}
 	probeCurrent := func(ctx context.Context, inSystemd bool) (daemonctl.ProbeResult, error) {
 		if inSystemd {
@@ -199,9 +241,9 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 		if err != nil || confirmed.State != daemonctl.ProbeReachable || confirmed.Info.PID != probe.Info.PID || confirmed.Info.Token != probe.Info.Token {
 			return errors.Join(daemonctl.ErrConnectionUnavailable, err)
 		}
-		return lease.Clear(ctx)
+		return nil
 	}
-	takeover := action == "takeover"
+	takeover := action == "takeover" || action == "register"
 	restore := func(ctx context.Context) error {
 		_, current, err := registration.Lookup()
 		if err != nil {
@@ -221,10 +263,13 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 			_ = callServiceIPC(ctx, peer, contract.MethodUpdateAbort, contract.UpdateOperationPayload{OperationID: state.ID}, nil)
 			_ = peer.Close()
 		}
+		originalWasSystemd := state.Mode == string(launchcontract.ModeSystemd)
+		if state.RuntimePID == 0 && current == originalWasSystemd && observed.State != daemonctl.ProbeStopped {
+			return daemonctl.ErrModeConflict
+		}
 		if err := stop(ctx, current, observed); err != nil {
 			return err
 		}
-		originalWasSystemd := state.Mode == string(launchcontract.ModeSystemd)
 		if current != originalWasSystemd {
 			change := "unregister"
 			if originalWasSystemd {
@@ -239,6 +284,9 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 				return err
 			}
 		}
+		if state.RuntimePID == 0 {
+			return finish(ctx, nil)
+		}
 		originalOwner := state.OwnerPID
 		if originalOwner != 0 {
 			alive, err := linuxproc.GenerationRunning(originalOwner, strconv.FormatUint(state.OwnerStart, 10))
@@ -247,10 +295,13 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 			}
 			if !alive {
 				// Do not resurrect a desktop process after its owner has left.
-				return lease.Clear(ctx)
+				return finish(ctx, nil)
 			}
 		}
-		return launchTarget(ctx, originalWasSystemd, originalOwner, state, true)
+		if err := launchTarget(ctx, originalWasSystemd, originalOwner, state, true); err != nil {
+			return err
+		}
+		return finish(ctx, nil)
 	}
 	result := func(err error) (userservice.ServiceState, error) {
 		statusCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
@@ -259,27 +310,83 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 		return actual, errors.Join(err, statusErr)
 	}
 	if pending {
-		if action != "recover" || state.Layout.ExecutableDirectory != layout.ExecutableDirectory ||
-			state.Layout.ConfigurationsPath != layout.ConfigurationsPath || state.Layout.RuntimeInfoPath != layout.RuntimeInfoPath {
+		if action != "recover" {
 			return before, userservice.ErrServiceRecovery
 		}
 		return result(restore(ctx))
 	}
 	if action == "recover" || takeover == before.Registered {
+		if takeover {
+			state.LoginIntent, state.LoginRoot = login.intent, login.desktop.Root
+			return result(syncLogin(ctx, state, &login.original))
+		}
 		return before, nil
+	}
+	changeRegistration := func(ctx context.Context) error {
+		action := "unregister"
+		if takeover {
+			action = "register"
+		}
+		_, err := service(ctx, action)
+		return err
+	}
+	complete := func(err error) (userservice.ServiceState, error) {
+		if err == nil {
+			return result(nil)
+		}
+		if _, pending, readErr := userservice.PendingServiceSwitch(); !pending || readErr != nil {
+			return result(errors.Join(err, readErr))
+		}
+		// A failed restoration leaves the record for explicit recovery.
+		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+		defer cancel()
+		return result(errors.Join(err, restore(restoreCtx)))
+	}
+	idBytes := make([]byte, 16)
+	if _, err := rand.Read(idBytes); err != nil {
+		return before, err
+	}
+	id := hex.EncodeToString(idBytes)
+	state = userservice.ServiceSwitch{
+		ID: id, Layout: layout, Enabled: before.Enabled, LogLevel: before.ConfiguredLogLevel,
+		LoginIntent: login.intent, LoginRoot: login.desktop.Root,
+		Expires: time.Now().Add(15 * time.Minute).UTC(),
+	}
+	if action == "unregister" {
+		// Administrative removal also works for an owned systemd service
+		// whose daemon IPC is unavailable. systemd supplies the running PID.
+		state.Mode = string(launchcontract.ModeSystemd)
+		state.RuntimePID = before.MainPID
+		if err := lease.Save(ctx, state); err != nil {
+			return before, err
+		}
+		if err := changeRegistration(ctx); err != nil {
+			return complete(err)
+		}
+		return complete(finish(ctx, &login.original))
 	}
 	observed, err := probeCurrent(ctx, before.Registered)
 	if err != nil {
 		return before, err
 	}
+	if action == "register" && observed.State != daemonctl.ProbeStopped {
+		return before, daemonctl.ErrModeConflict
+	}
 	if observed.State == daemonctl.ProbeStopped {
 		if before.Running {
 			return before, daemonctl.ErrModeConflict
 		}
-		if takeover {
-			return service(ctx, "register")
+		state.Mode = string(launchcontract.ModeHeadless)
+		if before.Registered {
+			state.Mode = string(launchcontract.ModeSystemd)
 		}
-		return service(ctx, "unregister")
+		if err := lease.Save(ctx, state); err != nil {
+			return before, err
+		}
+		if err := changeRegistration(ctx); err != nil {
+			return complete(err)
+		}
+		return complete(finish(ctx, &login.original))
 	}
 	if observed.State != daemonctl.ProbeReachable {
 		return before, daemonctl.ErrModeConflict
@@ -297,11 +404,6 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 		return before, err
 	}
 	defer peer.Close()
-	idBytes := make([]byte, 16)
-	if _, err := rand.Read(idBytes); err != nil {
-		return before, err
-	}
-	id := hex.EncodeToString(idBytes)
 	var intent maintenance.View
 	interactive := false
 	err = callServiceIPC(ctx, peer, contract.MethodUpdatePrepare, contract.UpdatePreparePayload{
@@ -320,10 +422,9 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 			_ = callServiceIPC(abort, peer, contract.MethodUpdateAbort, operation, nil)
 		}
 	}()
-	state = userservice.ServiceSwitch{
-		ID: id, Layout: layout, Mode: observed.Status.Mode, ConfigurationID: intent.Intent.ConfigurationID,
-		Enabled: before.Enabled, RuntimePID: observed.Info.PID, Expires: time.Now().Add(15 * time.Minute).UTC(),
-	}
+	state.Mode = observed.Status.Mode
+	state.ConfigurationID = intent.Intent.ConfigurationID
+	state.RuntimePID = observed.Info.PID
 	if owner != 0 {
 		targetOwner, err := linuxproc.Observe(owner)
 		if err != nil {
@@ -378,26 +479,15 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 			}
 		}
 		prepared = false
-		change := "unregister"
-		if takeover {
-			change = "register"
-		}
-		if _, err := service(ctx, change); err != nil {
+		if err := changeRegistration(ctx); err != nil {
 			return err
 		}
-		return launchTarget(ctx, takeover, owner, state, false)
-	}
-	if err := perform(); err != nil {
-		if _, pending, readErr := userservice.PendingServiceSwitch(); !pending || readErr != nil {
-			return result(errors.Join(err, readErr))
+		if err := launchTarget(ctx, takeover, owner, state, false); err != nil {
+			return err
 		}
-		// Leave the durable record if undo is unsafe or fails. Explicit recover
-		// will use the same bound original generation and launch policy.
-		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
-		defer cancel()
-		return result(errors.Join(err, restore(restoreCtx)))
+		return finish(ctx, &login.original)
 	}
-	return result(nil)
+	return complete(perform())
 }
 
 func callServiceIPC(ctx context.Context, client daemonctl.Client, method string, value, result any) error {

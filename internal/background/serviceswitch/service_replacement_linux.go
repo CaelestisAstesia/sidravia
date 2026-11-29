@@ -52,7 +52,7 @@ func replaceRegistration(ctx context.Context, lease *userservice.SwitchLease, id
 		return before, err
 	}
 	state := userservice.ServiceSwitch{
-		ID: hex.EncodeToString(id), Layout: old, Mode: "replacement", Enabled: before.Enabled,
+		ID: hex.EncodeToString(id), Layout: old, Mode: "replacement", Enabled: before.Enabled, LogLevel: before.ConfiguredLogLevel,
 		TargetDirectory: layout.ExecutableDirectory, Expires: time.Now().Add(15 * time.Minute).UTC(),
 	}
 	var waitStopped func(context.Context) error

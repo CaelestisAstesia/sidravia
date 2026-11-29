@@ -15,6 +15,9 @@ type ServiceSwitch struct {
 	OwnerPID         int                  `json:"ownerPid,omitempty"`
 	OwnerStart       uint64               `json:"ownerStart,omitempty"`
 	ConfigurationID  string               `json:"configurationId,omitempty"`
+	LoginRoot        string               `json:"loginRoot,omitempty"`
+	LoginIntent      string               `json:"loginIntent,omitempty"`
+	LogLevel         string               `json:"logLevel,omitempty"`
 	Enabled          bool                 `json:"enabled"`
 	TargetOwnerPID   int                  `json:"targetOwnerPid,omitempty"`
 	TargetOwnerStart uint64               `json:"targetOwnerStart,omitempty"`

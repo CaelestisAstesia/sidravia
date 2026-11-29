@@ -21,6 +21,13 @@ const UnitName = "sidravia.service"
 // the installed XDG roots so a boot-time user manager can use the same data as
 // the caller that registered it. Portable data stays with its package.
 func renderUserUnit(layout productlayout.Layout) ([]byte, error) {
+	return renderUserUnitWithLogLevel(layout, "info")
+}
+
+func renderUserUnitWithLogLevel(layout productlayout.Layout, level string) ([]byte, error) {
+	if level != "info" && level != "debug" && level != "trace" {
+		return nil, launchcontract.ErrInvalidOptions
+	}
 	if !layout.Namespace.IsProduction() {
 		return nil, errors.New("user service requires the production namespace")
 	}
@@ -30,7 +37,7 @@ func renderUserUnit(layout productlayout.Layout) ([]byte, error) {
 	}
 	env := "Environment=" + launchcontract.EnvMode + "=" + string(launchcontract.ModeSystemd) + "\n" +
 		"Environment=" + launchcontract.EnvSystemdPackage + "=" + string(layout.Mode) + "\n" +
-		"Environment=" + launchcontract.EnvLogLevel + "=info\n"
+		"Environment=" + launchcontract.EnvLogLevel + "=" + level + "\n"
 	switch layout.Mode {
 	case productlayout.ModeInstalled:
 		for _, field := range []struct{ key, path string }{
