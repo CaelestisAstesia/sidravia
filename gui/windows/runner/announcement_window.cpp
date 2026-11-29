@@ -1,4 +1,4 @@
-#include "school_announcement_window.h"
+#include "announcement_window.h"
 #include "announcement_link_policy.h"
 #include "resource.h"
 #include <dwmapi.h>

@@ -1,5 +1,5 @@
-#ifndef RUNNER_SCHOOL_ANNOUNCEMENT_WINDOW_H_
-#define RUNNER_SCHOOL_ANNOUNCEMENT_WINDOW_H_
+#ifndef RUNNER_ANNOUNCEMENT_WINDOW_H_
+#define RUNNER_ANNOUNCEMENT_WINDOW_H_
 
 #include <windows.h>
 #include <flutter/encodable_value.h>
@@ -21,4 +21,4 @@ class SchoolAnnouncementWindow {
   static LRESULT CALLBACK WindowProc(HWND, UINT, WPARAM, LPARAM);
 };
 
-#endif  // RUNNER_SCHOOL_ANNOUNCEMENT_WINDOW_H_
+#endif  // RUNNER_ANNOUNCEMENT_WINDOW_H_

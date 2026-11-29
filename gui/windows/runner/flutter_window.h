@@ -11,8 +11,8 @@
 #include <string>
 
 #include "win32_window.h"
-#include "school_announcement_window.h"
-#include "system_notification.h"
+#include "announcement_window.h"
+#include "system_notifications.h"
 
 // A window that hosts a Flutter view and owns the desktop presence surface
 // (single-instance activation, tray restore/exit and narrow notifications).

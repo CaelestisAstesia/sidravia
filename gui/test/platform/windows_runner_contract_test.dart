@@ -20,7 +20,7 @@ void main() {
       destruction.indexOf('school_announcement_window_.reset()'),
       lessThan(destruction.indexOf('flutter_controller_ = nullptr')),
     );
-    expect(cmake, contains('"school_announcement_window.cpp"'));
+    expect(cmake, contains('"announcement_window.cpp"'));
     expect(cmake, contains('FetchContent_MakeAvailable(sidravia_webview2)'));
     expect(cmake, contains('WebView2LoaderStatic.lib'));
   });
