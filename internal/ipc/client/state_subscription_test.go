@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -151,7 +152,7 @@ func TestOwnedBootstrapFullEventsAndFreshConnect(t *testing.T) {
 	final.Intent = "suspend_authentication"
 	final.Revision = ^uint64(0)
 	events := []contract.StateEvent{
-		{Method: contract.EventMethodSessionChanged, SessionChanged: &contract.SessionChangedPayload{Session: session(), CleanupRequired: true}},
+		{Method: contract.EventMethodSessionChanged, SessionChanged: &contract.SessionChangedPayload{Session: session(), CleanupRequired: false}},
 		{Method: contract.EventMethodNetworkChanged, NetworkChanged: &network},
 		{Method: contract.EventMethodSessionChanged, SessionChanged: &contract.SessionChangedPayload{Session: final, CleanupRequired: false}},
 		{Method: contract.EventMethodSessionRemoved, SessionRemoved: &contract.SessionRemovedPayload{SessionID: "s", Revision: ^uint64(0)}},
@@ -162,6 +163,15 @@ func TestOwnedBootstrapFullEventsAndFreshConnect(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("event=%#v want=%#v err=%v", got, want, err)
 		}
+	}
+	upstream.events <- events[0] // A terminal Session cannot reappear in this epoch.
+	upstream.events <- events[1] // A duplicate network revision is stale.
+	newSession := session()
+	newSession.AuthenticationSessionID = "new"
+	fresh := contract.StateEvent{Method: contract.EventMethodSessionChanged, SessionChanged: &contract.SessionChangedPayload{Session: newSession}}
+	upstream.events <- fresh
+	if got, err := s.Next(bounded(t)); err != nil || !reflect.DeepEqual(got, fresh) {
+		t.Fatalf("event after terminal/duplicate=%#v want=%#v err=%v", got, fresh, err)
 	}
 	if _, err := c.Call(bounded(t), contract.MethodDaemonStatus, nil); !errors.Is(err, client.ErrStateSubscriptionActive) {
 		t.Fatal(err)
@@ -178,9 +188,15 @@ func TestOwnedBootstrapFullEventsAndFreshConnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	c2 := connect(t, url)
-	recovered, _ := subscribe(t, c2)
+	recovered, replacement := subscribe(t, c2)
 	if recovered.Sessions.Sessions[0].Revision != expected.Sessions.Sessions[0].Revision+1 {
 		t.Fatal("fresh bootstrap was not acquired")
+	}
+	upstream = <-streams
+	upstream.events <- events[0] // Queued before the new bootstrap, at an older revision.
+	upstream.events <- events[1] // Earlier epoch's network cursor must have been discarded.
+	if got, err := replacement.Next(bounded(t)); err != nil || !reflect.DeepEqual(got, events[1]) {
+		t.Fatalf("recovered event=%#v want=%#v err=%v", got, events[1], err)
 	}
 }
 
@@ -196,6 +212,48 @@ func TestNetworkEventWithoutSessions(t *testing.T) {
 	e, err := s.Next(bounded(t))
 	if err != nil || len(boot.Sessions.Sessions) != 0 || !reflect.DeepEqual(e.NetworkChanged, &network) {
 		t.Fatalf("network=%#v err=%v", e, err)
+	}
+}
+
+func TestStateCursorBoundsCloseOwnedConnection(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		limit  int
+	}{
+		{contract.EventMethodSessionChanged, contract.StateResourceCapacity - 1},
+		{contract.EventMethodSessionRemoved, contract.StateResourceCapacity},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			peer := newSourceStream()
+			c := connect(t, realServer(t, sourceFunc(func(context.Context) (contract.StateBootstrap, contract.StateEventStream, error) {
+				return bootstrap(), peer, nil
+			}), nil))
+			_, stream := subscribe(t, c)
+			ctx := bounded(t)
+			for i := 0; i <= tc.limit; i++ {
+				value := session()
+				value.AuthenticationSessionID = fmt.Sprintf("session-%d", i)
+				event := contract.StateEvent{Method: tc.method}
+				if tc.method == contract.EventMethodSessionChanged {
+					event.SessionChanged = &contract.SessionChangedPayload{Session: value}
+				} else {
+					event.SessionRemoved = &contract.SessionRemovedPayload{SessionID: value.AuthenticationSessionID, Revision: value.Revision}
+				}
+				peer.events <- event
+				got, err := stream.Next(ctx)
+				if i == tc.limit {
+					if !errors.Is(err, contract.ErrStateResourceCapacity) {
+						t.Fatalf("cursor overflow: %v", err)
+					}
+				} else if err != nil || !reflect.DeepEqual(got, event) {
+					t.Fatalf("event %d: got=%#v want=%#v err=%v", i, got, event, err)
+				}
+			}
+			if err := stream.Close(); err != nil {
+				t.Fatal(err)
+			}
+			wait(t, peer.closed)
+		})
 	}
 }
 
@@ -578,13 +636,18 @@ func TestSubscribeCloseAndCancellationInterruptACK(t *testing.T) {
 }
 
 func TestPeerDisconnectAndOrdinaryProtocolFailure(t *testing.T) {
-	for _, mode := range []string{"watch-peer-close", "ordinary-wrong-id", "ordinary-oversize", "ordinary-malformed"} {
+	for _, mode := range []string{"watch-peer-close", "watch-peer-graceful-close", "ordinary-wrong-id", "ordinary-oversize", "ordinary-malformed"} {
 		t.Run(mode, func(t *testing.T) {
 			c := connect(t, rawServer(t, func(ctx context.Context, conn *websocket.Conn, req contract.Request) {
 				switch mode {
 				case "watch-peer-close":
 					write(t, ctx, conn, ack(t, req.ID))
 					_ = conn.CloseNow()
+				case "watch-peer-graceful-close":
+					write(t, ctx, conn, ack(t, req.ID))
+					if err := conn.Close(websocket.StatusNormalClosure, "fixture complete"); err != nil {
+						t.Error(err)
+					}
 				case "ordinary-wrong-id":
 					write(t, ctx, conn, ack(t, "other"))
 					peerWait(ctx, conn)
@@ -596,10 +659,13 @@ func TestPeerDisconnectAndOrdinaryProtocolFailure(t *testing.T) {
 					peerWait(ctx, conn)
 				}
 			}))
-			if mode == "watch-peer-close" {
+			if strings.HasPrefix(mode, "watch-") {
 				_, s := subscribe(t, c)
 				if _, err := s.Next(bounded(t)); err == nil {
 					t.Fatal("peer disconnect invisible")
+				}
+				if err := s.Close(); err != nil {
+					t.Fatalf("cleanup after peer disconnect: %v", err)
 				}
 			} else {
 				if _, err := c.Call(bounded(t), contract.MethodDaemonStatus, nil); err == nil {

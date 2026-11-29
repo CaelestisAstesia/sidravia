@@ -17,7 +17,10 @@ type RequestFailure struct{ Code string }
 
 func (e *RequestFailure) Error() string { return "state subscription request rejected" }
 
-type stateSubscription struct{ client *Client }
+type stateSubscription struct {
+	client *Client
+	cursor stateCursor
+}
 
 // SubscribeStateEvents transfers the connection to one owned synchronous event
 // reader only after a matching full bootstrap ACK. A new Connect is required
@@ -39,7 +42,7 @@ func (c *Client) SubscribeStateEvents(ctx context.Context) (contract.StateBootst
 		c.discontinue()
 		return contract.StateBootstrap{}, nil, fmt.Errorf("subscribe: invalid bootstrap: %w", err)
 	}
-	stream := &stateSubscription{client: c}
+	stream := &stateSubscription{client: c, cursor: newStateCursor(boot)}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -55,21 +58,34 @@ func (s *stateSubscription) Next(ctx context.Context) (contract.StateEvent, erro
 		return contract.StateEvent{}, err
 	}
 	defer c.release()
-	kind, data, err := c.conn.Read(ctx)
-	if err != nil {
-		c.discontinue()
-		return contract.StateEvent{}, transportError(ctx, "state: read", err)
+	for {
+		kind, data, err := c.conn.Read(ctx)
+		if err != nil {
+			c.discontinue()
+			return contract.StateEvent{}, transportError(ctx, "state: read", err)
+		}
+		if kind != websocket.MessageText {
+			c.discontinue()
+			return contract.StateEvent{}, errors.New("state: invalid event frame")
+		}
+		value, err := contract.DecodeStateEvent(data)
+		if err != nil {
+			c.discontinue()
+			return contract.StateEvent{}, fmt.Errorf("state: invalid event: %w", err)
+		}
+		fresh, err := s.cursor.advance(value)
+		if err != nil {
+			c.discontinue()
+			return contract.StateEvent{}, err
+		}
+		if fresh {
+			return value, nil
+		}
+		if ctx.Err() != nil {
+			c.discontinue()
+			return contract.StateEvent{}, transportError(ctx, "state: read", nil)
+		}
 	}
-	if kind != websocket.MessageText {
-		c.discontinue()
-		return contract.StateEvent{}, errors.New("state: invalid event frame")
-	}
-	value, err := contract.DecodeStateEvent(data)
-	if err != nil {
-		c.discontinue()
-		return contract.StateEvent{}, fmt.Errorf("state: invalid event: %w", err)
-	}
-	return value, nil
 }
 
 func (s *stateSubscription) Close() error { return s.client.Close() }
