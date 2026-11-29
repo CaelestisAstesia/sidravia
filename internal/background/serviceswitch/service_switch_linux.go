@@ -322,13 +322,6 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 		}
 		return before, nil
 	}
-	observed, err := probeCurrent(ctx, before.Registered)
-	if err != nil {
-		return before, err
-	}
-	if action == "register" && observed.State != daemonctl.ProbeStopped {
-		return before, daemonctl.ErrModeConflict
-	}
 	changeRegistration := func(ctx context.Context) error {
 		action := "unregister"
 		if takeover {
@@ -359,11 +352,11 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 		LoginIntent: login.intent, LoginRoot: login.desktop.Root,
 		Expires: time.Now().Add(15 * time.Minute).UTC(),
 	}
-	if action == "unregister" && observed.State == daemonctl.ProbeReachable {
-		// Explicit unregister stops the owned service without moving the
-		// running session into an application-managed process.
+	if action == "unregister" {
+		// Administrative removal also works for an owned systemd service
+		// whose daemon IPC is unavailable. systemd supplies the running PID.
 		state.Mode = string(launchcontract.ModeSystemd)
-		state.RuntimePID = observed.Info.PID
+		state.RuntimePID = before.MainPID
 		if err := lease.Save(ctx, state); err != nil {
 			return before, err
 		}
@@ -371,6 +364,13 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 			return complete(err)
 		}
 		return complete(finish(ctx, &login.original))
+	}
+	observed, err := probeCurrent(ctx, before.Registered)
+	if err != nil {
+		return before, err
+	}
+	if action == "register" && observed.State != daemonctl.ProbeStopped {
+		return before, daemonctl.ErrModeConflict
 	}
 	if observed.State == daemonctl.ProbeStopped {
 		if before.Running {

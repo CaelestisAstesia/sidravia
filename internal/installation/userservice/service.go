@@ -24,6 +24,7 @@ type ServiceState struct {
 	Directory             string `json:"directory,omitempty"`
 	Registered            bool   `json:"registered"`
 	Enabled               bool   `json:"enabled"`
+	MainPID               int    `json:"-"`
 	ConfiguredLogLevel    string `json:"configuredLogLevel,omitempty"`
 	RunningLogLevel       string `json:"runningLogLevel,omitempty"`
 	Running               bool   `json:"running"`

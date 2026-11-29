@@ -47,7 +47,7 @@ func serviceSwitchStatus(path string, state ServiceState) ServiceState {
 
 func readServiceState(ctx context.Context, path string, layout productlayout.Layout, owned bool) (ServiceState, error) {
 	state := serviceSwitchStatus(path, ServiceState{Registered: owned, Directory: layout.ExecutableDirectory})
-	out, err := control(ctx, "show", "--property=LoadState,ActiveState,UnitFileState,FragmentPath,DropInPaths", registration.UnitName)
+	out, err := control(ctx, "show", "--property=LoadState,ActiveState,UnitFileState,FragmentPath,DropInPaths,MainPID", registration.UnitName)
 	if err != nil {
 		// With no systemd instance and with no unit or switch record on
 		// disk, the application can still own its ordinary XDG startup.
@@ -71,6 +71,10 @@ func readServiceState(ctx context.Context, path string, layout productlayout.Lay
 	}
 	switch fields["ActiveState"] {
 	case "active":
+		state.MainPID, err = strconv.Atoi(fields["MainPID"])
+		if err != nil || state.MainPID <= 0 {
+			return state, errors.Join(ErrServiceConflict, err)
+		}
 		state.Running = true
 	case "inactive", "failed":
 	default:
