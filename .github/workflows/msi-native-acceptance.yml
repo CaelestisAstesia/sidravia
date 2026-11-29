@@ -13,73 +13,40 @@ env:
   PYTHONUTF8: '1'
 
 jobs:
-  gui:
-    name: ARM64 runner with the next Windows file version
-    runs-on: windows-11-arm
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Build the newer native Flutter runtime
-        shell: pwsh
-        run: .github/scripts/msi-native/build-gui.ps1 -Architecture arm64 -Output msi-gui-next -StableOnly
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: msi-gui-next-arm64
-          path: msi-gui-next/
-          if-no-files-found: error
-          retention-days: 7
-
   package:
-    name: Test-publisher MSI (arm64)
+    name: Reuse signed ARM64 updates and rebuild the predecessor fixture
     permissions:
       contents: read
       actions: read
     runs-on: ubuntu-24.04
-    needs: gui
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: '1.26.11'
-          cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: msi-gui-next-arm64
-          path: msi-gui-next
-
-      - name: Verify and reuse the exact preceding ARM64 Flutter payload
+      - name: Verify and reuse the exact signed ARM64 fixture inputs
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           repo=CaelestisAstesia/sidravia
-          run=46238855164
-          artifact=15300379742
-          digest=30d1c3a2a69eef8cd119567d8f469ea394698fa645f86c9237150f82ddce99a9
+          run=46242199168
+          artifact=15302154169
+          digest=92f3ca0597f17b99cb8313e026414a1508153e338e5f1b0bc75bb091383da989
           test "$GITHUB_REPOSITORY" = "$repo"
           gh api "repos/$repo/actions/runs/$run" |
-            jq -e --arg repo "$repo" --arg sha 510c02a128fd5768659cacedbf4ec5595ec63e13 '.repository.full_name == $repo and .head_sha == $sha and .run_attempt == 1' >/dev/null
+            jq -e --arg repo "$repo" --arg sha d727ebcb7cb49072343be0760175a82ca76be8e3 '.repository.full_name == $repo and .head_sha == $sha and .run_attempt == 1' >/dev/null
           gh api "repos/$repo/actions/runs/$run/artifacts" |
-            jq -e --argjson id "$artifact" --arg hash "sha256:$digest" '.artifacts | any(.id == $id and .name == "msi-gui-arm64" and .expired == false and .digest == $hash)' >/dev/null
-          gh api "repos/$repo/actions/artifacts/$artifact/zip" > arm64-gui.zip
-          printf '%s  %s\n' "$digest" arm64-gui.zip | sha256sum --check --strict
-          unzip -q arm64-gui.zip '0.6.0-rc.1/*' source-commit.txt -d msi-gui
-          test "$(tr -d '\r\n' < msi-gui/source-commit.txt)" = "$MSI_CANDIDATE"
-          test "$(tr -d '\r\n' < msi-gui-next/source-commit.txt)" = "$MSI_CANDIDATE"
-          mv msi-gui-next/0.6.0 msi-gui/
+            jq -e --argjson id "$artifact" --arg hash "sha256:$digest" '.artifacts | any(.id == $id and .name == "msi-fixtures-arm64" and .expired == false and .digest == $hash)' >/dev/null
+          gh api "repos/$repo/actions/artifacts/$artifact/zip" > arm64-inputs.zip
+          printf '%s  %s\n' "$digest" arm64-inputs.zip | sha256sum --check --strict
+          unzip -q arm64-inputs.zip -d msi-inputs
 
-      - name: Build the pinned MSI authoring tools and exact candidate
+      - name: Re-author only the manually installed predecessor
         shell: bash
         env:
-          VIEW_ARCH: arm64
           FEDORA_BUILDER: registry.fedoraproject.org/fedora@sha256:79a29f94101a104e1710b8b512df2b31121d9b2fa3963f925e0a939fd9154800
           MSITOOLS_SOURCE: fa7662a9fb5d2c5e93c9710c68f1a7f03affcfe8
           BATS_SOURCE: ce5ca2802fabe5dc38393240cd40e20f8928d3b0
@@ -99,17 +66,15 @@ jobs:
           mkdir -p msi-tools/subprojects/bats-core
           tar -xzf bats.tar.gz --strip-components=1 -C msi-tools/subprojects/bats-core
           printf '%s\n' "0.106-${MSITOOLS_SOURCE:0:7}" > msi-tools/.tarball-version
-          docker run --rm --volume "$PWD:/workspace" --volume "$(go env GOROOT):/go-sdk:ro" \
-            --workdir /workspace --env VIEW_ARCH "$FEDORA_BUILDER" bash -ec '
-              dnf -y --setopt=install_weak_deps=False install python3 openssl gcc glib2-devel \
+          docker run --rm --volume "$PWD:/workspace" --workdir /workspace "$FEDORA_BUILDER" bash -ec '
+              dnf -y --setopt=install_weak_deps=False install python3 gcc glib2-devel \
                 "pkgconfig(libgcab-1.0)" libxml2-devel libgsf-devel vala meson bison perl-interpreter gettext
               meson setup msi-tools/build msi-tools
-              meson compile -C msi-tools/build wixl msiinfo msibuild
-              export PATH="/workspace/msi-tools/build/tools/wixl:/workspace/msi-tools/build/tools:/go-sdk/bin:$PATH"
-              export GOTOOLCHAIN=local
+              meson compile -C msi-tools/build wixl msiinfo msiextract
+              export PATH="/workspace/msi-tools/build/tools/wixl:/workspace/msi-tools/build/tools:$PATH"
               test "$(wixl --version)" = 0.106-fa7662a
-              python3 .github/scripts/msi-native/prepare.py --gui msi-gui --out msi-fixtures --arch "$VIEW_ARCH"
-              chown -R --reference=msi-gui msi-fixtures
+              python3 .github/scripts/msi-native/rebuild_predecessor.py msi-inputs msi-fixtures
+              chown -R --reference=msi-inputs msi-fixtures
             '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

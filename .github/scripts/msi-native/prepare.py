@@ -110,14 +110,17 @@ def payload_files(gui, work, arch, build, overlay_path):
         yield version, payload, index, files, pe
 
 
-def installer(payload, package, arch, technical, work):
+def installer(payload, package, arch, technical, work, fail_removal=False):
     if not (work / "payload").exists():
         (work / "payload").symlink_to(payload, target_is_directory=True)
     author.author(payload, technical, work, author.UPGRADE)
     wxs = work / "prototype.wxs"
     tree = xml.parse(wxs)
     target = "x64" if arch == "amd64" else "arm64"
-    tree.getroot()[0].set("Id", author.guid(uuid5(author.UPGRADE, target + ":" + technical)))
+    product = tree.getroot()[0]
+    product.set("Id", author.guid(uuid5(author.UPGRADE, target + ":" + technical)))
+    if fail_removal:
+        add_removal_fault(product)
     tree.write(wxs, encoding="utf-8", xml_declaration=True)
     run("wixl", "-a", target, "-o", package, wxs.name, cwd=work)
 
@@ -139,25 +142,39 @@ def versioned_files(package, file_hashes, expected_runner):
     return versioned
 
 
-def fault(package, work, stage):
-    name = "FixtureRemovalFailure" if stage == "old" else "FixturePrecommitFailure"
-    custom = ("INSERT INTO `CustomAction` (`Action`,`Type`,`Target`) "
-              f"VALUES ('{name}',19,'Intentional MSI fixture failure')")
-    if stage == "old":
-        appsearch = work / "AppSearch.idt"
-        appsearch.write_text("Property\tSignature_\ns72\ts72\nAppSearch\tProperty\tSignature_\n"
-                             "SIDRAVIA_MSI_TEST_BLOCK_REMOVE\tRemovalFixture\n")
-        locator = work / "RegLocator.idt"
-        locator.write_text("Signature_\tRoot\tKey\tName\tType\ns72\ti2\ts255\tS255\tI2\nRegLocator\tSignature_\n"
-                           "RemovalFixture\t1\tSoftware\\SidraviaMsiGateFixture\tBlockRemove\t2\n")
-        run("msibuild", package, "-i", appsearch, "-i", locator, "-q", custom,
-            "-q", "INSERT INTO `InstallExecuteSequence` (`Action`,`Condition`,`Sequence`) VALUES ('AppSearch','',50)",
-            "-q", "INSERT INTO `InstallExecuteSequence` (`Action`,`Condition`,`Sequence`) "
-                  f"""VALUES ('{name}','SIDRAVIA_MSI_TEST_BLOCK_REMOVE AND REMOVE="ALL"',3501)""")
-    else:
-        run("msibuild", package, "-q", custom,
-            "-q", "INSERT INTO `InstallExecuteSequence` (`Action`,`Condition`,`Sequence`) "
-                  f"VALUES ('{name}','NOT Installed AND NOT REMOVE',4001)")
+def add_removal_fault(product):
+    search = author.element(product, "Property", Id="SIDRAVIA_MSI_TEST_BLOCK_REMOVE")
+    author.element(search, "RegistrySearch", Id="RemovalFixture", Root="HKCU",
+                   Key=r"Software\SidraviaMsiGateFixture", Name="BlockRemove", Type="raw", Win64="no")
+    author.element(product, "CustomAction", Id="FixtureRemovalFailure", Error="Intentional MSI fixture failure")
+    sequence = product.find(f"{{{author.NAMESPACE}}}InstallExecuteSequence")
+    author.element(sequence, "Custom", Action="FixtureRemovalFailure",
+                   Sequence="3501").text = 'SIDRAVIA_MSI_TEST_BLOCK_REMOVE AND REMOVE="ALL"'
+
+
+def check_removal_fault(package):
+    searches = {row["Property"]: row["Signature_"] for row in msi_table(package, "AppSearch")}
+    locators = {row["Signature_"]: row for row in msi_table(package, "RegLocator")}
+    signatures = msi_table(package, "Signature")
+    steps = {row["Action"]: row for row in msi_table(package, "InstallExecuteSequence")}
+    actions = {row["Action"]: row for row in msi_table(package, "CustomAction")}
+    fault = steps["FixtureRemovalFailure"]
+    locator = locators[searches["SIDRAVIA_MSI_TEST_BLOCK_REMOVE"]]
+    if (signatures or locator["Root"] != "1" or locator["Type"] != "2" or
+            locator["Key"] != r"Software\SidraviaMsiGateFixture" or locator["Name"] != "BlockRemove" or
+            fault["Condition"] != 'SIDRAVIA_MSI_TEST_BLOCK_REMOVE AND REMOVE="ALL"' or
+            not int(steps["AppSearch"]["Sequence"]) < int(steps["RemoveFiles"]["Sequence"]) <
+                int(fault["Sequence"]) < int(steps["InstallFinalize"]["Sequence"]) or
+            actions["FixtureRemovalFailure"]["Type"] != "19" or actions["SetInstallLocation"]["Type"] != "51"):
+        raise ValueError("incomplete MSI predecessor fault authoring")
+
+
+def add_precommit_fault(package):
+    run("msibuild", package, "-q",
+        "INSERT INTO `CustomAction` (`Action`,`Type`,`Target`) "
+        "VALUES ('FixturePrecommitFailure',19,'Intentional MSI fixture failure')",
+        "-q", "INSERT INTO `InstallExecuteSequence` (`Action`,`Condition`,`Sequence`) "
+        "VALUES ('FixturePrecommitFailure','NOT Installed AND NOT REMOVE',4001)")
 
 
 def prepare(gui, out, arch):
@@ -185,9 +202,11 @@ def prepare(gui, out, arch):
                 directory.mkdir(parents=True)
                 file = directory / f"sidravia-v{version}-windows-{arch}-gui-msi.msi"
                 staging = Path(tempfile.mkdtemp(dir=work))
-                installer(payload, file, arch, VERSIONS[version], staging)
-                if old or profile == "rollback":
-                    fault(file, staging, "old" if old else "new")
+                installer(payload, file, arch, VERSIONS[version], staging, fail_removal=old)
+                if old:
+                    check_removal_fault(file)
+                if profile == "rollback":
+                    add_precommit_fault(file)
                 actions = {entry["Action"]: entry for entry in msi_table(file, "CustomAction")}
                 location = actions.get("SetInstallLocation", {})
                 if location.get("Type") != "51" or location.get("Source") != "ARPINSTALLLOCATION" or location.get("Target") != "[INSTALLFOLDER]":
