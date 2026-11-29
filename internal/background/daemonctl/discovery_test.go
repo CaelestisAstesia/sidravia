@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +119,29 @@ func TestConnectExistingHeadlessStoppedNeverLaunches(t *testing.T) {
 	deps.launch = func(launchcontract.Options, string) (daemonLaunch, error) { launches++; return daemonLaunch{}, nil }
 	if _, err := connectExistingApplication(context.Background(), testIdentity(t), deps, true); !errors.Is(err, ErrDaemonStopped) || launches != 0 {
 		t.Fatalf("err=%v launches=%d", err, launches)
+	}
+}
+
+func TestConnectRegisteredServiceDistinguishesStoppedAndIncompatible(t *testing.T) {
+	layout := productlayout.Layout{RuntimeInfoPath: filepath.Join(t.TempDir(), "runtime.json")}
+	identity := testIdentity(t)
+	if _, err := connectService(context.Background(), identity, layout); !errors.Is(err, ErrDaemonStopped) {
+		t.Fatalf("missing runtime record: %v", err)
+	}
+	info := runtime(7)
+	info.SchemaVersion = 1
+	info.Endpoint = "ws://127.0.0.1:1/ipc"
+	info.Token = strings.Repeat("a", 64)
+	info.BuildID = "replacement-build"
+	data, err := contract.EncodeRuntimeInfo(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(layout.RuntimeInfoPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := connectService(context.Background(), identity, layout); !errors.Is(err, ErrIncompatibleGeneration) {
+		t.Fatalf("replacement runtime record: %v", err)
 	}
 }
 

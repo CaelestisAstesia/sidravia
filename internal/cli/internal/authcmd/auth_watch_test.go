@@ -321,6 +321,30 @@ func TestRunAuthWatchCancellationStopsRetryWait(t *testing.T) {
 	}
 }
 
+func TestRunAuthWatchStopsRetryingIncompatibleReplacement(t *testing.T) {
+	stream := &authWatchTestStream{next: func(context.Context) (contract.StateEvent, error) {
+		return contract.StateEvent{}, io.EOF
+	}}
+	connection := &authWatchTestConnection{subscribe: func(context.Context) (contract.StateBootstrap, contract.StateEventStream, error) {
+		return authWatchTestBootstrap(nil, nil, authWatchTestNetwork(false)), stream, nil
+	}}
+	deps := authWatchTestDependencies(connection, io.Discard).connection
+	attempts := 0
+	deps.Acquire = func(context.Context) (daemonconn.Client, error) {
+		attempts++
+		if attempts == 1 {
+			return connection, nil
+		}
+		return nil, daemonctl.ErrIncompatibleGeneration
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	err := watchAuth(ctx, deps, io.Discard, io.Discard, time.Millisecond)
+	if !errors.Is(err, daemonctl.ErrIncompatibleGeneration) || !strings.Contains(err.Error(), "请使用同版本") || attempts != 2 {
+		t.Fatalf("attempts=%d err=%v", attempts, err)
+	}
+}
+
 type authWatchStatusWriter struct{ cancel context.CancelFunc }
 
 func (writer authWatchStatusWriter) Write(data []byte) (int, error) {

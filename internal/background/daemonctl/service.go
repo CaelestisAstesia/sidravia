@@ -47,6 +47,9 @@ func connectService(ctx context.Context, identity Identity, layout productlayout
 	if err != nil {
 		return nil, err
 	}
+	if result.State == ProbeIncompatible {
+		return nil, ErrIncompatibleGeneration
+	}
 	if result.State != ProbeReachable {
 		return nil, ErrDaemonStopped
 	}
