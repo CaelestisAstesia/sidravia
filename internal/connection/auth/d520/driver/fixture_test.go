@@ -224,7 +224,7 @@ func buildLoginInput(t *testing.T, doc fixtureDoc, authExtTail [2]byte) loginInp
 		hostOS:             fi.HostOS,
 		primaryDNS:         mustIPv4(t, fi.PrimaryDNS),
 		secondaryDNS:       mustIPv4(t, fi.SecondaryDNS),
-		dhcpIPv4:           mustIPv4(t, fi.DhcpIPv4),
+		dhcpServerIPv4:     mustIPv4(t, fi.DhcpIPv4),
 		osInfo:             mustHex20(t, fi.OSInfoHex),
 		controlCheckStatus: mustHexByte(t, fi.ControlCheckStatusHex),
 		adapterNum:         mustHexByte(t, fi.AdapterNumHex),

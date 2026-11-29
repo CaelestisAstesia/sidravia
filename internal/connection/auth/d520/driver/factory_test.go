@@ -169,15 +169,15 @@ func TestFactorySelectDNSZeroFills(t *testing.T) {
 	}
 }
 
-func TestFactorySelectDHCP(t *testing.T) {
+func TestFactorySelectDHCPServerIPv4(t *testing.T) {
 	mac := []byte{0x02, 0x00, 0x00, 0x00, 0x00, 0x01}
 	dhcp := "10.0.0.1"
 	binding := buildBinding(t, "127.0.0.1", mac, nil, &dhcp)
-	if got := selectDHCP(binding); got != ([4]byte{10, 0, 0, 1}) {
+	if got := selectDHCPServerIPv4(binding); got != ([4]byte{10, 0, 0, 1}) {
 		t.Fatalf("dhcp = %x, want 0a000001", got)
 	}
 	bindingNoDHCP := buildBinding(t, "127.0.0.1", mac, nil, nil)
-	if got := selectDHCP(bindingNoDHCP); got != ([4]byte{}) {
+	if got := selectDHCPServerIPv4(bindingNoDHCP); got != ([4]byte{}) {
 		t.Fatalf("dhcp = %x, want zero when absent", got)
 	}
 }

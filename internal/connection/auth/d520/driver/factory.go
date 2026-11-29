@@ -76,13 +76,13 @@ func (factory) CreateAuthenticationProtocolRun(inputs protocol.AuthenticationPro
 	}
 	override.ApplyCompatibility(&cfg)
 	primaryDNS, secondaryDNS := selectDNS(binding)
-	dhcpIPv4 := selectDHCP(binding)
+	dhcpServerIPv4 := selectDHCPServerIPv4(binding)
 
 	if override.ReportedDNSIPv4 != nil {
 		primaryDNS, secondaryDNS = override.ReportedDNSIPv4[0], override.ReportedDNSIPv4[1]
 	}
 	if override.ReportedDHCPIPv4 != nil {
-		dhcpIPv4 = *override.ReportedDHCPIPv4
+		dhcpServerIPv4 = *override.ReportedDHCPIPv4
 	}
 	host := inputs.SystemHostInformation
 	if override.HostName != nil {
@@ -104,7 +104,7 @@ func (factory) CreateAuthenticationProtocolRun(inputs protocol.AuthenticationPro
 		hostOS:                    deriveHostOS(host),
 		primaryDNS:                primaryDNS,
 		secondaryDNS:              secondaryDNS,
-		dhcpIPv4:                  dhcpIPv4,
+		dhcpServerIPv4:            dhcpServerIPv4,
 		osInfo:                    cfg.OsInfo,
 		controlCheckStatus:        cfg.ControlCheckStatus,
 		adapterNum:                cfg.AdapterNumber,
@@ -191,9 +191,9 @@ func selectDNS(binding environment.SelectedSystemNetworkBinding) (primary, secon
 	return primary, secondary
 }
 
-// selectDHCP returns the selected interface's IPv4 DHCP server when present,
-// otherwise zero.
-func selectDHCP(binding environment.SelectedSystemNetworkBinding) [4]byte {
+// selectDHCPServerIPv4 reports the DHCP server of the selected interface.
+// An unknown server is encoded as the protocol's unspecified IPv4 address.
+func selectDHCPServerIPv4(binding environment.SelectedSystemNetworkBinding) [4]byte {
 	dhcp, ok := binding.NetworkInterface().DHCPServerIPv4Address()
 	if !ok || !dhcp.Is4() {
 		return [4]byte{}

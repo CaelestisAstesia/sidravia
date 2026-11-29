@@ -128,7 +128,7 @@ func TestOverrideAcceptedBoundariesAndClears(t *testing.T) {
 			t.Fatal(err)
 		}
 		login := run.(*d520Run).definition.login
-		if login.secondaryDNS != ([4]byte{}) || login.dhcpIPv4 != ([4]byte{}) {
+		if login.secondaryDNS != ([4]byte{}) || login.dhcpServerIPv4 != ([4]byte{}) {
 			t.Fatal("clear did not replace base values")
 		}
 		if len(dns) == 0 && login.primaryDNS != ([4]byte{}) {

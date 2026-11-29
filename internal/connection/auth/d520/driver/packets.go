@@ -57,7 +57,7 @@ type loginInput struct {
 	hostOS             string
 	primaryDNS         [4]byte
 	secondaryDNS       [4]byte
-	dhcpIPv4           [4]byte
+	dhcpServerIPv4     [4]byte
 	osInfo             [20]byte
 	controlCheckStatus byte
 	adapterNum         byte
@@ -184,7 +184,7 @@ func buildLoginRequest(in loginInput, salt [4]byte) ([]byte, error) {
 		digest := md5.Sum(out[:101])
 		copy(out[97:105], digest[:8])
 	}
-	writeLoginHostRegion(out, hostName, in.primaryDNS, in.dhcpIPv4, in.secondaryDNS, in.osInfo, hostOS, in.loginDHCPPadding)
+	writeLoginHostRegion(out, hostName, in.primaryDNS, in.dhcpServerIPv4, in.secondaryDNS, in.osInfo, hostOS, in.loginDHCPPadding)
 	writeLoginAuthExtension(out, in.authVersion, in.mac, in.authExtTail, in.loginAuthExtensionPadding)
 	if in.jluExperimental {
 		binary.LittleEndian.PutUint16(out[328:], uint16(moduleChecksum(out[:328])))
@@ -228,10 +228,10 @@ func writeLoginIPRegion(out []byte, clientIPv4 [4]byte, digestC []byte, ipdog by
 // [142,146), DHCP IPv4 at [146,150), secondary DNS at [150,154), the 8-byte
 // DHCP padding at [154,162), os_info at [162,182) and host_os at
 // [182,182+len).
-func writeLoginHostRegion(out, hostName []byte, primaryDNS, dhcpIPv4, secondaryDNS [4]byte, osInfo [20]byte, hostOS []byte, dhcpPadding [8]byte) {
+func writeLoginHostRegion(out, hostName []byte, primaryDNS, dhcpServerIPv4, secondaryDNS [4]byte, osInfo [20]byte, hostOS []byte, dhcpPadding [8]byte) {
 	copy(out[110:110+len(hostName)], hostName)
 	copy(out[142:146], primaryDNS[:])
-	copy(out[146:150], dhcpIPv4[:])
+	copy(out[146:150], dhcpServerIPv4[:])
 	copy(out[150:154], secondaryDNS[:])
 	copy(out[154:162], dhcpPadding[:])
 	copy(out[162:182], osInfo[:])
