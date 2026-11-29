@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: '1.26.11'
+          go-version-file: go.mod
           cache-dependency-path: go.sum
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
@@ -53,7 +53,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: '1.26.11'
+          go-version-file: go.mod
           cache-dependency-path: go.sum
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
@@ -85,6 +85,6 @@ jobs:
       - name: Analyze GUI
         run: flutter analyze --no-pub
       - name: Test GUI
-        run: flutter test --no-pub
+        run: flutter test --no-pub --reporter expanded
       - name: Build Windows GUI
         run: flutter build windows --debug --no-pub

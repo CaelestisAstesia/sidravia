@@ -24,6 +24,13 @@ func validQtCandidateVersion(version string) bool {
 	return qtCandidateVersion.MatchString(version) && validateProductVersion(version) == nil
 }
 
+func validateQtCandidateVersion(version string) error {
+	if validQtCandidateVersion(version) {
+		return nil
+	}
+	return fmt.Errorf("Qt candidate packaging requires MAJOR.MINOR.PATCH with optional alpha.N, beta.N, rc.N or dev.qt.N; numeric segments have at most 18 digits and no leading zeroes")
+}
+
 func buildQtDistribution(cfg config, stage, base string, template []byte, entries, gui []archiveEntry, log io.Writer) ([]string, error) {
 	packages := filepath.Join(stage, "qt-packages")
 	components := map[string]string{}
