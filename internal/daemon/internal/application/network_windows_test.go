@@ -19,7 +19,7 @@ func TestNetworkQueryWindowsRealObserverLoopback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	output := make(chan environment.Snapshot, 1)
 	done := make(chan error, 1)
-	go func() { done <- environment.NewSystemObserver().Observe(ctx, output) }()
+	go func() { done <- environment.NewSystemObserver(nil).Observe(ctx, output) }()
 	finished := false
 	defer func() {
 		cancel()
