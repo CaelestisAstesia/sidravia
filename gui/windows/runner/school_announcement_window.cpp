@@ -224,8 +224,8 @@ struct SchoolAnnouncementWindow::State {
   }
 
   int RecoveryTop(const RECT& client) const {
-    const int height = MulDiv(34, GetDpiForWindow(window), 96);
-    return std::max(0, (static_cast<int>(client.bottom) - height) / 2);
+    const int button_height = MulDiv(34, GetDpiForWindow(window), 96);
+    return std::max(0, (static_cast<int>(client.bottom) - button_height) / 2);
   }
 
   void LayoutRecoveryButton() {
