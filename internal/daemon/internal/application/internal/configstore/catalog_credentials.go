@@ -326,13 +326,11 @@ func (catalog *Catalog) RecoverCredentials(ctx context.Context) error {
 	if err := validateCatalogContext(ctx); err != nil {
 		return err
 	}
-	if err := catalog.recoverCredentials(ctx); err != nil {
-		return err
-	}
+	err := catalog.recoverCredentials(ctx)
 	if len(catalog.credentialCleanup) != 0 {
-		return ErrCredentialCleanupPending
+		return errors.Join(err, ErrCredentialCleanupPending)
 	}
-	return nil
+	return err
 }
 
 func (catalog *Catalog) tryCredentialCleanup(ctx context.Context) {
@@ -380,5 +378,10 @@ func (catalog *Catalog) recoverCredentials(ctx context.Context) error {
 			remaining = append(remaining, entry)
 		}
 	}
-	return errors.Join(outcome, catalog.commitCatalog(ctx, catalog.records, remaining, false))
+	// Preserve observed deletions independently of a later operation's
+	// deadline. In particular, a disappeared uncertain item is otherwise
+	// indistinguishable from a late Put that has not reached the wallet.
+	commitCtx, commitCancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer commitCancel()
+	return errors.Join(outcome, catalog.commitCatalog(commitCtx, catalog.records, remaining, false))
 }

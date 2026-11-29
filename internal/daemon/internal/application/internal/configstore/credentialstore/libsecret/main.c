@@ -43,6 +43,8 @@ typedef enum {
     INVALID_REQUEST = 8,
     INSECURE_TRANSPORT = 9,
     UNAVAILABLE_BEFORE_WRITE = 10,
+    TIMEOUT_BEFORE_WRITE = 11,
+    CANCELED_BEFORE_WRITE = 12,
 } Status;
 
 typedef struct {
@@ -672,8 +674,14 @@ int main(void)
             if (status != OK && reason != OK)
                 status = (Status) reason;
         }
-        if (request.operation == PUT && status == UNAVAILABLE && !write_dispatched)
-            status = UNAVAILABLE_BEFORE_WRITE;
+        if (request.operation == PUT && !write_dispatched) {
+            if (status == UNAVAILABLE)
+                status = UNAVAILABLE_BEFORE_WRITE;
+            else if (status == TIMEOUT)
+                status = TIMEOUT_BEFORE_WRITE;
+            else if (status == CANCELED)
+                status = CANCELED_BEFORE_WRITE;
+        }
     }
 
     explicit_bzero(request.secret, sizeof(request.secret));

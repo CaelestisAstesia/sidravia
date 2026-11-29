@@ -107,6 +107,10 @@ func (backend linuxBackend) call(ctx context.Context, opcode byte, ref Reference
 	}
 	if err := cmd.Wait(); err != nil {
 		if err := contextFailure(ctx); err != nil {
+			_, responseErr := response.decode(opcode)
+			if errors.Is(responseErr, ErrOperationNotStarted) {
+				return nil, errors.Join(err, ErrOperationNotStarted)
+			}
 			return nil, err
 		}
 		return nil, failure(CodeHelperFailure)
@@ -164,8 +168,15 @@ func (out *helperOutput) decode(opcode byte) ([]byte, error) {
 	if status == 0 {
 		return slices.Clone(out.data[helperHeaderSize:out.size]), nil
 	}
-	if status == 10 && opcode == helperPut {
-		return nil, errors.Join(CodeUnavailable, ErrOperationNotStarted)
+	if opcode == helperPut {
+		switch status {
+		case 10:
+			return nil, errors.Join(CodeUnavailable, ErrOperationNotStarted)
+		case 11:
+			return nil, errors.Join(CodeTimeout, ErrOperationNotStarted)
+		case 12:
+			return nil, errors.Join(CodeCanceled, ErrOperationNotStarted)
+		}
 	}
 	codes := [...]Code{
 		1: CodeMissing, 2: CodeLocked, 3: CodeUnavailable, 4: CodeNoProvider,

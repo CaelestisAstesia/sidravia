@@ -497,3 +497,45 @@ func credentialTestDocumentFailure(err error, code document.FailureCode) bool {
 	var failure *document.Failure
 	return errors.As(err, &failure) && failure.Code() == code
 }
+
+func TestCredentialCleanupPendingRemainsRetryableWhileWalletLocked(t *testing.T) {
+	catalog, _, backend, _ := newCredentialCatalogTest(t)
+	ref := credentialstore.Reference("0123456789abcdef0123456789abcdef")
+	backend.deleteErr = credentialstore.CodeLocked
+	if err := catalog.commitCatalog(t.Context(), catalog.records, []credentialCleanup{{Reference: ref}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.RecoverCredentials(t.Context()); !errors.Is(err, ErrCredentialCleanupPending) || !errors.Is(err, credentialstore.CodeLocked) {
+		t.Fatalf("unresolved cleanup did not retain both outcomes: %v", err)
+	}
+}
+
+func TestCredentialCleanupPersistsSuccessBeforeAnotherDeleteTimesOut(t *testing.T) {
+	catalog, store, backend, path := newCredentialCatalogTest(t)
+	first := credentialstore.Reference("0123456789abcdef0123456789abcdef")
+	second := credentialstore.Reference("1123456789abcdef0123456789abcdef")
+	if err := catalog.commitCatalog(t.Context(), catalog.records, []credentialCleanup{
+		{Reference: first, WriteUncertain: true}, {Reference: second, WriteUncertain: true},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	backend.items[first] = []byte("test-only")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	backend.onDelete = func(ref credentialstore.Reference) {
+		if ref == second {
+			cancel()
+			backend.deleteErr = credentialstore.CodeTimeout
+		}
+	}
+	if err := catalog.RecoverCredentials(ctx); !errors.Is(err, ErrCredentialCleanupPending) || !errors.Is(err, credentialstore.CodeTimeout) {
+		t.Fatalf("partial cleanup lost its outcome: %v", err)
+	}
+	reopened, err := OpenCatalogWithCredentials(t.Context(), store, path, backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reopened.credentialCleanup) != 1 || reopened.credentialCleanup[0].Reference != second {
+		t.Fatal("successful deletion was forgotten when another deletion timed out")
+	}
+}
