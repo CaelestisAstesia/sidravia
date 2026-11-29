@@ -57,7 +57,7 @@ func (s DesktopStartup) program(mode string) string {
 	if mode == StartupGUI {
 		return "sidravia_gui"
 	}
-	return "sidraviactl"
+	return "sidraviamgr"
 }
 
 func (s DesktopStartup) Available(mode string) bool {
@@ -75,10 +75,13 @@ func quoteDesktopArgument(value string) string {
 
 func (s DesktopStartup) render(mode, icon string, guarded, hidden, legacy bool) string {
 	program := s.program(mode)
+	if mode == StartupDaemon && legacy {
+		program = "sidraviactl"
+	}
 	header := "[Desktop Entry]\nType=Application\nName=Sidravia\nComment=Sidravia session autostart\nIcon=" +
 		strings.ReplaceAll(filepath.Join(s.Directory, icon, "data/icons/sidravia.png"), `\`, `\\`) + "\nTerminal=false\n"
 	env := quoteDesktopArgument("SIDRAVIA_NAMESPACE=" + s.Namespace)
-	if legacy {
+	if legacy && mode == StartupGUI {
 		return header + "Exec=" + quoteDesktopArgument("/usr/bin/env") + " " + env + " " +
 			quoteDesktopArgument(filepath.Join(s.Directory, program)) + " --start-hidden\nX-Sidravia-Owner=linux-gui-v1\n"
 	}
@@ -87,8 +90,10 @@ func (s DesktopStartup) render(mode, icon string, guarded, hidden, legacy bool) 
 	}
 	args := ""
 	switch {
-	case mode == StartupDaemon:
+	case mode == StartupDaemon && legacy:
 		args = " daemon start --log-level info"
+	case mode == StartupDaemon:
+		args = " autostart launch --log-level info"
 	case hidden:
 		args = " --start-hidden"
 	}
@@ -105,7 +110,8 @@ func (s DesktopStartup) mode(contents string) string {
 				s.render(StartupGUI, icon, guarded, true, false),
 				s.render(StartupGUI, icon, guarded, true, true):
 				return StartupGUI
-			case s.render(StartupDaemon, icon, guarded, false, false):
+			case s.render(StartupDaemon, icon, guarded, false, false),
+				s.render(StartupDaemon, icon, guarded, false, true):
 				return StartupDaemon
 			}
 		}

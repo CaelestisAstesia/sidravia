@@ -1,4 +1,4 @@
-//go:build windows
+//go:build linux || windows
 
 package cli
 
@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"runtime"
 	"time"
 )
 
@@ -26,7 +27,11 @@ func invokeInstallationManager(ctx context.Context, args []string) ([]byte, erro
 	if err != nil {
 		return nil, integrationFailure("无法确定维护工具的位置。", err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	timeout := 45 * time.Second
+	if runtime.GOOS == "linux" {
+		timeout = 135 * time.Second // Includes the service transaction's bounded recovery.
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
 	var output managerOutput

@@ -20,6 +20,16 @@ type ServiceRequest struct {
 
 var ErrInvalidServiceRequest = errors.New("invalid service action")
 
+// ServiceResponse is the versioned manager process receipt. It identifies
+// the confirmed service by PID without returning its IPC credentials.
+type ServiceResponse struct {
+	Version   int                      `json:"version"`
+	OK        bool                     `json:"ok"`
+	Code      string                   `json:"code"`
+	State     userservice.ServiceState `json:"userService"`
+	DaemonPID int                      `json:"daemonPid,omitempty"`
+}
+
 type ServiceResult struct {
 	State     userservice.ServiceState
 	Confirmed daemonctl.DesktopBootstrapResult
@@ -50,4 +60,16 @@ func RunService(ctx context.Context, identity daemonctl.Identity, request Servic
 		err = ErrInvalidServiceRequest
 	}
 	return result, err
+}
+
+// StartApplication is the login handler's application-managed start. A pending
+// or active user service continues to be governed by its own enablement.
+func StartApplication(identity daemonctl.Identity, level string) (daemonctl.StartOutcome, error) {
+	if registered, err := daemonctl.HasService(); err != nil || registered {
+		if err != nil {
+			return "", err
+		}
+		return "", daemonctl.ErrModeConflict
+	}
+	return daemonctl.EnsureHeadless(identity, level)
 }

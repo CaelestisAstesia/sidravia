@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"strconv"
 
 	"github.com/spf13/cobra"
 
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/management"
 	"sidravia/internal/installation/shellintegration"
-	"sidravia/internal/installation/userservice"
 )
 
 type integrationOperationError struct {
@@ -75,28 +75,29 @@ func newIntegrationCommand(out io.Writer, invoke func(context.Context, []string)
 			var interrupt bool
 			var logLevel string
 			command := &cobra.Command{Use: action, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-				result, err := management.RunService(cmd.Context(), identities[0], management.ServiceRequest{
+				confirmed, _ := cmd.Flags().GetBool("yes")
+				result, err := requestManagerService(cmd.Context(), invoke, management.ServiceRequest{
 					Action: action, OwnerPID: owner, InterruptSession: interrupt, LogLevel: logLevel,
-				})
+				}, confirmed)
 				if outputErr := json.NewEncoder(out).Encode(result.State); outputErr != nil {
 					return outputErr
 				}
 				if err != nil {
 					message := "用户服务操作失败，请刷新并检查实际状态。"
 					switch {
-					case action == "restart" && !errors.Is(err, management.ErrInvalidServiceRequest):
+					case action == "restart" && result.Version == 1 && result.Code != "invalid_arguments":
 						return wrapCommandOperation(serviceRestartFailure(result.State, err))
-					case errors.Is(err, management.ErrInvalidServiceRequest):
+					case result.Code == "invalid_arguments":
 						message = "用户服务参数无效。"
-					case errors.Is(err, userservice.ErrServiceJournalDamaged):
+					case result.Code == "service_journal_damaged":
 						message = "切换记录已损坏，无法自动恢复。确认放弃后运行 sidraviactl integration service discard-damaged --yes 清除记录。"
-					case errors.Is(err, userservice.ErrServiceJournal):
+					case result.Code == "service_journal_unreadable":
 						message = "无法读取或确认切换记录，请检查状态和用户服务目录后重试。"
-					case errors.Is(err, userservice.ErrServiceRecovery):
+					case result.Code == "service_recovery_required":
 						message = "后台管理切换需要恢复，请运行 sidraviactl integration service recover。"
-					case errors.Is(err, userservice.ErrServiceStop):
+					case result.Code == "service_stop_unconfirmed":
 						message = "后台未正常退出。请检查用户服务的实际状态和日志。"
-					case errors.Is(err, userservice.ErrServiceConflict), errors.Is(err, daemonctl.ErrModeConflict):
+					case result.Code == "service_conflict":
 						message = "用户服务状态或运行身份冲突，请检查原后台状态后再重试。"
 					}
 					return wrapCommandOperation(integrationFailure(message, err))
@@ -136,9 +137,35 @@ func newIntegrationCommand(out io.Writer, invoke func(context.Context, []string)
 }
 func safeManagerCode(code string) string {
 	switch code {
-	case "unsupported", "invalid_arguments", "invalid_directory", "path_read_failed", "path_write_failed", "path_verify_failed", "integration_lock_failed", "scheduled_task_query_failed", "scheduled_task_conflict", "scheduled_task_verify_failed", "scheduled_task_operation_failed", "scheduled_task_response_invalid", "unsupported_release_script_host", "autostart_target_missing", "autostart_conflict", "autostart_verify_failed", "path_link_conflict":
+	case "unsupported", "installation_busy", "invalid_arguments", "invalid_directory", "path_read_failed", "path_write_failed", "path_verify_failed", "integration_lock_failed", "scheduled_task_query_failed", "scheduled_task_conflict", "scheduled_task_verify_failed", "scheduled_task_operation_failed", "scheduled_task_response_invalid", "unsupported_release_script_host", "autostart_target_missing", "autostart_conflict", "autostart_verify_failed", "path_link_conflict":
 		return code
 	default:
 		return "integration_failed"
 	}
+}
+
+func requestManagerService(ctx context.Context, invoke func(context.Context, []string) ([]byte, error), request management.ServiceRequest, confirmDiscard bool) (management.ServiceResponse, error) {
+	args := []string{"service", request.Action}
+	if request.OwnerPID != 0 {
+		args = append(args, "--owner-pid", strconv.Itoa(request.OwnerPID))
+	}
+	if request.InterruptSession {
+		args = append(args, "--interrupt-session")
+	}
+	if request.LogLevel != "" {
+		args = append(args, "--log-level", request.LogLevel)
+	}
+	if confirmDiscard {
+		args = append(args, "--yes")
+	}
+	var result management.ServiceResponse
+	data, err := invoke(ctx, args)
+	if len(data) == 0 && err != nil {
+		return result, err
+	}
+	if decodeErr := json.Unmarshal(data, &result); decodeErr != nil || result.Version != 1 || result.Code == "" ||
+		result.OK != (result.Code == "ok") || (err == nil) != result.OK {
+		return management.ServiceResponse{}, integrationFailure("维护工具返回了无效结果。", errors.Join(err, decodeErr))
+	}
+	return result, err
 }

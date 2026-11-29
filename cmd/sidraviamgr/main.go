@@ -1,4 +1,4 @@
-// sidraviamgr performs one PATH or login-startup operation and exits.
+// sidraviamgr handles current-user integration and background management.
 package main
 
 import (
@@ -8,10 +8,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"sidravia/internal/background/management"
 	"sidravia/internal/installation/shellintegration"
+	"sidravia/internal/installation/startgate"
 )
 
 var ProductVersion = "0.5.0-alpha.1"
@@ -24,7 +26,17 @@ func main() {
 	if len(args) > 0 && args[0] == "service" {
 		os.Exit(runService(args[1:], os.Stdout))
 	}
+	if len(args) >= 2 && args[0] == "autostart" && args[1] == "launch" {
+		os.Exit(runLoginLaunch(args[2:], os.Stdout))
+	}
 	os.Exit(run(args, os.Stdout, os.Executable, func(directory string, operation shellintegration.Operation, confirmation string) (shellintegration.Result, error) {
+		if runtime.GOOS == "linux" {
+			release, err := startgate.AcquireRun()
+			if err != nil {
+				return shellintegration.Result{Version: 1, Capabilities: []string{}}, &shellintegration.Failure{Code: "installation_busy", Cause: err}
+			}
+			defer release()
+		}
 		return management.RunIntegration(context.Background(), directory, operation, confirmation)
 	}))
 }

@@ -110,7 +110,7 @@ class DistributionContract(unittest.TestCase):
                 self.fixture.package(target, self.fixture.payload(target, gui=False))
                 with mock.patch.object(module, 'binary_identity') as identity:
                     result = self.verify(target, gui=False)
-                self.assertEqual(identity.call_count, 3 if target.startswith('windows') else 2)
+                self.assertEqual(identity.call_count, 3)
                 self.assertEqual(result['helpSmoke'], 'not_run')
                 self.assertEqual(result['installation'], 'not_run')
 
@@ -260,7 +260,7 @@ class DistributionContract(unittest.TestCase):
         with mock.patch.object(module, 'binary_identity') as identity:
             result = module.verify(self.fixture.out,self.fixture.repo,'linux-amd64',VERSION,SHA,self.fixture.gui)
         self.assertEqual(result['sourceContents'], 'passed')
-        self.assertEqual([call.args[1] for call in identity.call_args_list], ['sidraviactl', 'sidraviad'])
+        self.assertEqual([call.args[1] for call in identity.call_args_list], ['sidraviactl', 'sidraviad', 'sidraviamgr'])
         for name in ('sidravia_gui', 'lib/libapp.so'):
             with self.subTest(name=name):
                 self.fixture.clear_output()

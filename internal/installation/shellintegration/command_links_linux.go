@@ -12,7 +12,7 @@ import (
 	productlayout "sidravia/internal/installation/layout"
 )
 
-var coreLinuxCommands = []string{"sidraviactl", "sidraviad"}
+var coreLinuxCommands = []string{"sidraviactl", "sidraviad", "sidraviamgr"}
 
 // LinuxCommandLinks inspects or changes only links targeting this installation.
 func LinuxCommandLinks(layout productlayout.Layout, operation Operation) (enabled, supported, changed bool, notice string, err error) {

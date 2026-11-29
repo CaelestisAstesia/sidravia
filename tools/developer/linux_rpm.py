@@ -18,8 +18,8 @@ from verify_distribution import native_arch
 
 
 APP = Path('/usr/lib64/sidravia')
-COMMANDS = ('sidraviactl', 'sidraviad', 'sidravia_gui')
-CORE_COMMANDS = ('sidraviactl', 'sidraviad')
+COMMANDS = ('sidraviactl', 'sidraviad', 'sidraviamgr', 'sidravia_gui')
+CORE_COMMANDS = ('sidraviactl', 'sidraviad', 'sidraviamgr')
 DESKTOP = 'io.github.CaelestisAstesia.Sidravia'
 
 

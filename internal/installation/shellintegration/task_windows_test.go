@@ -35,6 +35,7 @@ function Expect($task, $want) {
 }
 Expect $null 'disabled'
 Expect (Fixture) 'daemon'
+$x=Fixture; $x.Actions[0].Execute=Join-Path $dir 'sidraviamgr.exe'; $x.Actions[0].Arguments='autostart launch --log-level debug'; Expect $x 'daemon'
 $x=Fixture; $x.Actions[0].Execute=Join-Path $dir 'Sidravia.exe'; $x.Actions[0].Arguments='--start-hidden'; Expect $x 'gui'
 $x=Fixture; $x.Actions[0].Execute=Join-Path $dir 'Sidravia.exe'; $x.Actions[0].Arguments=''; Expect $x 'gui'
 $x=Fixture; $x.Actions[0].Execute='C:\Other\sidraviactl.exe'; Expect $x 'conflict'
@@ -61,7 +62,7 @@ func TestNativeStartupStatusAndRepair(t *testing.T) {
 	// Targets exist only to satisfy the production existence check. They are
 	// never executed; every task read/write below is an in-memory replacement.
 	dir := t.TempDir()
-	for _, name := range []string{"Sidravia.exe", "sidraviactl.exe"} {
+	for _, name := range []string{"Sidravia.exe", "sidraviactl.exe", "sidraviamgr.exe"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("not an executable"), 0600); err != nil {
 			t.Fatal(err)
 		}

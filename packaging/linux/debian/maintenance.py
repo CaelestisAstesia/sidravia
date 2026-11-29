@@ -14,7 +14,7 @@ import time
 
 APP = Path('/usr/lib/sidravia')
 MANAGER = 'deb'
-NAMES = ('sidravia_gui', 'sidraviad', 'sidraviactl')
+NAMES = ('sidravia_gui', 'sidraviad', 'sidraviactl', 'sidraviamgr')
 STATE = Path('/var/lib/sidravia/deb-maintenance')
 GATE = STATE / 'lock'
 BLOCK = STATE / 'block'

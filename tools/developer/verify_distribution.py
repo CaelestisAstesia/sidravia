@@ -133,7 +133,7 @@ def read_archive(path: Path, target: str, base: str) -> dict[str, bytes]:
                 require(member.isfile() and member.name.startswith(base + '/'), 'non_file_archive_member')
                 name = member.name[len(base) + 1:]
                 require(name and not name.startswith('/') and all(part not in ('', '.', '..') for part in name.split('/')), 'unsafe_archive_path')
-                require(member.mode == (0o755 if name in ('sidravia_gui', 'sidraviactl', 'sidraviad', 'sidraviaupdater') else 0o644), 'archive_mode_mismatch')
+                require(member.mode == (0o755 if name in ('sidravia_gui', 'sidraviactl', 'sidraviad', 'sidraviamgr', 'sidraviaupdater') else 0o644), 'archive_mode_mismatch')
                 stream = archive.extractfile(member)
                 require(stream is not None, 'unreadable_archive_member')
                 with stream:
@@ -205,9 +205,7 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
     for profile in (repo / 'internal/connection/profile/data').glob('*.json'):
         expected['institution-profiles/' + profile.name] = profile.read_bytes()
     require(any(name.startswith('institution-profiles/') for name in expected), 'official_profiles_missing')
-    roles = ['sidraviactl', 'sidraviad']
-    if windows:
-        roles.append('sidraviamgr')
+    roles = ['sidraviactl', 'sidraviad', 'sidraviamgr']
     if gui is not None:
         gui_files = {}
         for path in gui.rglob('*'):

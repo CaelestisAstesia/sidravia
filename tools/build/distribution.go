@@ -93,10 +93,7 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	if targetOS == "linux" {
 		suffix = ""
 	}
-	programs := []string{"sidraviactl", "sidraviad"}
-	if targetOS == "windows" {
-		programs = append(programs, "sidraviamgr")
-	}
+	programs := []string{"sidraviactl", "sidraviad", "sidraviamgr"}
 	var qtTemplate []byte
 	var qtSymbols []string
 	if t.cfg.ifw != "" {

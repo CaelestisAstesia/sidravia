@@ -91,8 +91,8 @@ func TestArchiveFailureCleans(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "core-portable.tar.gz") {
 		t.Fatalf("expected archive file open failure, got %v", err)
 	}
-	if len(fb.calls) != 2 {
-		t.Errorf("build calls = %d, want 2", len(fb.calls))
+	if len(fb.calls) != 3 {
+		t.Errorf("build calls = %d, want 3", len(fb.calls))
 	}
 	assertOutputAbsentAndParentEmpty(t, out)
 }

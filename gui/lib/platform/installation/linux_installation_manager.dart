@@ -37,7 +37,7 @@ class LinuxInstallationManager
 
   @override
   Future<void> migrateStartup() => _withManagementWork(() async {
-    if (!supportsUpdateCheck) return;
+    if (!File(_manager).existsSync()) return;
     await _runIntegration(const ['autostart', 'reconcile']);
   });
 
@@ -60,9 +60,8 @@ class LinuxInstallationManager
     if (_namespace.isNotEmpty) return null;
     try {
       final result = await Process.run(
-        '$_directory/sidraviactl',
+        _manager,
         [
-          'integration',
           'service',
           action,
           if (action == 'takeover' || action == 'release')
@@ -76,7 +75,13 @@ class LinuxInstallationManager
       if (result.exitCode != 0 && action != 'status') {
         throw const IntegrationFailure('后台服务操作失败，请检查实际状态。');
       }
-      final value = jsonDecode(result.stdout as String);
+      final envelope = jsonDecode(result.stdout as String);
+      final value =
+          envelope is Map<String, dynamic> &&
+              envelope['version'] == 1 &&
+              envelope['ok'] == (result.exitCode == 0)
+          ? envelope['userService']
+          : null;
       if (value is! Map<String, dynamic>) {
         if (action == 'status') return UserServiceStatus.unknown;
         throw const IntegrationFailure('无法取得用户服务状态。');
@@ -95,6 +100,7 @@ class LinuxInstallationManager
     Directory(path).absolute.uri.normalizePath().resolve('__path_anchor__'),
   ).parent.path;
   String get _directory => _normalRoot(File(executable).parent.path);
+  String get _manager => '$_directory/sidraviamgr';
   String? get _packageManager {
     for (final manager in const ['rpm', 'deb']) {
       final marker = 'sidravia-$manager-v1\n';
@@ -212,8 +218,8 @@ class LinuxInstallationManager
   Future<Map<String, dynamic>> _runIntegration(List<String> args) async {
     try {
       final result = await Process.run(
-        '$_directory/sidraviactl',
-        ['integration', ...args],
+        _manager,
+        args,
         environment: environment,
         includeParentEnvironment: false,
       );
