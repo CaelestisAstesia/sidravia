@@ -23,6 +23,21 @@ constexpr const wchar_t kSingleInstanceMutexName[] =
     L"Local\\Sidravia.Gui.DesktopPresence";
 constexpr const wchar_t kActivationMessageName[] = L"Sidravia.Gui.Activate";
 
+flutter::EncodableMap DesktopOwnerIdentity() {
+  FILETIME created{}, exited{}, kernel{}, user{};
+  if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
+    return {};
+  }
+  const auto start = (static_cast<uint64_t>(created.dwHighDateTime) << 32) |
+      created.dwLowDateTime;
+  if (!start) return {};
+  using flutter::EncodableValue;
+  return {
+      {EncodableValue("pid"), EncodableValue(static_cast<int64_t>(GetCurrentProcessId()))},
+      {EncodableValue("start"), EncodableValue(std::to_string(start))},
+  };
+}
+
 std::wstring NamespaceScopedName(const wchar_t* production_name,
                                  const std::string& namespace_name) {
   if (namespace_name.empty()) return production_name;
@@ -166,6 +181,16 @@ bool FlutterWindow::OnCreate() {
                           "Desktop presence is unavailable.");
           } else {
             result->Success(flutter::EncodableValue(disposition));
+          }
+          return;
+        }
+        if (call.method_name() == "getOwnerIdentity") {
+          auto identity = DesktopOwnerIdentity();
+          if (identity.empty()) {
+            result->Error("desktop_owner_unavailable",
+                          "Desktop process identity unavailable.");
+          } else {
+            result->Success(flutter::EncodableValue(std::move(identity)));
           }
           return;
         }

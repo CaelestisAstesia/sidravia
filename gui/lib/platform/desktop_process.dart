@@ -1,5 +1,24 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+import 'package:sidravia_gui/desktop/desktop_presence.dart';
+
+typedef DesktopOwnerIdentity = ({int pid, String start});
+
+Future<DesktopOwnerIdentity> nativeDesktopOwnerIdentity() async {
+  final value = await const MethodChannel(desktopPresenceChannelName)
+      .invokeMapMethod<String, Object?>('getOwnerIdentity');
+  final pid = value?['pid'];
+  final start = value?['start'];
+  if (pid is! int ||
+      pid <= 0 ||
+      start is! String ||
+      !RegExp(r'^[1-9][0-9]*$').hasMatch(start)) {
+    throw const FormatException('Desktop process identity unavailable.');
+  }
+  return (pid: pid, start: start);
+}
+
 abstract interface class GuiBootstrapProcess {
   Stream<List<int>> get stdout;
   Stream<List<int>> get stderr;
@@ -10,6 +29,7 @@ abstract interface class GuiBootstrapProcess {
 typedef GuiBootstrapLauncher = Future<GuiBootstrapProcess> Function(
   String executable,
   List<String> arguments,
+  String ownerStart,
 );
 
 class SystemDesktopProcess implements GuiBootstrapProcess {

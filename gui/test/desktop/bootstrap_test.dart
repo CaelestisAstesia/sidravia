@@ -7,6 +7,9 @@ import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/platform/desktop_process.dart';
 import 'package:sidravia_gui/bootstrap/process_gui_bootstrap.dart';
 
+Future<DesktopOwnerIdentity> _owner() async =>
+    (pid: 77, start: '133800000000000001');
+
 void main() {
   const valid =
       '{"schemaVersion":1,"endpoint":"ws://127.0.0.1:4711/ipc","token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","productVersion":"0.2.0-dev","buildId":"fixture","daemonPid":42,"mode":"desktop"}';
@@ -62,11 +65,12 @@ void main() {
     String? executable;
     List<String>? arguments;
     final bootstrap = ProcessGuiBootstrap(
+      ownerIdentity: _owner,
       isWindows: () => true,
       resolvedExecutable: () =>
           '${Platform.pathSeparator}fixture${Platform.pathSeparator}Sidravia.exe',
-      ownerPid: () => 77,
-      launch: (path, argv) async {
+      launch: (path, argv, start) async {
+        expect(start, '133800000000000001');
         executable = path;
         arguments = argv;
         return child;
@@ -84,11 +88,11 @@ void main() {
   test('Linux bootstrap uses the native sibling name and owner', () async {
     String? path;
     final result = await ProcessGuiBootstrap(
+      ownerIdentity: _owner,
       isWindows: () => false,
       isLinux: () => true,
       resolvedExecutable: () => '/fixture/sidravia_gui',
-      ownerPid: () => 77,
-      launch: (exe, args) async {
+      launch: (exe, args, _) async {
         path = exe;
         return _Process.completed(0, stdout: utf8.encode(valid));
       },
@@ -101,9 +105,10 @@ void main() {
   test('bounds output, kills a live child, and settles both readers', () async {
     final child = _Process.completed(0, stdout: List<int>.filled(5, 1));
     final result = await ProcessGuiBootstrap(
+      ownerIdentity: _owner,
       isWindows: () => true,
       maximumOutputBytes: 4,
-      launch: (_, _) async => child,
+      launch: (_, _, _) async => child,
     ).bootstrap();
 
     expect(result.failure?.code, 'bootstrap_failed');
@@ -111,9 +116,10 @@ void main() {
 
     final timedOut = _Process.pending();
     final timedResult = await ProcessGuiBootstrap(
+      ownerIdentity: _owner,
       isWindows: () => true,
       timeout: Duration.zero,
-      launch: (_, _) async => timedOut,
+      launch: (_, _, _) async => timedOut,
     ).bootstrap();
     expect(timedResult.failure?.code, 'bootstrap_failed');
     expect(timedOut.killed, isTrue);
@@ -123,8 +129,9 @@ void main() {
   test('waits for exit and both stream readers before returning', () async {
     final child = _Process.pending();
     final pending = ProcessGuiBootstrap(
+      ownerIdentity: _owner,
       isWindows: () => true,
-      launch: (_, _) async => child,
+      launch: (_, _, _) async => child,
     ).bootstrap();
     child.exits.complete(0);
     await Future<void>.delayed(Duration.zero);
@@ -140,9 +147,10 @@ void main() {
       () async {
         final child = _Process.pending();
         final pending = ProcessGuiBootstrap(
+          ownerIdentity: _owner,
           isWindows: () => true,
           maximumOutputBytes: 4,
-          launch: (_, _) async => child,
+          launch: (_, _, _) async => child,
         ).bootstrap();
         if (overflow) {
           child.stdoutController.add([1, 2, 3, 4, 5]);
@@ -162,9 +170,10 @@ void main() {
     final child = _Process.pending()..exits.complete(0);
     addTearDown(child.closeReaders);
     final result = await ProcessGuiBootstrap(
+      ownerIdentity: _owner,
       isWindows: () => true,
       timeout: Duration.zero,
-      launch: (_, _) async => child,
+      launch: (_, _, _) async => child,
     ).bootstrap().timeout(const Duration(seconds: 2));
     expect(result.failure?.code, 'bootstrap_failed');
     expect(child.killed, isFalse);
@@ -181,8 +190,9 @@ void main() {
       ),
     );
     final result = await ProcessGuiBootstrap(
+      ownerIdentity: _owner,
       isWindows: () => true,
-      launch: (_, _) async => child,
+      launch: (_, _, _) async => child,
     ).bootstrap();
     expect(result.failure?.code, 'mode_conflict');
   });

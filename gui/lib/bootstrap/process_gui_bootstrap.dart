@@ -16,13 +16,13 @@ class ProcessGuiBootstrap
     bool Function()? isWindows,
     bool Function()? isLinux,
     String Function()? resolvedExecutable,
-    int Function()? ownerPid,
+    Future<DesktopOwnerIdentity> Function()? ownerIdentity,
     GuiBootstrapLauncher? launch,
   }) : _isWindows = isWindows ?? (() => Platform.isWindows),
        _isLinux = isLinux ?? (() => isWindows == null && Platform.isLinux),
        _resolvedExecutable =
            resolvedExecutable ?? (() => Platform.resolvedExecutable),
-       _ownerPid = ownerPid ?? (() => pid),
+       _ownerIdentity = ownerIdentity ?? nativeDesktopOwnerIdentity,
        _launch = launch ?? _defaultLaunch;
   final String Function()? logLevel;
   final Duration timeout;
@@ -31,21 +31,20 @@ class ProcessGuiBootstrap
   final bool Function() _isWindows;
   final bool Function() _isLinux;
   final String Function() _resolvedExecutable;
-  final int Function() _ownerPid;
+  final Future<DesktopOwnerIdentity> Function() _ownerIdentity;
   final GuiBootstrapLauncher _launch;
 
   static Future<GuiBootstrapProcess> _defaultLaunch(
     String executable,
     List<String> arguments,
+    String ownerStart,
   ) async {
-    final environment = Map<String, String>.of(Platform.environment);
-    if (Platform.isLinux) {
-      final stat = await File('/proc/self/stat').readAsString();
-      final fields = stat.substring(stat.lastIndexOf(')') + 2).split(' ');
-      environment['SIDRAVIA_DESKTOP_OWNER_START'] = fields[19];
-    }
     return SystemDesktopProcess(
-      await Process.start(executable, arguments, environment: environment),
+      await Process.start(
+        executable,
+        arguments,
+        environment: {'SIDRAVIA_DESKTOP_OWNER_START': ownerStart},
+      ),
     );
   }
 
@@ -77,6 +76,7 @@ class ProcessGuiBootstrap
         _resolvedExecutable(),
         windows: _isWindows(),
       );
+      final owner = await _ownerIdentity().timeout(timeout);
       child = await _launch(executable, [
         'gui',
         operation,
@@ -85,8 +85,8 @@ class ProcessGuiBootstrap
           '--skip-auto-login',
         if (level != null) ...['--log-level', level],
         '--owner-pid',
-        '${_ownerPid()}',
-      ]);
+        '${owner.pid}',
+      ], owner.start);
       out = StreamIterator(child.stdout);
       err = StreamIterator(child.stderr);
       exitCode = child.exitCode.then((code) {
