@@ -317,9 +317,10 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
                 [str(binary.parent / 'sidraviactl'), 'gui', operation, '--owner-pid', str(owner_pid)],
                 env=dict(env, SIDRAVIA_DESKTOP_OWNER_START=owner_start),
                 capture_output=True, text=True, timeout=12)
-            error = json.loads(result.stderr)['error']['code']
-            if result.returncode != 10 or error != 'invalid_client_identity' or result.stdout:
-                raise RuntimeError(f'GUI {operation} accepted an invalid owner or leaked a success document')
+            if result.returncode != 10 or result.stdout:
+                raise RuntimeError(f'GUI {operation} returned unexpected output for an invalid owner')
+            if json.loads(result.stderr)['error']['code'] != 'invalid_client_identity':
+                raise RuntimeError(f'GUI {operation} did not reject the desktop identity')
 
         def start_gui():
             log = (owned / f"gui-{len(events)}.log").open("w")
