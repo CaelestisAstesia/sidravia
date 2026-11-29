@@ -107,9 +107,9 @@ function Run-ReleaseSmoke([string]$Bundle, [string]$Namespace) {
       $owner=$null; $daemon=$null
     }
     $passes | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $Evidence 'release-smoke.json') -Encoding UTF8
-    Write-Output 'R6 PASS release GUI real IPC, second instance, owner crash, GUI restart'
+    Write-Output 'Windows GUI acceptance PASS release GUI real IPC, second instance, owner crash, GUI restart'
   } catch {
-    Write-Output ('R6 smoke failed at line ' + $_.InvocationInfo.ScriptLineNumber + ': ' + $_.Exception.Message)
+    Write-Output ('Windows GUI IPC smoke failed at line ' + $_.InvocationInfo.ScriptLineNumber + ': ' + $_.Exception.Message)
     throw
   } finally {
     if ($null -ne $owner -and !$owner.HasExited) { Stop-Process -InputObject $owner; $owner.WaitForExit(10000) | Out-Null }
@@ -130,7 +130,7 @@ function Run-ExitSmoke {
   $release = Join-Path $Gui 'build\windows\x64\runner\Release'
   $preserved = Join-Path $OwnedRoot 'production-release'
   if (!(Test-Path $preserved)) { Copy-Item $release $preserved -Recurse }
-  Invoke-Flutter @('build','windows','--release','-t','tool/r6_exit_smoke.dart') 'exit-harness-build'
+  Invoke-Flutter @('build','windows','--release','-t','tool/windows_desktop_exit_harness.dart') 'exit-harness-build'
   $env:SIDRAVIA_NAMESPACE = 'r6-exit-20261006'
   Prepare-Bundle $release $env:SIDRAVIA_NAMESPACE
   $state = Join-Path $release 'namespaces\r6-exit-20261006'
@@ -149,7 +149,7 @@ function Run-ExitSmoke {
     $marker | Add-Member -NotePropertyName daemonExited -NotePropertyValue $true
     $marker | Add-Member -NotePropertyName namespaceSentinelsUnchanged -NotePropertyValue $true
     $marker | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $Evidence 'native-exit.json') -Encoding UTF8
-    Write-Output 'R6 PASS native close-to-tray path, IPC continuity, restore, actual explicit exit callback and native destruction'
+    Write-Output 'Windows GUI acceptance PASS native close-to-tray path, IPC continuity, restore, actual explicit exit callback and native destruction'
   } finally {
     if ($null -ne $owner -and !$owner.HasExited) { Stop-Process -InputObject $owner; $owner.WaitForExit(10000) | Out-Null }
     Wait-Condition { !(Test-Path $runtime) } 'exit harness finally cleanup'
@@ -164,7 +164,7 @@ try {
   $debug = Join-Path $Gui 'build\windows\x64\runner\Debug'
   $env:SIDRAVIA_NAMESPACE = 'r6-local-20261006'
   Prepare-Bundle $debug $env:SIDRAVIA_NAMESPACE
-  Invoke-Flutter @('test','integration_test/r6_production_test.dart','-d','windows') 'production-integration'
+  Invoke-Flutter @('test','integration_test/windows_gui_ipc_test.dart','-d','windows') 'production-integration'
   if (Test-Path (Join-Path $debug 'namespaces\r6-local-20261006')) { throw 'Integration namespace residue' }
   Assert-Sentinels $debug
   if ($Stage -eq 'All') { Invoke-Flutter @('build','windows','--release','-t','lib/main.dart') 'release-build' }

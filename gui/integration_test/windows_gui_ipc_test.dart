@@ -15,7 +15,7 @@ import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 import 'package:sidravia_gui/ipc/web_socket_ipc_client.dart';
 import 'package:sidravia_gui/main.dart' as production;
 
-// Only the owned portable bundle prepared by r6_windows_ipc.ps1 is allowed.
+// Only the owned portable bundle prepared by windows_gui_ipc_acceptance.ps1 is allowed.
 // No connector, bootstrap, preferences or data is injected into production main.
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -322,7 +322,7 @@ void main() {
         'events': events,
       };
       for (final event in events) {
-        debugPrint('R6 PASS $event');
+        debugPrint('Windows GUI IPC PASS $event');
       }
     } finally {
       if (controller != null) {
@@ -350,7 +350,7 @@ Future<void> _until(WidgetTester tester, bool Function() condition) async {
   final deadline = DateTime.now().add(const Duration(seconds: 20));
   while (!condition()) {
     if (DateTime.now().isAfter(deadline)) {
-      fail('R6 condition deadline exceeded');
+      fail('Windows GUI IPC condition deadline exceeded');
     }
     await tester.pump(const Duration(milliseconds: 25));
   }

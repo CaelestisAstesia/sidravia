@@ -20,6 +20,28 @@ Choose one existing entry for the scenario; there is no new mandatory sequence:
 | Local release candidate | `release prepare` / `release verify` | Exact local payload and signature checks |
 | Public asset verification | `release download` | Explicit URL bytes, signature scope and unsigned extras |
 
+## GitHub workflow checks
+
+Run [actionlint](https://github.com/rhysd/actionlint) from the repository root
+after changing `.github/workflows/`. Verify uses the same Go/Python verifier
+as `dev.py verify`; its Windows GUI job runs native CMake policy tests, Flutter
+analysis and tests, then builds the runner.
+Package preflight checks the Qt candidate version, toolkit inputs and artifact
+availability before the Windows build matrix starts. Linux jobs start independently. Each Windows job still verifies the downloaded
+ZIP and its build receipt. Fix invalid dispatch inputs in a new dispatch.
+For a transient job failure with unchanged inputs, rerun failed jobs from
+the existing run to retain its successful checks and artifacts.
+
+## Windows desktop IPC acceptance
+
+`tools/developer/windows_gui_ipc_acceptance.ps1 -OwnedRoot <prepared-x64-sandbox>`
+runs Release GUI/backend IPC smoke, native close-to-tray and explicit exit, and
+the Flutter Windows integration test. `-Stage Smoke|Exit|Integration` selects
+one phase. The default All builds the production Release bundle. Running Smoke
+or Exit alone requires an existing Release bundle from a prior build. The harness uses the existing sandbox ownership marker and loopback
+profile. The Flutter test stays under `gui/integration_test/`; the native exit
+harness stays under `gui/tool/` so Flutter can build its alternate entry point.
+
 ## Offline interactive GUI preview
 
 ```bash
@@ -769,6 +791,13 @@ GUI/campus or final release acceptance. Existing exact-payload `prepare/verify`
 checks retain their clean-source requirements.
 
 ## Deterministic GUI capture and visual triage
+
+The legacy HTML/Flutter home comparison writes new output to
+`gui/build/home-comparison/` when run from `gui/`. The Flutter widget test
+opts in with `--dart-define=GENERATE_HOME_CANDIDATE=true` and the font manifest
+described under [preview](#offline-interactive-gui-preview). The reference capture
+and comparison scripts use the same output directory by default. The committed
+files under `gui/test/candidates/` preserve the historical comparison.
 
 Use `dev visual` for repeated captures of the production pages/controls through
 the existing offline demo. It does not launch the production installation, read

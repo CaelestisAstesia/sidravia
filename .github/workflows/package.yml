@@ -28,7 +28,52 @@ env:
   FLUTTER_FRAMEWORK_SHA: '4cf24164269a5ebf0c16a028a00727d0e77bbb05'
 
 jobs:
+  windows-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Check toolkit inputs and artifact availability
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QT_TOOLKIT_RUN: ${{ inputs.qt_toolkit_run }}
+          QT_TOOLKIT_AMD64_SHA256: ${{ inputs.qt_toolkit_amd64_sha256 }}
+          QT_TOOLKIT_ARM64_SHA256: ${{ inputs.qt_toolkit_arm64_sha256 }}
+        run: |
+          if [[ ! "$QT_TOOLKIT_RUN" =~ ^[1-9][0-9]*$ ]]; then
+            echo '::error::qt_toolkit_run must be a positive GitHub Actions run ID'
+            exit 1
+          fi
+          for input in QT_TOOLKIT_AMD64_SHA256 QT_TOOLKIT_ARM64_SHA256; do
+            if [[ ! "${!input}" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::$input must contain 64 lowercase hex digits"
+              exit 1
+            fi
+          done
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$QT_TOOLKIT_RUN/artifacts" \
+            --jq '.artifacts[] | select(.expired == false) | .name' > toolkit-artifacts.txt
+          for target in windows-amd64 windows-arm64; do
+            if ! grep -Fxq "sidravia-ifw-$target" toolkit-artifacts.txt; then
+              echo "::error::Run $QT_TOOLKIT_RUN has no downloadable sidravia-ifw-$target artifact"
+              exit 1
+            fi
+          done
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Validate Windows Qt candidate version
+        env:
+          BUILD_VERSION: ${{ inputs.version }}
+        run: go run ./tools/build --validate-qt-version "$BUILD_VERSION"
+
   windows:
+    needs: windows-preflight
     permissions:
       contents: read
       actions: read
@@ -54,14 +99,6 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version: '1.26.11'
-          architecture: ${{ matrix.flutterArch }}
-          cache-dependency-path: go.sum
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: '3.14.4'
       - name: Retrieve reviewed Qt toolkit for the target
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -100,6 +137,14 @@ jobs:
             maintenanceSHA256 = $imageDigest
             publisherPublicKey = $build.publisherPublicKey
           } | ConvertTo-Json | Set-Content -LiteralPath qt-toolkit.json -Encoding utf8NoBOM
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          architecture: ${{ matrix.flutterArch }}
+          cache-dependency-path: go.sum
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14.4'
       - name: Test artifact producer and consumer contracts
         if: matrix.flutterArch == 'x64'
         shell: bash
@@ -256,7 +301,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: '1.26.11'
+          go-version-file: go.mod
           cache-dependency-path: go.sum
       - name: Bootstrap pinned native Flutter SDK
         run: |

@@ -1,6 +1,6 @@
 const fs = require("fs"),
   { PNG } = require("pngjs");
-const out = require("path").resolve(process.argv[2] || "test/candidates");
+const out = require("path").resolve(process.argv[2] || "build/home-comparison");
 const a = PNG.sync.read(fs.readFileSync(out + "/reference-content.png")),
   b = PNG.sync.read(fs.readFileSync(out + "/flutter-content.png"));
 if (a.width !== b.width || a.height !== b.height)

@@ -20,6 +20,13 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 2 && args[0] == "--validate-qt-version" {
+		if err := validateQtCandidateVersion(args[1]); err != nil {
+			fmt.Fprintln(stderr, "sidravia-build:", err)
+			return 2
+		}
+		return 0
+	}
 	cfg, err := parseFlags(args)
 	if err != nil {
 		fmt.Fprintln(stderr, "sidravia-build:", err)
@@ -167,14 +174,16 @@ func parseFlags(args []string) (config, error) {
 	if c.ifw != "" && (c.guiDirectory == "" || !filepath.IsAbs(c.ifw)) {
 		return c, errors.New("Qt packaging requires an absolute toolchain directory and the native GUI payload")
 	}
-	if c.ifw != "" && !validQtCandidateVersion(c.version) {
-		return c, errors.New("Qt candidate packaging requires a numeric release or a version ending in alpha.N, beta.N, rc.N or dev.qt.N")
+	if c.ifw != "" {
+		return c, validateQtCandidateVersion(c.version)
 	}
 	return c, nil
 }
 
 func printHelp(w io.Writer) {
 	fmt.Fprint(w, `Usage: go run ./tools/build --version <version> --build-id <build-id> --output <dir> [--go <go>] [--artifact <kind>]
+
+       go run ./tools/build --validate-qt-version <version>
 
 Builds reproducible Sidravia packages using the fixed Go toolchain and shared
 project ownership codec.

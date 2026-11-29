@@ -27,7 +27,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_include_directories(announcement_link_policy_test PRIVATE ../../linux/runner)
   target_link_libraries(announcement_link_policy_test PRIVATE PkgConfig::GLIB)
   list(APPEND policies announcement_link_policy installation_gate)
-  add_executable(installation_gate_test installation_gate_test.cpp
+  add_executable(installation_gate_test linux_installation_gate_test.cpp
     ../../linux/runner/installation_gate.cc)
   set_target_properties(installation_gate_test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/installation_gate_fixture")

@@ -16,6 +16,14 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
+      - name: Check publisher key format
+        shell: pwsh
+        env:
+          PUBLISHER_PUBLIC_KEY: ${{ inputs.publisher_public_key }}
+        run: |
+          if ($env:PUBLISHER_PUBLIC_KEY -notmatch '\A[0-9a-fA-F]{64}\z') {
+            throw 'publisher_public_key must contain 64 hex digits'
+          }
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false

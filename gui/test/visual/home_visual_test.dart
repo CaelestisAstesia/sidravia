@@ -110,10 +110,11 @@ void main() {
         await tester.runAsync(() async {
           final image = await boundary.toImage(pixelRatio: 1);
           final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-          await Directory('test/candidates').create(recursive: true);
-          await File('test/candidates/flutter-content.png')
+          final output = await Directory('build/home-comparison')
+              .create(recursive: true);
+          await File('${output.path}/flutter-content.png')
               .writeAsBytes(bytes!.buffer.asUint8List());
-          await File('test/candidates/flutter-measurements.json')
+          await File('${output.path}/flutter-measurements.json')
               .writeAsString(jsonEncode(measurements));
           image.dispose();
         });
