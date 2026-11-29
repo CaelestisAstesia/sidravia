@@ -84,10 +84,11 @@ func (rt *composedRuntime) run(ctx context.Context) error {
 		}
 	}()
 
+	var credentialLog automaticLoginCredentialLog
 	go func() {
 		results <- runtimeActivityResult{
 			activity: runtimeActivityDelivery,
-			err:      rt.deliverSnapshots(childCtx, snapshotCh, hostReady),
+			err:      rt.deliverSnapshots(childCtx, snapshotCh, hostReady, &credentialLog),
 		}
 	}()
 
@@ -161,7 +162,8 @@ func (rt *composedRuntime) run(ctx context.Context) error {
 			published = true
 		default:
 		}
-		rt.logger.Info(msgDaemonRuntimeStopped, slog.String("event", eventDaemonRuntimeStopped), slog.Bool("ipc_published", published))
+		fields := []any{slog.String("event", eventDaemonRuntimeStopped), slog.Bool("ipc_published", published)}
+		rt.logger.Info(msgDaemonRuntimeStopped, append(fields, credentialLog.fields()...)...)
 	}
 	// A failed runtime does not also log the normal stopped event. The single
 	// daemon_runtime_failed record is owned by the process boundary (runMain) so
@@ -214,7 +216,7 @@ func (rt *composedRuntime) closeAndWait(initiator error) error {
 	return wrapped
 }
 
-func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-chan environment.Snapshot, hostReady <-chan struct{}) error {
+func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-chan environment.Snapshot, hostReady <-chan struct{}, credentialLog *automaticLoginCredentialLog) error {
 	automaticLoginPerformed := false
 	credentialsRecovered := false
 	loginCtx, cancelLogin := context.WithCancel(ctx)
@@ -263,12 +265,12 @@ func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-ch
 				}
 				automaticLoginPerformed = true
 				login.Go(func() {
-					if err := rt.automaticLogin.PerformAutomaticLogin(loginCtx, rt.logAutomaticLoginCredential); err != nil && loginCtx.Err() == nil {
+					if err := rt.automaticLogin.PerformAutomaticLogin(loginCtx, credentialLog.record); err != nil && loginCtx.Err() == nil {
 						fields := []any{slog.String("event", eventAutomaticLoginFailed)}
 						if code := app.AutomaticLoginFailureCode(err); code != "" {
 							fields = append(fields, slog.String("reason_code", code))
 						}
-						rt.logger.Warn(msgAutomaticLoginFailed, fields...)
+						rt.logger.Warn(msgAutomaticLoginFailed, append(fields, credentialLog.fields()...)...)
 					}
 				})
 			}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"sidravia/internal/connection/environment"
+	app "sidravia/internal/daemon/internal/application"
 	host "sidravia/internal/daemon/internal/endpoint"
 )
 
@@ -298,14 +299,28 @@ type blockedTerminalLog struct {
 }
 
 func (w blockedTerminalLog) Write(p []byte) (int, error) {
-	if bytes.Contains(p, []byte("event=daemon_runtime_stopped ipc_published=true")) {
+	if bytes.Contains(p, []byte("event=daemon_runtime_stopped ipc_published=true automatic_login_wait_reason=credential_locked automatic_login_credential_outcome=abandoned automatic_login_end_reason=canceled")) {
 		close(w.entered)
 		<-w.release
 	}
 	return len(p), nil
 }
 
-func TestRuntimePublishesAndClosesIPCBeforeWritingTerminalLog(t *testing.T) {
+type waitingCredentialPerformer struct {
+	waiting  chan struct{}
+	returned chan struct{}
+}
+
+func (p waitingCredentialPerformer) PerformAutomaticLogin(ctx context.Context, observe func(app.AutomaticLoginCredentialEvent)) error {
+	defer close(p.returned)
+	observe(app.AutomaticLoginCredentialEvent{Phase: "waiting", ReasonCode: "credential_locked"})
+	close(p.waiting)
+	<-ctx.Done()
+	observe(app.AutomaticLoginCredentialEvent{Phase: "abandoned", ReasonCode: "canceled"})
+	return nil
+}
+
+func TestRuntimeClosesIPCAndWalletWaitBeforeWritingTerminalLog(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("uses the Linux secure runtime-info publication fixture")
 	}
@@ -315,6 +330,9 @@ func TestRuntimePublishesAndClosesIPCBeforeWritingTerminalLog(t *testing.T) {
 	rt.hostRunner = host.Run
 	rt.hostCfg.Token = strings.Repeat("b", 64)
 	rt.hostCfg.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	wallet := waitingCredentialPerformer{waiting: make(chan struct{}), returned: make(chan struct{})}
+	rt.automaticLogin = wallet
+	fixture.observer.addSnapshot(environment.NewSnapshot(1, time.Unix(100, 0), nil))
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	done := runRuntime(rt, ctx)
 	defer func() {
@@ -349,8 +367,10 @@ func TestRuntimePublishesAndClosesIPCBeforeWritingTerminalLog(t *testing.T) {
 	if response.StatusCode != http.StatusNoContent {
 		t.Fatalf("IPC probe returned %d", response.StatusCode)
 	}
+	waitForSignal(t, wallet.waiting, "wallet waiting")
 	cancel()
 	waitForSignal(t, output.entered, "blocked terminal log")
+	waitForSignal(t, wallet.returned, "wallet worker exit")
 	if _, err := os.Stat(fixture.paths.runtimeInfo); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("runtime info still exists before terminal log completes: %v", err)
 	}

@@ -370,17 +370,18 @@ func TestProtocolDecisionDebugContainsOnlySafeNumericMetadata(t *testing.T) {
 func TestNewSafeDiagnosticsDoNotRecordRawProtocolOrWalletData(t *testing.T) {
 	var buffer bytes.Buffer
 	logger := newDaemonLogger(&buffer, slog.LevelDebug)
-	rt := &composedRuntime{logger: logger}
-	rt.logAutomaticLoginCredential(app.AutomaticLoginCredentialEvent{Phase: "waiting", ReasonCode: "credential_locked"})
-	rt.logAutomaticLoginCredential(app.AutomaticLoginCredentialEvent{Phase: "resubmitted"})
+	var credentialLog automaticLoginCredentialLog
+	credentialLog.record(app.AutomaticLoginCredentialEvent{Phase: "waiting", ReasonCode: "credential_locked"})
+	credentialLog.record(app.AutomaticLoginCredentialEvent{Phase: "resubmitted"})
+	logger.Info(msgDaemonRuntimeStopped, credentialLog.fields()...)
 	d := &protocolDiagnosticsAdapter{logger: logger, sessionID: "test-session"}
 	d.DatagramEvent("login", protocol.DatagramDirectionRx, []byte("fictional-rejection-text"))
 	d.DecisionEvent("challenge_password_extension_indicator", 0)
 	d.DecisionEvent("login_rejection_default", 3)
 	out := buffer.String()
 	for _, want := range []string{
-		"event=automatic_login_credential phase=waiting reason_code=credential_locked",
-		"event=automatic_login_credential phase=resubmitted",
+		"automatic_login_wait_reason=credential_locked",
+		"automatic_login_credential_outcome=resubmitted",
 		"decision=challenge_password_extension_indicator value=0",
 		"decision=login_rejection_default value=3",
 	} {
