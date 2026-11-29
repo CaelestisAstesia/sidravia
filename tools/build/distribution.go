@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 
@@ -17,9 +16,6 @@ import (
 func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	if err := verifyRepoInputs(t.repoRoot); err != nil {
 		return err
-	}
-	if t.cfg.installer && (runtime.GOOS != "windows" || t.cfg.target != "windows-"+runtime.GOARCH) {
-		return fmt.Errorf("MSI input requires a matching native Windows build host")
 	}
 	profiles, err := loadOfficialProfileEntries(t.repoRoot)
 	if err != nil {
