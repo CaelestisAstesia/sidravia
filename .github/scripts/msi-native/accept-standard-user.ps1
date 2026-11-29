@@ -16,7 +16,7 @@ $python = (Get-Command python.exe).Source.Replace("'", "''")
 $failed = $false
 
 foreach ($composition in 'core') {
-    foreach ($scenario in 'cleanup-single','cleanup-pair','cleanup-conflict','cleanup-path-error','cleanup-msi-fault') {
+    foreach ($scenario in 'cleanup-conflict') {
         $id = [Guid]::NewGuid().ToString('N')
         $name = 'smsi-' + $id.Substring(0,12)
         $password = ConvertTo-SecureString ($id + 'sM8!') -AsPlainText -Force

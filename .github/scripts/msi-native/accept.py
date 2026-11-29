@@ -412,7 +412,7 @@ class FeatureFixture(Fixture):
         task = "Get-ScheduledTask -TaskName SidraviaDaemon -TaskPath '\\'"
         if conflict:
             self.command("cleanup-install-conflicting-task", self.powershell, "-NoProfile", "-NonInteractive", "-Command",
-                         f"$ErrorActionPreference='Stop'; {task} | Set-ScheduledTask -Action "
+                         "$ErrorActionPreference='Stop'; Set-ScheduledTask -TaskName SidraviaDaemon -TaskPath '\\' -Action "
                          r"(New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\cmd.exe') -Argument '/c exit 0')")
 
         def remove(label, code, expected=0):
@@ -467,8 +467,8 @@ class FeatureFixture(Fixture):
                          "-Command", f"$ErrorActionPreference='Stop'; {task} | ForEach-Object {{ "
                          "if ($_.Actions[0].Arguments -ne '/c exit 0') { throw 'conflicting registration changed' } }")
             self.command("cleanup-explicitly-remove-conflicting-fixture-task", self.powershell, "-NoProfile",
-                         "-NonInteractive", "-Command", f"$ErrorActionPreference='Stop'; {task} | "
-                         "Unregister-ScheduledTask -Confirm:$false")
+                         "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; "
+                         "Unregister-ScheduledTask -TaskName SidraviaDaemon -TaskPath '\\' -Confirm:$false")
         else:
             assert result and (result["code"], result["path"], result["autostart"]) == ("ok", "ok", "ok"), result
             assert not self.user_path()
