@@ -77,7 +77,11 @@ func Connect(deps Connection) (Client, error) {
 func CallQuery(connection Client, timeout time.Duration, method string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	response, err := connection.Call(ctx, method, json.RawMessage(`{}`))
+	return query(ctx, connection, method, json.RawMessage(`{}`))
+}
+
+func query(ctx context.Context, connection Client, method string, payload json.RawMessage) ([]byte, error) {
+	response, err := connection.Call(ctx, method, payload)
 	if err != nil {
 		return nil, err
 	}

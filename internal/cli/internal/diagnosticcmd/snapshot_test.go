@@ -1,4 +1,4 @@
-package cli
+package diagnosticcmd
 
 import (
 	"bytes"
@@ -16,7 +16,7 @@ import (
 )
 
 func TestFullDiagnosticsExportUsesExistingQueriesAndSharedArtifact(t *testing.T) {
-	fixturePath := "../ipc/contract/testdata/v1/diagnostic_snapshot.json"
+	fixturePath := "../../../ipc/contract/testdata/v1/diagnostic_snapshot.json"
 	data, err := os.ReadFile(fixturePath)
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestFullDiagnosticsExportUsesExistingQueriesAndSharedArtifact(t *testing.T)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "full.json")
 	connection := newConnection(false)
-	if err := runDiagnosticsExport(diagnosticsExportDependencies(connection, io.Discard), path, true); err != nil {
+	if err := Export(exportTestConnection(connection), io.Discard, path, true); err != nil {
 		t.Fatal(err)
 	}
 	if connection.CallCount != len(queries) || connection.CloseCount != 1 {
@@ -88,7 +88,7 @@ func TestFullDiagnosticsExportUsesExistingQueriesAndSharedArtifact(t *testing.T)
 	if bytes.Contains(full, []byte("private-")) || !bytes.HasSuffix(full, []byte("\n")) {
 		t.Fatal("export contains private text or lacks newline")
 	}
-	if err := runDiagnosticsExport(diagnosticsExportDependencies(newConnection(false), io.Discard), path, true); err == nil {
+	if err := Export(exportTestConnection(newConnection(false)), io.Discard, path, true); err == nil {
 		t.Fatal("full export overwrote output")
 	}
 	preserved, err := os.ReadFile(path)
@@ -97,7 +97,7 @@ func TestFullDiagnosticsExportUsesExistingQueriesAndSharedArtifact(t *testing.T)
 	}
 
 	failedPath := filepath.Join(dir, "failed.json")
-	if err := runDiagnosticsExport(diagnosticsExportDependencies(newConnection(true), io.Discard), failedPath, true); err == nil {
+	if err := Export(exportTestConnection(newConnection(true)), io.Discard, failedPath, true); err == nil {
 		t.Fatal("full export succeeded after a failed query")
 	}
 	assertExportPathMissing(t, failedPath)

@@ -1,12 +1,12 @@
-package cli
+package diagnosticcmd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strconv"
 	"time"
 
-	"sidravia/internal/cli/internal/configcmd"
 	"sidravia/internal/cli/internal/daemonconn"
 	"sidravia/internal/cli/internal/terminal"
 	"sidravia/internal/ipc/contract"
@@ -24,7 +24,9 @@ func collectDiagnosticSnapshot(connection daemonconn.Client, timeout time.Durati
 		return nil, terminal.Failure("解码后台状态失败", errors.New("invalid daemon status"))
 	}
 
-	configurations, err := configcmd.ReadConfigurations(connection)
+	configurationContext, cancel := context.WithTimeout(context.Background(), timeout)
+	configurations, err := daemonconn.ReadConfigurations(configurationContext, connection)
+	cancel()
 	if err != nil {
 		return nil, terminal.Failure("读取诊断配置列表失败", err)
 	}
