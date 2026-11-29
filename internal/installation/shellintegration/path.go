@@ -6,34 +6,42 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"sidravia/internal/installation/userservice"
 )
 
 // Result is the versioned, safe machine-readable manager response.
 type Result struct {
-	Version          int      `json:"version"`
-	OK               bool     `json:"ok"`
-	Code             string   `json:"code"`
-	Capabilities     []string `json:"capabilities"`
-	Directory        string   `json:"directory,omitempty"`
-	PathEnabled      bool     `json:"pathEnabled"`
-	Changed          bool     `json:"changed"`
-	Warning          string   `json:"warning,omitempty"`
-	PathRemovalToken string   `json:"pathRemovalToken,omitempty"`
-	Autostart        string   `json:"autostart,omitempty"`
-	GUIAvailable     bool     `json:"guiAvailable"`
+	Version                  int                       `json:"version"`
+	OK                       bool                      `json:"ok"`
+	Code                     string                    `json:"code"`
+	Capabilities             []string                  `json:"capabilities"`
+	Directory                string                    `json:"directory,omitempty"`
+	PathEnabled              bool                      `json:"pathEnabled"`
+	Changed                  bool                      `json:"changed"`
+	Warning                  string                    `json:"warning,omitempty"`
+	PathRemovalToken         string                    `json:"pathRemovalToken,omitempty"`
+	Autostart                string                    `json:"autostart,omitempty"`
+	ManagementMode           string                    `json:"managementMode,omitempty"`
+	PathNotice               string                    `json:"pathNotice,omitempty"`
+	DaemonAutostartSupported bool                      `json:"daemonAutostartSupported,omitempty"`
+	AutostartNeedsRepair     bool                      `json:"autostartNeedsRepair,omitempty"`
+	UserService              *userservice.ServiceState `json:"userService,omitempty"`
+	GUIAvailable             bool                      `json:"guiAvailable"`
 }
 
 // Operation selects the only integration capability currently implemented.
 type Operation string
 
 const (
-	Status            Operation = "status"
-	EnablePath        Operation = "path enable"
-	DisablePath       Operation = "path disable"
-	RemoveUnownedPath Operation = "path remove-unowned"
-	StartGUI          Operation = "autostart set gui"
-	StartDaemon       Operation = "autostart set daemon"
-	DisableAutostart  Operation = "autostart disable"
+	Status             Operation = "status"
+	EnablePath         Operation = "path enable"
+	DisablePath        Operation = "path disable"
+	RemoveUnownedPath  Operation = "path remove-unowned"
+	StartGUI           Operation = "autostart set gui"
+	StartDaemon        Operation = "autostart set daemon"
+	DisableAutostart   Operation = "autostart disable"
+	ReconcileAutostart Operation = "autostart reconcile"
 )
 
 type pathValue struct {

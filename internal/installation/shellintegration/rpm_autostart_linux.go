@@ -65,8 +65,8 @@ func lockPackageAutostart(create bool, manager string) (string, string, []string
 	return root, index, roots, unlock, nil
 }
 
-// Flutter locks this same directory inode while inspecting or changing an
-// autostart entry. Both locks are nonblocking because the Flutter writer
+// The desktop writer locks this same directory inode before changing an
+// autostart entry. Both locks are nonblocking because the writer
 // acquires the autostart directory before updating the package's root index.
 func lockAutostartDirectory(dir string) (func(), error) {
 	if err := plainDirectory(dir); err != nil {
@@ -220,25 +220,8 @@ func packageAutostartFiles(root, manager string) ([]string, error) {
 }
 
 func ownsPackageDesktopEntry(content, namespace, directory string) bool {
-	for _, icon := range []string{"gui-runtime/data", "data"} {
-		header := "[Desktop Entry]\nType=Application\nName=Sidravia\nComment=Sidravia session autostart\nIcon=" +
-			directory + "/" + icon + "/icons/sidravia.png\nTerminal=false\n"
-		env := "\"SIDRAVIA_NAMESPACE=" + namespace + "\""
-		for _, mode := range []struct{ program, args string }{
-			{"sidravia_gui", ""}, {"sidravia_gui", " --start-hidden"},
-			{"sidraviactl", " daemon start --log-level info"},
-		} {
-			entry := "Exec=\"/usr/bin/env\" --chdir \"" + directory + "\" " + env +
-				" \"./" + mode.program + "\"" + mode.args + "\nX-Sidravia-Owner=linux-desktop-v2\n"
-			if content == header+entry || content == header+"TryExec="+directory+"/"+mode.program+"\n"+entry {
-				return true
-			}
-		}
-		if content == header+"Exec=\"/usr/bin/env\" "+env+" \""+directory+"/sidravia_gui\" --start-hidden\nX-Sidravia-Owner=linux-gui-v1\n" {
-			return true
-		}
-	}
-	return false
+	startup := DesktopStartup{Namespace: namespace, Directory: directory, Package: "system"}
+	return startup.mode(content) != StartupConflict
 }
 
 func CleanupErasedPackage(registered productlayout.Layout, manager string) error {
@@ -286,7 +269,7 @@ func CleanupErasedPackage(registered productlayout.Layout, manager string) error
 	return resultErr
 }
 
-// Cleanup and the Flutter writer share the same lease for the entire scan and
+// Cleanup and the desktop writer share the same lease for the entire scan and
 // removal. A busy indexed root remains recorded for the next package callback.
 func cleanupPackageAutostartRoot(root, manager string) error {
 	unlock, err := lockAutostartDirectory(filepath.Join(root, "autostart"))

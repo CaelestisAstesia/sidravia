@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"sidravia/internal/background/management"
 	"sidravia/internal/installation/shellintegration"
 )
 
@@ -17,7 +19,11 @@ var BuildID = "dev"
 
 const usage = "sidraviamgr: status [--directory absolute-path] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nOnly current-user PATH and login startup are managed here. Installation, upgrade, uninstall and data cleanup belong to the installer.\n"
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Executable, shellintegration.Run)) }
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Executable, func(directory string, operation shellintegration.Operation, confirmation string) (shellintegration.Result, error) {
+		return management.RunIntegration(context.Background(), directory, operation, confirmation)
+	}))
+}
 
 func run(args []string, out io.Writer, executable func() (string, error), execute func(string, shellintegration.Operation, string) (shellintegration.Result, error)) int {
 	if len(args) == 0 || (len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help")) {
@@ -50,7 +56,8 @@ func run(args []string, out io.Writer, executable func() (string, error), execut
 		operation = shellintegration.StartGUI
 	} else if len(args) == 3 && args[0] == "autostart" && args[1] == "set" && args[2] == "daemon" {
 		operation = shellintegration.StartDaemon
-
+	} else if len(args) == 2 && args[0] == "autostart" && args[1] == "reconcile" {
+		operation = shellintegration.ReconcileAutostart
 	}
 	write := func(r shellintegration.Result, code int) int {
 		if err := json.NewEncoder(out).Encode(r); err != nil {

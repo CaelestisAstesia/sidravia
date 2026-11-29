@@ -39,7 +39,12 @@ func SwitchService(ctx context.Context, identity daemonctl.Identity, action stri
 	var result userservice.ServiceState
 	err = userservice.WithServiceSwitch(ctx, func(lease *userservice.SwitchLease) error {
 		var operationErr error
-		result, operationErr = switchService(ctx, lease, identity, layout, ns, action, owner, interruptOneShot)
+		result, operationErr = switchManagementLoginStartup(ctx, lease, layout, action, func() (userservice.ServiceState, error) {
+			if action == "unregister" {
+				return lease.Service(ctx, action, layout, nil)
+			}
+			return switchService(ctx, lease, identity, layout, ns, action, owner, interruptOneShot)
+		})
 		return operationErr
 	})
 	return result, err
