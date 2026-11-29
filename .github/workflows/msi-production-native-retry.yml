@@ -48,9 +48,13 @@ jobs:
         run: |
           python3 .github/scripts/msi-native/fetch-input.py "$ARCH" native-input
       - name: Rebuild Go and preserve the exact native GUI inputs
-        run: python3 .github/scripts/msi-native/reuse-input.py native-input msi-input ${{ matrix.arch }}
+        run: |
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
+          test "$(git rev-parse --show-toplevel)" = "$GITHUB_WORKSPACE"
+          python3 .github/scripts/msi-native/reuse-input.py native-input msi-input ${{ matrix.arch }}
       - name: Author each production and synthetic MSI through the same entry point
         run: |
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
           test "$(tr -d '\r\n' < msi-input/source-commit.txt)" = "$MSI_CANDIDATE"
           git diff --exit-code "$MSI_CANDIDATE" HEAD -- . ':(exclude).github/scripts/msi-native' ':(exclude).github/workflows/msi-production-native-retry.yml'
           bash packaging/windows/msi/build-toolchain.sh msi-tools
