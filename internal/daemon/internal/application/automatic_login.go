@@ -23,15 +23,15 @@ type automaticLoginIntent struct {
 
 // Recheck the same still-enabled configuration under the normal start gate
 // after waking. An edit or a different auto-login selection ends this intent.
-func (application *Application) attemptAutomaticLogin(ctx context.Context, expected *automaticLoginIntent) (*automaticLoginIntent, error) {
+func (application *Application) attemptAutomaticLogin(ctx context.Context, expected *automaticLoginIntent) (*automaticLoginIntent, string, error) {
 	application.operationMu.Lock()
 	defer application.operationMu.Unlock()
 	if application.maintenanceActive.Load() {
-		return nil, nil
+		return nil, "", nil
 	}
 	configurations, err := application.catalog.List(ctx)
 	if err != nil {
-		return nil, &automaticLoginFailure{cause: err}
+		return nil, "", &automaticLoginFailure{cause: err}
 	}
 	var id connectionconfig.ID
 	for _, configuration := range configurations {
@@ -41,39 +41,61 @@ func (application *Application) attemptAutomaticLogin(ctx context.Context, expec
 		}
 	}
 	if id == "" || expected != nil && expected.id != id {
-		return nil, nil
+		return nil, "", nil
 	}
 	if expected != nil {
 		version, err := application.catalog.Version(ctx, id)
 		if err != nil {
-			return nil, &automaticLoginFailure{cause: err}
+			return nil, "", &automaticLoginFailure{cause: err}
 		}
 		if version != expected.version {
-			return nil, nil
+			return nil, "", nil
 		}
 	}
-	if _, err := application.startConfigurationAuthentication(ctx, id); err != nil {
+	result, err := application.startConfigurationAuthentication(ctx, id)
+	if err != nil {
 		if !retryableCredentialRead(err) {
-			return nil, &automaticLoginFailure{cause: err}
+			return nil, "", &automaticLoginFailure{cause: err}
 		}
 		if expected != nil {
-			return expected, &automaticLoginFailure{cause: err}
+			return expected, "", &automaticLoginFailure{cause: err}
 		}
 		version, versionErr := application.catalog.Version(ctx, id)
 		if versionErr != nil {
-			return nil, &automaticLoginFailure{cause: errors.Join(err, versionErr)}
+			return nil, "", &automaticLoginFailure{cause: errors.Join(err, versionErr)}
 		}
-		return &automaticLoginIntent{id: id, version: version}, &automaticLoginFailure{cause: err}
+		return &automaticLoginIntent{id: id, version: version}, "", &automaticLoginFailure{cause: err}
 	}
-	return nil, nil
+	return nil, result.Outcome, nil
 }
 
-func (runtime *Runtime) PerformAutomaticLogin(ctx context.Context) error {
-	intent, err := runtime.application.attemptAutomaticLogin(ctx, nil)
+// AutomaticLoginCredentialEvent carries only a phase and a stable reason code.
+// A resubmission means the application accepted the start request.
+type AutomaticLoginCredentialEvent struct {
+	Phase      string
+	ReasonCode string
+}
+
+func (runtime *Runtime) PerformAutomaticLogin(ctx context.Context, observe func(AutomaticLoginCredentialEvent)) error {
+	intent, _, err := runtime.application.attemptAutomaticLogin(ctx, nil)
+	if intent == nil {
+		return err
+	}
+	report := func(phase, reason string) {
+		if observe != nil {
+			observe(AutomaticLoginCredentialEvent{Phase: phase, ReasonCode: reason})
+		}
+	}
+	report("waiting", string(credentialWaitReason(err)))
 	delay := time.Second
 	for intent != nil && retryableCredentialRead(err) {
 		change := runtime.application.catalog.WaitCredentialChange(ctx, intent.id, intent.version)
-		if ctx.Err() != nil || errors.Is(change, configstore.ErrVersionConflict) {
+		if ctx.Err() != nil {
+			report("abandoned", "canceled")
+			return nil
+		}
+		if errors.Is(change, configstore.ErrVersionConflict) {
+			report("abandoned", "configuration_changed")
 			return nil
 		}
 		if change == nil {
@@ -83,20 +105,41 @@ func (runtime *Runtime) PerformAutomaticLogin(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			timer.Stop()
+			report("abandoned", "canceled")
 			return nil
 		case <-timer.C:
 		}
-		intent, err = runtime.application.attemptAutomaticLogin(ctx, intent)
+		var outcome string
+		intent, outcome, err = runtime.application.attemptAutomaticLogin(ctx, intent)
+		switch outcome {
+		case SessionStartCreated, SessionStartResumed:
+			report("resubmitted", "")
+		case SessionStartAlreadyRunning:
+			report("already_running", "")
+		case "":
+			if intent == nil && err == nil {
+				report("abandoned", "intent_not_active")
+			}
+		}
 		delay = min(2*delay, time.Minute)
 	}
 	return err
 }
 
 func retryableCredentialRead(err error) bool {
-	return errors.Is(err, credentialstore.CodeLocked) ||
-		errors.Is(err, credentialstore.CodeUnavailable) ||
-		errors.Is(err, credentialstore.CodeNoProvider) ||
-		errors.Is(err, credentialstore.CodeTimeout)
+	return credentialWaitReason(err) != ""
+}
+
+func credentialWaitReason(err error) credentialstore.Code {
+	for _, code := range []credentialstore.Code{
+		credentialstore.CodeLocked, credentialstore.CodeUnavailable,
+		credentialstore.CodeNoProvider, credentialstore.CodeTimeout,
+	} {
+		if errors.Is(err, code) {
+			return code
+		}
+	}
+	return ""
 }
 
 // AutomaticLoginFailureCode returns only the stable credential code for daemon

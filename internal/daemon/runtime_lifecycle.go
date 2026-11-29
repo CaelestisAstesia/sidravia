@@ -84,10 +84,11 @@ func (rt *composedRuntime) run(ctx context.Context) error {
 		}
 	}()
 
+	var credentialLog automaticLoginCredentialLog
 	go func() {
 		results <- runtimeActivityResult{
 			activity: runtimeActivityDelivery,
-			err:      rt.deliverSnapshots(childCtx, snapshotCh, hostReady),
+			err:      rt.deliverSnapshots(childCtx, snapshotCh, hostReady, &credentialLog),
 		}
 	}()
 
@@ -134,7 +135,7 @@ func (rt *composedRuntime) run(ctx context.Context) error {
 	finalErr := rt.closeAndWait(initiator)
 	if rt.desktopOwner != nil {
 		if closeErr := rt.desktopOwner.Close(); closeErr != nil {
-			wrapped := fmt.Errorf("sidraviad: close desktop owner: %w", closeErr)
+			wrapped := &runtimeFailure{"close_desktop_owner", fmt.Errorf("sidraviad: close desktop owner: %w", closeErr)}
 			if finalErr != nil {
 				finalErr = errors.Join(finalErr, wrapped)
 			} else {
@@ -144,7 +145,7 @@ func (rt *composedRuntime) run(ctx context.Context) error {
 	}
 	if ipcResult != nil {
 		if ipcErr := <-ipcResult; ipcErr != nil {
-			wrapped := fmt.Errorf("sidraviad: IPC shutdown: %w", ipcErr)
+			wrapped := &runtimeFailure{"ipc_shutdown", fmt.Errorf("sidraviad: IPC shutdown: %w", ipcErr)}
 			if finalErr != nil {
 				finalErr = errors.Join(finalErr, wrapped)
 			} else {
@@ -153,7 +154,16 @@ func (rt *composedRuntime) run(ctx context.Context) error {
 		}
 	}
 	if finalErr == nil {
-		rt.logger.Info(msgDaemonRuntimeStopped, slog.String("event", eventDaemonRuntimeStopped))
+		// The host has returned and all resources have closed. Record whether
+		// IPC was ever published on the existing terminal event.
+		published := false
+		select {
+		case <-hostReady:
+			published = true
+		default:
+		}
+		fields := []any{slog.String("event", eventDaemonRuntimeStopped), slog.Bool("ipc_published", published)}
+		rt.logger.Info(msgDaemonRuntimeStopped, append(fields, credentialLog.fields()...)...)
 	}
 	// A failed runtime does not also log the normal stopped event. The single
 	// daemon_runtime_failed record is owned by the process boundary (runMain) so
@@ -172,22 +182,22 @@ func classifyRuntimeResult(ctx context.Context, result runtimeActivityResult) er
 		if result.err == nil {
 			return nil
 		}
-		return fmt.Errorf("sidraviad: host: %w", result.err)
+		return &runtimeFailure{"ipc_host", fmt.Errorf("sidraviad: host: %w", result.err)}
 	case runtimeActivityObserver:
 		if result.err == nil {
-			return errors.New("sidraviad: observer stopped unexpectedly")
+			return &runtimeFailure{"observe_network", errors.New("sidraviad: observer stopped unexpectedly")}
 		}
-		return fmt.Errorf("sidraviad: observer: %w", result.err)
+		return &runtimeFailure{"observe_network", fmt.Errorf("sidraviad: observer: %w", result.err)}
 	case runtimeActivityDelivery:
 		if result.err == nil {
-			return errors.New("sidraviad: snapshot delivery stopped unexpectedly")
+			return &runtimeFailure{"deliver_network_snapshot", errors.New("sidraviad: snapshot delivery stopped unexpectedly")}
 		}
-		return fmt.Errorf("sidraviad: snapshot delivery: %w", result.err)
+		return &runtimeFailure{"deliver_network_snapshot", fmt.Errorf("sidraviad: snapshot delivery: %w", result.err)}
 	case runtimeActivityDesktopOwner:
 		if result.err == nil {
 			return nil
 		}
-		return fmt.Errorf("sidraviad: desktop owner: %w", result.err)
+		return &runtimeFailure{"watch_desktop_owner", fmt.Errorf("sidraviad: desktop owner: %w", result.err)}
 	default:
 		return errors.New("sidraviad: unknown runtime activity stopped")
 	}
@@ -199,14 +209,14 @@ func (rt *composedRuntime) closeAndWait(initiator error) error {
 	if closeErr == nil {
 		return initiator
 	}
-	wrapped := fmt.Errorf("sidraviad: supervisor close: %w", closeErr)
+	wrapped := &runtimeFailure{"close_supervisor", fmt.Errorf("sidraviad: supervisor close: %w", closeErr)}
 	if initiator != nil {
 		return errors.Join(initiator, wrapped)
 	}
 	return wrapped
 }
 
-func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-chan environment.Snapshot, hostReady <-chan struct{}) error {
+func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-chan environment.Snapshot, hostReady <-chan struct{}, credentialLog *automaticLoginCredentialLog) error {
 	automaticLoginPerformed := false
 	credentialsRecovered := false
 	loginCtx, cancelLogin := context.WithCancel(ctx)
@@ -255,12 +265,12 @@ func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-ch
 				}
 				automaticLoginPerformed = true
 				login.Go(func() {
-					if err := rt.automaticLogin.PerformAutomaticLogin(loginCtx); err != nil && loginCtx.Err() == nil {
+					if err := rt.automaticLogin.PerformAutomaticLogin(loginCtx, credentialLog.record); err != nil && loginCtx.Err() == nil {
 						fields := []any{slog.String("event", eventAutomaticLoginFailed)}
 						if code := app.AutomaticLoginFailureCode(err); code != "" {
 							fields = append(fields, slog.String("reason_code", code))
 						}
-						rt.logger.Warn(msgAutomaticLoginFailed, fields...)
+						rt.logger.Warn(msgAutomaticLoginFailed, append(fields, credentialLog.fields()...)...)
 					}
 				})
 			}

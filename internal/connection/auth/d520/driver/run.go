@@ -167,6 +167,7 @@ func (exec *execution) requestChallenge(ctx context.Context, timeout time.Durati
 		return [4]byte{}, failure
 	}
 	parsed, _ := parseChallengeResponse(resp)
+	exec.recordChallengeFeatures(resp)
 	if exec.definition.cfg.JluExperimental {
 		exec.experimental.pingSerial = resp[1] + 1
 	}
@@ -226,6 +227,8 @@ func (exec *execution) login(ctx context.Context) *runError {
 			if exec.definition.cfg.JluExperimental {
 				recordDecision(exec.diagnostics, "login_rejection", int(parsed.code))
 				recordDecision(exec.diagnostics, "login_rejection_detail_length", len(resp)-5)
+			} else {
+				recordDecision(exec.diagnostics, "login_rejection_default", int(parsed.code))
 			}
 			if parsed.code != 0x02 {
 				if exec.definition.cfg.JluExperimental {

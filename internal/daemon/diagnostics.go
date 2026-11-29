@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"sidravia/internal/connection/auth/protocol"
+	app "sidravia/internal/daemon/internal/application"
 	"sidravia/internal/daemon/internal/session"
 )
 
@@ -240,4 +241,35 @@ func newPostCommitDiagnosticWarning(logger *slog.Logger) func(error) {
 
 func (d *protocolDiagnosticsAdapter) DecisionEvent(decision string, value int) {
 	d.logger.Debug("协议协商与恢复决定", slog.String("event", "protocol_decision"), slog.String("session_id", d.sessionID), slog.String("decision", decision), slog.Int("value", value))
+}
+
+// automaticLoginCredentialLog holds at most the wait and its outcome. Record
+// does no I/O. The runtime reads it after joining the automatic login worker.
+type automaticLoginCredentialLog struct {
+	waitReason string
+	outcome    string
+	endReason  string
+}
+
+func (log *automaticLoginCredentialLog) record(event app.AutomaticLoginCredentialEvent) {
+	if event.Phase == "waiting" {
+		log.waitReason = event.ReasonCode
+		return
+	}
+	log.outcome = event.Phase
+	log.endReason = event.ReasonCode
+}
+
+func (log *automaticLoginCredentialLog) fields() []any {
+	var fields []any
+	if log.waitReason != "" {
+		fields = append(fields, slog.String("automatic_login_wait_reason", log.waitReason))
+	}
+	if log.outcome != "" {
+		fields = append(fields, slog.String("automatic_login_credential_outcome", log.outcome))
+	}
+	if log.endReason != "" {
+		fields = append(fields, slog.String("automatic_login_end_reason", log.endReason))
+	}
+	return fields
 }

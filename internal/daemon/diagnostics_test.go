@@ -13,6 +13,7 @@ import (
 	"sidravia/internal/connection/auth/protocol"
 	environment "sidravia/internal/connection/environment"
 	profilevalue "sidravia/internal/connection/profile"
+	app "sidravia/internal/daemon/internal/application"
 	"sidravia/internal/daemon/internal/session"
 )
 
@@ -362,6 +363,35 @@ func TestProtocolDecisionDebugContainsOnlySafeNumericMetadata(t *testing.T) {
 	for _, unsafe := range []string{"datagram_hex", "password", "salt", "error="} {
 		if strings.Contains(out, unsafe) {
 			t.Fatalf("unsafe decision: %s", out)
+		}
+	}
+}
+
+func TestNewSafeDiagnosticsDoNotRecordRawProtocolOrWalletData(t *testing.T) {
+	var buffer bytes.Buffer
+	logger := newDaemonLogger(&buffer, slog.LevelDebug)
+	var credentialLog automaticLoginCredentialLog
+	credentialLog.record(app.AutomaticLoginCredentialEvent{Phase: "waiting", ReasonCode: "credential_locked"})
+	credentialLog.record(app.AutomaticLoginCredentialEvent{Phase: "resubmitted"})
+	logger.Info(msgDaemonRuntimeStopped, credentialLog.fields()...)
+	d := &protocolDiagnosticsAdapter{logger: logger, sessionID: "test-session"}
+	d.DatagramEvent("login", protocol.DatagramDirectionRx, []byte("fictional-rejection-text"))
+	d.DecisionEvent("challenge_password_extension_indicator", 0)
+	d.DecisionEvent("login_rejection_default", 3)
+	out := buffer.String()
+	for _, want := range []string{
+		"automatic_login_wait_reason=credential_locked",
+		"automatic_login_credential_outcome=resubmitted",
+		"decision=challenge_password_extension_indicator value=0",
+		"decision=login_rejection_default value=3",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %s in %s", want, out)
+		}
+	}
+	for _, unsafe := range []string{"fictional-rejection-text", "datagram_hex", "username=", "reference=", "error="} {
+		if strings.Contains(out, unsafe) {
+			t.Fatalf("private details reached new records: %s", out)
 		}
 	}
 }
