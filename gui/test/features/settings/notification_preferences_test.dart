@@ -39,7 +39,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('仅异常'), findsOneWidget);
+        expect(find.text('常规成功除外'), findsOneWidget);
         final dropdown = find.byKey(
           const ValueKey('notification-mode-selector'),
         );

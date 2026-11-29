@@ -107,10 +107,20 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
       ),
       namespace: widget.namespace,
       startedAt: DateTime.now(),
-      onOpenDetails: () async {
+      onActivate: (action, isCurrent) async {
+        bool canNavigate() => mounted && !_exiting && isCurrent();
+        if (!canNavigate()) return;
         await widget.desktopPresence?.restoreMain();
-        if (mounted) {
-          await _shellKey.currentState?.navigateFromTray(AppPage.diagnostics);
+        final page = switch (action) {
+          ConnectionNoticeAction.openConnection => AppPage.home,
+          ConnectionNoticeAction.openDiagnostics => AppPage.diagnostics,
+          ConnectionNoticeAction.restoreWindow => null,
+        };
+        if (page != null && canNavigate()) {
+          await _shellKey.currentState?.navigateFromTray(
+            page,
+            isCurrent: canNavigate,
+          );
         }
       },
     );

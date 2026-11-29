@@ -83,7 +83,7 @@ class SettingsPage extends StatelessWidget {
                     GuiNotificationMode.abnormal,
                 labels: const {
                   GuiNotificationMode.silent: '不提醒',
-                  GuiNotificationMode.abnormal: '仅异常',
+                  GuiNotificationMode.abnormal: '常规成功除外',
                   GuiNotificationMode.all: '全部提醒',
                 },
                 onChanged: appearance == null

@@ -11,7 +11,11 @@ import 'package:sidravia_gui/preferences/gui_settings.dart';
 import 'package:sidravia_gui/desktop/connection_notification_policy.dart';
 
 export 'package:sidravia_gui/desktop/connection_notification_policy.dart'
-    show ConnectionNotice, ConnectionNoticeKind, ConnectionNotificationPolicy;
+    show
+        ConnectionNotice,
+        ConnectionNoticeAction,
+        ConnectionNoticeKind,
+        ConnectionNotificationPolicy;
 
 /// Owns the timer, pending work and presentation feedback for connection notices.
 class ConnectionNotificationController extends ChangeNotifier {
@@ -20,7 +24,7 @@ class ConnectionNotificationController extends ChangeNotifier {
     required this.desktop,
     required this.notifications,
     required DateTime startedAt,
-    required this.onOpenDetails,
+    required this.onActivate,
     this.namespace = '',
     DateTime Function()? clock,
   }) : policy = ConnectionNotificationPolicy(startedAt: startedAt),
@@ -30,13 +34,18 @@ class ConnectionNotificationController extends ChangeNotifier {
   final SystemNotificationSlot notifications;
   final ConnectionNotificationPolicy policy;
   final String namespace;
-  final Future<void> Function() onOpenDetails;
+  final Future<void> Function(
+    ConnectionNoticeAction action,
+    bool Function() isCurrent,
+  )
+  onActivate;
   final DateTime Function() _clock;
   final Set<Future<void>> _work = {};
   Timer? _timer;
   GuiCapabilities? _latest;
-  String? _identity, _token, _feedback, _stateSignature;
-  int _generation = 0;
+  String? _identity, _feedback, _stateSignature;
+  ({String token, ConnectionNoticeAction action})? _pending;
+  int _generation = 0, _presentationRevision = 0;
   bool _ready = false, _closed = false, _disposed = false;
   GuiNotificationMode? _lastMode;
   Future<void>? _starting, _closing;
@@ -75,7 +84,7 @@ class ConnectionNotificationController extends ChangeNotifier {
       _timer?.cancel();
       _timer = null;
       ++_generation;
-      _token = null;
+      _pending = null;
       _track(notifications.dismiss());
     }
     if (identity == null || session == null || !notifications.enabled) return;
@@ -84,7 +93,7 @@ class ConnectionNotificationController extends ChangeNotifier {
     if (_stateSignature != signature) {
       _stateSignature = signature;
       ++_generation;
-      _token = null;
+      _pending = null;
       _track(notifications.dismiss());
     }
     final notices = policy.observe(
@@ -95,7 +104,7 @@ class ConnectionNotificationController extends ChangeNotifier {
     if (session.intent != SessionIntent.maintainAuthentication ||
         session.state == SessionState.stopping) {
       ++_generation;
-      _token = null;
+      _pending = null;
       _track(notifications.dismiss());
     }
     for (final notice in notices) {
@@ -123,7 +132,7 @@ class ConnectionNotificationController extends ChangeNotifier {
     if (_closed || _lastMode == preferences.notificationMode) return;
     _lastMode = preferences.notificationMode;
     ++_generation;
-    _token = null;
+    _pending = null;
     _setFeedback(null);
     _track(notifications.dismiss());
     policy.due(
@@ -137,7 +146,7 @@ class ConnectionNotificationController extends ChangeNotifier {
       _track(
         _send(
           const ConnectionNotice(
-            ConnectionNoticeKind.error,
+            ConnectionNoticeKind.trayUnavailable,
             '托盘界面暂不可用',
             '点击打开主界面',
           ),
@@ -164,7 +173,8 @@ class ConnectionNotificationController extends ChangeNotifier {
       16,
       (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
-    _token = token;
+    ++_presentationRevision;
+    _pending = (token: token, action: notice.action);
     _setFeedback(null);
     final result = await notifications.show(
       token: token,
@@ -174,9 +184,9 @@ class ConnectionNotificationController extends ChangeNotifier {
     );
     if (!_closed &&
         generation == _generation &&
-        _token == token &&
+        _pending?.token == token &&
         result != SystemNotificationResult.submitted) {
-      _token = null;
+      _pending = null;
       _failureFeedback();
     }
   }
@@ -187,14 +197,26 @@ class ConnectionNotificationController extends ChangeNotifier {
   }
 
   void _clicked(String token) {
-    if (_closed || _token != token) return;
-    _token = null;
-    _track(onOpenDetails());
+    final pending = _pending;
+    if (_closed || pending == null || pending.token != token) return;
+    _pending = null;
+    final generation = _generation;
+    // Window restoration and draft confirmation can outlive this notice.
+    final presentationRevision = _presentationRevision;
+    _track(
+      onActivate(
+        pending.action,
+        () =>
+            !_closed &&
+            generation == _generation &&
+            presentationRevision == _presentationRevision,
+      ),
+    );
   }
 
   void _failed(String token) {
-    if (_closed || _token != token) return;
-    _token = null;
+    if (_closed || _pending?.token != token) return;
+    _pending = null;
     _failureFeedback();
   }
 
@@ -221,7 +243,7 @@ class ConnectionNotificationController extends ChangeNotifier {
   Future<void> _close() async {
     _closed = true;
     ++_generation;
-    _token = null;
+    _pending = null;
     _timer?.cancel();
     _timer = null;
     policy.reset();
