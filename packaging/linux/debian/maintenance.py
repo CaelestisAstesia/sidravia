@@ -1,9 +1,16 @@
 """dpkg callbacks, embedded together with the shared Linux maintenance actions."""
+import contextlib
+import fcntl
 import hashlib
 import json
+import os
+from pathlib import Path
 import socket
+import stat
+import subprocess
 import sys
 import tempfile
+import time
 
 APP = Path('/usr/lib/sidravia')
 MANAGER = 'deb'
@@ -103,7 +110,7 @@ def verify_payload():
             if (stat.S_IMODE(info.st_mode) != expected[0]
                     or hashlib.file_digest(installed, 'sha256').hexdigest() != expected[1]):
                 raise RuntimeError('installed Debian payload differs from its package manifest')
-    if not marker_matches() or not marker_matches('-lifecycle'):
+    if not marker_matches(APP, MANAGER) or not marker_matches(APP, MANAGER, '-lifecycle'):
         raise RuntimeError('installed Debian package identity unavailable')
 
 
@@ -113,7 +120,7 @@ def verify_retirement():
     trusted(APP, stat.S_ISDIR)
     for suffix in ('', '-lifecycle'):
         trusted(APP / ('sidravia.deb' + suffix), stat.S_ISREG)
-        if not marker_matches(suffix):
+        if not marker_matches(APP, MANAGER, suffix):
             raise RuntimeError('installed Debian package identity unavailable')
     executables = [APP / name for name in (*NAMES, 'gui-runtime/sidravia_gui') if name in DEB_FILES]
     for path in executables:
@@ -187,15 +194,23 @@ def quiesce_deb(action):
         state = create_state(action, previous)
         leases = []
 
+        def scan():
+            if not APP.exists():
+                return []
+            if not marker_matches(APP, MANAGER):
+                raise RuntimeError('installed package identity unavailable')
+            # A process from a missing package-owned file still blocks removal.
+            return process_targets(APP, identity(APP), executables, allow_missing=lambda _: True)
+
         def remember(uid, unit):
             state['services'][str(uid)] = unit_token(uid, unit)
             save_state(state)
 
         try:
-            stop_managed_daemons([], leases, before_stop=remember, executables=executables)
-            stop_group(True, 15, executables)
-            stop_group(False, 10, executables)
-            remaining = targets(executables)
+            stop_managed_daemons(APP, scan, [], leases, before_stop=remember)
+            stop_group(scan, True, 15)
+            stop_group(scan, False, 10)
+            remaining = scan()
             for _, fd in remaining:
                 os.close(fd)
             if remaining:
@@ -237,7 +252,7 @@ def restore_user(uid, token):
         expected = service_registration(uid)
         lease = acquire_service_lease(uid, expected)
     except (FileNotFoundError, KeyError):
-        report_user_failure(uid, 'recovery skipped because the registration changed')
+        report_user_failure(MANAGER, uid, 'recovery skipped because the registration changed')
         return
     except BlockingIOError as error:
         raise RuntimeError('user service registration is busy; retry Debian configuration') from error
@@ -250,19 +265,19 @@ def restore_user(uid, token):
         except FileNotFoundError:
             unchanged = False
         if not unchanged:
-            report_user_failure(uid, 'recovery skipped because the registration changed')
+            report_user_failure(MANAGER, uid, 'recovery skipped because the registration changed')
             return
         if not service_available(uid):
-            report_user_failure(uid, 'user manager is offline; existing login registration was preserved')
+            report_user_failure(MANAGER, uid, 'user manager is offline; existing login registration was preserved')
             return
         observed = user_service(uid, 'show', '-p', 'ExecStart,FragmentPath,DropInPaths')
         values = dict(line.split('=', 1) for line in observed.splitlines())
-        if (not service_uses_installation(values, expected)
+        if (not service_uses_installation(APP, values, expected)
                 or any(Path(path).parent != Path('/usr/lib/systemd/user/service.d')
                        for path in values.get('DropInPaths', '').split())):
-            report_user_failure(uid, 'recovery skipped because the loaded service changed')
+            report_user_failure(MANAGER, uid, 'recovery skipped because the loaded service changed')
             return
-        if not start_and_probe_user_service(uid):
+        if not start_and_probe_user_service(APP, MANAGER, uid):
             raise RuntimeError('restored Debian user service did not reach IPC readiness')
     finally:
         os.close(lease)
@@ -348,7 +363,7 @@ def finish_remove(action):
                     if retry is None:
                         state['cleanupUIDs'] = sorted({account.pw_uid for account in accounts})
                         save_state(state)
-                    pending = cleanup_erased_registration(fd, accounts,
+                    pending = cleanup_erased_registration(MANAGER, fd, accounts,
                                                           authorization=lambda uid: authorize_erase(uid, state))
                     if pending:
                         state['cleanupUIDs'] = sorted(pending)

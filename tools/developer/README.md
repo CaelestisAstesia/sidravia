@@ -376,6 +376,11 @@ python3 tools/developer/dev.py linux --deb "$GUI_PORTABLE" --output "$NEW_GUI_DE
 python3 tools/developer/dev.py linux --deb-core "$CORE_PORTABLE" --version "$PRODUCT_VERSION" --output "$NEW_CORE_DEB_OUTPUT"
 ```
 
+The repository keeps the Debian recipe in `packaging/linux/debian/`. The
+producer copies it to `debian/` in the temporary source tree used by
+`dpkg-buildpackage`. Each package's maintainer scripts embed the shared Linux
+maintenance operations alongside its own transaction callbacks.
+
 Use APT to install the selected local DEB. See [Debian installation and removal](../../docs/linux-deb.md).
 
 

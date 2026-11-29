@@ -1,5 +1,5 @@
+import ast
 import contextlib
-import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -17,15 +17,40 @@ if sys.platform == 'linux':
     import fcntl
 
 ROOT = Path(__file__).resolve().parents[3]
-SOURCE = ROOT / 'packaging/linux/rpm_maintenance.py'
-DEBIAN_CALLBACKS = ROOT / 'debian/maintenance.py'
+LINUX = ROOT / 'packaging/linux'
+COMMON = LINUX / 'maintenance.py'
+RPM_CALLBACKS = LINUX / 'rpm_maintenance.py'
+DEBIAN_CALLBACKS = LINUX / 'debian/maintenance.py'
+sys.path.insert(0, str(ROOT / 'tools/developer'))
+from debian_packaging import maintainer_scripts
+from linux_rpm import maintenance_scripts
 
 
-def load():
-    spec = importlib.util.spec_from_file_location('rpm_maintenance', SOURCE)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+def load(callbacks=RPM_CALLBACKS):
+    module = ModuleType('package_maintenance')
+    for source in (COMMON, callbacks):
+        exec(compile(source.read_bytes(), str(source), 'exec'), vars(module))
     return module
+
+
+class EmbeddedScriptContracts(unittest.TestCase):
+    def test_package_scripts_embed_shared_operations_and_only_their_own_callbacks(self):
+        rpm_scripts = maintenance_scripts(ROOT)
+        deb_scripts = maintainer_scripts(ROOT, 'sidravia', {})
+        for manager, scripts in (('rpm', rpm_scripts), ('deb', deb_scripts)):
+            for name, text in scripts.items():
+                with self.subTest(manager=manager, script=name):
+                    if manager == 'deb':
+                        _, start, body = text.partition("<<'SIDRAVIA_PYTHON'\n")
+                        self.assertTrue(start and body.endswith('SIDRAVIA_PYTHON\n'))
+                        text = body.removesuffix('SIDRAVIA_PYTHON\n')
+                    tree = ast.parse(text)
+                    functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+                    self.assertIn('process_targets', functions)
+                    self.assertIn('start_and_probe_user_service', functions)
+                    self.assertEqual('wait_for_transaction_exit' in functions, manager == 'rpm')
+                    self.assertEqual('complete_deb' in functions, manager == 'deb')
+                    self.assertIsInstance(tree.body[-1], ast.Raise)
 
 
 @unittest.skipUnless(sys.platform == 'linux' and hasattr(os, 'pidfd_open'), 'requires Linux pidfds')
@@ -35,15 +60,14 @@ class MaintenanceContracts(unittest.TestCase):
         account = SimpleNamespace(pw_uid=1000, pw_gid=1000, pw_dir='/home/fixture')
         with mock.patch.object(m.pwd, 'getpwall', return_value=[account]), \
                 mock.patch.object(m.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as child:
-            self.assertEqual(m.cleanup_erased_registration(10), set())
+            self.assertEqual(m.cleanup_erased_registration('rpm', 10), set())
             args, options = child.call_args
             self.assertEqual(args[0], ['/proc/self/fd/10', 'rpm-erase-user-registration'])
             self.assertEqual(options['pass_fds'], (10,))
             self.assertNotIn('SIDRAVIA_DEB_ERASE_AUTH_FD', options['env'])
 
-            m.MANAGER = 'deb'
             authorization = mock.Mock(return_value=contextlib.nullcontext({'SIDRAVIA_DEB_ERASE_AUTH_FD': 11}))
-            self.assertEqual(m.cleanup_erased_registration(10, [account], authorization=authorization), set())
+            self.assertEqual(m.cleanup_erased_registration('deb', 10, [account], authorization=authorization), set())
             authorization.assert_called_once_with(account.pw_uid)
             args, options = child.call_args
             self.assertEqual(args[0], ['/proc/self/fd/10', 'deb-erase-user-registration'])
@@ -52,8 +76,7 @@ class MaintenanceContracts(unittest.TestCase):
             self.assertEqual(options['env']['SIDRAVIA_DEB_ERASE_AUTH_FD'], '11')
 
     def test_debian_erase_authorization_is_one_packet_for_one_pending_uid(self):
-        m = load()
-        exec(compile(DEBIAN_CALLBACKS.read_text(), str(DEBIAN_CALLBACKS), 'exec'), vars(m))
+        m = load(DEBIAN_CALLBACKS)
         m.DEB_PACKAGE = 'sidravia-core'
         state = {'package': m.DEB_PACKAGE, 'action': 'remove', 'phase': 'quiesced', 'cleanupUIDs': [1000, 1001]}
         with mock.patch.object(m, 'trusted', return_value=SimpleNamespace(st_mode=0o100600)), \
@@ -198,10 +221,10 @@ class MaintenanceContracts(unittest.TestCase):
                 self.assertIsNone(own.poll())
                 (app / 'sidravia.rpm-lifecycle').write_text('sidravia-rpm-lifecycle-v1\n')
                 m.require_cooperative_installation()
-                m.stop_group(False, 2)
+                m.stop_group(m.targets, False, 2)
                 self.assertEqual(own.wait(timeout=2), -signal.SIGTERM)
                 self.assertIsNone(gui.poll())
-                m.stop_group(True, 2)
+                m.stop_group(m.targets, True, 2)
                 self.assertEqual(gui.wait(timeout=2), -signal.SIGTERM)
                 self.assertIsNone(bystander.poll())
             finally:
@@ -212,8 +235,10 @@ class MaintenanceContracts(unittest.TestCase):
     def test_guard_releases_when_transaction_unlocks_while_host_stays_alive(self):
         with tempfile.TemporaryDirectory(prefix='rpm-guard-') as tmp:
             gate = Path(tmp) / 'lock'
-            code = f'''import importlib.util,os,fcntl,sys
-s=importlib.util.spec_from_file_location('m',{str(SOURCE)!r});m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+            code = f'''import os,fcntl,sys
+sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})
+from test_rpm_maintenance import load
+m=load()
 fd=os.open({str(gate)!r},os.O_CREAT|os.O_RDONLY,0o644);fcntl.flock(fd,fcntl.LOCK_EX)
 tx=os.open({str(gate)+'.transaction'!r},os.O_CREAT|os.O_RDWR,0o644);fcntl.lockf(tx,fcntl.LOCK_EX)
 parent=os.pidfd_open(os.getpid());m.hold_until_transaction_exits(fd,parent,tx);os.close(fd)

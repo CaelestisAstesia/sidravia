@@ -26,6 +26,7 @@ APP = Path('usr/lib/sidravia')
 DESKTOP = 'io.github.CaelestisAstesia.Sidravia'
 COMMANDS = ('sidraviad', 'sidraviactl')
 SCRIPTS = ('preinst', 'postinst', 'prerm', 'postrm')
+RECIPE = Path('packaging/linux/debian')
 
 
 def digest(path):
@@ -109,8 +110,8 @@ def stage_payload(root, stage, payload, *, core):
 
 
 def maintainer_scripts(source, package, manifest):
-    common = (source / 'packaging/linux/rpm_maintenance.py').read_text(encoding='utf-8')
-    callbacks = (source / 'debian/maintenance.py').read_text(encoding='utf-8')
+    common = (source / 'packaging/linux/maintenance.py').read_text(encoding='utf-8')
+    callbacks = (source / RECIPE / 'maintenance.py').read_text(encoding='utf-8')
     setup = f'DEB_PACKAGE = {package!r}\nDEB_FILES = {manifest!r}\n'
     wrapper = """#!/bin/sh
 set -eu
@@ -254,7 +255,7 @@ def build(root, archive, output, revision, env, source, current_source, *, core=
         workspace = Path(temporary)
         staged_source = workspace / 'sidravia'
         recipe = staged_source / 'debian'
-        shutil.copytree(root / 'debian', recipe, ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copytree(root / RECIPE, recipe, ignore=shutil.ignore_patterns('__pycache__'))
         stage = staged_source / 'payload'
         stage_payload(root, stage, payload, core=core)
         files = file_inventory(stage)

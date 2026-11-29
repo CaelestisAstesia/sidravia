@@ -24,7 +24,9 @@ DESKTOP = 'io.github.CaelestisAstesia.Sidravia'
 
 
 def maintenance_scripts(root):
-    code = 'import sys\n' + (root / 'packaging/linux/rpm_maintenance.py').read_text()
+    linux = root / 'packaging/linux'
+    code = '\n'.join(('import sys', (linux / 'maintenance.py').read_text(encoding='utf-8'),
+                      (linux / 'rpm_maintenance.py').read_text(encoding='utf-8')))
     return {'PREIN': code + '\nraise SystemExit(quiesce())\n',
             'PREUN': code + "\nraise SystemExit(quiesce(remove=True) if sys.argv[1] == '0' else 0)\n"}
 
