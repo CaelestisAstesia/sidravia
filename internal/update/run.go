@@ -11,6 +11,7 @@ import (
 	"sidravia/internal/release"
 	"sidravia/internal/update/internal/candidatecache"
 	"sidravia/internal/update/internal/github"
+	"sidravia/internal/update/internal/msi"
 	"sidravia/internal/update/internal/request"
 	"sidravia/internal/update/query"
 )
@@ -61,7 +62,7 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 		if kind != release.MSIGUIInstaller {
 			return emit(false, "apply_unavailable", "此安装不支持 Windows Installer 恢复。", nil)
 		}
-		result, err := recoverMSI(ctx, layout.ExecutableDirectory)
+		result, err := msi.Recover(ctx, layout.ExecutableDirectory)
 		if err != nil {
 			return emit(false, "msi_recovery_incomplete", "旧版清理未完成。请查看更新状态。", result)
 		}
@@ -82,7 +83,7 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 	if operation == "status" {
 		previous = projectInstalledVersion(previous, version)
 		if kind == release.MSIGUIInstaller {
-			outcome, message, err := readMSIStatus(ctx, layout.ExecutableDirectory, version)
+			outcome, message, err := msi.ReadStatus(ctx, layout.ExecutableDirectory, version)
 			if err != nil {
 				return emit(false, "operation_status_unavailable", "无法确认 Windows Installer 结果，请检查当前版本。", nil)
 			}
