@@ -109,7 +109,7 @@ class WindowsInstallationManager
     var exited = false;
     try {
       final executable = File(Platform.resolvedExecutable).parent.uri
-          .resolve('sidraviamgr.exe')
+          .resolve('sidraviamanager.exe')
           .toFilePath();
       child = await Process.start(executable, args, runInShell: false);
       stdout = StreamIterator(child.stdout.transform(utf8.decoder));

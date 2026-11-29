@@ -239,7 +239,7 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
         # every transaction. It owns no production configuration or sessions.
         bystander = owned / 'independent-portable'
         bystander.mkdir()
-        for name in ('sidraviactl', 'sidraviad'):
+        for name in ('sidraviactl', 'sidraviad', 'sidraviamanager'):
             shutil.copy2(sysroot / APP.relative_to('/') / name, bystander / name)
         (bystander / 'sidravia.portable').touch()
         catalog = bystander / 'namespaces' / namespace / 'institution-profiles'

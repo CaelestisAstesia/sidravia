@@ -222,7 +222,7 @@ def has_user_path(directory):
 
 
 def assert_native_payload(target, profile, arch):
-    executables = ["sidraviactl.exe", "sidraviad.exe", "sidraviamgr.exe", "sidraviaupdater.exe"]
+    executables = ["sidraviactl.exe", "sidraviad.exe", "sidraviamanager.exe", "sidraviaupdater.exe"]
     desktop = ("Sidravia.exe", "flutter_windows.dll")
     if profile == "gui":
         executables.extend(desktop)
@@ -265,7 +265,7 @@ def test_windows_qt_release_lifecycle(qt_release, profile, tmp_path):
     env = dict(os.environ, SIDRAVIA_NAMESPACE=namespace_id)
     try:
         assert ctl.is_file() and maint.is_file()
-        manager = target / "sidraviamgr.exe"
+        manager = target / "sidraviamanager.exe"
         assert not has_user_path(target)
         require_success(invoke(tmp_path, "enable-owned-path", manager, ["path", "enable"], env))
         assert has_user_path(target)
@@ -382,7 +382,7 @@ def test_windows_qt_can_remove_an_install_with_a_missing_manager(qt_release, tmp
     assert not repaired.exists(), "the default installer path must be unused in the test account"
     require_success(invoke(tmp_path, "initial-install", setup, ["--root", original, *install_core]))
     try:
-        manager = original / "sidraviamgr.exe"
+        manager = original / "sidraviamanager.exe"
         manager.rename(tmp_path / "original-manager.exe")
         saved = original / "user-file.txt"
         saved.write_bytes(b"user-owned")

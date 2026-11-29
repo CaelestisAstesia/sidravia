@@ -18,8 +18,8 @@ from verify_distribution import LINUX_CREDENTIAL_HELPER, native_arch
 
 
 APP = Path('/usr/lib64/sidravia')
-COMMANDS = ('sidraviactl', 'sidraviad', 'sidravia_gui')
-CORE_COMMANDS = ('sidraviactl', 'sidraviad')
+COMMANDS = ('sidraviactl', 'sidraviad', 'sidraviamanager', 'sidravia_gui')
+CORE_COMMANDS = ('sidraviactl', 'sidraviad', 'sidraviamanager')
 DESKTOP = 'io.github.CaelestisAstesia.Sidravia'
 
 

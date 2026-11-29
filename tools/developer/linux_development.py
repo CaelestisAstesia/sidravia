@@ -97,8 +97,8 @@ def run(root, args, env, *, metadata, same_source):
         core = root / ".local" / "linux-desktop-core"
         core.mkdir(parents=True, exist_ok=True)
         env = dict(env, SIDRAVIA_CORE_DIRECTORY=str(core))
-        for name, package in (("sidraviactl", "sidraviactl"), ("sidraviad", "sidraviad")):
-            subprocess.run([args.go, "build", "-mod=readonly", "-trimpath", "-o", str(core / name), "./cmd/" + package], cwd=root, env=env, check=True)
+        for name in ("sidraviactl", "sidraviad", "sidraviamanager"):
+            subprocess.run([args.go, "build", "-mod=readonly", "-trimpath", "-o", str(core / name), "./cmd/" + name], cwd=root, env=env, check=True)
     def flutter_run(argv):
         subprocess.run([flutter, *argv], cwd=root / "gui", env=env, check=True)
     flutter_run(["pub", "get", "--enforce-lockfile"])

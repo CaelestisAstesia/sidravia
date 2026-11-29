@@ -110,7 +110,7 @@ class DistributionContract(unittest.TestCase):
                 self.fixture.package(target, self.fixture.payload(target, gui=False))
                 with mock.patch.object(module, 'binary_identity') as identity:
                     result = self.verify(target, gui=False)
-                self.assertEqual(identity.call_count, 3 if target.startswith('windows') else 2)
+                self.assertEqual(identity.call_count, 3)
                 self.assertEqual(result['helpSmoke'], 'not_run')
                 self.assertEqual(result['installation'], 'not_run')
 
@@ -134,7 +134,7 @@ class DistributionContract(unittest.TestCase):
         with mock.patch.object(module, 'binary_identity'), mock.patch.object(module.platform, 'system', return_value='Windows'), mock.patch.object(module.platform, 'machine', return_value='AMD64'), mock.patch.object(module.subprocess, 'run', return_value=mock.Mock(stdout=b'help')) as run:
             result = self.verify('windows-amd64', smoke=True, gui=False)
         self.assertEqual(result['helpSmoke'], 'passed')
-        self.assertEqual([Path(call.args[0][0]).name for call in run.call_args_list], ['sidraviactl.exe', 'sidraviamgr.exe'])
+        self.assertEqual([Path(call.args[0][0]).name for call in run.call_args_list], ['sidraviactl.exe', 'sidraviamanager.exe'])
         self.assertTrue(all(call.args[0][1:] == ['--help'] for call in run.call_args_list))
         for call in run.call_args_list:
             cwd, env = call.kwargs['cwd'], call.kwargs['env']
@@ -147,7 +147,7 @@ class DistributionContract(unittest.TestCase):
                 self.fixture.clear_output()
                 contents = self.fixture.payload('windows-amd64', gui=False)
                 if change == 'gui': contents['Sidravia.exe'] = b'unexpected GUI'
-                if change == 'missing-manager': del contents['sidraviamgr.exe']
+                if change == 'missing-manager': del contents['sidraviamanager.exe']
                 self.fixture.package('windows-amd64', contents)
                 if change == 'installer':
                     (self.fixture.out / f'sidravia-v{VERSION}-windows-amd64-setup.exe').write_bytes(b'unexpected installer')
@@ -207,7 +207,7 @@ class DistributionContract(unittest.TestCase):
         self.fixture.package('windows-amd64', self.fixture.payload('windows-amd64'))
         with mock.patch.object(module, 'binary_identity'), mock.patch.object(module.platform, 'system', return_value='Windows'), mock.patch.object(module.platform, 'machine', return_value='AMD64'), mock.patch.object(module.subprocess, 'run', return_value=mock.Mock(stdout=b'help')) as run:
             self.assertEqual(self.verify('windows-amd64', True)['helpSmoke'], 'passed')
-        self.assertEqual([Path(call.args[0][0]).name for call in run.call_args_list], ['sidraviactl.exe', 'sidraviamgr.exe'])
+        self.assertEqual([Path(call.args[0][0]).name for call in run.call_args_list], ['sidraviactl.exe', 'sidraviamanager.exe'])
         self.assertTrue(all(call.args[0][1:] == ['--help'] for call in run.call_args_list))
 
     def test_arm_metadata_rejects_amd64_binary(self):
@@ -275,7 +275,7 @@ class DistributionContract(unittest.TestCase):
         with mock.patch.object(module, 'binary_identity') as identity:
             result = module.verify(self.fixture.out,self.fixture.repo,'linux-amd64',VERSION,SHA,self.fixture.gui)
         self.assertEqual(result['sourceContents'], 'passed')
-        self.assertEqual([call.args[1] for call in identity.call_args_list], ['sidraviactl', 'sidraviad'])
+        self.assertEqual([call.args[1] for call in identity.call_args_list], ['sidraviactl', 'sidraviad', 'sidraviamanager'])
         for name in ('sidravia_gui', 'lib/libapp.so'):
             with self.subTest(name=name):
                 self.fixture.clear_output()

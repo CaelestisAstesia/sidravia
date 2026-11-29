@@ -32,7 +32,7 @@ class _Fixture {
       final file = File('${product.path}/$name');
       file.writeAsStringSync('''#!/usr/bin/python3
 import os,json,sys
-if sys.argv[1:2] == ['integration']:
+if os.path.basename(sys.argv[0]) == 'sidraviamanager':
     target = ${jsonEncode('${product.path}/manager-fixture')}
     os.execv(target, [target] + sys.argv[1:])
 open(${jsonEncode('${root.path}/observed')},"w").write(json.dumps([os.environ.get("SIDRAVIA_NAMESPACE"),sys.argv]))
@@ -42,7 +42,12 @@ open(${jsonEncode('${root.path}/observed')},"w").write(json.dumps([os.environ.ge
     }
     addTearDown(() => root.deleteSync(recursive: true));
   }
-  static const commands = ['sidraviactl', 'sidraviad', 'sidravia_gui'];
+  static const commands = [
+    'sidraviactl',
+    'sidraviad',
+    'sidravia_gui',
+    'sidraviamanager',
+  ];
   late final Directory root, home, product;
   late final Map<String, String> environment;
   String get executable => '${product.path}/sidravia_gui';
@@ -76,24 +81,25 @@ open(${jsonEncode('${root.path}/observed')},"w").write(json.dumps([os.environ.ge
 void main() {
   setUpAll(() async {
     if (!Platform.isLinux) return;
-    final build = Directory('.dart_tool').createTempSync('integration-ctl-');
+    final build = Directory('.dart_tool')
+        .createTempSync('integration-manager-');
     addTearDown(() => build.deleteSync(recursive: true));
-    _Fixture.managerBinary = '${build.absolute.path}/sidraviactl';
+    _Fixture.managerBinary = '${build.absolute.path}/sidraviamanager';
     final result = await Process.run('go', [
       'build',
       '-o',
       _Fixture.managerBinary,
-      './cmd/sidraviactl',
+      './cmd/sidraviamanager',
     ], workingDirectory: '..');
     expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
   });
 
   test('renders management and recovery facts from the manager', () async {
     final f = _Fixture();
-    final ctl = File('${f.product.path}/sidraviactl');
-    ctl.writeAsStringSync('''#!/usr/bin/python3
+    final managerExecutable = File('${f.product.path}/sidraviamanager');
+    managerExecutable.writeAsStringSync('''#!/usr/bin/python3
 import json, sys
-assert sys.argv[1:] == ['integration', 'status']
+assert sys.argv[1:] == ['status']
 print(json.dumps(dict(version=1, ok=True, code='ok',
     capabilities=['user_autostart', 'user_path'], autostart='conflict',
     pathEnabled=False, guiAvailable=True, daemonAutostartSupported=True,
@@ -273,11 +279,13 @@ sys.stdout.write('x' * ((2 << 20) + 1))
     );
     Link(entry.path).deleteSync();
     File('${f.product.path}/sidraviactl').deleteSync();
-    await expectLater(m.status(), throwsA(isA<IntegrationFailure>()));
+    expect((await m.status()).daemonAutostartSupported, isFalse);
     await expectLater(
       m.change(IntegrationChange.startDaemon),
       throwsA(isA<IntegrationFailure>()),
     );
+    File('${f.product.path}/sidraviamanager').deleteSync();
+    await expectLater(m.status(), throwsA(isA<IntegrationFailure>()));
     expect(entry.existsSync(), isFalse);
     await m.close();
   }, skip: !Platform.isLinux);

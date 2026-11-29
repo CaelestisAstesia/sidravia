@@ -14,15 +14,8 @@ import (
 	"sidravia/internal/installation/userservice"
 )
 
-type serviceResponse struct {
-	Version int                      `json:"version"`
-	OK      bool                     `json:"ok"`
-	Code    string                   `json:"code"`
-	State   userservice.ServiceState `json:"userService"`
-}
-
 func runService(args []string, out io.Writer) int {
-	response := serviceResponse{Version: 1}
+	response := management.ServiceResponse{Version: 1}
 	write := func(code string, exit int) int {
 		response.Code = code
 		response.OK = exit == 0
@@ -67,6 +60,7 @@ func runService(args []string, out io.Writer) int {
 	defer release()
 	result, err := management.RunService(context.Background(), identity, request)
 	response.State = result.State
+	response.DaemonPID = result.Confirmed.Info.PID
 	switch {
 	case err == nil:
 		return write("ok", 0)
@@ -74,8 +68,12 @@ func runService(args []string, out io.Writer) int {
 		return write("invalid_arguments", 2)
 	case errors.Is(err, userservice.ErrServiceJournalDamaged):
 		return write("service_journal_damaged", 1)
-	case errors.Is(err, userservice.ErrServiceRecovery), errors.Is(err, userservice.ErrServiceJournal):
+	case errors.Is(err, userservice.ErrServiceJournal) && !errors.Is(err, userservice.ErrServiceRecovery):
+		return write("service_journal_unreadable", 1)
+	case errors.Is(err, userservice.ErrServiceRecovery):
 		return write("service_recovery_required", 1)
+	case errors.Is(err, userservice.ErrServiceStop):
+		return write("service_stop_unconfirmed", 1)
 	case errors.Is(err, userservice.ErrServiceConflict), errors.Is(err, daemonctl.ErrModeConflict):
 		return write("service_conflict", 1)
 	case errors.Is(err, userservice.ErrServiceLogLevel):

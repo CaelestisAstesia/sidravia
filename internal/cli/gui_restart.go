@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"io"
 	"strconv"
 
@@ -41,12 +42,16 @@ func newGUIRestartCommand(identity daemonctl.Identity, output io.Writer) *cobra.
 			if err != nil {
 				return wrapCommandOperation(classifyGUIBootstrapFailure(err))
 			}
-			result, err := management.RunService(cmd.Context(), identity, management.ServiceRequest{Action: "restart", LogLevel: level})
+			result, err := requestManagerService(cmd.Context(), invokeInstallationManager, management.ServiceRequest{Action: "restart", LogLevel: level}, false)
 			if err != nil {
 				return wrapCommandOperation(newGUIBootstrapFailure("service_restart_unconfirmed", serviceRestartFailure(result.State, err).Error(), 17, err))
 			}
 			return wrapCommandOperation(guiBootstrap(identity, owner, output, func(daemonctl.Identity, int) (daemonctl.DesktopBootstrapResult, error) {
-				return result.Confirmed, nil
+				confirmed, err := daemonctl.BootstrapManagedDesktop(identity, owner)
+				if err == nil && (confirmed.Info.PID != result.DaemonPID || confirmed.Status.LogLevel != level) {
+					err = unconfirmedGUIBootstrap(errors.New("registered generation changed after manager confirmation"))
+				}
+				return confirmed, err
 			}))
 		}
 		start := func(id daemonctl.Identity, pid int) (daemonctl.DesktopBootstrapResult, error) {

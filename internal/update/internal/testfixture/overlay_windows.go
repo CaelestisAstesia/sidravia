@@ -48,7 +48,7 @@ func(f fixtureTransport)RoundTrip(r *http.Request)(*http.Response,error){
 // BuildProduct builds the same four entry points for each fixture image.
 func (o *WindowsOverlay) BuildProduct(overlayPath, target, version, build string) {
 	o.t.Helper()
-	o.BuildCommands(overlayPath, target, version, build, "", "sidraviactl", "sidraviad", "sidraviaupdater", "sidraviamgr")
+	o.BuildCommands(overlayPath, target, version, build, "", "sidraviactl", "sidraviad", "sidraviaupdater", "sidraviamanager")
 }
 
 // BuildCommands builds selected entry points with the release's maintenance identity.

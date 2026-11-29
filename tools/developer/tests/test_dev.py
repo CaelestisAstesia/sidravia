@@ -68,7 +68,7 @@ class DeveloperCommands(unittest.TestCase):
                 with mock.patch.object(dev, 'ROOT', root), mock.patch.object(dev.platform, 'system', return_value='Linux'), mock.patch.object(dev.platform, 'machine', return_value='x86_64'), mock.patch.object(dev, 'metadata', return_value={'dirty': False}), mock.patch.object(dev.subprocess, 'check_output', return_value=sdk), mock.patch.object(dev.subprocess, 'run', side_effect=run):
                     with self.assertRaises(ReachedFlutter):
                         dev.linux_command(args, {})
-                self.assertEqual(len([argv for argv, _ in calls if argv[1] == 'build']), 0 if package else 2)
+                self.assertEqual(len([argv for argv, _ in calls if argv[1] == 'build']), 0 if package else 3)
                 self.assertEqual(calls[-1][1]['SIDRAVIA_CORE_DIRECTORY'], '' if package else str(root / '.local/linux-desktop-core'))
 
     def test_rpm_wraps_verified_input_without_a_flutter_sdk(self):

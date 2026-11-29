@@ -20,7 +20,7 @@ void sidraviaRemoveUserIntegration(const QString &directory)
     const QDir installed(QCoreApplication::applicationDirPath());
     if (QDir(directory).canonicalPath().compare(installed.canonicalPath(), Qt::CaseInsensitive) != 0)
         throw Error(QObject::tr("Sidravia could not confirm the uninstall directory."));
-    const QString manager = installed.filePath(QStringLiteral("sidraviamgr.exe"));
+    const QString manager = installed.filePath(QStringLiteral("sidraviamanager.exe"));
     const QFileInfo info(manager);
     if (!info.isFile() || info.isSymLink()) {
         qWarning("Sidravia user integration manager is unavailable; its registrations may need manual cleanup.");

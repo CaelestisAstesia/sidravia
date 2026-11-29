@@ -19,7 +19,10 @@ from pathlib import Path
 
 
 LINUX_CREDENTIAL_HELPER = 'libexec/sidravia-credential-helper'
-LINUX_EXECUTABLES = frozenset(('sidravia_gui', 'sidraviactl', 'sidraviad', 'sidraviaupdater', LINUX_CREDENTIAL_HELPER))
+LINUX_EXECUTABLES = frozenset((
+    'sidravia_gui', 'sidraviactl', 'sidraviad', 'sidraviamanager',
+    'sidraviaupdater', LINUX_CREDENTIAL_HELPER,
+))
 
 
 class VerificationError(ValueError):
@@ -209,9 +212,7 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
     for profile in (repo / 'internal/connection/profile/data').glob('*.json'):
         expected['institution-profiles/' + profile.name] = profile.read_bytes()
     require(any(name.startswith('institution-profiles/') for name in expected), 'official_profiles_missing')
-    roles = ['sidraviactl', 'sidraviad']
-    if windows:
-        roles.append('sidraviamgr')
+    roles = ['sidraviactl', 'sidraviad', 'sidraviamanager']
     if gui is not None:
         gui_files = {}
         for path in gui.rglob('*'):

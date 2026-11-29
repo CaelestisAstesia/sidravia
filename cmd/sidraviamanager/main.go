@@ -1,4 +1,4 @@
-// sidraviamgr performs one PATH or login-startup operation and exits.
+// sidraviamanager handles current-user integration and background management.
 package main
 
 import (
@@ -8,16 +8,18 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"sidravia/internal/background/management"
 	"sidravia/internal/installation/shellintegration"
+	"sidravia/internal/installation/startgate"
 )
 
 var ProductVersion = "0.5.0-alpha.1"
 var BuildID = "dev"
 
-const usage = "sidraviamgr: status [--directory absolute-path] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported user services. Installation, upgrade, uninstall and data cleanup belong to the installer.\n"
+const usage = "sidraviamanager: status [--directory absolute-path] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported user services. Installation, upgrade, uninstall and data cleanup belong to the installer.\n"
 
 func main() {
 	args := os.Args[1:]
@@ -25,6 +27,13 @@ func main() {
 		os.Exit(runService(args[1:], os.Stdout))
 	}
 	os.Exit(run(args, os.Stdout, os.Executable, func(directory string, operation shellintegration.Operation, confirmation string) (shellintegration.Result, error) {
+		if runtime.GOOS == "linux" {
+			release, err := startgate.AcquireRun()
+			if err != nil {
+				return shellintegration.Result{Version: 1, Capabilities: []string{}}, &shellintegration.Failure{Code: "installation_busy", Cause: err}
+			}
+			defer release()
+		}
 		return management.RunIntegration(context.Background(), directory, operation, confirmation)
 	}))
 }
@@ -72,7 +81,7 @@ func run(args []string, out io.Writer, executable func() (string, error), execut
 	if operation == "" {
 		return write(shellintegration.Result{Version: 1, Code: "invalid_arguments", Capabilities: []string{}}, 2)
 	}
-	path := filepath.Join(queryDirectory, "sidraviamgr.exe")
+	path := filepath.Join(queryDirectory, "sidraviamanager.exe")
 	var err error
 	if queryDirectory == "" {
 		path, err = executable()
