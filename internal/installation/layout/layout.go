@@ -43,6 +43,9 @@ type Layout struct {
 // portableMarker is the fixed regular-file marker that enables portable mode.
 const portableMarker = "sidravia.portable"
 
+// CredentialHelperRelativePath locates the private libsecret companion in Linux packages.
+const CredentialHelperRelativePath = "libexec/sidravia-credential-helper"
+
 // Resolve determines the explicit installed or portable runtime layout from the
 // current process executable and the portable marker. It only resolves and
 // stat-checks; it never creates, deletes, opens or migrates any file or
