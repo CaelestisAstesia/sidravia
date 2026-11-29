@@ -13,9 +13,7 @@ const MaxSecretBytes = 2560
 
 type Reference string
 
-func (ref Reference) Valid() bool { return ref.valid() }
-
-func (ref Reference) valid() bool {
+func (ref Reference) Valid() bool {
 	if len(ref) != 32 {
 		return false
 	}

@@ -121,7 +121,7 @@ func (windowsBackend) Unlock(ctx context.Context, ref Reference) error {
 	if err := contextFailure(ctx); err != nil {
 		return err
 	}
-	if !ref.valid() {
+	if !ref.Valid() {
 		return failure(CodeInvalidRequest)
 	}
 	return failure(CodeUnsupported)
@@ -131,7 +131,7 @@ func windowsCredentialTarget(ctx context.Context, ref Reference) (*uint16, error
 	if err := contextFailure(ctx); err != nil {
 		return nil, err
 	}
-	if !ref.valid() {
+	if !ref.Valid() {
 		return nil, failure(CodeInvalidRequest)
 	}
 	target, err := windows.UTF16PtrFromString(windowsCredentialTargetPrefix + string(ref))

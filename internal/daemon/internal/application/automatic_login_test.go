@@ -17,7 +17,7 @@ func TestPerformAutomaticLoginNoConfigurationReturnsNil(t *testing.T) {
 	setup := newApplicationTestSetup(t)
 	defer setup.cleanup()
 	ctx := context.Background()
-	if err := setup.application.PerformAutomaticLogin(ctx); err != nil {
+	if _, err := setup.application.attemptAutomaticLogin(ctx, nil); err != nil {
 		t.Fatalf("PerformAutomaticLogin() error = %v", err)
 	}
 	if sessions, err := setup.application.ListSessions(ctx); err != nil || len(sessions) != 0 {
@@ -33,7 +33,7 @@ func TestPerformAutomaticLoginStartsAutoLoginConfiguration(t *testing.T) {
 	if _, err := setup.application.UpdateConfiguration(ctx, "configuration-1", config.Update{Patch: connectionconfig.Patch{AutoLogin: &enable}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := setup.application.PerformAutomaticLogin(ctx); err != nil {
+	if _, err := setup.application.attemptAutomaticLogin(ctx, nil); err != nil {
 		t.Fatalf("PerformAutomaticLogin() error = %v", err)
 	}
 	setup.application.sessionIndexMu.Lock()
@@ -55,7 +55,7 @@ func TestPerformAutomaticLoginFailureReturnsSafeError(t *testing.T) {
 		t.Fatal(err)
 	}
 	setup.supervisor.Wait()
-	err := setup.application.PerformAutomaticLogin(ctx)
+	_, err := setup.application.attemptAutomaticLogin(ctx, nil)
 	if err == nil {
 		t.Fatal("PerformAutomaticLogin() unexpectedly succeeded")
 	}
@@ -109,7 +109,10 @@ func TestAutomaticLoginSerializesSelection(t *testing.T) {
 	}
 	autoctx := &automaticSelectionContext{Context: ctx, entered: make(chan struct{}), release: make(chan struct{})}
 	autodone := make(chan error, 1)
-	go func() { autodone <- setup.application.PerformAutomaticLogin(autoctx) }()
+	go func() {
+		_, err := setup.application.attemptAutomaticLogin(autoctx, nil)
+		autodone <- err
+	}()
 	select {
 	case <-autoctx.entered:
 	case <-ctx.Done():
@@ -162,7 +165,7 @@ func TestAutomaticLoginUsesCommittedChoice(t *testing.T) {
 	if _, e := setup.application.UpdateConfiguration(ctx, "configuration-1", config.Update{Patch: connectionconfig.Patch{AutoLogin: &off, Username: &user}, Password: &password}); e != nil {
 		t.Fatal(e)
 	}
-	if e := setup.application.PerformAutomaticLogin(ctx); e != nil {
+	if _, e := setup.application.attemptAutomaticLogin(ctx, nil); e != nil {
 		t.Fatal(e)
 	}
 	sessions, e := setup.application.ListSessions(ctx)
@@ -174,7 +177,7 @@ func TestAutomaticLoginUsesCommittedChoice(t *testing.T) {
 	if _, e := setup.application.CreateConfiguration(ctx, b, "b-password", false); e != nil {
 		t.Fatal(e)
 	}
-	if e := setup.application.PerformAutomaticLogin(ctx); e != nil {
+	if _, e := setup.application.attemptAutomaticLogin(ctx, nil); e != nil {
 		t.Fatal(e)
 	}
 	sessions, e = setup.application.ListSessions(ctx)
@@ -217,7 +220,7 @@ func TestAutomaticLoginRetainsListAndStartCausesWithSafeText(t *testing.T) {
 			}
 			cause := errors.New("account-marker password-marker /private/path cause-marker")
 			ctx := &automaticFailureContext{Context: context.Background(), failAt: tc.failAt, cause: cause}
-			err := setup.application.PerformAutomaticLogin(ctx)
+			_, err := setup.application.attemptAutomaticLogin(ctx, nil)
 			if err == nil || err.Error() != "automatic_login_failed" {
 				t.Fatalf("unsafe failure: %v", err)
 			}

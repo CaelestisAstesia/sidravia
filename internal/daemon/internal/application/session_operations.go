@@ -2,7 +2,6 @@ package application
 
 import (
 	"context"
-	"errors"
 
 	connectionconfig "sidravia/internal/connection/config"
 	config "sidravia/internal/daemon/internal/application/internal/configstore"
@@ -111,71 +110,6 @@ func (application *Application) StartOneShotAuthentication(ctx context.Context, 
 	// One-shot sessions have no Configuration owner and are intentionally not
 	// added to sessionsByConfig.
 	return SessionStartResult{SessionID: sessionID, Snapshot: snapshot, Outcome: SessionStartCreated}, nil
-}
-
-// automaticLoginFailure keeps internal error identity without echoing its text.
-type automaticLoginFailure struct{ cause error }
-
-func (*automaticLoginFailure) Error() string         { return "automatic_login_failed" }
-func (failure *automaticLoginFailure) Unwrap() error { return failure.cause }
-
-// PerformAutomaticLogin runs a single attempt for callers using the application
-// surface directly. The daemon runtime owns deferred credential retries.
-func (application *Application) PerformAutomaticLogin(ctx context.Context) error {
-	_, err := application.attemptAutomaticLogin(ctx, nil)
-	return err
-}
-
-type automaticLoginIntent struct {
-	id      connectionconfig.ID
-	version string
-}
-
-// Recheck the same still-enabled configuration under the normal start gate
-// after waking. An edit or a different auto-login selection ends this intent.
-func (application *Application) attemptAutomaticLogin(ctx context.Context, expected *automaticLoginIntent) (*automaticLoginIntent, error) {
-	application.operationMu.Lock()
-	defer application.operationMu.Unlock()
-	if application.maintenanceActive.Load() {
-		return nil, nil
-	}
-	configurations, err := application.catalog.List(ctx)
-	if err != nil {
-		return nil, &automaticLoginFailure{cause: err}
-	}
-	var id connectionconfig.ID
-	for _, configuration := range configurations {
-		if configuration.AutoLogin {
-			id = configuration.ConfigurationID
-			break
-		}
-	}
-	if id == "" || expected != nil && expected.id != id {
-		return nil, nil
-	}
-	if expected != nil {
-		version, err := application.catalog.Version(ctx, id)
-		if err != nil {
-			return nil, &automaticLoginFailure{cause: err}
-		}
-		if version != expected.version {
-			return nil, nil
-		}
-	}
-	if _, err := application.startConfigurationAuthentication(ctx, id); err != nil {
-		if !retryableCredentialRead(err) {
-			return nil, &automaticLoginFailure{cause: err}
-		}
-		if expected != nil {
-			return expected, &automaticLoginFailure{cause: err}
-		}
-		version, versionErr := application.catalog.Version(ctx, id)
-		if versionErr != nil {
-			return nil, &automaticLoginFailure{cause: errors.Join(err, versionErr)}
-		}
-		return &automaticLoginIntent{id: id, version: version}, &automaticLoginFailure{cause: err}
-	}
-	return nil, nil
 }
 
 func (application *Application) StopSession(ctx context.Context, sessionID session.AuthenticationSessionID) (session.Snapshot, error) {

@@ -67,7 +67,7 @@ func (backend linuxBackend) call(ctx context.Context, opcode byte, ref Reference
 	if err := contextFailure(ctx); err != nil {
 		return nil, errors.Join(err, ErrOperationNotStarted)
 	}
-	if !ref.valid() || len(secret) > MaxSecretBytes {
+	if !ref.Valid() || len(secret) > MaxSecretBytes {
 		return nil, failure(CodeInvalidRequest)
 	}
 	if !filepath.IsAbs(backend.executable) {

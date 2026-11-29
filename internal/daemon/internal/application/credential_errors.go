@@ -37,19 +37,3 @@ func credentialRequestError(err error) *contract.Error {
 	}
 	return &contract.Error{Code: string(code), Message: message}
 }
-
-func retryableCredentialRead(err error) bool {
-	return errors.Is(err, credentialstore.CodeLocked) ||
-		errors.Is(err, credentialstore.CodeUnavailable) ||
-		errors.Is(err, credentialstore.CodeNoProvider) ||
-		errors.Is(err, credentialstore.CodeTimeout)
-}
-
-// AutomaticLoginFailureCode returns only the stable credential code for daemon
-// diagnostics; raw provider errors never reach the log.
-func AutomaticLoginFailureCode(err error) string {
-	if failure := credentialRequestError(err); failure != nil {
-		return failure.Code
-	}
-	return ""
-}

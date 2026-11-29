@@ -83,30 +83,6 @@ func (runtime *Runtime) ApplySystemNetworkSnapshot(ctx context.Context, snapshot
 	return runtime.application.ApplySystemNetworkSnapshot(ctx, snapshot)
 }
 
-func (runtime *Runtime) PerformAutomaticLogin(ctx context.Context) error {
-	intent, err := runtime.application.attemptAutomaticLogin(ctx, nil)
-	delay := time.Second
-	for intent != nil && retryableCredentialRead(err) {
-		change := runtime.application.catalog.WaitCredentialChange(ctx, intent.id, intent.version)
-		if ctx.Err() != nil || errors.Is(change, configstore.ErrVersionConflict) {
-			return nil
-		}
-		if change == nil {
-			delay = time.Second
-		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return nil
-		case <-timer.C:
-		}
-		intent, err = runtime.application.attemptAutomaticLogin(ctx, intent)
-		delay = min(2*delay, time.Minute)
-	}
-	return err
-}
-
 // RecoverCredentials owns the daemon lifetime of the durable cleanup queue.
 func (runtime *Runtime) RecoverCredentials(ctx context.Context) error {
 	catalog := runtime.application.catalog

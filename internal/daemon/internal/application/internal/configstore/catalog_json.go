@@ -65,6 +65,47 @@ type catalogDocumentOutput struct {
 	Configurations []persistentConfigurationOutput `json:"configurations"`
 }
 
+func (entry *credentialCleanup) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		Reference      credentialstore.Reference `json:"reference"`
+		WriteUncertain json.RawMessage           `json:"writeUncertain"`
+	}
+	if err := decodeCatalogObject(data, &wire, []string{"reference", "writeUncertain"}); err != nil {
+		return err
+	}
+	if !wire.Reference.Valid() {
+		return persistence.NewFailure(persistence.FailureInvalidDocument, nil)
+	}
+	var uncertain *bool
+	if len(wire.WriteUncertain) > 0 {
+		if err := json.Unmarshal(wire.WriteUncertain, &uncertain); err != nil || uncertain == nil {
+			return persistence.NewFailure(persistence.FailureInvalidDocument, nil)
+		}
+	}
+	*entry = credentialCleanup{Reference: wire.Reference, WriteUncertain: uncertain != nil && *uncertain}
+	return nil
+}
+
+func validCredentialReferences(records map[connectionconfig.ID]catalogRecord, cleanup []credentialCleanup) bool {
+	seen := make(map[credentialstore.Reference]bool, len(records)+len(cleanup))
+	for _, record := range records {
+		if record.reference == "" {
+			continue
+		}
+		if !record.reference.Valid() || record.password != "" || seen[record.reference] {
+			return false
+		}
+		seen[record.reference] = true
+	}
+	for _, pending := range cleanup {
+		if !pending.Reference.Valid() || seen[pending.Reference] {
+			return false
+		}
+		seen[pending.Reference] = true
+	}
+	return true
+}
+
 func decodeCatalogDocument(data []byte) (map[connectionconfig.ID]catalogRecord, error) {
 	document, err := decodeCatalogEnvelope(data, false)
 	if err != nil {
