@@ -1,0 +1,154 @@
+//go:build windows
+
+package environment
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestWindowsIsolatedNotificationLab(t *testing.T) {
+	adapterID := strings.ToLower(strings.Trim(os.Getenv("SIDRAVIA_OBSERVER_ADAPTER_ID"), "{}"))
+	if adapterID == "" {
+		t.Fatal("select a dedicated guest adapter with SIDRAVIA_OBSERVER_ADAPTER_ID")
+	}
+	mode := os.Getenv("SIDRAVIA_OBSERVER_PROBE_MODE")
+	seconds, err := strconv.Atoi(os.Getenv("SIDRAVIA_OBSERVER_PROBE_SECONDS"))
+	if err != nil || seconds < 15 || seconds > 240 || (mode != "native" && mode != "production") {
+		t.Fatal("select native or production mode and a 15 to 240 second window")
+	}
+	observer := NewSystemObserver(nil).(*systemObserver)
+	if mode == "native" {
+		// The finite run ends before any healthy full scan timer can fire.
+		observer.interval = 10 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(seconds)*time.Second)
+	defer cancel()
+	start := time.Now()
+	var outputMu sync.Mutex
+	receipt := func(kind string, record map[string]any) {
+		record["kind"] = kind
+		record["mode"] = mode
+		record["unix_ms"] = time.Now().UnixMilli()
+		record["elapsed_ms"] = time.Since(start).Milliseconds()
+		data, err := json.Marshal(record)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		outputMu.Lock()
+		defer outputMu.Unlock()
+		fmt.Println(string(data))
+	}
+
+	original := observer.notifications[0]
+	setup := make(chan error, 1)
+	observer.notifications = []openNetworkNotifications{func(ctx context.Context) (networkChanges, error) {
+		source, err := original(ctx)
+		select {
+		case setup <- err:
+		default:
+		}
+		if err != nil {
+			return source, err
+		}
+		dirty := make(chan struct{}, 1)
+		relay, closeRelay := context.WithCancel(ctx)
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			for {
+				select {
+				case <-relay.Done():
+					return
+				case <-source.changed:
+					receipt("ip_helper_notification", map[string]any{})
+					signalNetworkChange(dirty)
+				}
+			}
+		}()
+		return networkChanges{changed: dirty, stop: func() error {
+			closeRelay()
+			<-stopped
+			return source.stop()
+		}}, nil
+	}}
+	readAdapter := func(facts []NetworkInterface) map[string]any {
+		for _, iface := range facts {
+			if !strings.EqualFold(strings.Trim(string(iface.InterfaceID), "{}"), adapterID) {
+				continue
+			}
+			addresses := make([]string, 0)
+			for _, address := range iface.IPv4AddressAssignments() {
+				addresses = append(addresses, fmt.Sprintf("%s/%d", address.Address, address.PrefixLength))
+			}
+			dhcp, _ := iface.DHCPServerIPv4Address()
+			return map[string]any{
+				"ipv4": addresses, "dns": iface.DNSServerAddresses(),
+				"dhcp_server": dhcp.String(), "method": iface.AddressAssignmentMethod, "present": true,
+			}
+		}
+		return map[string]any{"present": false}
+	}
+	collect := observer.collect
+	observer.collect = func() ([]NetworkInterface, error) {
+		facts, err := collect()
+		if err == nil {
+			receipt("collect", readAdapter(facts))
+		}
+		return facts, err
+	}
+	snapshots := make(chan Snapshot, 8)
+	done := make(chan struct{})
+	var observeErr error
+	go func() {
+		defer close(done)
+		observeErr = observer.Observe(ctx, snapshots)
+	}()
+	defer func() {
+		cancel()
+		select {
+		case <-done:
+			if observeErr != nil {
+				t.Errorf("observer exit: %v", observeErr)
+			}
+		case <-time.After(3 * time.Second):
+			t.Error("observer did not finish after cancellation")
+		}
+	}()
+	select {
+	case err := <-setup:
+		if err != nil {
+			t.Fatalf("IP Helper registration: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("IP Helper setup timed out")
+	}
+	for {
+		select {
+		case snapshot := <-snapshots:
+			record := readAdapter(snapshot.Interfaces())
+			record["revision"] = snapshot.Revision
+			receipt("snapshot", record)
+			if snapshot.Revision == 1 {
+				if record["present"] != true {
+					t.Fatal("selected adapter missing at startup")
+				}
+				receipt("ready", map[string]any{"adapter_id": adapterID})
+			}
+		case <-done:
+			if ctx.Err() == nil {
+				t.Fatal("observer exited early")
+			}
+			receipt("cancelled", map[string]any{})
+			return
+		}
+	}
+}

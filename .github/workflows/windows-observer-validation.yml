@@ -58,7 +58,7 @@ jobs:
       - name: Run native registration, Go callback ABI, cancellation and application query
         run: |
           $ErrorActionPreference = 'Stop'
-          $fixture = (Resolve-Path tools/developer/fixtures/windows-observer/ip_helper_initial_test.go).Path
+          $fixture = (Resolve-Path tools/developer/fixtures/windows-observer/ip_helper_initial_test.go.txt).Path
           $virtual = Join-Path (Get-Location).Path 'internal/connection/environment/hosted_initial_test.go'
           $overlay = Join-Path $env:RUNNER_TEMP 'sidravia-observer-overlay.json'
           @{Replace=@{$virtual=$fixture}} | ConvertTo-Json -Compress | Set-Content -LiteralPath $overlay -Encoding utf8NoBOM
@@ -82,3 +82,39 @@ jobs:
             running_as_administrator=$admin
           } | ConvertTo-Json -Compress
           powercfg.exe /a
+      - name: Probe IPv4 addresses and routes on an owned inbox loopback
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inf = Join-Path $env:SystemRoot 'INF/netloop.inf'
+          if (!(Test-Path -LiteralPath $inf)) {
+            Write-Output 'ENVIRONMENT GAP: signed inbox loopback INF unavailable'
+            exit 0
+          }
+          $fixture = (Resolve-Path tools/developer/fixtures/windows-observer).Path
+          $binary = Join-Path $env:RUNNER_TEMP 'sidravia-loopback.exe'
+          $probe = Join-Path $env:RUNNER_TEMP 'sidravia-observer.test.exe'
+          $overlay = Join-Path $env:RUNNER_TEMP 'sidravia-owned-loopback-overlay.json'
+          $virtual = Join-Path (Get-Location).Path 'internal/connection/environment/hosted_owned_observer_test.go'
+          $source = Join-Path $fixture 'observer_probe_windows_test.go.txt'
+          @{Replace=@{$virtual=$source}} | ConvertTo-Json -Compress | Set-Content -LiteralPath $overlay -Encoding utf8NoBOM
+          go build -trimpath -o $binary ./tools/developer/fixtures/windows-observer/loopback
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go test -c -trimpath -overlay $overlay -o $probe ./internal/connection/environment
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & (Join-Path $fixture 'Test-OwnedLoopback.ps1') -LoopbackTool $binary -ObserverTest $probe -OutputDirectory (Join-Path $env:RUNNER_TEMP 'sidravia-isolated-observer')
+      - name: Verify removal of the owned loopback
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $marker = Join-Path $env:RUNNER_TEMP 'sidravia-isolated-observer/owned-device.txt'
+          if (Test-Path -LiteralPath $marker) {
+            & ./tools/developer/fixtures/windows-observer/Remove-OwnedLoopback.ps1 -Marker $marker
+          }
+      - name: Store isolated probe receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-observer-${{ matrix.arch }}
+          path: ${{ runner.temp }}/sidravia-isolated-observer/
+          if-no-files-found: ignore
+          retention-days: 7
