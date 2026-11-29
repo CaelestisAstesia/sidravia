@@ -426,22 +426,24 @@ type buildFunc func(env []string, argv []string) ([]byte, error)
 
 // tool holds the configuration and injectable seams used by execute.
 type tool struct {
-	cfg            config
-	repoRoot       string
-	build          buildFunc
-	publish        func(staging, out string) error
-	runtimeVersion func() string
-	probeGoVersion func(goBin string) (string, error)
+	cfg                   config
+	repoRoot              string
+	build                 buildFunc
+	buildCredentialHelper func(repoRoot, output, arch string) ([]byte, error)
+	publish               func(staging, out string) error
+	runtimeVersion        func() string
+	probeGoVersion        func(goBin string) (string, error)
 }
 
 func newDefaultTool(cfg config, repoRoot string) *tool {
 	return &tool{
-		cfg:            cfg,
-		repoRoot:       repoRoot,
-		build:          realBuildFunc(repoRoot),
-		publish:        publishDirectory,
-		runtimeVersion: func() string { return runtime.Version() },
-		probeGoVersion: realProbeGoVersion,
+		cfg:                   cfg,
+		repoRoot:              repoRoot,
+		build:                 realBuildFunc(repoRoot),
+		buildCredentialHelper: compileLinuxCredentialHelper,
+		publish:               publishDirectory,
+		runtimeVersion:        func() string { return runtime.Version() },
+		probeGoVersion:        realProbeGoVersion,
 	}
 }
 

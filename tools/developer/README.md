@@ -173,7 +173,17 @@ python3 tools/developer/dev.py package --target windows-arm64 --version 0.5.0-al
 python3 tools/developer/dev.py package --target windows-amd64 --version 0.5.0-alpha.1 --output dist/windows-amd64-core
 ```
 
-The core producer omits CGO and uses an ARMv8.0 baseline on ARM64. It checks archive contents and Go binary metadata for every target, and runs help smoke for a matching native Linux architecture. Cross-build receipts cover file contents only. GUI distribution builds use the native target Flutter engine and plugins.
+The Go core producer omits CGO and uses an ARMv8.0 baseline on ARM64. Linux
+distributions also build the private `libexec/sidravia-credential-helper` using
+a target C compiler (`CC` or `cc`) and `pkg-config libsecret-1`. Install
+`libsecret-devel` on Fedora or `libsecret-1-dev` on Debian to produce the
+portable archive. RPM and DEB install the helper relative to the real daemon
+with the system libsecret runtime dependency. Linux portable users need
+`libsecret-1.so.0` from their distribution.
+The verifier checks archive contents and Go binary metadata for every target,
+and runs help smoke for a matching native Linux architecture. Cross-build
+receipts cover file contents only. GUI distribution builds use the native
+target Flutter engine and plugins.
 
 The full commit is passed as build-id; producer and consumer remain the existing
 implementations. Windows GUI distribution must use `windows --package`, which builds

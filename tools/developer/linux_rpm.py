@@ -14,7 +14,7 @@ import tempfile
 import uuid
 
 from verification_commands import resolve_flutter_sdk
-from verify_distribution import native_arch
+from verify_distribution import LINUX_CREDENTIAL_HELPER, native_arch
 
 
 APP = Path('/usr/lib64/sidravia')
@@ -126,7 +126,7 @@ def verify(package, receipt):
     if actual != receipt['files']:
         raise ValueError('RPM payload paths/modes/digests/links differ from the verified stage')
     requirements = query(package, '--requires').splitlines()
-    for required in (() if core else ('gtk3', 'webkit2gtk4.1', 'libayatana-appindicator-gtk3',
+    for required in ('libsecret',) + (() if core else ('gtk3', 'webkit2gtk4.1', 'libayatana-appindicator-gtk3',
                      '/usr/bin/env', '/usr/bin/xdg-open', 'desktop-file-utils', 'hicolor-icon-theme')):
         if required not in requirements:
             raise ValueError('missing RPM runtime dependency: ' + required)
@@ -231,7 +231,8 @@ def build(root, archive, output, release, env, source, current_source, *, core=F
             shutil.copy2(source_path, target)
         for path in stage.rglob('*'):
             if not path.is_symlink():
-                path.chmod(0o755 if path.is_dir() or path.name in COMMANDS else 0o644)
+                executable = path.is_dir() or path.name in COMMANDS or path == installed / LINUX_CREDENTIAL_HELPER
+                path.chmod(0o755 if executable else 0o644)
         files = tree_manifest(stage)
         (top / 'SOURCES/files.list').write_text(''.join(('%dir ' if stat.S_ISDIR(v['mode']) else '') + p + '\n' for p, v in files.items()))
         with tarfile.open(top / 'SOURCES/payload.tar.gz', 'w:gz') as tar:

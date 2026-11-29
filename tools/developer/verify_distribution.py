@@ -18,6 +18,10 @@ import zipfile
 from pathlib import Path
 
 
+LINUX_CREDENTIAL_HELPER = 'libexec/sidravia-credential-helper'
+LINUX_EXECUTABLES = frozenset(('sidravia_gui', 'sidraviactl', 'sidraviad', 'sidraviaupdater', LINUX_CREDENTIAL_HELPER))
+
+
 class VerificationError(ValueError):
     pass
 
@@ -133,7 +137,7 @@ def read_archive(path: Path, target: str, base: str) -> dict[str, bytes]:
                 require(member.isfile() and member.name.startswith(base + '/'), 'non_file_archive_member')
                 name = member.name[len(base) + 1:]
                 require(name and not name.startswith('/') and all(part not in ('', '.', '..') for part in name.split('/')), 'unsafe_archive_path')
-                require(member.mode == (0o755 if name in ('sidravia_gui', 'sidraviactl', 'sidraviad', 'sidraviaupdater') else 0o644), 'archive_mode_mismatch')
+                require(member.mode == (0o755 if name in LINUX_EXECUTABLES else 0o644), 'archive_mode_mismatch')
                 stream = archive.extractfile(member)
                 require(stream is not None, 'unreadable_archive_member')
                 with stream:
@@ -238,9 +242,13 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
     suffix = '.exe' if windows else ''
     binaries = {role + suffix: role for role in roles}
     require(not any(name.casefold() in {key.casefold() for key in expected} for name in binaries), 'gui_binary_collision')
-    require(set(contents) == set(expected) | set(binaries) | {'sidravia-files.json'}, 'archive_file_set_mismatch')
+    native_helpers = () if windows else (LINUX_CREDENTIAL_HELPER,)
+    require(set(contents) == set(expected) | set(binaries) | set(native_helpers) | {'sidravia-files.json'},
+            'archive_file_set_mismatch')
+    for name in native_helpers:
+        require(matches_elf(contents[name], arch), 'binary_image_target_mismatch: ' + name)
     expected['BUILD-INFO.txt'] += ''.join(
-        f'BinarySHA256: {digest(contents[name])}  {name}\n' for name in binaries).encode()
+        f'BinarySHA256: {digest(contents[name])}  {name}\n' for name in (*binaries, *native_helpers)).encode()
     for name, data in expected.items():
         require(contents[name] == data, 'archive_source_mismatch: ' + name)
     ownership_bytes = contents['sidravia-files.json']
@@ -253,12 +261,12 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
         return result
     ownership = json.loads(ownership_bytes.decode('utf-8'), object_pairs_hook=unique_fields)
     product = {name: data for name, data in expected.items() if name != 'sidravia.portable'}
-    product.update({name: contents[name] for name in binaries})
+    product.update({name: contents[name] for name in (*binaries, *native_helpers)})
     wanted_ownership = {'schemaVersion': 1, 'version': version, 'buildId': build_id,
                         'os': target.split('-')[0], 'arch': target.split('-')[1],
                         'payloadKind': 'gui' if gui is not None else 'core',
                         'files': [{'path': name, 'size': len(data), 'sha256': digest(data),
-                                   'mode': 0o755 if not windows and (name in binaries or name == 'sidravia_gui') else 0o644}
+                                   'mode': 0o755 if not windows and name in LINUX_EXECUTABLES else 0o644}
                                   for name, data in sorted(product.items())]}
     validate_product_ownership(ownership)
     require(ownership == wanted_ownership, 'ownership_source_mismatch')

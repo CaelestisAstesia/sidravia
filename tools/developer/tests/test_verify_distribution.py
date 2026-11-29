@@ -114,6 +114,21 @@ class DistributionContract(unittest.TestCase):
                 self.assertEqual(result['helpSmoke'], 'not_run')
                 self.assertEqual(result['installation'], 'not_run')
 
+    def test_linux_requires_private_credential_helper_for_the_target(self):
+        target = 'linux-amd64'
+        for replacement, reason in ((None, 'archive_file_set_mismatch'),
+                                    (elf('arm64', b'wrong arch'), 'binary_image_target_mismatch')):
+            with self.subTest(replacement=replacement):
+                self.fixture.clear_output()
+                payload = self.fixture.payload(target, gui=False)
+                if replacement is None:
+                    del payload[module.LINUX_CREDENTIAL_HELPER]
+                else:
+                    payload[module.LINUX_CREDENTIAL_HELPER] = replacement
+                self.fixture.package(target, payload)
+                with self.assertRaisesRegex(module.VerificationError, reason):
+                    self.verify(target, gui=False)
+
     def test_windows_core_has_exact_payload_and_help_only_smoke(self):
         self.fixture.package('windows-amd64', self.fixture.payload('windows-amd64', gui=False))
         with mock.patch.object(module, 'binary_identity'), mock.patch.object(module.platform, 'system', return_value='Windows'), mock.patch.object(module.platform, 'machine', return_value='AMD64'), mock.patch.object(module.subprocess, 'run', return_value=mock.Mock(stdout=b'help')) as run:

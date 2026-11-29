@@ -89,9 +89,12 @@ func (f *fakeBuilder) build(env []string, argv []string) ([]byte, error) {
 
 func newFakeTool(cfg config, repoRoot string, fb *fakeBuilder) *tool {
 	return &tool{
-		cfg:            cfg,
-		repoRoot:       repoRoot,
-		build:          fb.build,
+		cfg:      cfg,
+		repoRoot: repoRoot,
+		build:    fb.build,
+		buildCredentialHelper: func(_, _, _ string) ([]byte, error) {
+			return []byte("fake credential helper"), nil
+		},
 		publish:        publishDirectory,
 		runtimeVersion: func() string { return requiredGoVersion },
 		probeGoVersion: func(string) (string, error) { return requiredGoVersion, nil },

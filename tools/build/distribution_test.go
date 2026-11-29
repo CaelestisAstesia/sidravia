@@ -190,7 +190,7 @@ func TestDistributionContents(t *testing.T) {
 				for name := range bytesByName {
 					contents[name] = true
 				}
-				if !contents["sidraviamgr.exe"] || contents["sidraviaupdater.exe"] || !contents["sidraviactl.exe"] || !contents["sidraviad.exe"] || contents["app_icon.ico"] {
+				if !contents["sidraviamgr.exe"] || contents["sidraviaupdater.exe"] || !contents["sidraviactl.exe"] || !contents["sidraviad.exe"] || contents["app_icon.ico"] || contents[linuxCredentialHelper] {
 					t.Fatal("missing manager or core")
 				}
 			} else {
@@ -220,13 +220,13 @@ func TestDistributionContents(t *testing.T) {
 						t.Fatal(err)
 					}
 					bytesByName[name] = data
-					if name == "sidraviactl" || name == "sidraviad" {
+					if name == "sidraviactl" || name == "sidraviad" || name == linuxCredentialHelper {
 						if h.Mode != 0755 {
 							t.Fatal("lost executable mode")
 						}
 					}
 				}
-				if !contents["sidraviactl"] || !contents["sidraviad"] || contents["sidraviaupdater"] || contents["sidraviamgr"] || contents["Sidravia.exe"] {
+				if !contents["sidraviactl"] || !contents["sidraviad"] || !contents[linuxCredentialHelper] || contents["sidraviaupdater"] || contents["sidraviamgr"] || contents["Sidravia.exe"] {
 					t.Fatal("Linux program set")
 				}
 			}
@@ -237,7 +237,7 @@ func TestDistributionContents(t *testing.T) {
 				t.Fatal("distribution is missing its source third-party notices")
 			}
 			info := "ProductVersion: " + cfg.version + "\nBuildID: " + cfg.buildID + "\nTarget: " + target + "\nArtifactKind: distribution\n"
-			names := []string{"sidraviactl", "sidraviad"}
+			names := []string{"sidraviactl", "sidraviad", linuxCredentialHelper}
 			if strings.HasPrefix(target, "windows-") {
 				names = []string{"sidraviactl.exe", "sidraviad.exe", "sidraviamgr.exe"}
 			}

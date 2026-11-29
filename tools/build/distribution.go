@@ -116,6 +116,15 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 		entries = append(entries, archiveEntry{program + suffix, data, 0755})
 		fmt.Fprintf(&binarySums, "BinarySHA256: %s  %s\n", sha256Hex(data), program+suffix)
 	}
+	if targetOS == "linux" {
+		fmt.Fprintln(stderr, "building", linuxCredentialHelper)
+		data, err := t.buildCredentialHelper(t.repoRoot, filepath.Join(stage, filepath.Base(linuxCredentialHelper)), arch)
+		if err != nil {
+			return err
+		}
+		entries = append(entries, archiveEntry{linuxCredentialHelper, data, 0755})
+		fmt.Fprintf(&binarySums, "BinarySHA256: %s  %s\n", sha256Hex(data), linuxCredentialHelper)
+	}
 	if t.cfg.ifw != "" {
 		const updater = "sidraviaupdater.exe"
 		fmt.Fprintln(stderr, "building", updater)

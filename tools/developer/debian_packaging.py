@@ -18,7 +18,7 @@ import tarfile
 import tempfile
 
 from linux_development import producer_directory, read_portable_receipt
-from verify_distribution import native_arch, read_archive, verify as verify_portable
+from verify_distribution import LINUX_CREDENTIAL_HELPER, native_arch, read_archive, verify as verify_portable
 
 
 BASELINE = {'ID': 'debian', 'VERSION_ID': '13', 'VERSION_CODENAME': 'trixie'}
@@ -84,7 +84,7 @@ def portable_payload(root, archive, architecture, source, *, core, version, go):
 
 
 def executable(name):
-    return name in (*COMMANDS, 'sidravia_gui')
+    return name in (*COMMANDS, 'sidravia_gui', LINUX_CREDENTIAL_HELPER)
 
 
 def stage_payload(root, stage, payload, *, core):
@@ -200,8 +200,8 @@ def verify(package, receipt, scripts, changelog):
         raise ValueError('DEB maintenance scripts differ from reviewed sources')
     predepends = deb_field(package, 'Pre-Depends')
     depends = deb_field(package, 'Depends')
-    if predepends != 'python3 (>= 3.11)' or 'ca-certificates' not in depends:
-        raise ValueError('DEB maintenance or TLS trust dependency is missing')
+    if predepends != 'python3 (>= 3.11)' or any(name not in depends for name in ('ca-certificates', 'libsecret-1-0')):
+        raise ValueError('DEB maintenance, TLS trust or credential runtime dependency is missing')
     desktop_requirements = ('hicolor-icon-theme', 'xdg-utils', 'libgtk-3-0t64',
                             'libwebkit2gtk-4.1-0', 'libayatana-appindicator3-1')
     if any((name in depends) == (receipt['kind'] == 'core') for name in desktop_requirements):

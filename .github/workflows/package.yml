@@ -288,13 +288,13 @@ jobs:
           if [[ "$PACKAGE_TYPE" == rpm ]]; then
             dnf -y install git curl tar gzip xz unzip which python3 clang cmake ninja-build gcc-c++ \
               gtk3-devel webkit2gtk4.1-devel libayatana-appindicator-gtk3-devel wayland-devel \
-              rpm-build desktop-file-utils hicolor-icon-theme xdg-utils mesa-libGLU jq zip
+              rpm-build desktop-file-utils hicolor-icon-theme xdg-utils mesa-libGLU libsecret-devel pkgconf-pkg-config jq zip
           else
             apt-get update
             DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
               ca-certificates git curl tar gzip xz-utils unzip python3 clang cmake ninja-build g++ \
               pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libwayland-dev \
-              debhelper desktop-file-utils hicolor-icon-theme xdg-utils libglu1-mesa jq zip build-essential
+              debhelper desktop-file-utils hicolor-icon-theme xdg-utils libglu1-mesa libsecret-1-dev jq zip build-essential
           fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

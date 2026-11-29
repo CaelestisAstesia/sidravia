@@ -13,7 +13,7 @@ from pathlib import Path
 VERSION = '0.3.0-alpha.1'
 SHA = 'a' * 40
 LINUX_EXECUTABLES = {
-    'sidraviactl', 'sidraviad', 'sidraviaupdater',
+    'sidraviactl', 'sidraviad', 'sidraviaupdater', 'libexec/sidravia-credential-helper',
     'sidravia_gui',
 }
 
@@ -105,6 +105,7 @@ class DistributionFixture:
             programs['sidraviamgr.exe'] = pe(arch, b'manager')
         else:
             programs = {name: elf(arch, data) for name, data in programs.items()}
+            programs['libexec/sidravia-credential-helper'] = elf(arch, b'helper')
         contents.update(programs)
         if gui:
             contents.update({
