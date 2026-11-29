@@ -9,6 +9,7 @@
 
 namespace {
 constexpr UINT kTrayIconId = 1;
+constexpr UINT kTrayWatchIntervalMs = 2000;
 enum MenuItem : UINT { kStatus = 1, kConnection, kOpenMain, kExit };
 
 NOTIFYICONDATAW TrayIcon(HWND window) {
@@ -59,7 +60,30 @@ void FlutterWindow::CreateTrayIcon() {
 void FlutterWindow::RemoveTrayIcon() {
   tray_available_ = false;
   auto icon = TrayIcon(GetHandle());
-  if (icon.hWnd) Shell_NotifyIconW(NIM_DELETE, &icon);
+  if (icon.hWnd) {
+    KillTimer(icon.hWnd, kTrayWatchTimer);
+    Shell_NotifyIconW(NIM_DELETE, &icon);
+  }
+}
+
+bool FlutterWindow::CheckTrayIcon() {
+  if (!tray_available_) return false;
+  auto icon = TrayIcon(GetHandle());
+  // Ask Shell about the registration even if the icon sits in the overflow.
+  icon.uFlags = NIF_TIP | NIF_SHOWTIP;
+  wcscpy_s(icon.szTip, L"Sidravia");
+  if (icon.hWnd && Shell_NotifyIconW(NIM_MODIFY, &icon)) return true;
+  RemoveTrayIcon();
+  return false;
+}
+
+bool FlutterWindow::StartWatchingTray() {
+  if (!CheckTrayIcon()) return false;
+  if (SetTimer(GetHandle(), kTrayWatchTimer, kTrayWatchIntervalMs, nullptr)) {
+    return true;
+  }
+  RemoveTrayIcon();
+  return false;
 }
 
 void FlutterWindow::RecoverFromUnavailableTray() {

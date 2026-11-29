@@ -77,12 +77,15 @@ class FlutterWindow : public Win32Window {
   UINT taskbar_created_message_ = 0;
 
   static constexpr UINT kTrayCallbackMessage = WM_APP + 1;
+  static constexpr UINT_PTR kTrayWatchTimer = 2;
   void CreateTrayIcon();
   std::string InitializeDesktopPresence(const std::string& namespace_name);
   void ReleaseDesktopPresence();
   void CompleteExplicitExit();
   void RemoveTrayIcon();
   void RestoreWindow();
+  bool StartWatchingTray();
+  bool CheckTrayIcon();
   void RecoverFromUnavailableTray();
   void ShowTrayMenu(POINT anchor);
   void HandleTrayMessage(WPARAM wparam, LPARAM lparam);

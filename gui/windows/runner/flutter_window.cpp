@@ -261,11 +261,12 @@ bool FlutterWindow::OnCreate() {
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     first_frame_received_ = true;
-    if (!(tray_available_ && startup_hidden_.value_or(false))) {
-      this->Show();
-      if (!tray_available_ && startup_hidden_.value_or(false)) {
-        RecoverFromUnavailableTray();
-      }
+    const bool requested_hidden = startup_hidden_.value_or(false);
+    if (requested_hidden && StartWatchingTray()) return;
+    this->Show();
+    if (requested_hidden) {
+      RecoverFromUnavailableTray();
+      PublishWindowState();
     }
   });
 
@@ -346,7 +347,7 @@ void FlutterWindow::CompleteExplicitExit() {
 void FlutterWindow::RestoreWindow() {
   HWND hwnd = GetHandle();
   if (hwnd == nullptr) return;
-  ::ShowWindow(hwnd, SW_RESTORE);
+  ::ShowWindow(hwnd, ::IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
   if (!::SetForegroundWindow(hwnd)) {
     ::FlashWindow(hwnd, TRUE);
   }
@@ -444,6 +445,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     PublishVisibilityUpdate();
     return 0;
   }
+  if (message == WM_SHOWWINDOW && wparam) {
+    ::KillTimer(hwnd, kTrayWatchTimer);
+  }
   if (message == WM_SHOWWINDOW || message == WM_SIZE) {
     ScheduleVisibilityUpdate();
   }
@@ -520,15 +524,25 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case WM_CLOSE:
       if (desktop_presence_initialized_ && !exit_armed_) {
-        if (tray_available_ && close_to_tray_) {
+        if (close_to_tray_ && StartWatchingTray()) {
           ShowWindow(hwnd, SW_HIDE);
         } else {
+          PublishWindowState();
           RequestExplicitExit();
         }
         return 0;
       }
       break;
     case WM_TIMER:
+      if (wparam == kTrayWatchTimer) {
+        if (::IsWindowVisible(hwnd)) {
+          ::KillTimer(hwnd, kTrayWatchTimer);
+        } else if (!CheckTrayIcon()) {
+          RecoverFromUnavailableTray();
+          PublishWindowState();
+        }
+        return 0;
+      }
       if (wparam == kExitFallbackTimerId && exit_fallback_timer_ != 0 && exit_request_pending_) {
         CompleteExplicitExit();
         return 0;

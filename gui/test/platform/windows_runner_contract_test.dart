@@ -126,6 +126,8 @@ void main() {
     expect(tray, contains('NIM_SETVERSION'));
     expect(tray, contains('NIM_DELETE'));
     expect(tray, contains('NIM_SETFOCUS'));
+    expect(tray, contains('Shell_NotifyIconW(NIM_MODIFY, &icon)'));
+    expect(flutterWindow, contains('if (wparam == kTrayWatchTimer)'));
     expect(
       File('windows/runner/flutter_content_channels.cpp').readAsStringSync(),
       contains('sidravia/system-notifications'),
@@ -207,9 +209,9 @@ void main() {
         RegExp(
           r'case WM_CLOSE:\s*'
           r'if\s*\(desktop_presence_initialized_\s*&&\s*!exit_armed_\)\s*\{\s*'
-          r'if\s*\(tray_available_\s*&&\s*close_to_tray_\)\s*\{\s*'
+          r'if\s*\(close_to_tray_\s*&&\s*StartWatchingTray\(\)\)\s*\{\s*'
           r'ShowWindow\(hwnd,\s*SW_HIDE\);\s*\}\s*else\s*\{\s*'
-          r'RequestExplicitExit\(\);',
+          r'PublishWindowState\(\);\s*RequestExplicitExit\(\);',
         ),
       ),
     );
