@@ -225,8 +225,12 @@ func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-ch
 		cancelLogin()
 		login.Wait()
 	}()
+	published := hostReady
 	for {
 		select {
+		case <-published:
+			published = nil
+			rt.logger.Info("后台 IPC 端点已发布", slog.String("event", "daemon_ipc_published"), slog.Int("pid", os.Getpid()))
 		case <-ctx.Done():
 			return nil
 		case snapshot, ok := <-snapshotCh:
@@ -265,12 +269,19 @@ func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-ch
 				}
 				automaticLoginPerformed = true
 				login.Go(func() {
-					if err := rt.automaticLogin.PerformAutomaticLogin(loginCtx, credentialLog.record); err != nil && loginCtx.Err() == nil {
+					if err := rt.automaticLogin.PerformAutomaticLogin(loginCtx, func(event app.AutomaticLoginCredentialEvent) {
+						credentialLog.record(event)
+						if event.Phase == "waiting" {
+							rt.logger.Info("自动登录正在等待凭据", "event", "automatic_login_credential_waiting", "reason_code", event.ReasonCode)
+						}
+					}); err != nil && loginCtx.Err() == nil {
 						fields := []any{slog.String("event", eventAutomaticLoginFailed)}
 						if code := app.AutomaticLoginFailureCode(err); code != "" {
 							fields = append(fields, slog.String("reason_code", code))
 						}
 						rt.logger.Warn(msgAutomaticLoginFailed, append(fields, credentialLog.fields()...)...)
+					} else if credentialLog.outcome != "" {
+						rt.logger.Info("自动登录凭据等待已结束", append([]any{slog.String("event", "automatic_login_credential_wait_finished")}, credentialLog.fields()...)...)
 					}
 				})
 			}

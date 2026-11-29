@@ -15,6 +15,7 @@ import (
 
 	"sidravia/internal/background/daemonctl"
 	launchcontract "sidravia/internal/background/launch"
+	"sidravia/internal/background/logging"
 	"sidravia/internal/background/maintenance"
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/installation/shellintegration"
@@ -55,6 +56,9 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 	layout productlayout.Layout, ns productlayout.Namespace, action string, owner int, interruptOneShot bool, login switchLoginStartup,
 ) (userservice.ServiceState, error) {
 	var empty userservice.ServiceState
+	logger := logging.Process(ctx)
+	phase := "read_switch_journal"
+	logger.Debug("核对后台切换现场", "event", "service_switch_phase", "phase", phase)
 	state, pending, err := userservice.PendingServiceSwitch()
 	if err != nil {
 		if action == "discard-damaged" && errors.Is(err, userservice.ErrServiceJournalDamaged) {
@@ -206,10 +210,10 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 			if restoring {
 				start = state.OwnerStart
 			}
-			if _, err := daemonctl.BootstrapDesktopForServiceSwitch(identity, owner, ns, strconv.FormatUint(start, 10)); err != nil {
+			if _, err := daemonctl.BootstrapDesktopForServiceSwitch(identity, owner, ns, strconv.FormatUint(start, 10), state.LogLevel); err != nil {
 				return err
 			}
-		} else if _, err := daemonctl.EnsureHeadless(identity, "info"); err != nil {
+		} else if _, err := daemonctl.EnsureHeadless(identity, state.LogLevel); err != nil {
 			return err
 		}
 		probe, err := probeCurrent(ctx, systemd)
@@ -244,7 +248,15 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 		return nil
 	}
 	takeover := action == "takeover" || action == "register"
-	restore := func(ctx context.Context) error {
+	restore := func(ctx context.Context) (restoreErr error) {
+		logger.Info("开始恢复原后台管理模式", "event", "service_switch_recovery_started")
+		defer func() {
+			if restoreErr != nil {
+				logger.Warn("原后台管理模式恢复未完成", "event", "service_switch_recovery_failed", "reason_code", "recovery_required")
+			} else {
+				logger.Info("原后台管理模式恢复已结束", "event", "service_switch_recovery_finished")
+			}
+		}()
 		_, current, err := registration.Lookup()
 		if err != nil {
 			return err
@@ -323,6 +335,8 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 		return before, nil
 	}
 	changeRegistration := func(ctx context.Context) error {
+		phase = "change_registration"
+		logger.Debug("修改后台服务登记", "event", "service_switch_phase", "phase", phase)
 		action := "unregister"
 		if takeover {
 			action = "register"
@@ -337,6 +351,7 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 		if _, pending, readErr := userservice.PendingServiceSwitch(); !pending || readErr != nil {
 			return result(errors.Join(err, readErr))
 		}
+		logger.Debug("切换进入恢复流程", "event", "service_switch_failure", "phase", phase)
 		// A failed restoration leaves the record for explicit recovery.
 		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 		defer cancel()
@@ -423,6 +438,9 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 		}
 	}()
 	state.Mode = observed.Status.Mode
+	if !before.Registered && observed.Status.LogLevel != "" {
+		state.LogLevel = observed.Status.LogLevel
+	}
 	state.ConfigurationID = intent.Intent.ConfigurationID
 	state.RuntimePID = observed.Info.PID
 	if owner != 0 {
@@ -457,6 +475,8 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 	}
 	perform := func() error {
 		headless := observed.Status.Mode == string(launchcontract.ModeHeadless)
+		phase = "stop_source"
+		logger.Debug("停止原后台", "event", "service_switch_phase", "phase", phase, "daemon_pid", observed.Info.PID)
 		if !before.Registered {
 			err := callServiceIPC(ctx, peer, contract.MethodUpdateCommit, operation, nil)
 			if err != nil && !headless {
@@ -482,9 +502,12 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 		if err := changeRegistration(ctx); err != nil {
 			return err
 		}
+		phase = "confirm_target"
+		logger.Debug("启动并确认切换后的后台", "event", "service_switch_phase", "phase", phase)
 		if err := launchTarget(ctx, takeover, owner, state, false); err != nil {
 			return err
 		}
+		phase = "commit_login_startup"
 		return finish(ctx, &login.original)
 	}
 	return complete(perform())

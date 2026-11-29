@@ -13,3 +13,9 @@ func CheckInCTL(args []string) bool {
 func ReadOnly(args []string) bool {
 	return len(args) == 0 || args[0] == "status" || args[0] == "version" || args[0] == "help" || args[0] == "--help"
 }
+
+const WorkerVerb = "msi-run-internal"
+
+func Worker(args []string) bool {
+	return runtime.GOOS == "windows" && len(args) != 0 && args[0] == WorkerVerb
+}

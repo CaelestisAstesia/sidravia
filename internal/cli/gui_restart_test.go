@@ -48,7 +48,7 @@ func TestGUIRestartChecksOwnerBeforeStopAndAwaitBeforeStart(t *testing.T) {
 				return daemonctl.DesktopBootstrapResult{Info: testRuntimeInfo(8), Status: contract.StatusResult{ProductVersion: identity.ProductVersion, BuildID: identity.BuildID, PID: 8, Mode: "desktop", DesktopOwnerPID: &owner, LogLevel: "debug"}}, nil
 			}
 			var out bytes.Buffer
-			err := runGUIRestart(owner, "123", "debug", deps, start, identity, &out)
+			err := runGUIRestart(t.Context(), owner, "123", "debug", deps, start, identity, &out)
 			if !tc.accept {
 				if err == nil || stops != 0 || starts != 0 {
 					t.Fatalf("foreign owner touched: %v %d %d", err, stops, starts)
@@ -73,7 +73,7 @@ func TestGUIRestartStopFailureNeverStartsReplacement(t *testing.T) {
 		},
 	}
 	var out bytes.Buffer
-	err := runGUIRestart(owner, "123", "info", deps, func(daemonctl.Identity, int) (daemonctl.DesktopBootstrapResult, error) {
+	err := runGUIRestart(t.Context(), owner, "123", "info", deps, func(daemonctl.Identity, int) (daemonctl.DesktopBootstrapResult, error) {
 		started = true
 		return daemonctl.DesktopBootstrapResult{}, nil
 	}, mustTestIdentity(t), &out)

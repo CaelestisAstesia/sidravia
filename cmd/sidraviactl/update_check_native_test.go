@@ -48,6 +48,7 @@ func TestUpdateCheckProcessCancellation(t *testing.T) {
 	t.Setenv("LOCALAPPDATA", home)
 	t.Setenv("APPDATA", home)
 	t.Setenv("SIDRAVIA_NAMESPACE", "")
+	t.Setenv("SIDRAVIA_LOG_LEVEL", "")
 	t.Setenv("NO_PROXY", "")
 	cacheRoot, err := os.UserCacheDir()
 	if err != nil {
@@ -77,6 +78,20 @@ func TestUpdateCheckProcessCancellation(t *testing.T) {
 		output, err := exec.Command(executable, append([]string{"update"}, args...)...).CombinedOutput()
 		if err == nil || !bytes.Contains(output, []byte(`"code":"portable_download_only"`)) {
 			t.Fatalf("portable update %v: %s (%v)", args, output, err)
+		}
+	}
+
+	records, err := os.ReadFile(filepath.Join(product, "logs", "ctl.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range [][]byte{
+		[]byte("event=client_operation_started"),
+		[]byte("event=client_operation_failed"),
+		[]byte("operation=update_download"),
+	} {
+		if !bytes.Contains(records, expected) {
+			t.Errorf("missing command diagnostic %q", expected)
 		}
 	}
 

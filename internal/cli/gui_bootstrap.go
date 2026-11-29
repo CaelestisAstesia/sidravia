@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,6 +11,7 @@ import (
 
 	"sidravia/internal/background/daemonctl"
 	launchcontract "sidravia/internal/background/launch"
+	"sidravia/internal/background/logging"
 	productlayout "sidravia/internal/installation/layout"
 )
 
@@ -127,7 +129,7 @@ func defaultGUIBootstrap(identity daemonctl.Identity, ownerPID int) (daemonctl.D
 	return daemonctl.BootstrapDesktop(identity, ownerPID)
 }
 
-func guiBootstrap(identity daemonctl.Identity, ownerPID int, output io.Writer, bootstrap guiBootstrapper) error {
+func guiBootstrap(ctx context.Context, identity daemonctl.Identity, ownerPID int, output io.Writer, bootstrap guiBootstrapper) error {
 	if ownerPID <= 0 {
 		return invalidGUIBootstrapArguments(errCommandUsage)
 	}
@@ -143,6 +145,7 @@ func guiBootstrap(identity daemonctl.Identity, ownerPID int, output io.Writer, b
 		result.Status.PID <= 0 || result.Info.PID <= 0 || result.Status.PID != result.Info.PID {
 		return unconfirmedGUIBootstrap(errors.New("GUI bootstrap authoritative confirmation failed"))
 	}
+	logging.Process(ctx).Debug("已确认 GUI 使用的后台", "event", "gui_daemon_confirmed", "owner_pid", ownerPID, "daemon_pid", result.Status.PID, "mode", result.Status.Mode, "log_level", result.Status.LogLevel)
 	value := guiBootstrapSuccess{LogLevel: result.Status.LogLevel, SchemaVersion: guiBootstrapSchemaVersion, Endpoint: result.Info.Endpoint, Token: result.Info.Token, ProductVersion: identity.ProductVersion, BuildID: identity.BuildID, DaemonPID: result.Status.PID, Mode: result.Status.Mode}
 	if err := writeGUIBootstrapDocument(output, value); err != nil {
 		return outputGUIBootstrapFailure(err)
@@ -168,7 +171,7 @@ func newGUIBootstrapCommand(identity daemonctl.Identity, output io.Writer, boots
 		Use:    "bootstrap",
 		Hidden: true,
 		Args:   cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			pid, err := strconv.Atoi(ownerPID)
 			if err != nil || pid <= 0 {
 				return wrapCommandOperation(invalidGUIBootstrapArguments(errCommandUsage))
@@ -190,7 +193,7 @@ func newGUIBootstrapCommand(identity daemonctl.Identity, output io.Writer, boots
 					return daemonctl.BootstrapDesktopWithLogLevel(id, owner, logLevel, skipAutoLogin)
 				}
 			}
-			return wrapCommandOperation(guiBootstrap(identity, pid, output, selected))
+			return wrapCommandOperation(guiBootstrap(cmd.Context(), identity, pid, output, selected))
 		},
 	}
 	bootstrapCommand.Flags().StringVar(&ownerPID, "owner-pid", "", "")

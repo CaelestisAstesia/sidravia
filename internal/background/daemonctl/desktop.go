@@ -161,11 +161,12 @@ func BootstrapDesktopWithLogLevel(identity Identity, ownerPID int, level string,
 
 // BootstrapDesktopForServiceSwitch starts a desktop generation for the exact
 // owner observed by an in-progress registration switch.
-func BootstrapDesktopForServiceSwitch(identity Identity, owner int, ns productlayout.Namespace, ownerStart string) (DesktopBootstrapResult, error) {
+func BootstrapDesktopForServiceSwitch(identity Identity, owner int, ns productlayout.Namespace, ownerStart, level string) (DesktopBootstrapResult, error) {
 	options, err := desktopOptions(owner, ns)
 	if err != nil {
 		return DesktopBootstrapResult{}, err
 	}
 	options.DesktopOwnerStart = ownerStart
+	options.LogLevel = level
 	return bootstrapDesktop(identity, options, defaultDependencies())
 }

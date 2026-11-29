@@ -569,7 +569,7 @@ func TestDefaultCommandDependenciesCaptureOneIdentityForAllOperations(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := defaultCommandDependencies(identity)
+	deps := defaultCommandDependencies(t.Context(), identity)
 	if deps.identity != identity {
 		t.Fatalf("identity = %+v, want %+v", deps.identity, identity)
 	}

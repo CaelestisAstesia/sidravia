@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"sidravia/internal/background/daemonctl"
+	"sidravia/internal/background/logging"
 	"sidravia/internal/cli/internal/authcmd"
 	"sidravia/internal/cli/internal/configcmd"
 	"sidravia/internal/cli/internal/daemonconn"
@@ -39,7 +40,25 @@ func RunWithIdentity(args []string, productVersion, buildID string) error {
 		}
 		return err
 	}
-	return runCommand(args, defaultCommandDependencies(identity))
+	ctx := context.Background()
+	if operation := diagnosticCommand(args); operation != "" {
+		ctx = logging.OpenCommand(ctx, io.Discard, "ctl")
+		logger := logging.Process(ctx).With("operation", operation)
+		logger.Info("开始客户端操作", "event", "client_operation_started")
+		err = runCommandContext(ctx, args, defaultCommandDependencies(ctx, identity))
+		if err != nil {
+			code := "operation_failed"
+			var failure *guiBootstrapFailure
+			if errors.As(err, &failure) {
+				code = failure.code
+			}
+			logger.Warn("客户端操作未完成", "event", "client_operation_failed", "reason_code", code, "exit_code", ExitCode(err))
+		} else {
+			logger.Info("客户端操作已返回", "event", "client_operation_finished")
+		}
+		return err
+	}
+	return runCommand(args, defaultCommandDependencies(ctx, identity))
 }
 
 // WriteError writes a safe Chinese error line for err to w through the
@@ -105,13 +124,13 @@ type commandDependencies struct {
 	output            io.Writer
 }
 
-func defaultCommandDependencies(identity daemonctl.Identity) commandDependencies {
+func defaultCommandDependencies(ctx context.Context, identity daemonctl.Identity) commandDependencies {
 	return commandDependencies{
 		identity:      identity,
 		daemonStatus:  func() error { return daemonStatus(identity) },
 		daemonStart:   func(logLevel string) error { return daemonStart(identity, logLevel) },
-		daemonStop:    func() error { return daemonStop(identity) },
-		daemonRestart: func(logLevel string) error { return daemonRestart(identity, logLevel) },
+		daemonStop:    func() error { return daemonStop(ctx, identity) },
+		daemonRestart: func(logLevel string) error { return daemonRestart(ctx, identity, logLevel) },
 		authStart:     func(options authcmd.StartOptions) error { return authcmd.Start(identity, options) },
 		authStatus:    func(sessionID string) error { return authcmd.Status(identity, sessionID) },
 		authBusiness: func(sessionID string) error {
@@ -140,7 +159,24 @@ func defaultCommandDependencies(identity daemonctl.Identity) commandDependencies
 	}
 }
 
+func diagnosticCommand(args []string) string {
+	if len(args) < 2 {
+		return ""
+	}
+	switch args[0] + " " + args[1] {
+	case "gui bootstrap", "gui restart", "daemon start", "daemon stop", "daemon restart",
+		"update check", "update download", "update apply", "update recover":
+		return args[0] + "_" + args[1]
+	default:
+		return ""
+	}
+}
+
 func runCommand(args []string, deps commandDependencies) error {
+	return runCommandContext(context.Background(), args, deps)
+}
+
+func runCommandContext(ctx context.Context, args []string, deps commandDependencies) error {
 	output := deps.output
 	if output == nil {
 		output = io.Discard
@@ -149,7 +185,7 @@ func runCommand(args []string, deps commandDependencies) error {
 	var helpErr error
 	root := newRootCommand(deps, output, &helpErr)
 	root.SetArgs(args)
-	err := root.Execute()
+	err := root.ExecuteContext(ctx)
 	if err == nil {
 		if helpErr != nil {
 			return terminal.Failure("显示帮助", helpErr)

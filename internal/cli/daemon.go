@@ -79,10 +79,10 @@ type daemonOperations struct {
 	start   func(string) (daemonctl.StartOutcome, error)
 }
 
-func defaultDaemonOperations(identity daemonctl.Identity) daemonOperations {
+func defaultDaemonOperations(ctx context.Context, identity daemonctl.Identity) daemonOperations {
 	return daemonOperations{
 		inspect: func() (daemonctl.ProbeResult, error) { return daemonctl.Probe(identity) },
-		stop: func(ctx context.Context, info contract.RuntimeInfo) error {
+		stop: func(_ context.Context, info contract.RuntimeInfo) error {
 			return daemonctl.StopGeneration(ctx, identity, info)
 		},
 		start: func(logLevel string) (daemonctl.StartOutcome, error) {
@@ -240,20 +240,20 @@ func daemonStart(identity daemonctl.Identity, logLevel string) error {
 }
 
 func daemonStatus(identity daemonctl.Identity) error {
-	return runDaemonStatus(defaultDaemonOperations(identity), os.Stdout)
+	return runDaemonStatus(defaultDaemonOperations(context.Background(), identity), os.Stdout)
 }
 
-func daemonStop(identity daemonctl.Identity) error {
+func daemonStop(ctx context.Context, identity daemonctl.Identity) error {
 	if registered, err := daemonctl.HasService(); registered || err != nil {
 		if err != nil {
 			return err
 		}
-		if _, err := requestManagerService(context.Background(), invokeInstallationManager, servicecommand.Request{Action: "stop"}, false); err != nil {
+		if _, err := requestManagerService(ctx, invokeInstallationManager, servicecommand.Request{Action: "stop"}, false); err != nil {
 			return err
 		}
 		return writeDaemonStopped(os.Stdout)
 	}
-	outcome, err := runDaemonStopWithOutcome(defaultDaemonOperations(identity))
+	outcome, err := runDaemonStopWithOutcome(defaultDaemonOperations(ctx, identity))
 	if err != nil {
 		return err
 	}
@@ -264,18 +264,18 @@ func daemonStop(identity daemonctl.Identity) error {
 	return writeDaemonStopped(os.Stdout)
 }
 
-func daemonRestart(identity daemonctl.Identity, logLevel string) error {
+func daemonRestart(ctx context.Context, identity daemonctl.Identity, logLevel string) error {
 	if registered, err := daemonctl.HasService(); registered || err != nil {
 		if err != nil {
 			return err
 		}
-		result, err := requestManagerService(context.Background(), invokeInstallationManager, servicecommand.Request{Action: "restart", LogLevel: logLevel}, false)
+		result, err := requestManagerService(ctx, invokeInstallationManager, servicecommand.Request{Action: "restart", LogLevel: logLevel}, false)
 		if err != nil {
 			return serviceRestartFailure(result, err)
 		}
 		return writeDaemonRestarted(os.Stdout)
 	}
-	outcome, err := runDaemonRestartWithOutcome(defaultDaemonOperations(identity), logLevel)
+	outcome, err := runDaemonRestartWithOutcome(defaultDaemonOperations(ctx, identity), logLevel)
 	if err != nil {
 		return err
 	}

@@ -145,9 +145,7 @@ func newProductionLogger() (*slog.Logger, slog.Level, io.Closer, error) {
 // separated from newProductionLogger so tests can assert the handler shape and
 // level without capturing process stderr.
 func newDaemonLogger(w io.Writer, level slog.Level) *slog.Logger {
-	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{
-		Level: level,
-	}))
+	return logging.NewTextLogger(w, level)
 }
 
 // reportFatal emits exactly one process-boundary failure event. It never

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,15 +20,15 @@ import (
 
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/launch"
+	"sidravia/internal/background/logging"
 	"sidravia/internal/document/securefile"
 	"sidravia/internal/installation/layout"
 	"sidravia/internal/installation/winmutex"
 	"sidravia/internal/process/winproc"
 	"sidravia/internal/release"
 	"sidravia/internal/update/internal/msi"
+	"sidravia/internal/update/invocation"
 )
-
-const msiWorkerVerb = "msi-run-internal"
 
 type msiOperation struct {
 	Token, Archive, Installation string
@@ -40,11 +41,19 @@ type msiOperation struct {
 }
 
 func applyMSI(ctx context.Context, cache string, installation layout.Layout, id daemonctl.Identity, candidate release.Candidate, proof release.VerifiedRelease, archive string) (_ *applyResult, err error) {
+	logger := logging.Process(ctx)
+	phase := "verify_package"
+	defer func() {
+		if err != nil {
+			logger.Debug("MSI 协调进程无法完成交接", "event", "msi_handoff_failure", "phase", phase, "reason_code", msiPhaseReason(err))
+		}
+	}()
 	pin, err := winproc.PinExecutable(archive, candidate.Size, candidate.SHA256)
 	if err != nil {
 		return nil, errors.Join(errSourceProof, err)
 	}
 	defer pin.Close()
+	phase = "verify_coordinator"
 	self, err := winproc.Observe(uint32(os.Getpid()))
 	if err != nil {
 		return nil, err
@@ -88,6 +97,7 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 		}
 	}
 
+	phase = "prepare_worker"
 	childDir, err := os.MkdirTemp(cache, "msi-apply-")
 	if err != nil {
 		return nil, err
@@ -136,7 +146,7 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 		return nil, err
 	}
 	defer log.Close()
-	child, err := winproc.StartApplicationWithLog(worker, []string{msiWorkerVerb, spec}, os.Environ(), log)
+	child, err := winproc.StartApplicationWithLog(worker, []string{invocation.WorkerVerb, spec}, os.Environ(), log)
 	if err != nil {
 		return nil, err
 	}
@@ -153,18 +163,22 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 	}()
 	wait, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
+	phase = "wait_for_worker"
 	if err := winproc.WaitForEventOrExit(wait, ready, child.Process); err != nil {
 		return nil, err
 	}
 	workerReady = true
+	logging.Process(ctx).Debug("已确认 MSI 工作进程就绪", "event", "msi_handoff_phase", "phase", "worker_confirmed", "worker_pid", child.Process.Pid)
 	// The ready worker owns completion or abort. Preserve its inputs and log
 	// even if this coordinator returns without authorizing installation.
 	retainWorker = true
+	phase = "stop_application"
 	if err := quiesceInstallation(wait, installation, id, self, op.Token, before, func() error {
 		return windows.SetEvent(stopping)
 	}); err != nil {
 		return nil, err
 	}
+	phase = "authorize_installation"
 	if err := windows.SetEvent(proceed); err != nil {
 		return nil, err
 	}
@@ -199,17 +213,52 @@ func msiEvent(token, action string) string {
 // runMSIWorker runs from the isolated cache copy so Windows Installer can
 // replace all installed executables. Reauthenticate the input before signaling
 // readiness, with the MSI open without write/delete sharing through installation.
-func runMSIWorker(args []string) (handled bool, err error) {
-	if len(args) == 0 || args[0] != msiWorkerVerb {
+func runMSIWorker(ctx context.Context, args []string) (handled bool, err error) {
+	if !invocation.Worker(args) {
 		return false, nil
 	}
+	logger := logging.Process(ctx)
+	logger.Info("开始 MSI 安装交接", "event", "msi_worker_started")
 	if len(args) != 2 || !filepath.IsAbs(args[1]) {
+		logger.Warn("MSI 工作进程参数无效", "event", "msi_worker_failed", "phase", "parse_worker_args", "reason_code", "invalid_metadata")
 		return true, release.ErrMetadata
 	}
-	return true, installMSI(args[1])
+	err = installMSI(ctx, args[1])
+	if err == nil {
+		logger.Info("MSI 工作进程已结束", "event", "msi_worker_finished")
+	}
+	return true, err
 }
 
-func installMSI(spec string) error {
+func msiPhaseReason(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	case errors.Is(err, os.ErrPermission):
+		return "permission_denied"
+	case errors.Is(err, os.ErrNotExist):
+		return "not_found"
+	case errors.Is(err, release.ErrMetadata):
+		return "invalid_metadata"
+	case errors.Is(err, release.ErrUntrusted):
+		return "publisher_untrusted"
+	case errors.Is(err, winproc.ErrPeer):
+		return "peer_rejected"
+	default:
+		return "operation_failed"
+	}
+}
+
+func installMSI(ctx context.Context, spec string) (err error) {
+	logger := logging.Process(ctx)
+	phase := "read_worker_request"
+	defer func() {
+		if err != nil {
+			logger.Warn("MSI 工作进程未正常完成", "event", "msi_worker_failed", "phase", phase, "reason_code", msiPhaseReason(err))
+		}
+	}()
 	data, err := os.ReadFile(spec)
 	if err != nil {
 		return err
@@ -227,6 +276,7 @@ func installMSI(spec string) error {
 	if err != nil || facts.Package != "msi" || !filepath.IsAbs(op.Archive) || filepath.Base(op.Archive) != op.Candidate.Name {
 		return release.ErrMetadata
 	}
+	phase = "verify_publisher"
 	proof, err := release.PublisherTrust().Verify(op.Manifest, op.Signature, op.Candidate.Version)
 	if err != nil {
 		return err
@@ -235,12 +285,14 @@ func installMSI(spec string) error {
 	if err != nil || asset.Kind != release.MSIInstaller || asset.OS != "windows" || asset.Arch != runtime.GOARCH {
 		return release.ErrUntrusted
 	}
+	phase = "pin_package"
 	pin, err := winproc.PinExecutable(op.Archive, op.Candidate.Size, op.Candidate.SHA256)
 	if err != nil {
 		return err
 	}
 	defer pin.Close()
 
+	phase = "verify_processes"
 	self, err := winproc.Observe(uint32(os.Getpid()))
 	if err != nil {
 		return err
@@ -266,6 +318,8 @@ func installMSI(spec string) error {
 		}
 	}
 
+	logger = logger.With("updater_pid", parent.PID)
+	logger.Debug("MSI 工作进程已验证交接方", "event", "msi_handoff_phase", "phase", "verified_parent")
 	oldProcesses, err := msiShutdownPeers(op, self, installation)
 	if err != nil {
 		return err
@@ -274,6 +328,7 @@ func installMSI(spec string) error {
 		defer process.Close()
 	}
 
+	phase = "connect_handoff"
 	ready, err := connectMSIEvent(msiEvent(op.Token, "ready"))
 	if err != nil {
 		return err
@@ -296,24 +351,27 @@ func installMSI(spec string) error {
 	}
 	defer windows.CloseHandle(stopping)
 
+	phase = "acquire_update_lock"
 	unlockOperation, err := winmutex.AcquireMSIUpdate()
 	if err != nil {
 		return err
 	}
 	defer unlockOperation()
+	phase = "acquire_installation_gate"
 	releaseGate, err := winmutex.AcquireInstallation()
 	if err != nil {
 		return err
 	}
-	installationOp, installErr := executeMSI(spec, ready, proceed, abort, stopping, parent, caller, oldProcesses, op, proof, pin)
+	phase = "execute_installation"
+	installationOp, installErr := executeMSI(logger, spec, ready, proceed, abort, stopping, parent, caller, oldProcesses, op, proof, pin)
 	releaseGate()
 	if installationOp == nil {
 		return installErr
 	}
-	return errors.Join(installErr, installationOp.Restore())
+	return errors.Join(installErr, installationOp.Restore(logger))
 }
 
-func executeMSI(spec string, ready, proceed, abort, stopping windows.Handle, updater, caller *winproc.Process,
+func executeMSI(logger *slog.Logger, spec string, ready, proceed, abort, stopping windows.Handle, updater, caller *winproc.Process,
 	oldProcesses []*winproc.Process, op msiOperation, proof release.VerifiedRelease, pin *os.File) (*msi.Upgrade, error) {
 	installationOp, err := msi.PrepareUpgrade(msi.UpgradePlan{
 		Token: op.Token, Archive: op.Archive, Installation: op.Installation, Candidate: op.Candidate,
@@ -323,12 +381,21 @@ func executeMSI(spec string, ready, proceed, abort, stopping windows.Handle, upd
 	if err != nil {
 		return nil, fmt.Errorf("prepare MSI upgrade: %w", err)
 	}
+	logger.Debug("MSI 工作进程已准备", "event", "msi_handoff_phase", "phase", "worker_ready")
 	if err := windows.SetEvent(ready); err != nil {
 		return nil, errors.Join(err, installationOp.Cancel(false))
 	}
 	wait, cancel := context.WithTimeout(context.Background(), 55*time.Second)
 	defer cancel()
+	logger.Log(wait, logging.LevelTrace, "等待安装交接决定", "event", "msi_handoff_wait", "phase", "wait_for_decision")
 	allowed, decisionErr := waitUpdateDecision(wait, proceed, abort)
+	if !allowed || decisionErr != nil {
+		code := "coordinator_aborted"
+		if decisionErr != nil {
+			code = "decision_unconfirmed"
+		}
+		logger.Warn("MSI 安装未获得交接确认", "event", "msi_handoff_not_authorized", "reason_code", code)
+	}
 	if !allowed || decisionErr != nil {
 		signal, signalErr := windows.WaitForSingleObject(stopping, 0)
 		if signalErr != nil || signal != windows.WAIT_OBJECT_0 {
@@ -354,7 +421,7 @@ func executeMSI(spec string, ready, proceed, abort, stopping windows.Handle, upd
 		}
 	}
 	directory := filepath.Dir(spec)
-	return installationOp, installationOp.Apply(filepath.Join(directory, "installation.log"), filepath.Join(directory, "cleanup.log"))
+	return installationOp, installationOp.Apply(logger, filepath.Join(directory, "installation.log"), filepath.Join(directory, "cleanup.log"))
 }
 
 func msiShutdownPeers(op msiOperation, self *winproc.Process, installation layout.Layout) ([]*winproc.Process, error) {

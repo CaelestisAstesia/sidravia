@@ -306,7 +306,7 @@ func applyService(ctx context.Context, path, action string, layout productlayout
 				}
 			}
 			if level == "" {
-				level = "info"
+				level = registration.DefaultLogLevel
 			}
 			next, err = registration.EncodeWithLogLevel(layout, level)
 			if err != nil {

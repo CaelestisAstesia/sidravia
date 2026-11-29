@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"sidravia/internal/background/daemonctl"
+	"sidravia/internal/background/logging"
 	"sidravia/internal/cli"
 	"sidravia/internal/installation/layout"
 	"sidravia/internal/installation/shellintegration"
@@ -25,18 +26,30 @@ var (
 func main() {
 	if len(os.Args) == 2 && (os.Args[1] == "rpm-erase-user-registration" || os.Args[1] == "deb-erase-user-registration") {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		err := cleanupErasedPackage(ctx, strings.TrimSuffix(os.Args[1], "-erase-user-registration"))
+		manager := strings.TrimSuffix(os.Args[1], "-erase-user-registration")
+		// The package invokes this copy after erase. Its journal and stderr
+		// are still available even when the installed layout no longer is.
+		logger := logging.Process(logging.WithProcessLogger(ctx, os.Stderr, "package_cleanup")).With("package", manager)
+		logger.Info("开始清理已卸载软件包的用户登记", "event", "package_cleanup_started")
+		err := cleanupErasedPackage(ctx, manager)
 		cancel()
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "无法清理已卸载软件包的用户登记。")
+			logger.Warn("无法清理已卸载软件包的用户登记", "event", "package_cleanup_failed", "reason_code", "registration_cleanup_failed")
 			os.Exit(1)
 		}
+		logger.Info("已核对卸载后的用户登记", "event", "package_cleanup_finished")
 		return
 	}
 	releaseRun := func() {}
 	if !(len(os.Args) > 2 && os.Args[1] == "update" && invocation.ReadOnly(os.Args[2:])) {
 		release, err := startgate.AcquireRun()
 		if err != nil {
+			code := layout.Diagnostic(err)
+			if code == "" {
+				code = "maintenance_active"
+			}
+			logger := logging.Process(logging.OpenCommand(context.Background(), io.Discard, "ctl"))
+			logger.Warn("客户端命令未进入运行阶段", "event", "client_admission_failed", "phase", "admission", "reason_code", code)
 			if layout.Diagnostic(err) != "" {
 				_ = cli.WriteError(os.Stderr, err)
 			} else {

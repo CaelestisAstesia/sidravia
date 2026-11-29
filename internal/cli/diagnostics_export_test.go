@@ -71,7 +71,7 @@ func TestDiagnosticsExportDefaultDependencyIsWired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if defaultCommandDependencies(identity).diagnosticsExport == nil {
+	if defaultCommandDependencies(t.Context(), identity).diagnosticsExport == nil {
 		t.Fatal("diagnostics export dependency is nil")
 	}
 }

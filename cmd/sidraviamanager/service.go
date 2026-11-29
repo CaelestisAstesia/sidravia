@@ -9,6 +9,7 @@ import (
 	"runtime"
 
 	"sidravia/internal/background/daemonctl"
+	"sidravia/internal/background/logging"
 	"sidravia/internal/background/management"
 	"sidravia/internal/background/management/servicecommand"
 	"sidravia/internal/installation/layout"
@@ -18,9 +19,18 @@ import (
 
 func runService(ctx context.Context, args []string, out io.Writer) int {
 	response := servicecommand.Response{Version: 1}
+	logger := logging.Process(ctx)
+	var operation string
 	write := func(code string, exit int) int {
 		response.Code = code
 		response.OK = exit == 0
+		if operation != "" {
+			if response.OK {
+				logger.Info("后台服务操作已完成", "event", "service_operation_finished", "operation", operation, "running", response.State.Running, "daemon_pid", response.DaemonPID)
+			} else {
+				logger.Warn("后台服务操作未完成", "event", "service_operation_failed", "operation", operation, "reason_code", code, "running", response.State.Running, "recovery_pending", response.State.RecoveryPending, "recovery_blocked", response.State.RecoveryBlocked)
+			}
+		}
 		if err := json.NewEncoder(out).Encode(response); err != nil {
 			return 1
 		}
@@ -50,6 +60,12 @@ func runService(ctx context.Context, args []string, out io.Writer) int {
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 ||
 		((request.Action == "discard" || request.Action == "discard-damaged") && !discardConfirmed) {
 		return write("invalid_arguments", 2)
+	}
+	switch request.Action {
+	case "restart", "register", "unregister", "takeover", "release", "recover", "discard", "discard-damaged",
+		"replace", "start", "stop", "enable", "disable", "linger-on", "linger-off":
+		operation = request.Action
+		logger.Info("开始后台服务操作", "event", "service_operation_started", "operation", operation)
 	}
 	identity, err := daemonctl.NewIdentity(ProductVersion, BuildID)
 	if err != nil {

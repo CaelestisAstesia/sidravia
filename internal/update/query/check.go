@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"time"
 
+	"sidravia/internal/background/logging"
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/release"
 	"sidravia/internal/update/internal/candidatecache"
@@ -16,16 +17,26 @@ import (
 
 // Run handles the arguments following check for both CTL and updater.
 func Run(ctx context.Context, args []string, version string, out io.Writer) int {
+	logger := logging.Process(ctx).With("operation", "check")
+	logger.Info("开始检查更新", "event", "update_check_started")
+	write := func(outcome request.Outcome) int {
+		if outcome.OK {
+			logger.Info("更新检查已结束", "event", "update_check_finished", "result_code", outcome.Code)
+		} else {
+			logger.Warn("更新检查未完成", "event", "update_check_failed", "reason_code", outcome.Code)
+		}
+		return outcome.Write(out)
+	}
 	options, argumentError := request.Parse(args, version)
 	if argumentError != "" {
-		return request.Fail("invalid_arguments", argumentError, nil).Write(out)
+		return write(request.Fail("invalid_arguments", argumentError, nil))
 	}
 	if options.CandidateID != "" || options.Confirmed {
-		return request.Fail("invalid_arguments", "更新参数或编号无效", nil).Write(out)
+		return write(request.Fail("invalid_arguments", "更新参数或编号无效", nil))
 	}
 	layout, kind, systemManaged, failure := request.Resolve(options.Kind, true)
 	if failure != nil {
-		return failure.Write(out)
+		return write(request.Fail(failure.Code, failure.Message, failure.Result))
 	}
 	selection := release.Selection{OS: runtime.GOOS, Arch: runtime.GOARCH, Kind: kind, Channel: options.Channel, CurrentVersion: version}
 	source := github.NewGitHub(nil)
@@ -33,28 +44,29 @@ func Run(ctx context.Context, args []string, version string, out io.Writer) int 
 		// A version hint neither reads nor reconciles old deployment cache.
 		state, err := discover(ctx, source, selection)
 		if err != nil {
-			return request.Fail(request.SourceCode(err), request.SourceMessage(err), nil).Write(out)
+			return write(request.Fail(request.SourceCode(err), request.SourceMessage(err), nil))
 		}
 		if candidate := state.Check.Candidate; candidate != nil {
 			candidate.CanApply = false
 			candidate.ApplyReason = request.PortableDownloadOnly().Code
 		}
-		return request.Success(state).Write(out)
+		return write(request.Success(state))
 	}
 	store, failure := candidatecache.Open(layout.ExecutableDirectory, selection)
 	if failure != nil {
-		return failure.Write(out)
+		return write(request.Fail(failure.Code, failure.Message, failure.Result))
 	}
 	if _, _, failure := store.Read(ctx); failure != nil {
-		return failure.Write(out)
+		return write(request.Fail(failure.Code, failure.Message, failure.Result))
 	}
-	return store.WithMutation(ctx, func(m candidatecache.Mutation) request.Outcome {
+	outcome := store.WithMutation(ctx, func(m candidatecache.Mutation) request.Outcome {
 		state, outcome := Check(ctx, source, selection, layout, systemManaged, m)
 		if !outcome.OK || systemManaged {
 			return outcome
 		}
 		return m.Commit(ctx, state, "")
-	}).Write(out)
+	})
+	return write(outcome)
 }
 
 // Check shares selection and cache projection with updater's download/apply
@@ -79,6 +91,7 @@ func Check(ctx context.Context, source *github.GitHub, selection release.Selecti
 }
 
 func discover(ctx context.Context, source *github.GitHub, selection release.Selection) (candidatecache.State, error) {
+	logging.Process(ctx).Debug("查询发行来源", "event", "update_phase", "phase", "discover_release")
 	result, err := source.Check(ctx, selection)
 	if err != nil {
 		return candidatecache.State{}, err

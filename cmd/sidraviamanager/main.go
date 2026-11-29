@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 
+	"sidravia/internal/background/logging"
 	"sidravia/internal/background/management"
 	"sidravia/internal/installation/shellintegration"
 )
@@ -34,11 +35,29 @@ func main() {
 }
 
 func runCommand(ctx context.Context, args []string) int {
+	if len(args) > 0 && args[0] != "status" && !(args[0] == "service" && len(args) > 1 && args[1] == "status") {
+		ctx = logging.OpenCommand(ctx, os.Stderr, "manager")
+	}
 	if len(args) > 0 && args[0] == "service" {
 		return runService(ctx, args[1:], os.Stdout)
 	}
 	return run(args, os.Stdout, os.Executable, func(directory string, operation shellintegration.Operation, confirmation string) (shellintegration.Result, error) {
-		return management.RunIntegration(ctx, directory, operation, confirmation)
+		if operation == shellintegration.Status || operation == shellintegration.LayoutStatus {
+			return management.RunIntegration(ctx, directory, operation, confirmation)
+		}
+		logger := logging.Process(ctx).With("operation", string(operation))
+		logger.Info("开始修改系统集成", "event", "integration_operation_started")
+		result, err := management.RunIntegration(ctx, directory, operation, confirmation)
+		if err != nil || !result.OK {
+			code := result.Code
+			if err != nil {
+				code = shellintegration.Code(err)
+			}
+			logger.Warn("系统集成操作失败", "event", "integration_operation_failed", "reason_code", code)
+		} else {
+			logger.Info("系统集成操作已完成", "event", "integration_operation_finished")
+		}
+		return result, err
 	})
 }
 

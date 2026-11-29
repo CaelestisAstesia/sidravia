@@ -20,8 +20,10 @@ const UnitName = "sidravia.service"
 // renderUserUnit builds the unit for one resolved package instance. It captures
 // the installed XDG roots so a boot-time user manager can use the same data as
 // the caller that registered it. Portable data stays with its package.
+const DefaultLogLevel = "debug"
+
 func renderUserUnit(layout productlayout.Layout) ([]byte, error) {
-	return renderUserUnitWithLogLevel(layout, "info")
+	return renderUserUnitWithLogLevel(layout, DefaultLogLevel)
 }
 
 func renderUserUnitWithLogLevel(layout productlayout.Layout, level string) ([]byte, error) {

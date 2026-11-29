@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"sidravia/internal/background/logging"
 	"sidravia/internal/connection/auth/protocol"
 	app "sidravia/internal/daemon/internal/application"
 	"sidravia/internal/daemon/internal/session"
@@ -16,7 +17,7 @@ import (
 // LevelTrace is the custom slog level below Debug. It enables complete D520
 // datagram logging, which may contain account and authentication material, so
 // it is explicitly sensitive and never enabled by default.
-var LevelTrace = slog.Level(-8)
+const LevelTrace = logging.LevelTrace
 
 // Exact lowercase values accepted by SIDRAVIA_LOG_LEVEL. The empty value means
 // Debug. Invalid values cause safe daemon construction failure without echoing
@@ -115,6 +116,10 @@ func (d *sessionDiagnostics) SessionSnapshot(snapshot session.Snapshot) {
 		attrs = append(attrs, slog.String("failure_code", string(snapshot.LastAuthenticationFailure.Code)))
 		attrs = append(attrs, slog.String("recommendation_code", string(snapshot.LastAuthenticationFailure.HandlingRecommendation)))
 	}
+	if snapshot.State == session.BlockedByError {
+		d.logger.Warn(msgSessionSnapshot, attrs...)
+		return
+	}
 	d.logger.Info(msgSessionSnapshot, attrs...)
 }
 
@@ -141,10 +146,8 @@ func (d *sessionDiagnostics) RetryScheduled(nextRetryAt time.Time) {
 
 // protocolDiagnosticsAdapter is the production
 // protocol.AuthenticationProtocolDiagnostics adapter bound to one Session. It
-// writes phase boundaries at Debug and the complete lowercase datagram hex at
-// Trace. The SessionID is carried here so the protocol run never knows it; the
-// run passes only a stable phase and raw bytes, never fields derived from
-// packet contents.
+// writes safe exchange decisions at Debug and complete datagrams at Trace.
+// The adapter attaches the session identifier without passing it to the driver.
 type protocolDiagnosticsAdapter struct {
 	logger       *slog.Logger
 	sessionID    string
@@ -161,16 +164,22 @@ func (d *protocolDiagnosticsAdapter) PhaseEvent(phase, boundary string) {
 }
 
 func (d *protocolDiagnosticsAdapter) NetworkFailure(failure protocol.AuthenticationProtocolNetworkFailure) {
-	if !d.logger.Enabled(context.Background(), LevelTrace) {
-		return
-	}
-	d.logger.Log(context.Background(), LevelTrace, "协议网络操作失败",
-		slog.String("event", "protocol_network_failure"),
+	ctx := context.Background()
+	fields := []any{
 		slog.String("session_id", d.sessionID),
 		slog.String("operation", failure.Operation),
 		slog.String("system_call", failure.SystemCall),
 		slog.Uint64("system_code", failure.SystemCode),
 		slog.Bool("timed_out", failure.TimedOut),
+	}
+	d.logger.Debug("协议网络操作失败", append(fields, slog.String("event", "protocol_network_failure"))...)
+	if !d.logger.Enabled(ctx, LevelTrace) {
+		return
+	}
+	d.logger.Log(ctx, LevelTrace, "协议网络端点",
+		slog.String("event", "protocol_network_endpoints"),
+		slog.String("session_id", d.sessionID),
+		slog.String("operation", failure.Operation),
 		slog.String("local_endpoint", failure.LocalEndpoint.String()),
 		slog.String("remote_endpoint", failure.RemoteEndpoint.String()),
 	)

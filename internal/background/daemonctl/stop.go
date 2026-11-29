@@ -6,6 +6,8 @@ import (
 	"errors"
 	"time"
 
+	"sidravia/internal/background/logging"
+
 	"sidravia/internal/ipc/contract"
 )
 
@@ -35,6 +37,8 @@ func StopGeneration(ctx context.Context, identity Identity, info contract.Runtim
 }
 
 func stopGeneration(ctx context.Context, identity Identity, info contract.RuntimeInfo, deps dependencies, maxWait time.Duration) error {
+	logger := logging.Process(ctx)
+	logger.Log(ctx, logging.LevelTrace, "连接待停止的后台", "event", "daemon_stop_phase", "phase", "connect", "daemon_pid", info.PID)
 	callCtx, cancelCall := context.WithTimeout(ctx, deps.callTimeout)
 	defer cancelCall()
 	connection, err := connectWithDependencies(callCtx, identity, info, deps)
@@ -58,6 +62,7 @@ func stopGeneration(ctx context.Context, identity Identity, info contract.Runtim
 		return &StopFailure{Stage: StopUnconfirmed, Cause: err}
 	}
 
+	logger.Debug("后台已确认收到停止请求", "event", "daemon_stop_phase", "phase", "wait_for_exit", "daemon_pid", info.PID)
 	waitCtx, cancelWait := context.WithTimeout(ctx, maxWait)
 	defer cancelWait()
 	ticker := time.NewTicker(deps.pollInterval)

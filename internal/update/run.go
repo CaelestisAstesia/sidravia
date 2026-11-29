@@ -7,6 +7,7 @@ import (
 	"io"
 	"runtime"
 
+	"sidravia/internal/background/logging"
 	"sidravia/internal/release"
 	"sidravia/internal/update/internal/candidatecache"
 	"sidravia/internal/update/internal/github"
@@ -16,10 +17,11 @@ import (
 )
 
 func Run(ctx context.Context, args []string, version, buildID string, out io.Writer) int {
+	logger := logging.Process(ctx)
 	emit := request.Writer(out)
-	if handled, err := runMSIWorker(args); handled {
+	if handled, err := runMSIWorker(ctx, args); handled {
 		if err != nil {
-			return emit(false, "msi_worker_failed", err.Error(), nil)
+			return emit(false, "msi_worker_failed", "MSI 工作进程未完成，请检查更新状态。", nil)
 		}
 		return emit(true, "ok", "", nil)
 	}
@@ -39,6 +41,19 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 	if operation != "download" && operation != "status" && operation != "apply" && operation != "recover" {
 		return emit(false, "invalid_arguments", "未知更新操作。", nil)
 	}
+	if operation != "status" {
+		logger = logger.With("operation", operation)
+		logger.Info("开始更新操作", "event", "update_operation_started")
+		write := emit
+		emit = func(ok bool, code, message string, result any) int {
+			if ok {
+				logger.Info("更新命令已返回结果", "event", "update_operation_finished", "result_code", code)
+			} else {
+				logger.Warn("更新操作未完成", "event", "update_operation_failed", "reason_code", code)
+			}
+			return write(ok, code, message, result)
+		}
+	}
 	options, argumentError := request.Parse(args[1:], version)
 	if argumentError != "" {
 		return emit(false, "invalid_arguments", argumentError, nil)
@@ -53,9 +68,10 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 	if (options.CandidateID != "") != requiresCandidate || (options.Confirmed && operation != "apply" && operation != "recover") {
 		return emit(false, "invalid_arguments", "更新参数或编号无效", nil)
 	}
+	logger.Debug("解析更新目标", "event", "update_phase", "phase", "resolve_target")
 	layout, kind, _, failure := request.Resolve(options.Kind, false)
 	if failure != nil {
-		return failure.Write(out)
+		return emit(false, failure.Code, failure.Message, failure.Result)
 	}
 	if operation == "recover" {
 		if kind != release.MSIInstaller {
@@ -73,11 +89,11 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 	selection := release.Selection{OS: runtime.GOOS, Arch: runtime.GOARCH, Kind: kind, Channel: options.Channel, CurrentVersion: version}
 	store, failure := candidatecache.Open(layout.ExecutableDirectory, selection)
 	if failure != nil {
-		return failure.Write(out)
+		return emit(false, failure.Code, failure.Message, failure.Result)
 	}
 	previous, exists, failure := store.Read(ctx)
 	if failure != nil {
-		return failure.Write(out)
+		return emit(false, failure.Code, failure.Message, failure.Result)
 	}
 	if operation == "status" {
 		previous = projectInstalledVersion(previous, version)
@@ -99,7 +115,8 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 		}
 		return emit(true, "ok", "", previous)
 	}
-	return store.WithMutation(ctx, func(m candidatecache.Mutation) request.Outcome {
+	outcome := store.WithMutation(ctx, func(m candidatecache.Mutation) request.Outcome {
+		logger.Debug("复核发行候选", "event", "update_phase", "phase", "verify_candidate")
 		source := github.NewGitHub(nil)
 		state, outcome := query.Check(ctx, source, selection, layout, false, m)
 		if !outcome.OK {
@@ -121,6 +138,7 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 			if path == "" || !candidatecache.SamePackage(oldCandidate, result.Candidate) {
 				return request.Fail("download_required", "请先下载当前准确候选，再确认更新", nil)
 			}
+			logger.Debug("准备安装交接", "event", "update_phase", "phase", "prepare_handoff")
 			outcome, err := applyDownloaded(ctx, m.Root(), layout, version, buildID, source, *result.Candidate, path)
 			if err != nil {
 				return m.SourceFailure(ctx, err, applyErrorCode(err), applyErrorMessage(err), outcome)
@@ -133,6 +151,7 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 				return request.Fail("publisher_signature_required", "更新制品缺少可信发行签名。", nil)
 			}
 			if state.Downloaded == "" {
+				logger.Debug("下载发行制品", "event", "update_phase", "phase", "download")
 				path, err := github.Download(ctx, nil, *result.Candidate, m.Root())
 				if err != nil {
 					return m.SourceFailure(ctx, err, request.SourceCode(err), request.SourceMessage(err), nil)
@@ -142,5 +161,6 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 			}
 		}
 		return m.Commit(ctx, state, newDownload)
-	}).Write(out)
+	})
+	return emit(outcome.OK, outcome.Code, outcome.Message, outcome.Result)
 }

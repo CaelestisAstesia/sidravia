@@ -2,4 +2,6 @@
 
 package update
 
-func runMSIWorker(_ []string) (bool, error) { return false, nil }
+import "context"
+
+func runMSIWorker(_ context.Context, _ []string) (bool, error) { return false, nil }

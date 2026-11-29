@@ -72,6 +72,10 @@ func TestReadCanonicalLogLevels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	data, err := Encode(layout)
+	if err != nil || UnitLogLevel(layout, data) != "debug" {
+		t.Fatalf("new registration does not default to Debug: %v", err)
+	}
 	path := filepath.Join(root, UnitName)
 	for _, level := range []string{"info", "debug", "trace"} {
 		t.Run(level, func(t *testing.T) {

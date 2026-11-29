@@ -34,7 +34,7 @@ func UnitPath() (string, error) {
 
 // Encode renders the canonical registration header and systemd unit together.
 func Encode(layout productlayout.Layout) ([]byte, error) {
-	return EncodeWithLogLevel(layout, "info")
+	return EncodeWithLogLevel(layout, DefaultLogLevel)
 }
 
 func EncodeWithLogLevel(layout productlayout.Layout, level string) ([]byte, error) {

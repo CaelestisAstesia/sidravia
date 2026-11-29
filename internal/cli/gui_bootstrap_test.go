@@ -46,7 +46,7 @@ func TestGUIBootstrapRendersExactMachineJSON(t *testing.T) {
 	identity := mustTestIdentity(t)
 	owner := 42
 	var output bytes.Buffer
-	err := guiBootstrap(identity, owner, &output, func(got daemonctl.Identity, pid int) (daemonctl.DesktopBootstrapResult, error) {
+	err := guiBootstrap(t.Context(), identity, owner, &output, func(got daemonctl.Identity, pid int) (daemonctl.DesktopBootstrapResult, error) {
 		if got != identity || pid != owner {
 			t.Fatalf("identity=%+v pid=%d", got, pid)
 		}
@@ -100,7 +100,7 @@ func TestGUIBootstrapFailureNeverWritesSuccessJSON(t *testing.T) {
 			if _, ok := writer.(*bytes.Buffer); ok {
 				writer = &output
 			}
-			err := guiBootstrap(identity, owner, writer, tc.bootstrap)
+			err := guiBootstrap(t.Context(), identity, owner, writer, tc.bootstrap)
 			assertGUIBootstrapFailure(t, err, tc.code, tc.exitCode)
 			if output.Len() != 0 {
 				t.Fatalf("stdout=%q", output.String())

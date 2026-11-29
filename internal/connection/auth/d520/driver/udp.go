@@ -125,12 +125,14 @@ func (ex *udpExchange) roundTrip(
 	}
 	for {
 		if ctx.Err() != nil {
+			recordExchange(diagnostics, phase, protocol.ExchangeNetworkTimeout, 0)
 			return nil, networkTimeoutError("udp exchange deadline", ctx.Err())
 		}
 		if !time.Now().Before(deadline) {
 			if request == nil {
 				return nil, nil
 			}
+			recordExchange(diagnostics, phase, protocol.ExchangeNetworkTimeout, 0)
 			return nil, networkTimeoutError("udp exchange deadline", nil)
 		}
 		n, err := ex.conn.Read(ex.buf[:])

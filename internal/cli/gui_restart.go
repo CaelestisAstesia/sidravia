@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"io"
 	"strconv"
@@ -12,7 +13,7 @@ import (
 )
 
 // runGUIRestart refuses a foreign owner before sending any stop request.
-func runGUIRestart(owner int, ownerStart, level string, ops daemonOperations, start guiBootstrapper, identity daemonctl.Identity, output io.Writer) error {
+func runGUIRestart(ctx context.Context, owner int, ownerStart, level string, ops daemonOperations, start guiBootstrapper, identity daemonctl.Identity, output io.Writer) error {
 	if owner <= 0 || ownerStart == "" || (level != "info" && level != "debug" && level != "trace") {
 		return invalidGUIBootstrapArguments(errCommandUsage)
 	}
@@ -21,7 +22,7 @@ func runGUIRestart(owner int, ownerStart, level string, ops daemonOperations, st
 		return classifyGUIBootstrapFailure(err)
 	}
 	if result.State == daemonctl.ProbeStopped {
-		return guiBootstrap(identity, owner, output, start)
+		return guiBootstrap(ctx, identity, owner, output, start)
 	}
 	if result.State != daemonctl.ProbeReachable || !daemonctl.MatchesDesktopOwner(result.Status, owner, ownerStart) {
 		return classifyGUIBootstrapFailure(daemonctl.ErrModeConflict)
@@ -29,7 +30,7 @@ func runGUIRestart(owner int, ownerStart, level string, ops daemonOperations, st
 	if err := stopGeneration(ops, result.Info); err != nil {
 		return classifyGUIBootstrapFailure(err)
 	}
-	return guiBootstrap(identity, owner, output, start)
+	return guiBootstrap(ctx, identity, owner, output, start)
 }
 func newGUIRestartCommand(identity daemonctl.Identity, output io.Writer) *cobra.Command {
 	var ownerText, level string
@@ -46,7 +47,7 @@ func newGUIRestartCommand(identity daemonctl.Identity, output io.Writer) *cobra.
 			if err != nil {
 				return wrapCommandOperation(newGUIBootstrapFailure("service_restart_unconfirmed", serviceRestartFailure(result, err).Error(), 17, err))
 			}
-			return wrapCommandOperation(guiBootstrap(identity, owner, output, func(daemonctl.Identity, int) (daemonctl.DesktopBootstrapResult, error) {
+			return wrapCommandOperation(guiBootstrap(cmd.Context(), identity, owner, output, func(daemonctl.Identity, int) (daemonctl.DesktopBootstrapResult, error) {
 				confirmed, err := daemonctl.BootstrapManagedDesktop(identity, owner)
 				if err == nil && (confirmed.Info.PID != result.DaemonPID || confirmed.Status.LogLevel != level) {
 					err = unconfirmedGUIBootstrap(errors.New("registered generation changed after manager confirmation"))
@@ -61,7 +62,7 @@ func newGUIRestartCommand(identity daemonctl.Identity, output io.Writer) *cobra.
 		start := func(id daemonctl.Identity, pid int) (daemonctl.DesktopBootstrapResult, error) {
 			return daemonctl.BootstrapDesktopWithLogLevel(id, pid, level, true)
 		}
-		return wrapCommandOperation(runGUIRestart(owner, ownerStart, level, defaultDaemonOperations(identity), start, identity, output))
+		return wrapCommandOperation(runGUIRestart(cmd.Context(), owner, ownerStart, level, defaultDaemonOperations(cmd.Context(), identity), start, identity, output))
 	}}
 	c.Flags().StringVar(&ownerText, "owner-pid", "", "")
 	c.MarkFlagRequired("owner-pid")

@@ -4,6 +4,7 @@ package msi
 
 import (
 	"errors"
+	"log/slog"
 	"os"
 	"time"
 
@@ -64,28 +65,45 @@ func (op *Upgrade) Cancel(shutdownStarted bool) error {
 
 // Apply runs the installer after the application exits. The caller still holds
 // the MSI operation lock and installation gate.
-func (op *Upgrade) Apply(installationLog, cleanupLog string) error {
+func (op *Upgrade) Apply(logger *slog.Logger, installationLog, cleanupLog string) error {
+	logger.Info("开始执行 Windows Installer", "event", "msi_install_started")
 	code, installerErr := runInstaller("/i", op.plan.Archive, installationLog, "SIDRAVIAINSTALLGENERATION="+op.tx.Token)
 	op.tx.Outcome.ExitCode = code
 	state, err := op.tx.state(op.plan.Installation, op.proof)
 	op.tx.Outcome.State = state
 	if state == msiCleanupPending && code != 3010 && code != 1641 {
+		logger.Debug("尝试移除升级后仍登记的旧版", "event", "msi_install_phase", "phase", "remove_old_product")
 		err = op.tx.removeOldMSI(op.plan.Installation, op.proof, cleanupLog)
 	}
 	op.tx.Outcome.FinishedAt = time.Now().UTC()
 	if op.tx.Outcome.State == msiCompleted {
 		installerErr = nil
 	}
-	return errors.Join(installerErr, err, op.tx.saveResult())
+	resultErr := errors.Join(installerErr, err, op.tx.saveResult())
+	fields := []any{"event", "msi_install_finished", "state", op.tx.Outcome.State, "installer_exit_code", code}
+	if resultErr != nil {
+		logger.Warn("Windows Installer 更新未完成", fields...)
+	} else {
+		logger.Info("Windows Installer 已返回安装结果", fields...)
+	}
+	return resultErr
 }
 
 // Restore resumes the observed application mode after releasing the installation gate.
-func (op *Upgrade) Restore() error {
+func (op *Upgrade) Restore(logger *slog.Logger) error {
+	logger.Info("开始核对更新后的后台状态", "event", "msi_recovery_started", "state", op.tx.Outcome.State)
 	var restartErr error
 	if op.tx.Outcome.State != msiUnconfirmed && !op.tx.Outcome.needsReboot() {
 		restartErr = op.tx.resume(op.plan.Installation)
 	}
-	return errors.Join(restartErr, saveMSIRecovery(op.tx))
+	err := errors.Join(restartErr, saveMSIRecovery(op.tx))
+	fields := []any{"event", "msi_recovery_finished", "state", op.tx.Outcome.State, "recovery", op.tx.Outcome.Recovery}
+	if err != nil {
+		logger.Warn("MSI 更新后的后台状态未确认", fields...)
+	} else {
+		logger.Info("MSI 更新后的后台检查已结束", fields...)
+	}
+	return err
 }
 
 func prepareMSIUpgrade(op UpgradePlan) (msiTransaction, error) {

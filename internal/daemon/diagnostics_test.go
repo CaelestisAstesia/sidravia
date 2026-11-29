@@ -325,15 +325,15 @@ func TestPostCommitDiagnosticWarningIsFixedPerWriteAndSafe(t *testing.T) {
 	}
 }
 
-func TestNetworkFailureOnlyAtTrace(t *testing.T) {
+func TestNetworkFailureCodesAtDebugAndEndpointsOnlyAtTrace(t *testing.T) {
 	for _, level := range []slog.Level{slog.LevelInfo, slog.LevelDebug, LevelTrace} {
 		var buf bytes.Buffer
 		d := &protocolDiagnosticsAdapter{logger: newDaemonLogger(&buf, level), sessionID: "session-test"}
 		d.NetworkFailure(protocol.AuthenticationProtocolNetworkFailure{Operation: "open_socket", SystemCall: "bind", SystemCode: 10013})
 		out := buf.String()
-		if level != LevelTrace {
+		if level == slog.LevelInfo {
 			if out != "" {
-				t.Fatalf("network detail outside Trace: %s", out)
+				t.Fatalf("network detail at Info: %s", out)
 			}
 			continue
 		}
@@ -341,6 +341,12 @@ func TestNetworkFailureOnlyAtTrace(t *testing.T) {
 			if !strings.Contains(out, want) {
 				t.Fatalf("missing %s: %s", want, out)
 			}
+		}
+		if got := strings.Contains(out, "level=TRACE"); got != (level == LevelTrace) {
+			t.Fatalf("unexpected Trace level label at %v: %s", level, out)
+		}
+		if got := strings.Contains(out, "local_endpoint=") || strings.Contains(out, "remote_endpoint="); got != (level == LevelTrace) {
+			t.Fatalf("unexpected endpoint visibility at %v: %s", level, out)
 		}
 		for _, unsafe := range []string{"error=", "cause=", "datagram_hex", "password"} {
 			if strings.Contains(out, unsafe) {
