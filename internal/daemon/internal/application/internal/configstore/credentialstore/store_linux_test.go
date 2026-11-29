@@ -59,6 +59,10 @@ func TestHelperResponseValidatesVersionStatusAndPayload(t *testing.T) {
 			if !bytes.Equal(got, tc.want) || !errors.Is(err, tc.wantErr) {
 				t.Fatalf("read %d bytes and %v, want %d bytes and %v", len(got), err, len(tc.want), tc.wantErr)
 			}
+			if tc.op == helperPut && tc.frame[5] >= 10 && tc.frame[5] <= 12 &&
+				!errors.Is(err, ErrOperationNotStarted) {
+				t.Fatalf("helper lost proof that the write was not submitted: %v", err)
+			}
 		})
 	}
 	var out helperOutput

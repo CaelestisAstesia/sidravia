@@ -107,9 +107,11 @@ func (backend linuxBackend) call(ctx context.Context, opcode byte, ref Reference
 	}
 	if err := cmd.Wait(); err != nil {
 		if err := contextFailure(ctx); err != nil {
-			_, responseErr := response.decode(opcode)
-			if errors.Is(responseErr, ErrOperationNotStarted) {
-				return nil, errors.Join(err, ErrOperationNotStarted)
+			if opcode == helperPut {
+				_, responseErr := response.decode(opcode)
+				if errors.Is(responseErr, ErrOperationNotStarted) {
+					return nil, errors.Join(err, ErrOperationNotStarted)
+				}
 			}
 			return nil, err
 		}
