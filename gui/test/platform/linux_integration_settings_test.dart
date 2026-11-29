@@ -18,6 +18,8 @@ class _Fixture {
     product = Directory(
       '${root.path}/${productLeaf ?? 'portable = space "quote" %name\\file'}',
     )..createSync();
+    File('${product.path}/sidravia.layout')
+        .writeAsStringSync('sidravia-layout-v1 portable gui\n');
     environment = {
       'HOME': home.path,
       'XDG_CONFIG_HOME': '${root.path}/config',
@@ -122,10 +124,18 @@ print(json.dumps(dict(version=1, ok=True, code='ok',
     () async {
       final f = _Fixture();
       final manager = f.manager;
-      final marker = File('${f.product.path}/sidravia.rpm');
+      await manager.status();
       expect(manager.supportsUpdateCheck, isTrue);
       expect(manager.usesSystemPackageManager, isFalse);
-      marker.writeAsStringSync('sidravia-rpm-v1\n');
+      File('${f.product.path}/sidraviamanager')
+          .writeAsStringSync('''#!/usr/bin/python3
+import json, sys
+assert sys.argv[1:] == ['status']
+print(json.dumps(dict(version=1, ok=True, code='ok',
+    capabilities=['user_autostart'], autostart='disabled',
+    pathEnabled=True, guiAvailable=True, installation=dict(updateMethod='system'))))
+''');
+      await manager.status();
       expect(manager.supportsUpdateCheck, isTrue);
       expect(manager.usesSystemPackageManager, isTrue);
       final ctl = File('${f.product.path}/sidraviactl');

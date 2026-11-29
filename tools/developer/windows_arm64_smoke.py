@@ -190,7 +190,7 @@ def exercise(args, summary):
             directory = root / f'portable-{kind}'
             with zipfile.ZipFile(source / f'{base}-{kind}-portable.zip') as archive:
                 archive.extractall(directory)
-            require((directory / 'sidravia.portable').is_file(), 'portable_marker_missing')
+            require((directory / 'sidravia.layout').read_bytes() in (b'sidravia-layout-v1 portable core\n', b'sidravia-layout-v1 portable gui\n'), 'portable_layout_invalid')
             require(not (directory / 'sidraviaupdater.exe').exists(), 'portable_updater_unexpected')
             check_build(directory, args.version, args.build_id)
             summary['checks'].append(smoke_runtime(processes, directory, e, f'portable-{kind}',

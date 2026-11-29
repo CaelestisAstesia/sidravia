@@ -34,9 +34,9 @@ tar -xf "$archive" -C "$HOME/Applications"
 ./sidravia_gui
 ```
 
-保留 `sidravia.portable`、`gui-runtime/`、机构资源和配套程序。`gui-runtime/` 含实际 Flutter 程序、`lib/` 与 `data/`；应始终通过包根入口启动，不能绕过启动器直接运行内部 GUI。如果旧版更新中断并留下启动保护文件，请将新包完整解压到另一目录，然后迁移配置。
+保留 `sidravia.layout`、`lib/`、`data/`、机构资源和配套程序。布局描述缺失或内容异常时，请从可信发布完整解压到新目录。如果旧版更新中断并留下启动保护文件，请将新包完整解压到另一目录，然后迁移配置。
 
-无法启动时可用 `ldd ./gui-runtime/sidravia_gui` 查找缺失系统库。不要以 root 运行 GUI，也不要在不互信的账户间共用可写便携目录。仅解压或打开 GUI 不会登记自启。
+无法启动时可用 `ldd ./sidravia_gui` 查找缺失系统库。不要以 root 运行 GUI，也不要在不互信的账户间共用可写便携目录。仅解压或打开 GUI 不会登记自启。
 
 首次连接时，打开「设置 → 连接配置」，选择机构，填写账号与密码，保存并连接。核心包先从包根运行 `./sidraviactl daemon start`，再使用 `./sidraviactl config create` 创建配置，并运行 `./sidraviactl auth start --config <配置 ID>`。详细选项见[快速开始](quick-start.md)和[命令行指南](advance.md)。随包说明中的扩展阅读链接需要联网。
 

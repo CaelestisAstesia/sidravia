@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"sidravia/internal/background/management"
+	"sidravia/internal/installation/layout"
 	"sidravia/internal/installation/shellintegration"
 	"sidravia/internal/installation/startgate"
 )
@@ -19,7 +20,7 @@ import (
 var ProductVersion = "0.5.0-alpha.1"
 var BuildID = "dev"
 
-const usage = "sidraviamanager: status [--directory absolute-path] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported user services. Installation, upgrade, uninstall and data cleanup belong to the installer.\n"
+const usage = "sidraviamanager: status [--directory absolute-path | --layout] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported user services. Installation, upgrade, uninstall and data cleanup belong to the installer.\n"
 
 func main() {
 	args := os.Args[1:]
@@ -34,7 +35,16 @@ func main() {
 			}
 			defer release()
 		}
-		return management.RunIntegration(context.Background(), directory, operation, confirmation)
+		facts, err := layout.Inspect(directory)
+		if err != nil {
+			return shellintegration.Result{Version: 1, Capabilities: []string{}}, &shellintegration.Failure{Code: layout.ErrorCode(err), Cause: err}
+		}
+		if operation == shellintegration.LayoutStatus {
+			return shellintegration.Result{Version: 1, OK: true, Code: "ok", Capabilities: []string{}, Installation: &facts}, nil
+		}
+		result, err := management.RunIntegration(context.Background(), directory, operation, confirmation)
+		result.Installation = &facts
+		return result, err
 	}))
 }
 
@@ -54,6 +64,8 @@ func run(args []string, out io.Writer, executable func() (string, error), execut
 	confirmation := ""
 	if len(args) == 1 && args[0] == "status" {
 		operation = shellintegration.Status
+	} else if len(args) == 2 && args[0] == "status" && args[1] == "--layout" {
+		operation = shellintegration.LayoutStatus
 	} else if len(args) == 2 && args[0] == "path" && args[1] == "enable" {
 		operation = shellintegration.EnablePath
 	} else if len(args) == 2 && args[0] == "path" && args[1] == "disable" {

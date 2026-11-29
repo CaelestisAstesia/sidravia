@@ -214,7 +214,11 @@ if ($Mode -eq 'set') {
     Directory(exe).createSync();
     final user = '${root.path}/user';
     for (final portable in [false, true]) {
-      if (portable) File('$exe/sidravia.portable').writeAsStringSync('');
+      File('$exe/sidravia.layout').writeAsStringSync(
+        portable
+            ? 'sidravia-layout-v1 portable gui\n'
+            : 'sidravia-layout-v1 installed\n',
+      );
       for (final ns in ['', 'mock-test', 'a.b_c-9']) {
         final result = resolveWindowsGuiSettings(
           executable: '$exe/Sidravia.exe',
@@ -250,7 +254,7 @@ if ($Mode -eq 'set') {
     final result = resolveWindowsGuiSettings(
       executable: '${driveRoot}Sidravia.exe',
       userConfigRoot: driveRoot,
-      inspectMarker: (_) => FileSystemEntityType.file,
+      readDescription: (_) => 'sidravia-layout-v1 portable gui\n',
     );
     expect(
       result.path,
@@ -263,7 +267,8 @@ if ($Mode -eq 'set') {
         executable: '${root.path}/Sidravia.exe',
         userConfigRoot: root.path,
         namespace: '../invalid',
-        inspectMarker: (_) => fail('must reject namespace before marker read'),
+        readDescription: (_) =>
+            fail('must reject namespace before marker read'),
       ),
       throwsFormatException,
     );
@@ -271,7 +276,7 @@ if ($Mode -eq 'set') {
   test('invalid marker and inspection errors never fall back', () {
     final exe = '${root.path}/program';
     Directory(exe).createSync();
-    final marker = '$exe/sidravia.portable';
+    final marker = '$exe/sidravia.layout';
     Directory(marker).createSync();
     expect(
       () => resolveWindowsGuiSettings(
@@ -294,7 +299,7 @@ if ($Mode -eq 'set') {
       () => resolveWindowsGuiSettings(
         executable: '$exe/Sidravia.exe',
         userConfigRoot: root.path,
-        inspectMarker: (_) => throw FileSystemException(
+        readDescription: (_) => throw FileSystemException(
           'denied',
           marker,
           const OSError('denied', 13),

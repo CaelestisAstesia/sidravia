@@ -4,6 +4,7 @@ import (
 	"flag"
 	"io"
 	"runtime"
+	"strings"
 
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/release"
@@ -37,53 +38,38 @@ func Parse(args []string, version string) (Options, string) {
 
 // Resolve selects the package type for the calling installation.
 func Resolve(kind string, check bool) (productlayout.Layout, string, bool, *Failure) {
-	layout, err := productlayout.Resolve()
+	layout, facts, err := productlayout.ResolveInstallation()
 	if err != nil {
-		return layout, "", false, &Failure{"invalid_target", "无法确认当前程序布局。", nil}
+		return layout, "", false, &Failure{productlayout.ErrorCode(err), "无法确认当前程序布局。请检查安装是否完整。", nil}
 	}
-	manager, core := productlayout.SystemPackage(layout)
-	if manager != "" {
-		label := "RPM"
-		if manager == "deb" {
-			label = "DEB"
-		}
+	manager, core := facts.Package, facts.Profile == "core"
+	wanted := ""
+	switch facts.UpdateMethod {
+	case "system":
 		if !check {
-			return layout, "", true, &Failure{"system_package_managed", "此安装由 " + label + " 管理，请使用系统包管理器更新。", nil}
+			return layout, "", true, &Failure{"system_package_managed", "此安装由 " + strings.ToUpper(manager) + " 管理，请使用系统包管理器更新。", nil}
 		}
+		wanted = facts.Profile + "-" + manager
 		if kind != "" {
-			return layout, "", true, &Failure{"invalid_arguments", label + " 的更新包类型由当前安装确定。", nil}
+			return layout, "", true, &Failure{"invalid_arguments", strings.ToUpper(manager) + " 的更新包类型由当前安装确定。", nil}
 		}
-		kind = "gui-" + manager
-		if core {
-			kind = "core-" + manager
-		}
-	} else {
-		if layout.Mode == productlayout.ModePortable && !check {
+	case "manual":
+		if !check {
 			return layout, "", false, PortableDownloadOnly()
 		}
-		if runtime.GOOS == "windows" && layout.Mode == productlayout.ModeInstalled {
-			installedKind, err := windowsInstalledKind(layout)
-			if err != nil {
-				return layout, "", false, &Failure{"invalid_target", "无法确认 Windows 安装状态。若安装已损坏，请使用可信离线安装包修复。", nil}
-			}
-			if kind != "" && kind != installedKind {
-				return layout, "", false, &Failure{"invalid_target", "更新包必须与已安装的组件组合一致。", nil}
-			}
-			kind = installedKind
-		} else if release.QtRepositoryProfile(kind) != "" {
-			return layout, "", false, &Failure{"invalid_target", "无法确认 Qt 安装。", nil}
+		wanted = facts.Profile + "-portable"
+	case "application":
+		wanted = release.QtGUIRepository
+		if core {
+			wanted = release.QtCoreRepository
 		}
-		if kind == "" {
-			kind = DefaultPackageKind(runtime.GOOS, runtime.GOARCH, layout)
-		}
-		if !check && (runtime.GOOS != "windows" || release.QtRepositoryProfile(kind) == "") {
-			return layout, "", false, &Failure{"apply_unavailable", "当前安装不支持应用内安装更新。", nil}
-		}
-		if kind != "gui-portable" && kind != "core-portable" && release.QtRepositoryProfile(kind) == "" {
-			return layout, "", false, &Failure{"invalid_arguments", "更新包类型无效。", nil}
-		}
+	default:
+		return layout, "", false, &Failure{"apply_unavailable", "当前布局没有适用的发行更新。", nil}
 	}
-	return layout, kind, manager != "", nil
+	if kind != "" && kind != wanted {
+		return layout, "", false, &Failure{"invalid_arguments", "更新包必须与当前安装的组件组合一致。", nil}
+	}
+	return layout, wanted, facts.UpdateMethod == "system", nil
 }
 
 func PortableDownloadOnly() *Failure {
@@ -101,6 +87,6 @@ func ValidApplyTarget(layout productlayout.Layout, kind string) bool {
 	if runtime.GOOS != "windows" || layout.Mode != productlayout.ModeInstalled {
 		return false
 	}
-	installed, err := windowsInstalledKind(layout)
-	return err == nil && installed == kind && len(QtMaintenanceDigest) == 64
+	facts, err := productlayout.Inspect(layout.ExecutableDirectory)
+	return err == nil && facts.Package == "qt" && release.QtRepositoryProfile(kind) == facts.Profile
 }

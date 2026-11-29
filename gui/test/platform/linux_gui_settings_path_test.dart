@@ -11,12 +11,12 @@ void main() {
         executable: '/tmp/app/gui-runtime/sidravia_gui',
         environment: {'HOME': '/tmp/home'},
         namespace: 'fixture',
-        inspectMarker: (path) {
+        readDescription: (path) {
           inspected.add(path);
-          return FileSystemEntityType.file;
+          return 'sidravia-layout-v1 portable gui\n';
         },
       );
-      expect(inspected, ['/tmp/app/gui-runtime/sidravia.portable']);
+      expect(inspected, ['/tmp/app/gui-runtime/sidravia.layout']);
       expect(
         location.path,
         '/tmp/app/gui-runtime/namespaces/fixture/gui-settings.json',

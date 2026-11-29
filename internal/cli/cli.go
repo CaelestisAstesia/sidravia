@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/signal"
@@ -17,6 +18,7 @@ import (
 	"sidravia/internal/cli/internal/configcmd"
 	"sidravia/internal/cli/internal/daemonconn"
 	"sidravia/internal/cli/internal/terminal"
+	productlayout "sidravia/internal/installation/layout"
 )
 
 const commandUsage = "用法错误，请运行 sidraviactl help 查看帮助"
@@ -139,6 +141,9 @@ func WriteError(w io.Writer, err error) error {
 			return io.ErrShortWrite
 		}
 		return nil
+	}
+	if code := productlayout.Diagnostic(err); code != "" {
+		err = fmt.Errorf("无法确认程序布局（%s）。请检查安装是否完整。", code)
 	}
 	p := terminal.NewPresentation(w)
 	return p.Complete(terminal.ErrorLine(err))

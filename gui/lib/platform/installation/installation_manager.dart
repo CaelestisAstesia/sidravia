@@ -77,6 +77,11 @@ Map<String, dynamic> decodeManagerResponse(
       'autostart_conflict' => '自启项或后台登记存在冲突，请确认实际状态。',
       'path_link_conflict' => '用户命令路径存在冲突或必要程序缺失，请检查后重试。',
       'unsupported' => '当前平台尚不支持系统集成管理。',
+      'layout_missing' ||
+      'layout_invalid' ||
+      'layout_read_failed' => '无法读取完整的安装布局，请用原软件包修复安装或重新解压便携版。',
+      'layout_legacy_portable' ||
+      'layout_conflict' => '当前目录包含旧版文件或相互冲突的安装记录，请修复安装或将便携版解压到新目录。',
       _ => '系统集成操作失败，请刷新状态后重试。',
     };
     throw IntegrationFailure(message);

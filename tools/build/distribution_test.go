@@ -223,7 +223,7 @@ func TestDistributionContents(t *testing.T) {
 					t.Fatal("Linux program set")
 				}
 			}
-			if !contents["sidravia.portable"] || !contents["institution-profiles/jlu.json"] || contents["scripts/install.ps1"] {
+			if !contents["sidravia.layout"] || !contents["institution-profiles/jlu.json"] || contents["scripts/install.ps1"] {
 				t.Fatal("distribution content boundary")
 			}
 			if string(bytesByName["THIRD-PARTY-NOTICES.txt"]) != "third-party notices\n" {
@@ -241,7 +241,7 @@ func TestDistributionContents(t *testing.T) {
 				t.Fatal("binary provenance does not match actual archive bytes")
 			}
 			ownership, err := packagefiles.Decode(bytesByName[packagefiles.Name])
-			if err != nil || ownership.Version != cfg.version || ownership.BuildID != cfg.buildID || len(ownership.Files) != len(bytesByName)-2 {
+			if err != nil || ownership.Version != cfg.version || ownership.BuildID != cfg.buildID || len(ownership.Files) != len(bytesByName)-1 {
 				t.Fatalf("ownership does not cover exact product bytes: %+v %v", ownership, err)
 			}
 			for _, file := range ownership.Files {
@@ -464,7 +464,7 @@ func TestInstallerAndPortableHaveIndependentExactInventories(t *testing.T) {
 			t.Fatal("portable index declares absent/wrong bytes", f.Path)
 		}
 	}
-	if len(index.Files) != len(files)-2 {
+	if len(index.Files) != len(files)-1 {
 		t.Fatal("portable inventory incomplete")
 	}
 	setup, err := packagefiles.Decode(raw)

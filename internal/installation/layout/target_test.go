@@ -8,7 +8,7 @@ import (
 
 func TestPackageHostResolvesOriginalPortableTarget(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "sidravia.portable"), nil, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, DescriptionName), []byte(PortableCoreDescription), 0600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := ResolveTarget(root, Namespace{})

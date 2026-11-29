@@ -1,9 +1,4 @@
-// Package layout resolves the explicit installed or portable runtime
-// layout shared by the Sidravia CLI and daemon. Both processes call Resolve to
-// obtain the same absolute paths for configurations, institution
-// profiles, runtime info and the daemon log. Resolution only stat-checks the
-// portable marker; it never creates, deletes, opens or migrates any file or
-// directory.
+// Package layout resolves product data paths and installation capabilities.
 package layout
 
 import (
@@ -17,12 +12,11 @@ import (
 type Mode string
 
 const (
-	// ModeInstalled is the default layout. Authentication configurations and
+	// ModeInstalled uses OS user directories. Authentication configurations and
 	// institution profiles live under the OS user config directory, while
 	// runtime info and the daemon log live under the OS user cache directory.
 	ModeInstalled Mode = "installed"
-	// ModePortable is the layout enabled by a regular sidravia.portable marker
-	// next to the executable. All product paths live under the executable
+	// ModePortable is the data layout declared by a portable distribution. All product paths live under the executable
 	// directory and never depend on OS user directories.
 	ModePortable Mode = "portable"
 )
@@ -40,20 +34,21 @@ type Layout struct {
 	ServiceCacheRoot             string // pinned only in a systemd registration
 }
 
-// portableMarker is the fixed regular-file marker that enables portable mode.
-const portableMarker = "sidravia.portable"
-
 // CredentialHelperRelativePath locates the private libsecret companion in Linux packages.
 const CredentialHelperRelativePath = "libexec/sidravia-credential-helper"
 
-// Resolve determines the explicit installed or portable runtime layout from the
-// current process executable and the portable marker. It only resolves and
-// stat-checks; it never creates, deletes, opens or migrates any file or
-// directory. A marker that is a directory, symlink or other non-regular file
-// fails instead of falling back to either mode, and any IO error other than
-// not-exist is preserved as the cause.
+// Resolve determines the data paths of the current executable.
 func Resolve() (Layout, error) {
 	return ResolveNamespace(Namespace{})
+}
+
+// CurrentInstallation returns the package facts for the current executable.
+func CurrentInstallation() (Installation, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return Installation{}, err
+	}
+	return Inspect(filepath.Dir(exe))
 }
 
 // ResolveNamespace resolves the isolated layout for the supplied namespace. The
@@ -68,7 +63,7 @@ type osResolver struct {
 	executable    func() (string, error)
 	userConfigDir func() (string, error)
 	userCacheDir  func() (string, error)
-	lstat         func(string) (os.FileInfo, error)
+	inspect       func(string) (Installation, error)
 }
 
 func defaultResolver() osResolver {
@@ -76,7 +71,7 @@ func defaultResolver() osResolver {
 		executable:    os.Executable,
 		userConfigDir: platformUserConfigDir,
 		userCacheDir:  platformUserCacheDir,
-		lstat:         os.Lstat,
+		inspect:       Inspect,
 	}
 }
 
@@ -85,26 +80,41 @@ func resolve(r osResolver) (Layout, error) {
 }
 
 func resolveWithNamespace(r osResolver, ns Namespace) (Layout, error) {
+	layout, _, err := resolveInstallation(r, ns)
+	return layout, err
+}
+
+// ResolveInstallation resolves data paths and facts from the same observation.
+func ResolveInstallation() (Layout, Installation, error) {
+	return resolveInstallation(defaultResolver(), Namespace{})
+}
+
+func resolveInstallation(r osResolver, ns Namespace) (Layout, Installation, error) {
 	exe, err := r.executable()
 	if err != nil {
-		return Layout{}, fmt.Errorf("productlayout: resolve executable: %w", err)
+		return Layout{}, Installation{}, fmt.Errorf("productlayout: resolve executable: %w", err)
 	}
 	exeDir := filepath.Dir(filepath.Clean(exe))
 	if !filepath.IsAbs(exeDir) {
-		return Layout{}, fmt.Errorf("productlayout: executable directory is not absolute: %q", exeDir)
+		return Layout{}, Installation{}, fmt.Errorf("productlayout: executable directory is not absolute: %q", exeDir)
 	}
 
-	mode, err := resolveMode(r.lstat, exeDir)
+	installation, err := r.inspect(exeDir)
 	if err != nil {
-		return Layout{}, err
+		return Layout{}, Installation{}, err
 	}
 
+	paths, err := dataPaths(r, ns, exeDir, installation.DataMode)
+	return paths, installation, err
+}
+
+func dataPaths(r osResolver, ns Namespace, exeDir string, mode Mode) (Layout, error) {
 	layout := Layout{
 		Mode:                mode,
 		Namespace:           ns,
 		ExecutableDirectory: exeDir,
 	}
-	switch mode {
+	switch layout.Mode {
 	case ModeInstalled:
 		configRoot, err := userRoot(r.userConfigDir, "config")
 		if err != nil {
@@ -141,26 +151,6 @@ func resolveWithNamespace(r osResolver, ns Namespace) (Layout, error) {
 		layout.DaemonLogPath = filepath.Join(root, "logs", "sidraviad.log")
 	}
 	return layout, nil
-}
-
-// resolveMode selects the installed or portable mode by stat-checking the
-// marker without following symbolic links. A directory, symlink or other
-// non-regular marker fails instead of falling back to either mode; any IO
-// error other than not-exist is preserved as the cause.
-func resolveMode(lstat func(string) (os.FileInfo, error), exeDir string) (Mode, error) {
-	markerPath := filepath.Join(exeDir, portableMarker)
-	info, err := lstat(markerPath)
-	switch {
-	case err == nil:
-		if !info.Mode().IsRegular() {
-			return "", errors.New("productlayout: portable marker is not a regular file")
-		}
-		return ModePortable, nil
-	case errors.Is(err, os.ErrNotExist):
-		return ModeInstalled, nil
-	default:
-		return "", fmt.Errorf("productlayout: check portable marker: %w", err)
-	}
 }
 
 // userRoot returns the cleaned Sidravia root under one OS user directory. It

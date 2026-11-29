@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	productlayout "sidravia/internal/installation/layout"
 )
 
 func TestUpdateCheckProcessCancellation(t *testing.T) {
@@ -38,7 +40,7 @@ func TestUpdateCheckProcessCancellation(t *testing.T) {
 	if output, err := exec.Command("go", "build", "-o", executable, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build CTL: %v\n%s", err, output)
 	}
-	if err := os.WriteFile(filepath.Join(product, "sidravia.portable"), nil, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(product, productlayout.DescriptionName), []byte(productlayout.PortableCoreDescription), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)

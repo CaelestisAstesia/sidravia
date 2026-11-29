@@ -151,6 +151,8 @@ endif()
 # bundle install owns these copies; no runtime path points into the source tree.
 set(SIDRAVIA_CORE_DIRECTORY "$ENV{SIDRAVIA_CORE_DIRECTORY}")
 if(SIDRAVIA_CORE_DIRECTORY)
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/sidravia.layout" "sidravia-layout-v1 development\n")
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/sidravia.layout" DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
   install(PROGRAMS "${SIDRAVIA_CORE_DIRECTORY}/sidraviactl"
     "${SIDRAVIA_CORE_DIRECTORY}/sidraviad"
     "${SIDRAVIA_CORE_DIRECTORY}/sidraviamanager"

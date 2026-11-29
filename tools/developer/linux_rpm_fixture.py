@@ -241,7 +241,7 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
         bystander.mkdir()
         for name in ('sidraviactl', 'sidraviad', 'sidraviamanager'):
             shutil.copy2(sysroot / APP.relative_to('/') / name, bystander / name)
-        (bystander / 'sidravia.portable').touch()
+        (bystander / 'sidravia.layout').write_bytes(b'sidravia-layout-v1 portable core\n')
         catalog = bystander / 'namespaces' / namespace / 'institution-profiles'
         catalog.mkdir(parents=True)
         shutil.copy2(profiles / 'linux-loopback.json', catalog / 'linux-loopback.json')
@@ -297,7 +297,7 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
         if DESKTOP.encode() not in (sysroot / 'usr/share/icons/hicolor/icon-theme.cache').read_bytes():
             raise RuntimeError('RPM icon cache does not contain the installed application')
         events.append('system-desktop-and-icon-file-triggers')
-        if (sysroot / APP.relative_to('/') / 'sidravia.portable').exists():
+        if (sysroot / APP.relative_to('/') / 'sidravia.layout').read_bytes() != b'sidravia-layout-v1 installed\n':
             raise RuntimeError('RPM incorrectly enabled portable mode')
         command(['desktop-file-validate', str(sysroot / f'usr/share/applications/{DESKTOP}.desktop')], 'desktop-validate')
         # The installed CLI may check release metadata but must refuse downloads.

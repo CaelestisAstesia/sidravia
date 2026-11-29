@@ -20,25 +20,36 @@ class GuiSettingsLocation {
   final String mode, namespace, path;
 }
 
-// Dart stat/type APIs collapse some OS failures to notFound. Directory listing
-// preserves non-missing errors and classifies links without following them.
-FileSystemEntityType _portableMarker(String marker) {
-  final parent = File(marker).parent;
-  for (final entry in parent.listSync(followLinks: false)) {
-    if (entry.path == marker) {
-      if (entry is Link) return FileSystemEntityType.link;
-      if (entry is Directory) return FileSystemEntityType.directory;
-      if (entry is File) {
-        final info = entry.statSync();
-        if (info.type != FileSystemEntityType.file ||
-            (info.mode & 0xf000) != 0x8000) {
-          throw const FormatException('Portable marker is not a regular file');
-        }
-        return FileSystemEntityType.file;
-      }
+// Dart's stat/type APIs can collapse OS errors to notFound. Listing the
+// parent preserves access failures and identifies links without following them.
+String _readLayoutDescription(String path) {
+  File? description;
+  for (final entry in File(path).parent.listSync(followLinks: false)) {
+    final name = entry.uri.pathSegments
+        .where((segment) => segment.isNotEmpty)
+        .last;
+    final leaf = Platform.isWindows ? name.toLowerCase() : name;
+    if (leaf == 'sidravia.portable') {
+      throw const FormatException('layout_legacy_or_mixed');
+    }
+    if (leaf == 'sidravia.layout') {
+      if (entry is! File) throw const FormatException('layout_invalid');
+      description = entry;
     }
   }
-  return FileSystemEntityType.notFound;
+  if (description == null) throw const FormatException('layout_missing');
+  final info = description.statSync();
+  if (info.type != FileSystemEntityType.file ||
+      (info.mode & 0xf000) != 0x8000 ||
+      info.size > 256) {
+    throw const FormatException('layout_invalid');
+  }
+  final file = description.openSync();
+  try {
+    return ascii.decode(file.readSync(257));
+  } finally {
+    file.closeSync();
+  }
 }
 
 String _join(String root, String suffix) =>
@@ -48,7 +59,7 @@ GuiSettingsLocation resolveWindowsGuiSettings({
   required String executable,
   required String? userConfigRoot,
   String namespace = '',
-  FileSystemEntityType Function(String)? inspectMarker,
+  String Function(String)? readDescription,
 }) {
   if (validateProductNamespace(namespace) == null) {
     throw const FormatException('Invalid namespace');
@@ -60,13 +71,16 @@ GuiSettingsLocation resolveWindowsGuiSettings({
   final exeRoot = File.fromUri(
     directory.uri.normalizePath().resolve('__path_anchor__'),
   ).parent.path;
-  final marker = _join(exeRoot, 'sidravia.portable');
-  final kind = (inspectMarker ?? _portableMarker)(marker);
-  if (kind != FileSystemEntityType.file &&
-      kind != FileSystemEntityType.notFound) {
-    throw const FormatException('Portable marker is not a regular file');
-  }
-  final portable = kind == FileSystemEntityType.file;
+  final description = (readDescription ?? _readLayoutDescription)(
+    _join(exeRoot, 'sidravia.layout'),
+  );
+  final portable = switch (description) {
+    'sidravia-layout-v1 portable core\n' ||
+    'sidravia-layout-v1 portable gui\n' => true,
+    'sidravia-layout-v1 installed\n' ||
+    'sidravia-layout-v1 development\n' => false,
+    _ => throw const FormatException('layout_invalid'),
+  };
   String root;
   if (portable) {
     root = _join(
@@ -98,13 +112,13 @@ GuiSettingsLocation resolveWindowsGuiSettings({
   );
 }
 
-/// Linux uses the same Sidravia config root and portable marker as CTL.
+/// Linux uses the same Sidravia configuration root and layout description as CTL.
 /// Relative XDG_CONFIG_HOME is invalid per XDG; fall back to HOME/.config.
 GuiSettingsLocation resolveLinuxGuiSettings({
   required String executable,
   required Map<String, String> environment,
   String namespace = '',
-  FileSystemEntityType Function(String)? inspectMarker,
+  String Function(String)? readDescription,
 }) {
   final override = linuxUserConfigOverride(environment);
   final home = override == null ? linuxUserHome(environment) : null;
@@ -112,7 +126,7 @@ GuiSettingsLocation resolveLinuxGuiSettings({
     executable: executable,
     userConfigRoot: override ?? (home == null ? null : '$home/.config'),
     namespace: namespace,
-    inspectMarker: inspectMarker,
+    readDescription: readDescription,
   );
 }
 
@@ -120,22 +134,41 @@ GuiSettingsStore createPlatformGuiSettingsStore({
   String namespace = '',
   String? privateDirectory,
 }) {
-  if (Platform.isLinux) {
+  if (Platform.isLinux || Platform.isWindows) {
+    final executable = Platform.resolvedExecutable;
+    final location = Platform.isLinux
+        ? resolveLinuxGuiSettings(
+            executable: executable,
+            environment: Platform.environment,
+            namespace: namespace,
+          )
+        : resolveWindowsGuiSettings(
+            executable: executable,
+            userConfigRoot: Platform.environment['APPDATA'],
+            namespace: namespace,
+          );
+    final manager = _join(
+      File(executable).parent.path,
+      Platform.isWindows ? 'sidraviamanager.exe' : 'sidraviamanager',
+    );
     return FileGuiSettingsStore(
-      resolveLinuxGuiSettings(
-        executable: Platform.resolvedExecutable,
-        environment: Platform.environment,
-        namespace: namespace,
-      ).path,
+      location.path,
+      confirmWrite: () async {
+        final result = await Process.run(manager, const [
+          'status',
+          '--layout',
+        ]).timeout(const Duration(seconds: 5));
+        final response = jsonDecode(result.stdout as String);
+        if (result.exitCode != 0 ||
+            response is! Map<String, dynamic> ||
+            response['version'] != 1 ||
+            response['ok'] != true ||
+            response['installation'] is! Map<String, dynamic> ||
+            response['installation']['dataMode'] != location.mode) {
+          throw const FormatException('layout_confirmation_failed');
+        }
+      },
     );
-  }
-  if (Platform.isWindows) {
-    final location = resolveWindowsGuiSettings(
-      executable: Platform.resolvedExecutable,
-      userConfigRoot: Platform.environment['APPDATA'],
-      namespace: namespace,
-    );
-    return FileGuiSettingsStore(location.path);
   }
   if (needsPrivateGuiDirectory &&
       privateDirectory != null &&
@@ -167,12 +200,15 @@ class FileGuiSettingsStore implements GuiSettingsStore {
   FileGuiSettingsStore(
     this.path, {
     Future<void> Function(File, String)? replace,
-  }) : _replace =
+    Future<void> Function()? confirmWrite,
+  }) : _confirmWrite = confirmWrite,
+       _replace =
            replace ??
            ((source, destination) async {
              await source.rename(destination);
            });
   final String path;
+  Future<void> Function()? _confirmWrite;
   final Future<void> Function(File, String) _replace;
   bool _loaded = false, _writable = false;
   List<int>? _migrationOriginal;
@@ -215,6 +251,8 @@ class FileGuiSettingsStore implements GuiSettingsStore {
     if (!_loaded || !_writable) {
       throw StateError('GUI settings are read-only after load failure');
     }
+    await _confirmWrite?.call();
+    _confirmWrite = null;
     _checkType();
     final file = File(path);
     final original = _migrationOriginal;

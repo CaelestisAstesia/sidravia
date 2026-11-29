@@ -141,7 +141,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             with tarfile.open(fileobj=snapshot, mode='r:*') as archive:
                 archive.extractall(extracted, filter='data')
         package_root, = extracted.iterdir()
-        if not (package_root / 'sidravia.portable').is_file():
+        if (package_root / 'sidravia.layout').read_bytes() != b'sidravia-layout-v1 portable gui\n':
             raise RuntimeError('missing portable marker')
         state = package_root / 'namespaces' / namespace
     business_port, close_business = business_peer() if business else (9, lambda: None)

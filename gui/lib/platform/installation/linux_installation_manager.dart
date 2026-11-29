@@ -101,38 +101,21 @@ class LinuxInstallationManager
   ).parent.path;
   String get _directory => _normalRoot(File(executable).parent.path);
   String get _manager => '$_directory/sidraviamanager';
-  String? get _packageManager {
-    for (final manager in const ['rpm', 'deb']) {
-      final marker = 'sidravia-$manager-v1\n';
-      final path = '$_directory/sidravia.$manager';
-      if (FileSystemEntity.typeSync(path, followLinks: false) ==
-              FileSystemEntityType.file &&
-          File(path).lengthSync() == marker.length &&
-          File(path).readAsStringSync() == marker) {
-        return manager;
-      }
-    }
-    return null;
-  }
+  String? _updateMethod;
 
   @override
   bool get supportsUpdateCheck {
     try {
       // The sibling CTL resolves the installation-specific update policy.
-      return !_closed && File('$_directory/sidraviactl').existsSync();
+      return !_closed &&
+          (_updateMethod == 'system' || _updateMethod == 'manual');
     } on FileSystemException {
       return false;
     }
   }
 
   @override
-  bool get usesSystemPackageManager {
-    try {
-      return _packageManager != null;
-    } on FileSystemException {
-      return false;
-    }
-  }
+  bool get usesSystemPackageManager => _updateMethod == 'system';
 
   @override
   Future<PackageUpdate> checkUpdate() async {
@@ -160,9 +143,11 @@ class LinuxInstallationManager
   @override
   Future<void> installUpdate(String candidateId) {
     _checkOpen();
-    throw IntegrationFailure(
-      usesSystemPackageManager ? '请使用系统包管理器更新。' : '便携版请从发行页下载新版，并解包到新目录。',
-    );
+    throw IntegrationFailure(switch (_updateMethod) {
+      'system' => '请使用系统包管理器更新。',
+      'manual' => '便携版请从发行页下载新版，并解包到新目录。',
+      _ => '无法确认当前程序布局，请检查安装是否完整。',
+    });
   }
 
   @override
@@ -230,6 +215,10 @@ class LinuxInstallationManager
       if (result.exitCode != 0) {
         throw const IntegrationFailure('系统集成操作失败，请刷新状态后重试。');
       }
+      final installation = value['installation'];
+      _updateMethod = installation is Map<String, dynamic>
+          ? installation['updateMethod'] as String?
+          : null;
       return value;
     } on IntegrationFailure {
       rethrow;
@@ -242,6 +231,7 @@ class LinuxInstallationManager
   Future<IntegrationStatus> status() async {
     _checkOpen();
     await _startupWork;
+    _updateMethod = null;
     final result = await _runIntegration(const ['status']);
     final serviceData = result['userService'];
     final service = serviceData is Map<String, dynamic>

@@ -13,11 +13,15 @@ Future<void> main(List<String> args) async {
         '${root.path}${Platform.pathSeparator}program${Platform.pathSeparator}Sidravia.exe';
     await File(executable).parent.create(recursive: true);
     final marker = File(
-      '${File(executable).parent.path}${Platform.pathSeparator}sidravia.portable',
+      '${File(executable).parent.path}${Platform.pathSeparator}sidravia.layout',
     );
     final records = <Map<String, String>>[];
     for (final portable in [false, true]) {
-      if (portable) await marker.writeAsString('');
+      await marker.writeAsString(
+        portable
+            ? 'sidravia-layout-v1 portable gui\n'
+            : 'sidravia-layout-v1 installed\n',
+      );
       for (final namespace in ['', 'review-isolated']) {
         final result = resolveWindowsGuiSettings(
           executable: executable,
