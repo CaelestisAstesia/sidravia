@@ -51,9 +51,14 @@ def author(payload, inputs, desktop_paths, work):
     element(product, "Property", Id="ARPNOMODIFY", Value="1")
     element(product, "Property", Id="SIDRAVIACOREONLY", Secure="yes")
     element(product, "Property", Id="SIDRAVIAPRESERVEUSERINTEGRATION", Secure="yes")
+    # ExecuteAction forwards feature values produced by the native UI costing
+    # in a second sequence. Reject externally preselected features in the
+    # first sequence and allow the service to receive the accepted selection.
     element(product, "Condition", Message="Select the installation type only when first installing Sidravia.").text = (
-        "NOT ADDLOCAL AND NOT ADDSOURCE AND NOT ADDDEFAULT AND NOT REINSTALL AND NOT ADVERTISE "
-        'AND (NOT REMOVE OR (Installed AND REMOVE="ALL"))'
+        '(SECONDSEQUENCE = "1") OR (NOT ADDLOCAL AND NOT ADDSOURCE AND NOT ADDDEFAULT AND NOT REINSTALL '
+        'AND NOT ADVERTISE AND NOT COMPADDLOCAL AND NOT COMPADDSOURCE AND NOT COMPADDDEFAULT '
+        'AND NOT FILEADDLOCAL AND NOT FILEADDSOURCE AND NOT FILEADDDEFAULT '
+        'AND (NOT REMOVE OR (Installed AND REMOVE="ALL")))'
     )
     element(product, "Condition", Message="Uninstall the earlier Sidravia before installing here.").text = (
         "Installed OR SIDRAVIA_REPLACED_PRODUCTS OR NOT SIDRAVIAEXISTINGFILES"
