@@ -2,12 +2,14 @@ package driver
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 	"os"
+	"reflect"
 	"syscall"
 	"testing"
 	"time"
@@ -52,6 +54,7 @@ type captureDiagnostics struct {
 	datagrams       []captureDatagram
 	outcomes        []captureOutcome
 	networkFailures []captureNetworkFailure
+	decisions       []capturedDecision
 }
 
 type captureOutcome struct {
@@ -336,5 +339,81 @@ func TestNetworkFailureMarksDeadlineWithoutRawText(t *testing.T) {
 	recordNetworkFailure(d, "read", &net.OpError{Op: "read", Err: os.ErrDeadlineExceeded})
 	if len(d.networkFailures) != 1 || !d.networkFailures[0].TimedOut || d.networkFailures[0].SystemCode != 0 {
 		t.Fatalf("deadline=%+v", d.networkFailures)
+	}
+}
+
+type capturedDecision struct {
+	name  string
+	value int
+}
+
+func (d *captureDiagnostics) DecisionEvent(name string, value int) {
+	d.decisions = append(d.decisions, capturedDecision{name, value})
+}
+
+func TestLoginDecisionRecordsOnlyAcceptedChallengeFeaturesAndRejectionCode(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		experimental bool
+		replySize    int
+		extension    uint16
+		pingFlag     uint16
+		wantPassword int
+		wantPing     int
+	}{
+		{"default unclassified layout", false, 44, 0x1234, 0x8000, 0, 0},
+		{"experimental short reply", true, 24, 0x1234, 0, 2, 0},
+		{"experimental stale flags ignored", true, 44, 0, 0, 1, 1},
+		{"experimental set ping flag", true, 44, 0, 0x8000, 1, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			peer := newTestPeer(t, func(req []byte) [][]byte {
+				if req[0] == 1 {
+					reply := make([]byte, tc.replySize)
+					reply[0] = 2
+					copy(reply[1:4], req[1:4])
+					binary.LittleEndian.PutUint16(reply[8:10], tc.extension)
+					if len(reply) >= 44 {
+						binary.LittleEndian.PutUint16(reply[42:44], tc.pingFlag)
+						if tc.experimental {
+							stale := append([]byte(nil), reply...)
+							stale[1] ^= 1
+							stale[9], stale[43] = 1, 0x80
+							return [][]byte{stale, reply}
+						}
+					}
+					return [][]byte{reply}
+				}
+				if isLoginReq(req) {
+					reply := peerLoginRejection(0x03)
+					copy(reply[5:], "fictional private detail")
+					return [][]byte{reply}
+				}
+				return nil
+			})
+			sink := &captureDiagnostics{}
+			run := buildTestRun(t, peer, defaultTestDurations(), testCredential()).(*d520Run)
+			rejection := "login_rejection_default"
+			if tc.experimental {
+				run = experimentalTestRun(t, peer, defaultTestDurations())
+				rejection = "login_rejection"
+			}
+			run.diagnostics = sink
+			failure := run.Execute(t.Context(), newRecordingObserver(peer))
+			if failure == nil || failure.Code != "credential_invalid" || countOps(peer.requestOpNames(), "login") != 1 {
+				t.Fatal("observing decisions changed rejection or login count")
+			}
+			want := []capturedDecision{
+				{"challenge_password_extension_indicator", tc.wantPassword},
+				{"challenge_ping_indicator", tc.wantPing},
+				{rejection, 3},
+			}
+			if tc.experimental {
+				want = append(want, capturedDecision{"login_rejection_detail_length", 27}, capturedDecision{"login_rejection_class", 1})
+			}
+			if !reflect.DeepEqual(sink.decisions, want) {
+				t.Fatalf("safe decisions = %+v, want %+v", sink.decisions, want)
+			}
+		})
 	}
 }
