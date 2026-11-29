@@ -13,6 +13,21 @@ import 'package:sidravia_gui/ipc/ipc_models.dart';
 
 class RestartBootstrap extends OfflineDemoBootstrap
     implements GuiCoreRestarter {
+  RestartBootstrap({this.mode = 'desktop'});
+  final String mode;
+
+  @override
+  Future<GuiBootstrapResult> bootstrap() async => GuiBootstrapResult.success(
+    GuiBootstrap(
+      endpoint: Uri.parse('ws://offline.invalid/ipc'),
+      token: 'offline-only',
+      productVersion: 'offline-demo',
+      buildId: 'offline-demo',
+      daemonPid: 1,
+      mode: mode,
+    ),
+  );
+
   int calls = 0;
   bool fail = false;
   Completer<void>? wait;
@@ -253,6 +268,24 @@ void main() {
       fresh.dispose();
     });
   }
+  test('managed restart leaves authentication to the service policy', () async {
+    final old = LevelClient('info');
+    final fresh = LevelClient('debug')..selectScenario('suspended');
+    var connects = 0;
+    final controller = GuiController(
+      bootstrapper: RestartBootstrap(mode: 'systemd'),
+      connector: (_) async => connects++ == 0 ? old : fresh,
+    );
+    await controller.start();
+    expect(controller.usesSystemdLogs, isTrue);
+    expect(await controller.restartCore('debug'), isTrue);
+    expect(controller.runningLogLevel, 'debug');
+    expect(fresh.operations, isNot(contains('session.start_configuration')));
+    await controller.close();
+    controller.dispose();
+    old.dispose();
+    fresh.dispose();
+  });
   test('failed restart does not reconnect or automatically restart', () async {
     final old = LevelClient('info');
     final boot = RestartBootstrap()..fail = true;

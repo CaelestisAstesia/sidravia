@@ -378,12 +378,7 @@ class GuiController extends ChangeNotifier {
       if (!_canContinue(generation) || _state != GuiConnectionState.ready) {
         return;
       }
-      if (restore != null &&
-          !_serviceManaged &&
-          !(snapshot?.sessions.any(
-                (session) => session.configurationId == restore,
-              ) ??
-              false)) {
+      if (restore != null && !_serviceManaged) {
         try {
           await client.sessionStartConfiguration(restore);
         } on IpcRequestFailure catch (error) {
