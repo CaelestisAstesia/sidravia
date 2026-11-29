@@ -134,7 +134,9 @@ void main() {
       session: session(SessionState.waitingForNetwork, 2),
       now: base,
     );
-    expect(p.due(base.add(const Duration(seconds: 5))).single.title, '连接已中断');
+    final progress = p.due(base.add(const Duration(seconds: 5))).single;
+    expect(progress.title, '正在重新连接');
+    expect(progress.action, ConnectionNoticeAction.openDiagnostics);
     for (var revision = 3; revision < 8; revision++) {
       expect(
         p.observe(
@@ -146,7 +148,9 @@ void main() {
       );
     }
     expect(p.due(base.add(const Duration(seconds: 20))), isEmpty);
-    expect(p.due(base.add(const Duration(seconds: 30))).single.title, '暂未恢复连接');
+    final delayed = p.due(base.add(const Duration(seconds: 30))).single;
+    expect(delayed.title, '暂未恢复连接');
+    expect(delayed.action, ConnectionNoticeAction.openDiagnostics);
     expect(p.due(base.add(const Duration(minutes: 5))), isEmpty);
   });
   test('blocked exit into retry is not recovery and error body is curated', () {
@@ -291,7 +295,8 @@ void main() {
       ),
       now: base,
     );
-    expect(result.single.body, '自动重连已关闭，点击查看');
+    expect(result.single.title, '连接需要处理');
+    expect(result.single.body, '自动重连已关闭，点击查看诊断');
     expect(p.nextDeadline, isNull);
   });
   test('first authentication wait is not falsely called a lost connection', () {
@@ -385,7 +390,7 @@ void main() {
         desktop: desktop,
         notifications: service.slot(SystemNotificationCategory.connection),
         startedAt: DateTime.utc(2000),
-        onOpenDetails: () async {},
+        onActivate: (_, _) async {},
       );
       await owner.start();
       owner.updateCapabilities(c.capabilities);
@@ -473,7 +478,7 @@ void main() {
           desktop: desktop,
           notifications: service.slot(SystemNotificationCategory.connection),
           startedAt: DateTime.utc(2000),
-          onOpenDetails: () async {},
+          onActivate: (_, _) async {},
         );
         await owner.start();
         owner.updateCapabilities(c.capabilities);
@@ -528,14 +533,14 @@ void main() {
           final client = OfflineDemoClient();
           final c = offlineGuiController(client);
           await c.start();
-          var opens = 0;
+          final activations = <ConnectionNoticeAction>[];
           final owner = ConnectionNotificationController(
             preferences: prefs,
             desktop: desktop,
             notifications: service.slot(SystemNotificationCategory.connection),
             startedAt: DateTime.utc(2000),
-            onOpenDetails: () async {
-              opens++;
+            onActivate: (action, _) async {
+              activations.add(action);
             },
           );
           await owner.start();
@@ -561,7 +566,7 @@ void main() {
               ),
               (_) {},
             );
-            expect(opens, 1);
+            expect(activations, [ConnectionNoticeAction.openConnection]);
             expect(client.operations, operations);
           }
           await owner.close();

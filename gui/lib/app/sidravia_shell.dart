@@ -53,15 +53,18 @@ class SidraviaShellState extends State<SidraviaShell> {
       await (_configurationKey.currentState?.mayLeave(waitForSave: true) ??
           Future.value(false));
 
-  Future<bool> navigateFromTray(AppPage page) async {
-    if (!mounted) return false;
+  Future<bool> navigateFromTray(
+    AppPage page, {
+    bool Function()? isCurrent,
+  }) async {
+    if (!mounted || isCurrent?.call() == false) return false;
     if (_page == AppPage.configuration &&
         page != AppPage.configuration &&
         !await (_configurationKey.currentState?.mayLeave() ??
             Future.value(false))) {
       return false;
     }
-    if (!mounted) return false;
+    if (!mounted || isCurrent?.call() == false) return false;
     _go(page);
     return true;
   }

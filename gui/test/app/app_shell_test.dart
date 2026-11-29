@@ -84,6 +84,46 @@ void main() {
     }
   });
 
+  testWidgets('stale desktop navigation preserves a draft after confirmation', (
+    tester,
+  ) async {
+    final client = OfflineDemoClient();
+    final controller = offlineGuiController(client);
+    final key = GlobalKey<SidraviaShellState>();
+    try {
+      await controller.start();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SidraviaShell(key: key, controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home-configuration-button')));
+      await tester.pumpAndSettle();
+      final username = find.byType(TextField).first;
+      await tester.enterText(username, 'local-draft');
+      final draft = tester.widget<TextField>(username).controller!;
+      var current = true;
+      final navigation = key.currentState!.navigateFromTray(
+        AppPage.diagnostics,
+        isCurrent: () => current,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('放弃未保存的修改？'), findsOneWidget);
+      current = false;
+      await tester.tap(find.text('放弃修改'));
+      await tester.pumpAndSettle();
+      expect(await navigation, isFalse);
+      expect(find.byType(ConfigurationPage), findsOneWidget);
+      expect(draft.text, 'local-draft');
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await controller.close();
+      controller.dispose();
+      client.dispose();
+    }
+  });
+
   testWidgets('shell forwards log opener to diagnostics', (tester) async {
     final controller = GuiController(
       bootstrapper: const UnsupportedGuiBootstrapper(),

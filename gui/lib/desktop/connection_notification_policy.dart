@@ -1,12 +1,30 @@
 import 'package:sidravia_gui/preferences/gui_settings.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 
-enum ConnectionNoticeKind { success, recovery, error, progress, delayed }
+enum ConnectionNoticeKind {
+  success,
+  recovery,
+  error,
+  progress,
+  delayed,
+  trayUnavailable,
+}
+
+enum ConnectionNoticeAction { openConnection, openDiagnostics, restoreWindow }
 
 class ConnectionNotice {
   const ConnectionNotice(this.kind, this.title, this.body);
   final ConnectionNoticeKind kind;
   final String title, body;
+  ConnectionNoticeAction get action => switch (kind) {
+    ConnectionNoticeKind.success ||
+    ConnectionNoticeKind.recovery => ConnectionNoticeAction.openConnection,
+    ConnectionNoticeKind.error ||
+    ConnectionNoticeKind.progress ||
+    ConnectionNoticeKind.delayed => ConnectionNoticeAction.openDiagnostics,
+    ConnectionNoticeKind.trayUnavailable =>
+      ConnectionNoticeAction.restoreWindow,
+  };
   bool allowed(GuiNotificationMode mode) =>
       mode != GuiNotificationMode.silent &&
       (kind != ConnectionNoticeKind.success || mode == GuiNotificationMode.all);
@@ -62,8 +80,8 @@ class ConnectionNotificationPolicy {
       notices.add(
         const ConnectionNotice(
           ConnectionNoticeKind.progress,
-          '连接已中断',
-          '正在尝试重新连接',
+          '正在重新连接',
+          '校园网连接已中断，点击查看诊断',
         ),
       );
     }
@@ -74,7 +92,7 @@ class ConnectionNotificationPolicy {
         ConnectionNotice(
           ConnectionNoticeKind.delayed,
           e.hadConnected ? '暂未恢复连接' : '暂未连接',
-          e.hadConnected ? '仍在尝试重连，点击查看详情' : '仍在尝试认证，点击查看详情',
+          e.hadConnected ? '仍在尝试重连，点击查看诊断' : '仍在尝试认证，点击查看诊断',
         ),
       );
     }
@@ -146,13 +164,9 @@ class ConnectionNotificationPolicy {
       return [
         ConnectionNotice(
           ConnectionNoticeKind.error,
+          disabled || e.hadConnected ? '连接需要处理' : '认证失败',
           disabled
-              ? '连接已中断'
-              : e.hadConnected
-              ? '连接需要处理'
-              : '认证失败',
-          disabled
-              ? '自动重连已关闭，点击查看'
+              ? '自动重连已关闭，点击查看诊断'
               : _failureBody(
                   session.lastAuthenticationFailure?.code ??
                       session.stateReason?.code,
@@ -164,6 +178,7 @@ class ConnectionNotificationPolicy {
   }
 
   static String _failureBody(String? code) => switch (code) {
+    'credential_invalid' => '服务器拒绝了认证凭据，点击查看处理建议',
     'authentication_rejected' => '认证被服务器拒绝，点击查看处理建议',
     'binding_rejected' => '当前网卡或地址未通过校验，点击查看详情',
     'protocol_response_invalid' => '服务器响应异常，点击查看详情',

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../support/configuration_editing.dart';
 import '../support/runtime_snapshot.dart';
 import '../support/announcement_shell_fixture.dart' as school_dispatch;
@@ -7,8 +9,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/app/sidravia_app.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
+import 'package:sidravia_gui/desktop/desktop_presence.dart';
+import 'package:sidravia_gui/desktop/system_notifications.dart';
 import 'package:sidravia_gui/dev/offline_demo_client.dart';
+import 'package:sidravia_gui/features/diagnostics/connection_diagnostics_page.dart';
 import 'package:sidravia_gui/features/home/home_page.dart';
+import 'package:sidravia_gui/features/settings/settings_page.dart';
 import 'package:sidravia_gui/app/sidravia_shell.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
@@ -37,6 +43,145 @@ class _FailingClient extends OfflineDemoClient {
 }
 
 void main() {
+  testWidgets('notification clicks follow event intent and the current token', (
+    tester,
+  ) async {
+    const desktopChannel = MethodChannel(desktopPresenceChannelName);
+    const notificationChannel = MethodChannel(systemNotificationsChannelName);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var restores = 0;
+    Completer<void>? pendingRestore;
+    final notices = <Map<Object?, Object?>>[];
+    messenger.setMockMethodCallHandler(desktopChannel, (call) async {
+      if (call.method == 'initialize') return 'primary';
+      if (call.method == 'getVisibility') return false;
+      if (call.method == 'restoreMain') {
+        restores++;
+        await pendingRestore?.future;
+      }
+      return null;
+    });
+    messenger.setMockMethodCallHandler(notificationChannel, (call) async {
+      if (call.method != 'show') return null;
+      notices.add(Map<Object?, Object?>.from(call.arguments as Map));
+      return 'submitted';
+    });
+    Future<void> native(String channel, MethodCall call) =>
+        messenger.handlePlatformMessage(
+          channel,
+          const StandardMethodCodec().encodeMethodCall(call),
+          (_) {},
+        );
+    Future<void> click(Object? token, {String category = 'connection'}) async {
+      await native(
+        notificationChannel.name,
+        MethodCall('clicked', {'category': category, 'token': token}),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final desktop = DesktopPresence(channel: desktopChannel);
+    final notifications = SystemNotifications(
+      channel: notificationChannel,
+      platform: TargetPlatform.windows,
+    );
+    final client = OfflineDemoClient();
+    final controller = GuiController(
+      bootstrapper: OfflineDemoBootstrap(),
+      connector: (_) async => client,
+      pollDelay: const Duration(seconds: 1),
+    );
+    try {
+      await desktop.initialize();
+      await tester.pumpWidget(
+        SidraviaApp(
+          controller: controller,
+          desktopPresence: desktop,
+          systemNotifications: notifications,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home-settings-button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsPage), findsOneWidget);
+
+      Future<void> trayUnavailable() async {
+        await native(
+          desktopChannel.name,
+          const MethodCall('trayUnavailable', true),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await trayUnavailable();
+      await click(notices.single['token']);
+      expect(restores, 1);
+      expect(find.byType(SettingsPage), findsOneWidget);
+
+      await trayUnavailable();
+      final staleTray = notices.last['token'];
+
+      client.selectScenario('blocked_by_error');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      final failure = notices.last;
+      expect(failure['body'], '服务器拒绝了认证凭据，点击查看处理建议');
+      await click(staleTray);
+      await click(failure['token'], category: 'announcement');
+      expect(restores, 1);
+      expect(find.byType(SettingsPage), findsOneWidget);
+      await click(failure['token']);
+      expect(find.byType(ConnectionDiagnosticsPage), findsOneWidget);
+      await click(failure['token']);
+      expect(restores, 2);
+
+      await trayUnavailable();
+      final tray = notices.last;
+      expect(tray['title'], '托盘界面暂不可用');
+      await click(tray['token']);
+      expect(restores, 3);
+      expect(find.byType(ConnectionDiagnosticsPage), findsOneWidget);
+
+      client.selectScenario('authenticated');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      final recovery = notices.last;
+      expect(recovery['title'], '已重新连接');
+      final operations = List<String>.of(client.operations);
+      await click(recovery['token']);
+      expect(restores, 4);
+      expect(find.byType(HomePage), findsOneWidget);
+      expect(client.operations, operations);
+
+      await tester.tap(find.byKey(const ValueKey('home-settings-button')));
+      await tester.pumpAndSettle();
+      client.selectScenario('blocked_by_error');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(notices.last['title'], '连接需要处理');
+
+      final blockedRestore = pendingRestore = Completer<void>();
+      await click(notices.last['token']);
+      expect(restores, 5);
+      await trayUnavailable();
+      blockedRestore.complete();
+      pendingRestore = null;
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsPage), findsOneWidget);
+    } finally {
+      if (pendingRestore != null && !pendingRestore.isCompleted) {
+        pendingRestore.complete();
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await school_dispatch.pumpCleanup(tester, controller.close);
+      controller.dispose();
+      client.dispose();
+      messenger.setMockMethodCallHandler(desktopChannel, null);
+      messenger.setMockMethodCallHandler(notificationChannel, null);
+    }
+  });
+
   testWidgets(
     'Windows formal top edges navigate; Tab Enter and Escape return',
     (tester) async {
