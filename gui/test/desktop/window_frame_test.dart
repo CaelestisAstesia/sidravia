@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +9,18 @@ import 'package:sidravia_gui/shared/theme/app_theme.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final calls = <MethodCall>[];
+  final native = File('native/frame_geometry.h').readAsStringSync();
+  double nativeDimension(String name) {
+    final match = RegExp(r'\b' + name + r'\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*;')
+        .firstMatch(native);
+    return double.parse(match!.group(1)!);
+  }
+
+  final captionHeight = nativeDimension('kTop');
+  final controlWidth = nativeDimension('kButtonWidth');
+  final controlHeight = nativeDimension('kButtonHeight');
+  final controlInset = nativeDimension('kButtonInset');
+  final controlGap = nativeDimension('kButtonGap');
   setUp(() {
     calls.clear();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -49,14 +63,14 @@ void main() {
             r.top,
             (platform == TargetPlatform.windows ||
                     platform == TargetPlatform.linux)
-                ? 46
+                ? captionHeight
                 : 0,
           );
           expect(
             r.height,
             (platform == TargetPlatform.windows ||
                     platform == TargetPlatform.linux)
-                ? size.height - 46
+                ? size.height - captionHeight
                 : size.height,
           );
           expect(
@@ -70,7 +84,7 @@ void main() {
               platform == TargetPlatform.linux)) {
             expect(
               tester.getSize(find.byKey(const ValueKey('window-top'))).height,
-              46,
+              captionHeight,
             );
             final title = find.text('Sidravia');
             expect(title, findsOneWidget);
@@ -93,13 +107,14 @@ void main() {
                 of: find.byTooltip(label),
                 matching: find.byType(TextButton),
               );
-              expect(tester.getSize(button), const Size(36, 32));
-              expect(tester.getRect(button).top, 10);
+              expect(tester.getSize(button), Size(controlWidth, controlHeight));
+              expect(tester.getRect(button).top, controlInset);
               expect(
                 tester.getRect(button).right,
                 size.width -
-                    10 -
-                    ['最小化', '最大化', '关闭'].reversed.toList().indexOf(label) * 38,
+                    controlInset -
+                    ['最小化', '最大化', '关闭'].reversed.toList().indexOf(label) *
+                        (controlWidth + controlGap),
               );
               await tester.tap(find.byTooltip(label));
               await tester.pump();

@@ -4,8 +4,11 @@
 #include <cmath>
 
 // Pure hit geometry shared by native desktop hosts and the Flutter shell.
-// Values deliberately match the Flutter shell, never business-page constraints.
+// Caption and button geometry matches the Flutter window frame.
 namespace sidravia_frame {
+// Logical minimum of the main application window.
+constexpr int kMinimumWindowWidth = 400;
+constexpr int kMinimumWindowHeight = 690;
 constexpr double kTop = 46;
 constexpr double kButtonWidth = 36;
 constexpr double kButtonHeight = 32;

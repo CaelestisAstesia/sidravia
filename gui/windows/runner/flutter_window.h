@@ -13,7 +13,6 @@
 #include "win32_window.h"
 #include "school_announcement_window.h"
 #include "system_notification.h"
-#include "tray_popover_window.h"
 
 // A window that hosts a Flutter view and owns the desktop presence surface
 // (single-instance activation, tray restore/exit and narrow notifications).
@@ -52,7 +51,6 @@ class FlutterWindow : public Win32Window {
   // Desktop presence commands and native-to-Dart exit requests.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       desktop_channel_;
-  std::unique_ptr<TrayPopoverWindow> tray_popover_window_;
   flutter::EncodableMap tray_presentation_;
 
   void ConfigureContentChannels();
@@ -67,7 +65,8 @@ class FlutterWindow : public Win32Window {
   bool tray_available_ = false;
   bool visibility_message_queued_ = false;
   bool destroying_ = false;
-  bool suppress_tray_button_up_ = false;
+  bool first_frame_received_ = false;
+  bool tray_menu_open_ = false;
   std::optional<bool> last_published_visibility_;
   bool exit_request_pending_ = false;
   HANDLE single_instance_mutex_ = nullptr;
@@ -77,15 +76,19 @@ class FlutterWindow : public Win32Window {
   UINT activation_message_ = 0;
   UINT taskbar_created_message_ = 0;
 
+  static constexpr UINT kTrayCallbackMessage = WM_APP + 1;
+  static constexpr UINT_PTR kTrayWatchTimer = 2;
   void CreateTrayIcon();
   std::string InitializeDesktopPresence(const std::string& namespace_name);
   void ReleaseDesktopPresence();
   void CompleteExplicitExit();
   void RemoveTrayIcon();
   void RestoreWindow();
-  void ShowTrayPopover();
-  void HandleTrayAction(const flutter::EncodableMap& action);
-  void HandleTrayMessage(LPARAM lparam);
+  bool StartWatchingTray();
+  bool CheckTrayIcon();
+  void RecoverFromUnavailableTray();
+  void ShowTrayMenu(POINT anchor);
+  void HandleTrayMessage(WPARAM wparam, LPARAM lparam);
   void ScheduleVisibilityUpdate();
   void PublishVisibilityUpdate();
   void RequestExplicitExit();
