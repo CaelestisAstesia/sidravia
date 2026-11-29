@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	productlayout "sidravia/internal/installation/layout"
 )
 
-const linuxCredentialHelper = "libexec/sidravia-credential-helper"
+const linuxCredentialHelper = productlayout.CredentialHelperRelativePath
 
 func compileLinuxCredentialHelper(repoRoot, output, arch string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -23,8 +25,11 @@ func compileLinuxCredentialHelper(repoRoot, output, arch string) ([]byte, error)
 	if compiler == "" {
 		compiler = "cc"
 	}
-	source := filepath.Join(repoRoot, "internal", "daemon", "internal", "application", "internal", "configstore", "credentialstore", "libsecret", "main.c")
-	args := []string{"-O2", "-o", output, source}
+	sourceDir := filepath.Join(repoRoot, "internal", "daemon", "internal", "application", "internal", "configstore", "credentialstore", "libsecret")
+	args := []string{"-O2", "-o", output}
+	for _, source := range []string{"main.c", "protocol.c", "wallet.c", "watch.c"} {
+		args = append(args, filepath.Join(sourceDir, source))
+	}
 	args = append(args, strings.Fields(string(flags))...)
 	if details, err := exec.CommandContext(ctx, compiler, args...).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("compile Linux credential helper: %w: %s", err, strings.TrimSpace(string(details)))
