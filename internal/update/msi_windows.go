@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,6 +19,7 @@ import (
 
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/launch"
+	"sidravia/internal/document/securefile"
 	"sidravia/internal/installation/layout"
 	"sidravia/internal/installation/winmutex"
 	"sidravia/internal/process/winproc"
@@ -114,12 +117,12 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 		return nil, err
 	}
 	defer windows.CloseHandle(proceed)
-	log, err := os.OpenFile(filepath.Join(childDir, "worker.log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	log, err := os.OpenFile(filepath.Join(childDir, "worker.log"), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
 	}
+	defer log.Close()
 	child, err := winproc.StartApplicationWithLog(worker, []string{msiWorkerVerb, spec}, os.Environ(), log)
-	_ = log.Close()
 	if err != nil {
 		return nil, err
 	}
@@ -127,12 +130,12 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 		if handedOver {
 			_ = child.Process.Release()
 		} else {
-			err = errors.Join(err, cancelQtMaintenance(child))
+			err = errors.Join(err, cancelQtMaintenance(child), preserveMSIWorkerFailure(cache, log))
 		}
 	}()
 	wait, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	if err := waitQtReady(wait, ready); err != nil {
+	if err := winproc.WaitForEventOrExit(wait, ready, child.Process); err != nil {
 		return nil, err
 	}
 	if err := quiesceQt(wait, installation, id, self, op.Token, &before); err != nil {
@@ -143,6 +146,26 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 	}
 	handedOver = true
 	return &applyResult{HandedOver: true, ApplicationRecovery: "pending", Authentication: "not_evaluated"}, nil
+}
+
+func preserveMSIWorkerFailure(cache string, log *os.File) error {
+	const limit = 16 << 10
+	data, err := io.ReadAll(io.NewSectionReader(log, 0, limit+1))
+	if err != nil || len(data) == 0 {
+		return err
+	}
+	record, err := json.Marshal(struct {
+		WorkerLog string `json:"workerLog"`
+		Truncated bool   `json:"truncated"`
+	}{string(data[:min(len(data), limit)]), len(data) > limit})
+	if err != nil {
+		return err
+	}
+	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
+	if err != nil {
+		return err
+	}
+	return store.Replace(context.Background(), filepath.Join(cache, "msi-worker-last-failure.json"), record)
 }
 
 func msiEvent(token, action string) string {
@@ -253,7 +276,7 @@ func executeMSI(spec string, ready, proceed windows.Handle, updater, caller *win
 		Before: op.Before,
 	}, proof, pin)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("prepare MSI upgrade: %w", err)
 	}
 	if err := windows.SetEvent(ready); err != nil {
 		return nil, errors.Join(err, installationOp.Cancel())
