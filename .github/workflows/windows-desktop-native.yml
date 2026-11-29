@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  SIDRAVIA_CANDIDATE: 84b78b7569f0aef9c9645c6a207395b807a6ed96
+  SIDRAVIA_CANDIDATE: 8b0a899412c7ed5f4e6d154fcfc5051b1b472bae
   GOTOOLCHAIN: local
   PYTHONUTF8: '1'
 
@@ -56,7 +56,12 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           New-Item -ItemType Directory -Force desktop-evidence | Out-Null
-          cmake -S gui/test/native -B native-policy-build -G 'Visual Studio 17 2022' -A ${{ matrix.native }}
+          $cache = "gui/build/windows/${{ matrix.native }}/CMakeCache.txt"
+          $generator = if (Test-Path $cache) {
+              (Select-String -Path $cache -Pattern '^CMAKE_GENERATOR:INTERNAL=').Line -replace '^CMAKE_GENERATOR:INTERNAL=', ''
+          }
+          $generatorArgs = if ($generator) { @('-G', $generator) } else { @() }
+          cmake -S gui/test/native -B native-policy-build @generatorArgs -A ${{ matrix.native }}
           cmake --build native-policy-build --config Release --parallel 2
           ctest --test-dir native-policy-build -C Release --output-on-failure --output-junit "$PWD/desktop-evidence/ctest.xml"
       - name: Run native Go process and credential contracts

@@ -29,7 +29,7 @@ def recovery_button(desktop, window):
     def visit(hwnd, _):
         class_name = ct.create_unicode_buffer(32)
         desktop.class_name(hwnd, class_name, len(class_name))
-        if class_name.value == 'Button' and desktop.visible(hwnd):
+        if class_name.value.casefold() == 'button' and desktop.visible(hwnd):
             value = ct.create_unicode_buffer(80)
             result = ct.c_size_t()
             if text(hwnd, 0x000D, len(value), ct.addressof(value), 2, 2000, ct.byref(result)):

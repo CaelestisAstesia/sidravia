@@ -163,25 +163,32 @@ def exercise(bundle, host, report):
         create = ['config', 'create', '--id', 'desktop-fixture', '--profile', 'ci-desktop',
                   '--username', 'synthetic', '--password-stdin', '--password-storage', 'keyring',
                   '--auto-login=false', '--auto-reconnect=false']
-        reference = None
+        catalog = state / 'configurations-v5.json'
+
+        def owned_configuration():
+            if not catalog.exists():
+                return None
+            rows = json.loads(catalog.read_bytes())['configurations']
+            return next((row for row in rows if row['configurationId'] == 'desktop-fixture'), None)
+
         try:
             require(command(create, data=b'owned-synthetic-value\n').returncode == 0, 'credential_create')
-            try:
-                configurations = json.loads((state / 'configurations-v5.json').read_bytes())['configurations']
-                row, = [row for row in configurations if row['configurationId'] == 'desktop-fixture']
-                reference = row['credentialReference']
-                require('password' not in row and credential_exists(reference), 'credential_reference')
-                require(command(['auth', 'start', '--config', 'desktop-fixture']).returncode == 0,
-                        'daemon_reads_credential')
-            finally:
-                require(command(['config', 'remove', 'desktop-fixture', '--yes']).returncode == 0,
-                        'credential_remove')
-                if reference is not None:
-                    require(not credential_exists(reference), 'credential_still_exists')
+            row = owned_configuration()
+            require(row is not None and 'password' not in row, 'credential_catalog_row')
+            require(credential_exists(row['credentialReference']), 'credential_reference')
+            require(command(['auth', 'start', '--config', 'desktop-fixture']).returncode == 0,
+                    'daemon_reads_credential')
         finally:
-            if runtime.exists():
-                require(command(['daemon', 'stop']).returncode == 0, 'credential_daemon_stop')
-                until(lambda: not runtime.exists(), 'credential_daemon_runtime_remains')
+            try:
+                row = owned_configuration()
+                if row is not None:
+                    require(command(['config', 'remove', 'desktop-fixture', '--yes']).returncode == 0,
+                            'credential_remove')
+                    require(not credential_exists(row['credentialReference']), 'credential_still_exists')
+            finally:
+                if runtime.exists():
+                    require(command(['daemon', 'stop']).returncode == 0, 'credential_daemon_stop')
+                    until(lambda: not runtime.exists(), 'credential_daemon_runtime_remains')
 
     report['checks']['trayHideRestore'] = 'pending_no_shell_or_input_desktop'
     for scenario in ('normal', 'tray', 'forced'):
@@ -241,7 +248,10 @@ def exercise(bundle, host, report):
                                     'tray_restore_changed_daemon')
                             report['checks']['trayHideRestore'] = 'passed'
                         else:
+                            require(gui.returncode == 0, 'tray_gui_exited_abnormally')
                             report['checks']['trayHideRestore'] = 'pending_tray_unavailable'
+                    if scenario == 'forced':
+                        require(gui.poll() is None, 'gui_exited_before_forced_termination')
                     if gui.poll() is None:
                         gui.terminate()
                         gui.wait(timeout=10)
