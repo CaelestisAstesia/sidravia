@@ -23,7 +23,7 @@ func (b *managerOutput) Write(p []byte) (int, error) {
 }
 
 func invokeInstallationManager(ctx context.Context, args []string) ([]byte, error) {
-	path, err := siblingExecutable("sidraviamgr")
+	path, err := siblingExecutable("sidraviamanager")
 	if err != nil {
 		return nil, integrationFailure("无法确定维护工具的位置。", err)
 	}

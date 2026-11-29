@@ -24,7 +24,7 @@ from verify_distribution import native_arch, read_archive, verify as verify_port
 BASELINE = {'ID': 'debian', 'VERSION_ID': '13', 'VERSION_CODENAME': 'trixie'}
 APP = Path('usr/lib/sidravia')
 DESKTOP = 'io.github.CaelestisAstesia.Sidravia'
-COMMANDS = ('sidraviad', 'sidraviactl', 'sidraviamgr')
+COMMANDS = ('sidraviad', 'sidraviactl', 'sidraviamanager')
 SCRIPTS = ('preinst', 'postinst', 'prerm', 'postrm')
 RECIPE = Path('packaging/linux/debian')
 

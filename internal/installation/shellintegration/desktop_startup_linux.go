@@ -57,7 +57,7 @@ func (s DesktopStartup) program(mode string) string {
 	if mode == StartupGUI {
 		return "sidravia_gui"
 	}
-	return "sidraviamgr"
+	return "sidraviamanager"
 }
 
 func (s DesktopStartup) Available(mode string) bool {

@@ -47,7 +47,7 @@ func TestThirdPartyNoticesCoverPinnedGoDependencies(t *testing.T) {
 
 	modules := map[string]string{}
 	for _, osName := range []string{"linux", "windows"} {
-		programs := []string{"./cmd/sidraviactl", "./cmd/sidraviad", "./cmd/sidraviamgr"}
+		programs := []string{"./cmd/sidraviactl", "./cmd/sidraviad", "./cmd/sidraviamanager"}
 		for _, arch := range []string{"amd64", "arm64"} {
 			args := []string{"list", "-mod=readonly", "-deps", "-f",
 				"{{with .Module}}{{if .Version}}{{.Path}}@{{.Version}}\t{{.Dir}}{{end}}{{end}}",
@@ -183,7 +183,7 @@ func TestDistributionContents(t *testing.T) {
 				for name := range bytesByName {
 					contents[name] = true
 				}
-				if !contents["sidraviamgr.exe"] || contents["sidraviaupdater.exe"] || !contents["sidraviactl.exe"] || !contents["sidraviad.exe"] || contents["app_icon.ico"] {
+				if !contents["sidraviamanager.exe"] || contents["sidraviaupdater.exe"] || !contents["sidraviactl.exe"] || !contents["sidraviad.exe"] || contents["app_icon.ico"] {
 					t.Fatal("missing manager or core")
 				}
 			} else {
@@ -213,13 +213,13 @@ func TestDistributionContents(t *testing.T) {
 						t.Fatal(err)
 					}
 					bytesByName[name] = data
-					if name == "sidraviactl" || name == "sidraviad" || name == "sidraviamgr" {
+					if name == "sidraviactl" || name == "sidraviad" || name == "sidraviamanager" {
 						if h.Mode != 0755 {
 							t.Fatal("lost executable mode")
 						}
 					}
 				}
-				if !contents["sidraviactl"] || !contents["sidraviad"] || contents["sidraviaupdater"] || !contents["sidraviamgr"] || contents["Sidravia.exe"] {
+				if !contents["sidraviactl"] || !contents["sidraviad"] || contents["sidraviaupdater"] || !contents["sidraviamanager"] || contents["Sidravia.exe"] {
 					t.Fatal("Linux program set")
 				}
 			}
@@ -230,9 +230,9 @@ func TestDistributionContents(t *testing.T) {
 				t.Fatal("distribution is missing its source third-party notices")
 			}
 			info := "ProductVersion: " + cfg.version + "\nBuildID: " + cfg.buildID + "\nTarget: " + target + "\nArtifactKind: distribution\n"
-			names := []string{"sidraviactl", "sidraviad", "sidraviamgr"}
+			names := []string{"sidraviactl", "sidraviad", "sidraviamanager"}
 			if strings.HasPrefix(target, "windows-") {
-				names = []string{"sidraviactl.exe", "sidraviad.exe", "sidraviamgr.exe"}
+				names = []string{"sidraviactl.exe", "sidraviad.exe", "sidraviamanager.exe"}
 			}
 			for _, name := range names {
 				info += "BinarySHA256: " + sha256Hex(bytesByName[name]) + "  " + name + "\n"

@@ -10,7 +10,7 @@ import time
 
 APP = Path('/usr/lib64/sidravia')
 GATE = Path('/run/sidravia/rpm.lock')
-NAMES = ('sidravia_gui', 'sidraviad', 'sidraviactl', 'sidraviamgr', 'sidraviaupdater')
+NAMES = ('sidravia_gui', 'sidraviad', 'sidraviactl', 'sidraviamanager', 'sidraviaupdater')
 MANAGER = 'rpm'
 
 
@@ -27,7 +27,7 @@ def targets():
     def optional(path):
         # The pre-manager RPM had only CTL and the daemon. An executable
         # still running from an absent path continues to block maintenance.
-        return path.name in ('sidraviaupdater', 'sidraviamgr') or (
+        return path.name in ('sidraviaupdater', 'sidraviamanager') or (
             path.name == 'sidravia_gui' and marker_matches(APP, MANAGER, '-core'))
 
     return process_targets(APP, directory, paths, allow_missing=optional)

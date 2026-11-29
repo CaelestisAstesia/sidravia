@@ -317,7 +317,7 @@ sidraviactl config remove ID [--yes] [--allow-insecure-storage]
 
 ## Windows 自启与 PATH
 
-Windows 包通过同目录的 `sidraviamgr.exe`（MGR）维护当前 Windows 用户的系统集成。CTL 的 `integration` 命令转交 MGR 执行，不要求认证后台已启动。请使用完整程序包中的配套工具。
+Windows 包通过同目录的 `sidraviamanager.exe`（MGR）维护当前 Windows 用户的系统集成。CTL 的 `integration` 命令转交 MGR 执行，不要求认证后台已启动。请使用完整程序包中的配套工具。
 
 **查询状态：**
 

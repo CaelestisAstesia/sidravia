@@ -282,7 +282,7 @@ def run_cross_checks(
     for binary_name, cmd_path in [
         ("sidraviactl.exe", "./cmd/sidraviactl"),
         ("sidraviad.exe", "./cmd/sidraviad"),
-        ("sidraviamgr.exe", "./cmd/sidraviamgr"),
+        ("sidraviamanager.exe", "./cmd/sidraviamanager"),
         ("sidraviaupdater.exe", "./cmd/sidraviaupdater"),
     ]:
         build_check = Check(

@@ -1,4 +1,4 @@
-// sidraviamgr handles current-user integration and background management.
+// sidraviamanager handles current-user integration and background management.
 package main
 
 import (
@@ -19,7 +19,7 @@ import (
 var ProductVersion = "0.5.0-alpha.1"
 var BuildID = "dev"
 
-const usage = "sidraviamgr: status [--directory absolute-path] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported user services. Installation, upgrade, uninstall and data cleanup belong to the installer.\n"
+const usage = "sidraviamanager: status [--directory absolute-path] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported user services. Installation, upgrade, uninstall and data cleanup belong to the installer.\n"
 
 func main() {
 	args := os.Args[1:]
@@ -84,7 +84,7 @@ func run(args []string, out io.Writer, executable func() (string, error), execut
 	if operation == "" {
 		return write(shellintegration.Result{Version: 1, Code: "invalid_arguments", Capabilities: []string{}}, 2)
 	}
-	path := filepath.Join(queryDirectory, "sidraviamgr.exe")
+	path := filepath.Join(queryDirectory, "sidraviamanager.exe")
 	var err error
 	if queryDirectory == "" {
 		path, err = executable()

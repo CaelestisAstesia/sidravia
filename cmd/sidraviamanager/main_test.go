@@ -36,7 +36,7 @@ func TestArgumentsAndJSON(t *testing.T) {
 			var out bytes.Buffer
 			calls := 0
 			resolved := false
-			exe := filepath.Join(t.TempDir(), "中文 directory", "sidraviamgr")
+			exe := filepath.Join(t.TempDir(), "中文 directory", "sidraviamanager")
 			code := run(tc.args, &out, func() (string, error) { resolved = true; return exe, nil }, func(dir string, op shellintegration.Operation, confirmation string) (shellintegration.Result, error) {
 				calls++
 				wantConfirmation := ""

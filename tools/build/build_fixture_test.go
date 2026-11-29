@@ -64,8 +64,8 @@ func setupRepoRoot(t *testing.T) string {
 	if err := os.MkdirAll(filepath.Join(root, "cmd", "sidraviactl"), 0o755); err != nil {
 		t.Fatalf("mkdir cmd/sidraviactl: %v", err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "cmd", "sidraviamgr"), 0o755); err != nil {
-		t.Fatalf("mkdir cmd/sidraviamgr: %v", err)
+	if err := os.MkdirAll(filepath.Join(root, "cmd", "sidraviamanager"), 0o755); err != nil {
+		t.Fatalf("mkdir cmd/sidraviamanager: %v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(root, "cmd", "sidraviad"), 0o755); err != nil {
 		t.Fatalf("mkdir cmd/sidraviad: %v", err)

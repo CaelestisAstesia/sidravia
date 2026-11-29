@@ -13,7 +13,7 @@ from pathlib import Path
 VERSION = '0.3.0-alpha.1'
 SHA = 'a' * 40
 LINUX_EXECUTABLES = {
-    'sidraviactl', 'sidraviad', 'sidraviamgr', 'sidraviaupdater',
+    'sidraviactl', 'sidraviad', 'sidraviamanager', 'sidraviaupdater',
     'sidravia_gui',
 }
 
@@ -96,13 +96,13 @@ class DistributionFixture:
                 f'Target: {target}\nArtifactKind: distribution\n'
             ).encode(),
         }
-        programs = {'sidraviactl': b'ctl', 'sidraviad': b'daemon', 'sidraviamgr': b'manager'}
+        programs = {'sidraviactl': b'ctl', 'sidraviad': b'daemon', 'sidraviamanager': b'manager'}
         os_name, arch = target.split('-')
         windows = os_name == 'windows'
         gui = gui and windows
         if windows:
             programs = {name + '.exe': pe(arch, data) for name, data in programs.items()}
-            programs['sidraviamgr.exe'] = pe(arch, b'manager')
+            programs['sidraviamanager.exe'] = pe(arch, b'manager')
         else:
             programs = {name: elf(arch, data) for name, data in programs.items()}
         contents.update(programs)

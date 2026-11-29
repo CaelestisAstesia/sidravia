@@ -383,7 +383,7 @@ func verifyRepoInputs(root string) error {
 		{"LICENSE", false},
 		{"cmd/sidraviactl", true},
 		{"cmd/sidraviad", true},
-		{"cmd/sidraviamgr", true},
+		{"cmd/sidraviamanager", true},
 		{"cmd/sidraviaupdater", true},
 	}
 	for _, c := range checks {

@@ -193,7 +193,7 @@ class TestRunGoChecks(unittest.TestCase):
                 {"GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0"},
             ),
             (
-                [go_exec, "build", "-o", str(build_dir / "sidraviamgr.exe"), "./cmd/sidraviamgr"],
+                [go_exec, "build", "-o", str(build_dir / "sidraviamanager.exe"), "./cmd/sidraviamanager"],
                 {"GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0"},
             ),
             (

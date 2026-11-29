@@ -113,7 +113,7 @@ bool applicationFilesAvailable()
     QStringList files;
     for (const auto &name : {QStringLiteral("Sidravia.exe"), QStringLiteral("sidraviad.exe"),
                              QStringLiteral("sidraviactl.exe"), QStringLiteral("sidraviaupdater.exe"),
-                             QStringLiteral("sidraviamgr.exe")}) {
+                             QStringLiteral("sidraviamanager.exe")}) {
         const auto path = directory.filePath(name);
         if (QFileInfo::exists(path))
             files.append(QDir::toNativeSeparators(path));

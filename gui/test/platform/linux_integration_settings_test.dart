@@ -32,7 +32,7 @@ class _Fixture {
       final file = File('${product.path}/$name');
       file.writeAsStringSync('''#!/usr/bin/python3
 import os,json,sys
-if os.path.basename(sys.argv[0]) == 'sidraviamgr' and sys.argv[1:3] != ['autostart', 'launch']:
+if os.path.basename(sys.argv[0]) == 'sidraviamanager' and sys.argv[1:3] != ['autostart', 'launch']:
     target = ${jsonEncode('${product.path}/manager-fixture')}
     os.execv(target, [target] + sys.argv[1:])
 open(${jsonEncode('${root.path}/observed')},"w").write(json.dumps([os.environ.get("SIDRAVIA_NAMESPACE"),sys.argv]))
@@ -46,7 +46,7 @@ open(${jsonEncode('${root.path}/observed')},"w").write(json.dumps([os.environ.ge
     'sidraviactl',
     'sidraviad',
     'sidravia_gui',
-    'sidraviamgr',
+    'sidraviamanager',
   ];
   late final Directory root, home, product;
   late final Map<String, String> environment;
@@ -84,19 +84,19 @@ void main() {
     final build = Directory('.dart_tool')
         .createTempSync('integration-manager-');
     addTearDown(() => build.deleteSync(recursive: true));
-    _Fixture.managerBinary = '${build.absolute.path}/sidraviamgr';
+    _Fixture.managerBinary = '${build.absolute.path}/sidraviamanager';
     final result = await Process.run('go', [
       'build',
       '-o',
       _Fixture.managerBinary,
-      './cmd/sidraviamgr',
+      './cmd/sidraviamanager',
     ], workingDirectory: '..');
     expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
   });
 
   test('renders management and recovery facts from the manager', () async {
     final f = _Fixture();
-    final managerExecutable = File('${f.product.path}/sidraviamgr');
+    final managerExecutable = File('${f.product.path}/sidraviamanager');
     managerExecutable.writeAsStringSync('''#!/usr/bin/python3
 import json, sys
 assert sys.argv[1:] == ['status']
@@ -240,7 +240,7 @@ sys.stdout.write('x' * ((2 << 20) + 1))
       expect((await m.status()).autostart, 'daemon');
       expect(await f.launchEntry(), [
         'fixture-a',
-        ['./sidraviamgr', 'autostart', 'launch', '--log-level', 'info'],
+        ['./sidraviamanager', 'autostart', 'launch', '--log-level', 'info'],
       ]);
       await m.change(IntegrationChange.startGui);
       expect(f.desktop.readAsStringSync(), gui);
@@ -280,7 +280,7 @@ sys.stdout.write('x' * ((2 << 20) + 1))
     Link(entry.path).deleteSync();
     File('${f.product.path}/sidraviactl').deleteSync();
     expect((await m.status()).autostart, 'disabled');
-    File('${f.product.path}/sidraviamgr').deleteSync();
+    File('${f.product.path}/sidraviamanager').deleteSync();
     await expectLater(m.status(), throwsA(isA<IntegrationFailure>()));
     await expectLater(
       m.change(IntegrationChange.startDaemon),

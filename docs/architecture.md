@@ -9,7 +9,7 @@ Sidravia 将认证核心与用户界面分开。GUI 面向日常使用，CTL 提
 | `Sidravia.exe`（Windows）/ `sidravia_gui`（Linux） | Flutter 界面、窗口、托盘、通知和学校公告 |
 | `sidraviactl` | 命令行意图收集、结果呈现，以及 GUI 启动所需的受限桥接 |
 | `sidraviad` | 配置和凭据、网络观察、认证会话与协议执行 |
-| `sidraviamgr` | Windows 当前用户 PATH 和登录自启；卸载与文件清理由安装器负责 |
+| `sidraviamanager` | Windows 当前用户 PATH 和登录自启；卸载与文件清理由安装器负责 |
 | `sidraviaupdater` | 执行便携版和 Windows 安装版的更新下载、核验、应用和恢复 |
 
 Windows 和 Linux 的 `sidraviactl update check` 在 CTL 进程内检查更新。应用更新需用户确认，并核验当前版本和目标版本的签名与文件清单。RPM 由系统包管理器维护。见[更新说明](advance.md#更新检查与下载)。

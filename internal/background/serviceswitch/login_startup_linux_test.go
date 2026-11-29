@@ -15,7 +15,7 @@ import (
 
 func TestLoginStartupMigratesAndRestoresOwnedEntry(t *testing.T) {
 	layout := productlayout.Layout{ExecutableDirectory: t.TempDir()}
-	for _, name := range []string{"sidraviamgr", "sidravia_gui"} {
+	for _, name := range []string{"sidraviamanager", "sidravia_gui"} {
 		if err := os.WriteFile(filepath.Join(layout.ExecutableDirectory, name), nil, 0700); err != nil {
 			t.Fatal(err)
 		}

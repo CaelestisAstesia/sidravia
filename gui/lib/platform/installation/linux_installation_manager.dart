@@ -100,7 +100,7 @@ class LinuxInstallationManager
     Directory(path).absolute.uri.normalizePath().resolve('__path_anchor__'),
   ).parent.path;
   String get _directory => _normalRoot(File(executable).parent.path);
-  String get _manager => '$_directory/sidraviamgr';
+  String get _manager => '$_directory/sidraviamanager';
   String? get _packageManager {
     for (final manager in const ['rpm', 'deb']) {
       final marker = 'sidravia-$manager-v1\n';
