@@ -52,6 +52,8 @@ class WindowsDesktop:
         self.owner.argtypes = (wt.HWND, ct.POINTER(wt.DWORD))
         self.class_name = user.GetClassNameW
         self.class_name.argtypes = (wt.HWND, wt.LPWSTR, ct.c_int)
+        self.is_window = user.IsWindow
+        self.is_window.argtypes = (wt.HWND,)
         self.visible = user.IsWindowVisible
         self.visible.argtypes = (wt.HWND,)
         self.post = user.PostMessageW
@@ -161,23 +163,31 @@ def exercise(bundle, host, report):
         create = ['config', 'create', '--id', 'desktop-fixture', '--profile', 'ci-desktop',
                   '--username', 'synthetic', '--password-stdin', '--password-storage', 'keyring',
                   '--auto-login=false', '--auto-reconnect=false']
-        require(command(create, data=b'owned-synthetic-value\n').returncode == 0, 'credential_create')
         reference = None
         try:
-            configurations = json.loads((state / 'configurations.json').read_bytes())['configurations']
-            row, = [row for row in configurations if row['configurationId'] == 'desktop-fixture']
-            reference = row['credentialReference']
-            require('password' not in row and credential_exists(reference), 'credential_reference')
-            require(command(['auth', 'start', '--config', 'desktop-fixture']).returncode == 0,
-                    'daemon_reads_credential')
+            require(command(create, data=b'owned-synthetic-value\n').returncode == 0, 'credential_create')
+            try:
+                configurations = json.loads((state / 'configurations-v5.json').read_bytes())['configurations']
+                row, = [row for row in configurations if row['configurationId'] == 'desktop-fixture']
+                reference = row['credentialReference']
+                require('password' not in row and credential_exists(reference), 'credential_reference')
+                require(command(['auth', 'start', '--config', 'desktop-fixture']).returncode == 0,
+                        'daemon_reads_credential')
+            finally:
+                require(command(['config', 'remove', 'desktop-fixture', '--yes']).returncode == 0,
+                        'credential_remove')
+                if reference is not None:
+                    require(not credential_exists(reference), 'credential_still_exists')
         finally:
-            require(command(['config', 'remove', 'desktop-fixture', '--yes']).returncode == 0,
-                    'credential_remove')
-            if reference is not None:
-                require(not credential_exists(reference), 'credential_still_exists')
+            if runtime.exists():
+                require(command(['daemon', 'stop']).returncode == 0, 'credential_daemon_stop')
+                until(lambda: not runtime.exists(), 'credential_daemon_runtime_remains')
 
-    for normal in (True, False):
-        if normal:
+    report['checks']['trayHideRestore'] = 'pending_no_shell_or_input_desktop'
+    for scenario in ('normal', 'tray', 'forced'):
+        if scenario == 'tray' and not (desktop.shell and desktop.input_desktop):
+            continue
+        if scenario == 'normal':
             # Exercise the actual WM_CLOSE → Dart exit coordinator with no active session.
             (state / 'gui-settings.json').write_text(json.dumps({
                 'schemaVersion': 3, 'appearanceMode': 'system', 'diagnosticsExpanded': False,
@@ -203,54 +213,58 @@ def exercise(bundle, host, report):
                             and receipt['buildId'] == candidate, 'desktop_bootstrap_receipt')
                     reject_owner(bootstrap, start + 1)
                     reject_owner(['gui', 'restart', '--owner-pid', str(gui.pid)], start + 1)
-                    require(command(bootstrap, generation=start).returncode == 0, 'owner_rejection_stopped_daemon')
+                    require(processes.wait(owner, 0) == 258, 'owner_rejection_stopped_daemon')
+                    unchanged = command(bootstrap, generation=start)
+                    require(unchanged.returncode == 0 and json.loads(unchanged.stdout)['daemonPid'] == record['pid'],
+                            'owner_rejection_changed_daemon')
                     report['checks']['exactOwner'] = 'passed'
-                    if normal:
-                        report['checks']['winCred'] = 'pending_noninteractive_or_elevated'
-                        if desktop.input_desktop and not administrator:
-                            synthetic_credentials()
-                            report['checks']['winCred'] = 'passed'
                     hwnd = until(lambda: desktop.main_window(gui.pid), 'main_window_missing')
                     until(lambda: desktop.visible(hwnd), 'main_window_never_visible')
-                    if normal:
+                    if scenario == 'normal':
                         require(desktop.post(hwnd, 0x10, 0, 0), 'send_normal_close')
                         require(gui.wait(timeout=20) == 0, 'normal_gui_exit')
-                        report['checks']['normalGuiExit'] = 'passed'
-                    else:
-                        report['checks']['trayHideRestore'] = 'pending_no_shell'
-                        if desktop.shell and desktop.input_desktop:
-                            require(desktop.post(hwnd, 0x10, 0, 0), 'send_close_to_tray')
-                            until(lambda: gui.poll() is not None or not desktop.visible(hwnd),
-                                  'window_did_not_close_or_hide')
-                            if gui.poll() is None:
-                                second = launch()
-                                try:
-                                    require(second.wait(timeout=15) == 0, 'secondary_launch_exit')
-                                finally:
-                                    if second.poll() is None:
-                                        second.terminate()
-                                        second.wait(timeout=10)
-                                until(lambda: desktop.visible(hwnd), 'second_launch_did_not_restore')
-                                require(json.loads(runtime.read_bytes())['pid'] == record['pid'],
-                                        'tray_restore_changed_daemon')
-                                report['checks']['trayHideRestore'] = 'passed'
-                            else:
-                                report['checks']['trayHideRestore'] = 'pending_tray_unavailable'
+                    elif scenario == 'tray':
+                        require(desktop.post(hwnd, 0x10, 0, 0), 'send_close_to_tray')
+                        until(lambda: gui.poll() is not None or
+                              (desktop.is_window(hwnd) and not desktop.visible(hwnd)),
+                              'window_did_not_close_or_hide')
                         if gui.poll() is None:
-                            gui.terminate()
-                            gui.wait(timeout=10)
-                            report['checks']['terminatedOwner'] = 'passed'
-                    exited = True
+                            second = launch()
+                            try:
+                                require(second.wait(timeout=15) == 0, 'secondary_launch_exit')
+                            finally:
+                                if second.poll() is None:
+                                    second.terminate()
+                                    second.wait(timeout=10)
+                            until(lambda: desktop.visible(hwnd), 'second_launch_did_not_restore')
+                            require(json.loads(runtime.read_bytes())['pid'] == record['pid'],
+                                    'tray_restore_changed_daemon')
+                            report['checks']['trayHideRestore'] = 'passed'
+                        else:
+                            report['checks']['trayHideRestore'] = 'pending_tray_unavailable'
+                    if gui.poll() is None:
+                        gui.terminate()
+                        gui.wait(timeout=10)
                     processes.wait_for_exit(owner)
                     require(not runtime.exists(), 'desktop_runtime_record_remains')
+                    exited = True
                     reject_owner(bootstrap, start)
                     report['checks']['exitedOwnerRejected'] = 'passed'
+                    if scenario == 'normal':
+                        report['checks']['normalGuiExit'] = 'passed'
+                    elif scenario == 'forced':
+                        report['checks']['terminatedOwner'] = 'passed'
         finally:
             if gui.poll() is None:
                 gui.terminate()
                 gui.wait(timeout=10)
             if not exited:
                 until(lambda: not runtime.exists(), 'failed_fixture_runtime_remains', seconds=20)
+
+    report['checks']['winCred'] = 'pending_noninteractive_or_elevated'
+    if desktop.input_desktop and not administrator:
+        synthetic_credentials()
+        report['checks']['winCred'] = 'passed'
 
 
 def main():

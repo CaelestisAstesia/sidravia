@@ -34,3 +34,4 @@ foreach ($executable in 'sidraviad','sidraviactl') {
     go build -mod=readonly -trimpath -ldflags $linker -o "desktop-portable/$executable.exe" "./cmd/$executable"
 }
 New-Item -ItemType File desktop-portable/sidravia.portable | Out-Null
+git diff --exit-code HEAD --
