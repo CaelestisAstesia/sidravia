@@ -1,0 +1,214 @@
+{
+  "status": {
+    "productVersion": "test",
+    "buildId": "test",
+    "pid": 7,
+    "desktopOwnerPid": 9,
+    "status": "running",
+    "mode": "desktop",
+    "logLevel": "debug"
+  },
+  "configurationPages": [
+    {
+      "storageProtection": "protected",
+      "configurations": [
+        {
+          "configurationId": "fixture-configuration",
+          "displayName": "Fixture Configuration",
+          "institutionProfileId": "jlu",
+          "institutionDisplayName": "Jilin University",
+          "authenticationProtocolId": "drcom-5.2.0-d",
+          "username": "fixture-user",
+          "credentialStored": true,
+          "storageProtection": "protected",
+          "autoLogin": false,
+          "autoReconnect": true,
+          "networkBindingPolicy": {
+            "mode": "automatically_select_latest_available"
+          },
+          "runtimeAvailability": "available",
+          "version": "12",
+          "overrideState": "valid",
+          "overrideSchemaVersion": 1
+        }
+      ],
+      "nextCursor": "next-fixture-page"
+    },
+    {
+      "storageProtection": "protected",
+      "configurations": [
+        {
+          "configurationId": "cfg-second",
+          "displayName": "第二个配置",
+          "institutionProfileId": "jlu",
+          "institutionDisplayName": "Jilin University",
+          "authenticationProtocolId": "drcom-5.2.0-d",
+          "username": "fixture-other",
+          "credentialStored": true,
+          "storageProtection": "protected",
+          "autoLogin": false,
+          "autoReconnect": true,
+          "networkBindingPolicy": {
+            "mode": "explicit_interface_and_local_ipv4",
+            "interfaceId": "fixture-ethernet",
+            "localIpv4Address": "10.0.0.2"
+          },
+          "runtimeAvailability": "available"
+        }
+      ]
+    }
+  ],
+  "sessionList": "{\"cleanupRequiredSessionIds\":[\"session-retained\"],\"sessions\":[{\"sessionId\":\"session-retained\",\"configurationId\":\"fixture-configuration\",\"displayName\":\"Library WiFi\",\"institutionProfileId\":\"jlu\",\"institutionDisplayName\":\"Jilin University\",\"authenticationProtocolId\":\"drcom-5.2.0-d\",\"accountName\":\"fixture-account\",\"intent\":\"maintain_authentication\",\"state\":\"waiting_before_retry\",\"stateReason\":{\"code\":\"protocol_run_failed\",\"description\":\"private-reason-text\"},\"selectedNetworkBinding\":{\"interfaceId\":\"fixture-ethernet\",\"displayName\":\"Fixture Ethernet\",\"localIpv4Address\":\"10.0.0.2\"},\"authenticationEstablishedAt\":\"2026-08-14T10:00:00Z\",\"nextRetryAt\":\"2026-08-14T10:05:00Z\",\"lastAuthenticationFailure\":{\"code\":\"private-unknown-code\",\"description\":\"private-server-text\",\"handlingRecommendation\":\"retry_after_standard_delay\"},\"revision\":18446744073709551615,\"updatedAt\":\"2026-08-14T10:00:01Z\",\"protocolSocket\":{\"state\":\"open\",\"runGeneration\":9007199254740993,\"updatedAt\":\"2026-08-14T10:00:01.123456789Z\",\"localEndpoint\":{\"address\":\"10.0.0.2\",\"port\":61440},\"remoteEndpoint\":{\"address\":\"203.0.113.7\",\"port\":61440}},\"hasProtocolOverride\":true}]}",
+  "network": {
+    "available": true,
+    "revision": 1,
+    "interfaces": [
+      {
+        "interfaceId": "loopback-fixture",
+        "displayName": "Loopback",
+        "operationalState": "up",
+        "physicalMedium": "unknown",
+        "hardwareBacked": false,
+        "physicalConnectorPresent": false,
+        "filterInterface": false,
+        "endpointInterface": false,
+        "addressAssignmentMethod": "unknown",
+        "ipv4Assignments": [
+          {
+            "address": "127.0.0.1",
+            "prefixLength": 8,
+            "automaticCandidate": false,
+            "explicitBindable": true
+          }
+        ]
+      }
+    ],
+    "observedAt": "2026-10-07T01:02:03.123456789Z"
+  },
+  "expected": {
+    "schemaVersion": 1,
+    "backend": {
+      "productVersion": "test",
+      "buildId": "test",
+      "pid": 7,
+      "desktopOwnerPid": 9,
+      "status": "running",
+      "mode": "desktop",
+      "logLevel": "debug"
+    },
+    "configurations": [
+      {
+        "displayName": "Fixture Configuration",
+        "institutionProfileId": "jlu",
+        "institutionDisplayName": "Jilin University",
+        "authenticationProtocolId": "drcom-5.2.0-d",
+        "username": "fixture-user",
+        "credentialStored": true,
+        "storageProtection": "protected",
+        "autoLogin": false,
+        "autoReconnect": true,
+        "networkBindingPolicy": {
+          "mode": "automatically_select_latest_available"
+        },
+        "runtimeAvailability": "available",
+        "version": "12",
+        "overrideState": "valid",
+        "overrideSchemaVersion": 1,
+        "id": "fixture-configuration"
+      },
+      {
+        "displayName": "第二个配置",
+        "institutionProfileId": "jlu",
+        "institutionDisplayName": "Jilin University",
+        "authenticationProtocolId": "drcom-5.2.0-d",
+        "username": "fixture-other",
+        "credentialStored": true,
+        "storageProtection": "protected",
+        "autoLogin": false,
+        "autoReconnect": true,
+        "networkBindingPolicy": {
+          "mode": "explicit_interface_and_local_ipv4",
+          "interfaceId": "fixture-ethernet",
+          "localIpv4Address": "10.0.0.2"
+        },
+        "runtimeAvailability": "available",
+        "id": "cfg-second",
+        "version": null,
+        "overrideState": null,
+        "overrideSchemaVersion": 0
+      }
+    ],
+    "sessions": [
+      {
+        "configurationId": "fixture-configuration",
+        "displayName": "Library WiFi",
+        "institutionProfileId": "jlu",
+        "institutionDisplayName": "Jilin University",
+        "authenticationProtocolId": "drcom-5.2.0-d",
+        "accountName": "fixture-account",
+        "intent": "maintain_authentication",
+        "state": "waiting_before_retry",
+        "selectedNetworkBinding": {
+          "interfaceId": "fixture-ethernet",
+          "displayName": "Fixture Ethernet",
+          "localIpv4Address": "10.0.0.2"
+        },
+        "hasProtocolOverride": true,
+        "id": "session-retained",
+        "revision": "18446744073709551615",
+        "cleanupRequired": true,
+        "hasOverrideDocument": false,
+        "stateReason": {
+          "code": "protocol_run_failed"
+        },
+        "lastAuthenticationFailure": {
+          "code": "other",
+          "handlingRecommendation": "retry_after_standard_delay"
+        },
+        "protocolSocket": {
+          "state": "open",
+          "runGeneration": "9007199254740993",
+          "updatedAt": "2026-08-14T10:00:01.123456789Z",
+          "localEndpoint": {
+            "address": "10.0.0.2",
+            "port": 61440
+          },
+          "remoteEndpoint": {
+            "address": "203.0.113.7",
+            "port": 61440
+          }
+        },
+        "updatedAt": "2026-08-14T10:00:01.000Z",
+        "authenticationEstablishedAt": "2026-08-14T10:00:00.000Z",
+        "nextRetryAt": "2026-08-14T10:05:00.000Z"
+      }
+    ],
+    "network": {
+      "available": true,
+      "revision": "1",
+      "interfaces": [
+        {
+          "interfaceId": "loopback-fixture",
+          "displayName": "Loopback",
+          "operationalState": "up",
+          "physicalMedium": "unknown",
+          "hardwareBacked": false,
+          "physicalConnectorPresent": false,
+          "filterInterface": false,
+          "endpointInterface": false,
+          "addressAssignmentMethod": "unknown",
+          "ipv4Assignments": [
+            {
+              "address": "127.0.0.1",
+              "prefixLength": 8,
+              "automaticCandidate": false,
+              "explicitBindable": true
+            }
+          ],
+          "description": ""
+        }
+      ],
+      "observedAt": "2026-10-07T01:02:03.123456789Z"
+    }
+  }
+}

@@ -56,7 +56,7 @@ var helpSpecs = map[string]helpNode{
 	"sidraviactl network":            {description: "只读查看已有 daemon 接受的网络观察。", usage: []string{"sidraviactl network <command>"}, children: []helpChild{{"interfaces", "列出已观察网卡"}}},
 	"sidraviactl network interfaces": {description: "列出网卡与 IPv4 候选；使用时重新核对绑定。", usage: []string{"sidraviactl network interfaces"}, examples: []string{"sidraviactl network interfaces"}},
 	"sidraviactl diagnostics":        {description: "只读导出安全白名单诊断摘要；连接已有独立后台或 systemd 用户服务。", usage: []string{"sidraviactl diagnostics <command>"}, children: []helpChild{{"export", "写入新的诊断文件"}}},
-	"sidraviactl diagnostics export": {description: "将安全白名单诊断摘要写入一个新文件；不会覆盖已有路径。", usage: []string{"sidraviactl diagnostics export --output PATH"}, options: []string{"--output PATH    新诊断文件路径；目标必须尚不存在"}, examples: []string{"sidraviactl diagnostics export --output diagnostics.json"}},
+	"sidraviactl diagnostics export": {description: "默认将脱敏诊断摘要写入一个新文件；不会覆盖已有路径。", usage: []string{"sidraviactl diagnostics export --output PATH [--full]"}, options: []string{"--output PATH    新诊断文件路径；目标必须尚不存在", "--full           完整运行状态，包含账号、网卡和网络地址"}, examples: []string{"sidraviactl diagnostics export --output diagnostics.json", "sidraviactl diagnostics export --full --output diagnostics-full.json"}},
 	"sidraviactl": {
 		description: "Sidravia 命令行客户端。",
 		usage:       []string{"sidraviactl <command>"},

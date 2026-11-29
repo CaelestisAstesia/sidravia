@@ -69,7 +69,18 @@ func Connect(ctx context.Context, identity Identity, info contract.RuntimeInfo) 
 // runtime generation is reachable, identity-matching and headless. It never
 // launches a process or changes runtime state.
 func ConnectExistingHeadless(ctx context.Context, identity Identity) (Client, error) {
-	ns, err := defaultDependencies().namespace()
+	return connectExisting(ctx, identity, true)
+}
+
+// ConnectExistingForDiagnostics connects to the selected installation's current
+// generation for observation, including a daemon owned by the desktop GUI.
+func ConnectExistingForDiagnostics(ctx context.Context, identity Identity) (Client, error) {
+	return connectExisting(ctx, identity, false)
+}
+
+func connectExisting(ctx context.Context, identity Identity, headlessOnly bool) (Client, error) {
+	deps := defaultDependencies()
+	ns, err := deps.namespace()
 	if err != nil {
 		return nil, err
 	}
@@ -79,10 +90,10 @@ func ConnectExistingHeadless(ctx context.Context, identity Identity) (Client, er
 		}
 		return connectService(ctx, identity, layout)
 	}
-	return connectExistingHeadless(ctx, identity, defaultDependencies())
+	return connectExistingApplication(ctx, identity, deps, headlessOnly)
 }
 
-func connectExistingHeadless(ctx context.Context, identity Identity, deps dependencies) (Client, error) {
+func connectExistingApplication(ctx context.Context, identity Identity, deps dependencies, headlessOnly bool) (Client, error) {
 	ns, err := deps.namespace()
 	if err != nil {
 		return nil, wrapSafeOperation("运行命名空间", err)
@@ -97,7 +108,9 @@ func connectExistingHeadless(ctx context.Context, identity Identity, deps depend
 	case ProbeIncompatible:
 		return nil, ErrIncompatibleGeneration
 	case ProbeReachable:
-		if result.Status == nil || result.Status.Mode != string(launchcontract.ModeHeadless) || result.Status.DesktopOwnerPID != nil {
+		if result.Status == nil ||
+			(result.Status.Mode != string(launchcontract.ModeHeadless) &&
+				(headlessOnly || result.Status.Mode != string(launchcontract.ModeDesktop))) {
 			return nil, ErrModeConflict
 		}
 	case ProbeUnreachable:

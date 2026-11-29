@@ -116,7 +116,7 @@ func TestConnectExistingHeadlessStoppedNeverLaunches(t *testing.T) {
 		return nil, nil
 	})
 	deps.launch = func(launchcontract.Options, string) (daemonLaunch, error) { launches++; return daemonLaunch{}, nil }
-	if _, err := connectExistingHeadless(context.Background(), testIdentity(t), deps); !errors.Is(err, ErrDaemonStopped) || launches != 0 {
+	if _, err := connectExistingApplication(context.Background(), testIdentity(t), deps, true); !errors.Is(err, ErrDaemonStopped) || launches != 0 {
 		t.Fatalf("err=%v launches=%d", err, launches)
 	}
 }
@@ -137,7 +137,7 @@ func TestConnectExistingHeadlessUsesExactProbedGeneration(t *testing.T) {
 		}
 		return operation, nil
 	})
-	got, err := connectExistingHeadless(context.Background(), testIdentity(t), deps)
+	got, err := connectExistingApplication(context.Background(), testIdentity(t), deps, true)
 	if err != nil || got != operation || reads != 1 || connects != 2 {
 		t.Fatalf("got=%v err=%v reads=%d connects=%d", got, err, reads, connects)
 	}
@@ -148,11 +148,19 @@ func TestConnectExistingHeadlessRejectsDesktopAndUnsafeStates(t *testing.T) {
 	desktop := testDependencies(func(string) (contract.RuntimeInfo, error) { return runtime(1), nil }, func(context.Context, contract.RuntimeInfo, Identity) (Client, error) {
 		return statusClient(t, "desktop", &owner), nil
 	})
-	if _, err := connectExistingHeadless(context.Background(), testIdentity(t), desktop); !errors.Is(err, ErrModeConflict) {
+	if _, err := connectExistingApplication(context.Background(), testIdentity(t), desktop, true); !errors.Is(err, ErrModeConflict) {
 		t.Fatalf("desktop err=%v", err)
 	}
+	client, err := connectExistingApplication(context.Background(), testIdentity(t), desktop, false)
+	if err != nil || client == nil {
+		t.Fatalf("diagnostics desktop client=%v err=%v", client, err)
+	}
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+
 	malformed := testDependencies(func(string) (contract.RuntimeInfo, error) { return contract.RuntimeInfo{}, errors.New("private path") }, nil)
-	if _, err := connectExistingHeadless(context.Background(), testIdentity(t), malformed); !errors.Is(err, ErrConnectionUnavailable) || strings.Contains(err.Error(), "private") {
+	if _, err := connectExistingApplication(context.Background(), testIdentity(t), malformed, true); !errors.Is(err, ErrConnectionUnavailable) || strings.Contains(err.Error(), "private") {
 		t.Fatalf("malformed err=%v", err)
 	}
 }
@@ -186,7 +194,7 @@ func TestCanceledExistingConnectionDoesNotProbe(t *testing.T) {
 		reads++
 		return contract.RuntimeInfo{}, os.ErrNotExist
 	}, nil)
-	_, err := connectExistingHeadless(ctx, testIdentity(t), deps)
+	_, err := connectExistingApplication(ctx, testIdentity(t), deps, true)
 	if !errors.Is(err, context.Canceled) || reads != 0 {
 		t.Fatalf("canceled read-only connection: err=%v reads=%d", err, reads)
 	}
@@ -213,7 +221,7 @@ func TestExistingConnectionPreservesCancellationAfterSuccessfulProbe(t *testing.
 	deps.callTimeout = 5 * time.Second
 	identity := testIdentity(t)
 	go func() {
-		_, err := connectExistingHeadless(ctx, identity, deps)
+		_, err := connectExistingApplication(ctx, identity, deps, true)
 		finished <- err
 	}()
 	select {

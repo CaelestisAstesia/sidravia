@@ -115,7 +115,7 @@ void main() {
           fault ? findsOneWidget : findsNothing,
         );
         if (fault) {
-          expect(find.text('backend_code'), findsNothing);
+          expect(find.text('network_timeout'), findsNothing);
           expect(find.text('后端实际描述'), findsOneWidget);
         }
         await tester.pumpWidget(
@@ -132,12 +132,13 @@ void main() {
           ),
           findsNothing,
         );
-        expect(
-          displayedSnapshot(
-            tester,
-          )['sessions'][0]['lastAuthenticationFailure']['code'],
-          'backend_code',
-        );
+        final failure =
+            displayedSnapshot(
+                  tester,
+                )['sessions'][0]['lastAuthenticationFailure']
+                as Map<String, dynamic>;
+        expect(failure['code'], 'network_timeout');
+        expect(failure, isNot(contains('description')));
       } finally {
         await tester.pumpWidget(const SizedBox());
         await c.close();
@@ -212,7 +213,7 @@ class _Client extends OfflineDemoClient {
       intent: SessionIntent.maintainAuthentication,
       cleanupRequired: true,
       lastAuthenticationFailure: const SessionAuthenticationFailure(
-        code: 'backend_code',
+        code: 'network_timeout',
         description: '后端实际描述',
         handlingRecommendation: '后端实际建议',
       ),

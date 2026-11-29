@@ -22,11 +22,12 @@ import (
 func TestDiagnosticsExportCommandValidatesArgumentsBeforeDispatch(t *testing.T) {
 	calls := 0
 	var gotPath string
+	var gotFull bool
 	var output bytes.Buffer
 	deps := commandDependencies{
-		diagnosticsExport: func(path string) error {
+		diagnosticsExport: func(path string, full bool) error {
 			calls++
-			gotPath = path
+			gotPath, gotFull = path, full
 			return nil
 		},
 		output: &output,
@@ -65,8 +66,14 @@ func TestDiagnosticsExportCommandValidatesArgumentsBeforeDispatch(t *testing.T) 
 	if err := runCommand([]string{"diagnostics", "export", "--output", "new.json"}, deps); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 1 || gotPath != "new.json" {
+	if calls != 1 || gotPath != "new.json" || gotFull {
 		t.Fatalf("dispatch count/path = %d/%q", calls, gotPath)
+	}
+	if err := runCommand([]string{"diagnostics", "export", "--full", "--output", "full.json"}, deps); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || gotPath != "full.json" || !gotFull {
+		t.Fatalf("full dispatch count/path/flag = %d/%q/%t", calls, gotPath, gotFull)
 	}
 }
 
@@ -85,7 +92,7 @@ func TestRunDiagnosticsExportWritesCanonicalArtifactExclusively(t *testing.T) {
 	raw, expected := diagnosticsExportWire(t)
 	connection := diagnosticsExportClient(t, append(append([]byte("  "), raw...), ' ', '\n'), nil)
 	var output bytes.Buffer
-	if err := runDiagnosticsExport(diagnosticsExportDependencies(connection, &output), path); err != nil {
+	if err := runDiagnosticsExport(diagnosticsExportDependencies(connection, &output), path, false); err != nil {
 		t.Fatalf("runDiagnosticsExport: %v", err)
 	}
 	want := append(append([]byte(nil), expected...), '\n')
@@ -114,7 +121,7 @@ func TestRunDiagnosticsExportRPCAndInvalidArtifactCreateNoFile(t *testing.T) {
 		cause := errors.New("private transport marker")
 		connection := diagnosticsExportClient(t, nil, cause)
 		var output bytes.Buffer
-		err := runDiagnosticsExport(diagnosticsExportDependencies(connection, &output), path)
+		err := runDiagnosticsExport(diagnosticsExportDependencies(connection, &output), path, false)
 		if !errors.Is(err, cause) || strings.Contains(err.Error(), "private transport marker") {
 			t.Fatalf("unsafe or lost transport error: %v", err)
 		}
@@ -125,7 +132,7 @@ func TestRunDiagnosticsExportRPCAndInvalidArtifactCreateNoFile(t *testing.T) {
 		bad := []byte(`{"schemaVersion":1,"generatedAt":"2026-10-07T00:00:00Z","productVersion":"1","buildId":"b","operatingSystem":"windows","architecture":"amd64","network":{"available":false},"catalog":{"storageProtection":"protected","totalConfigurations":0,"autoLoginConfigurations":0,"autoReconnectConfigurations":0,"automaticBindingConfigurations":0,"explicitBindingConfigurations":0,"availableConfigurations":0,"profileUnavailableConfigurations":0,"protocolUnavailableConfigurations":0,"overrideInvalidConfigurations":0},"sessions":{"totalCount":0,"truncated":false,"items":[]},"secret":"private artifact marker"}`)
 		connection := diagnosticsExportClient(t, bad, nil)
 		var output bytes.Buffer
-		err := runDiagnosticsExport(diagnosticsExportDependencies(connection, &output), path)
+		err := runDiagnosticsExport(diagnosticsExportDependencies(connection, &output), path, false)
 		if err == nil || strings.Contains(err.Error(), "private artifact marker") {
 			t.Fatalf("invalid artifact error = %v", err)
 		}
@@ -138,7 +145,7 @@ func TestRunDiagnosticsExportNeverReplacesExistingPaths(t *testing.T) {
 	valid := func(t *testing.T, path string) error {
 		t.Helper()
 		connection := diagnosticsExportClient(t, raw, nil)
-		return runDiagnosticsExport(diagnosticsExportDependencies(connection, io.Discard), path)
+		return runDiagnosticsExport(diagnosticsExportDependencies(connection, io.Discard), path, false)
 	}
 
 	t.Run("existing file", func(t *testing.T) {
@@ -233,7 +240,7 @@ func TestRunDiagnosticsExportPresentationFailureLeavesCompleteFile(t *testing.T)
 	cause := errors.New("private presentation marker")
 	deps := diagnosticsExportDependencies(connection, io.Discard)
 	deps.stdout = exportFailWriter{err: cause}
-	err := runDiagnosticsExport(deps, path)
+	err := runDiagnosticsExport(deps, path, false)
 	if !errors.Is(err, cause) || !strings.Contains(err.Error(), "文件已写入，但提示输出失败") || strings.Contains(err.Error(), "private presentation marker") {
 		t.Fatalf("presentation error = %v", err)
 	}

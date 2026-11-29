@@ -3,9 +3,18 @@ import 'dart:convert';
 import 'package:sidravia_gui/application/gui_controller.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 
-/// Explicit projection of public UI DTOs, not a dump of the client/bootstrap.
-/// Never reads credentials, IPC authorization, protocol keys or raw packets.
-/// Non-secret public values are preserved; uint64 revisions use decimal strings.
+// Keep the backend projection in sync with diagnostic_snapshot.go. Only named
+// public fields enter the artifact. A null section means no observation.
+String? _timestamp(DateTime? value) => value == null
+    ? null
+    : DateTime.fromMillisecondsSinceEpoch(
+        value.millisecondsSinceEpoch,
+        isUtc: true,
+      ).toIso8601String();
+
+String _diagnosticCode(String value, Set<String> allowed) =>
+    allowed.contains(value) ? value : 'other';
+
 String captureRuntimeSnapshot(
   GuiController controller, {
   DateTime? capturedAt,
@@ -13,23 +22,19 @@ String captureRuntimeSnapshot(
   final snapshot = controller.snapshot;
   final daemon = snapshot?.daemon;
   final network = snapshot?.network;
-  final business = controller.business.snapshot;
   Object? endpoint(NetworkEndpoint? e) =>
       e == null ? null : {'address': e.address, 'port': e.port};
   return const JsonEncoder.withIndent('  ').convert({
-    'capturedAt': (capturedAt ?? controller.presentationClock.now)
-        .toUtc()
-        .toIso8601String(),
+    'schemaVersion': 1,
+    'capturedAt': _timestamp(capturedAt ?? controller.presentationClock.now),
     'frontend': {
       'connectionState': controller.state.name,
       'busy': controller.busy,
-      'notice': controller.notice,
-      'failure': controller.failure == null
-          ? null
-          : {
-              'code': controller.failure!.code,
-              'message': controller.failure!.message,
-            },
+      'snapshotState': snapshot == null
+          ? 'unavailable'
+          : controller.state == GuiConnectionState.ready
+          ? 'current'
+          : 'last_observed',
     },
     'backend': daemon == null
         ? null
@@ -57,6 +62,9 @@ String captureRuntimeSnapshot(
             'autoLogin': c.autoLogin,
             'autoReconnect': c.autoReconnect,
             'runtimeAvailability': c.runtimeAvailability.wireValue,
+            'version': c.version,
+            'overrideState': c.overrideState,
+            'overrideSchemaVersion': c.overrideSchemaVersion,
           },
         )
         .toList(),
@@ -65,22 +73,33 @@ String captureRuntimeSnapshot(
           (s) => {
             'id': s.id,
             'accountName': s.accountName,
+            'displayName': s.displayName,
             'configurationId': s.configurationId,
             'institutionProfileId': s.institutionProfileId,
+            'institutionDisplayName': s.institutionDisplayName,
             'authenticationProtocolId': s.authenticationProtocolId,
             'state': s.state.wireValue,
             'intent': s.intent.wireValue,
             'revision': s.revision.toString(),
             'cleanupRequired': s.cleanupRequired,
-            'updatedAt': s.updatedAt?.toIso8601String(),
-            'authenticationEstablishedAt': s.authenticationEstablishedAt
-                ?.toIso8601String(),
-            'nextRetryAt': s.nextRetryAt?.toIso8601String(),
+            'updatedAt': _timestamp(s.updatedAt),
+            'authenticationEstablishedAt': _timestamp(
+              s.authenticationEstablishedAt,
+            ),
+            'nextRetryAt': _timestamp(s.nextRetryAt),
             'stateReason': s.stateReason == null
                 ? null
                 : {
-                    'code': s.stateReason!.code,
-                    'description': s.stateReason!.description,
+                    'code': _diagnosticCode(s.stateReason!.code, const {
+                      'network_binding_unavailable',
+                      'network_unavailable',
+                      'runtime_definition_unavailable',
+                      'protocol_run_creation_failed',
+                      'protocol_run_failed',
+                      'protocol_contract_violated',
+                      'automatic_reconnect_disabled',
+                      'protocol_recovery_exhausted',
+                    }),
                   },
             'selectedNetworkBinding': s.selectedNetworkBinding == null
                 ? null
@@ -93,11 +112,50 @@ String captureRuntimeSnapshot(
             'lastAuthenticationFailure': s.lastAuthenticationFailure == null
                 ? null
                 : {
-                    'code': s.lastAuthenticationFailure!.code,
-                    'description': s.lastAuthenticationFailure!.description,
-                    'handlingRecommendation':
-                        s.lastAuthenticationFailure!.handlingRecommendation,
+                    'code': _diagnosticCode(
+                      s.lastAuthenticationFailure!.code,
+                      const {
+                        'quota_exceeded',
+                        'account_suspended',
+                        'account_expired',
+                        'too_many_addresses',
+                        'server_session_reset',
+                        'server_session_ended',
+                        'credential_invalid',
+                        'session_in_use',
+                        'insufficient_funds',
+                        'account_frozen',
+                        'too_many_sessions',
+                        'authentication_rejected',
+                        'binding_ip_mismatch',
+                        'binding_mac_mismatch',
+                        'binding_pair_mismatch',
+                        'dhcp_required',
+                        'network_io_failed',
+                        'negotiation_unsupported',
+                        'incompatible_version',
+                        'protocol_run_creation_failed',
+                        'run_creation_failed',
+                        'runtime_definition_unavailable',
+                        'network_timeout',
+                        'server_busy',
+                        'protocol_response_invalid',
+                        'protocol_contract_violated',
+                        'logout_cleanup_failed',
+                      },
+                    ),
+                    'handlingRecommendation': _diagnosticCode(
+                      s.lastAuthenticationFailure!.handlingRecommendation,
+                      const {
+                        'retry_after_standard_delay',
+                        'retry_after_extended_delay',
+                        'retry_after_bounded_recovery',
+                        'block_until_explicit_restart_or_relevant_input_change',
+                      },
+                    ),
                   },
+            'hasProtocolOverride': s.hasProtocolOverride,
+            'hasOverrideDocument': s.hasOverrideDocument,
             'protocolSocket': {
               'state': s.protocolSocket.state,
               'runGeneration': s.protocolSocket.runGeneration.toString(),
@@ -121,45 +179,25 @@ String captureRuntimeSnapshot(
                     'displayName': i.displayName,
                     'description': i.description,
                     'operationalState': i.operationalState,
+                    'physicalMedium': i.physicalMedium,
+                    'hardwareBacked': i.hardwareBacked,
+                    'physicalConnectorPresent': i.physicalConnectorPresent,
+                    'filterInterface': i.filterInterface,
+                    'endpointInterface': i.endpointInterface,
+                    'addressAssignmentMethod': i.addressAssignmentMethod,
                     'ipv4Assignments': i.ipv4Assignments
                         .map(
                           (a) => {
                             'address': a.address,
                             'prefixLength': a.prefixLength,
+                            'automaticCandidate': a.automaticCandidate,
+                            'explicitBindable': a.explicitBindable,
                           },
                         )
                         .toList(),
                   },
                 )
                 .toList(),
-          },
-    'business': business == null
-        ? null
-        : {
-            'sessionId': business.sessionId,
-            'runGeneration': business.runGeneration.toString(),
-            'revision': business.revision.toString(),
-            'current': business.current,
-            'statisticsSupported': business.statisticsSupported,
-            'textSupported': business.textSupported,
-            'updatedAt': business.updatedAt.toIso8601String(),
-            'statistics': business.statistics == null
-                ? null
-                : {
-                    'receivedAt': business.statistics!.receivedAt
-                        .toIso8601String(),
-                    'trafficBytes': business.statistics!.trafficBytes,
-                    'balanceCents': business.statistics!.balanceCents,
-                  },
-            'messageCount': business.messages.length,
-            'latestMessage': business.messages.isEmpty
-                ? null
-                : {
-                    'id': business.messages.last.id,
-                    'receivedAt': business.messages.last.receivedAt
-                        .toIso8601String(),
-                    'text': business.messages.last.text,
-                  },
           },
   });
 }

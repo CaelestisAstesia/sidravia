@@ -36,7 +36,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
   GuiController get controller => widget.controller;
   VoidCallback get onBack => widget.onBack;
 
-  String? _captured;
+  late ({String text, bool hasBackend, bool linked, int generation}) _captured;
   late final _websiteLatency = WebsiteLatencyController(
     createProbe: widget.websiteLatencyEnabled
         ? websiteLatencyProbeFactory
@@ -50,26 +50,29 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _captured ??= _capture();
+  void initState() {
+    super.initState();
+    _capture();
   }
 
   @override
   void didUpdateWidget(covariant ConnectionDiagnosticsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, widget.controller)) {
-      _captured = _capture();
+      _capture();
     }
   }
 
-  String _capture() => captureRuntimeSnapshot(controller);
-
-  Future<void> _copySnapshot() async {
-    final text = _captured;
-    if (text == null) return;
-    await _copyText(text, '快照已复制');
+  void _capture() {
+    _captured = (
+      text: captureRuntimeSnapshot(controller),
+      hasBackend: controller.snapshot != null,
+      linked: controller.state == GuiConnectionState.ready,
+      generation: controller.connectionGeneration,
+    );
   }
+
+  Future<void> _copySnapshot() => _copyText(_captured.text, '快照已复制');
 
   Future<void> _copyText(String text, String feedback) async {
     try {
@@ -150,6 +153,16 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
     final p = controller.connectionPresentation;
     final scheme = Theme.of(context).colorScheme;
     final linked = controller.state == GuiConnectionState.ready;
+    final snapshotNotice = switch ((_captured.hasBackend, linked)) {
+      (false, false) => '后台未连接 · 尚无快照',
+      (false, true) => '尚无快照 · 请刷新',
+      (true, false) => '后台未连接 · 上次获取的信息',
+      (true, true)
+          when !_captured.linked ||
+              _captured.generation != controller.connectionGeneration =>
+        '上次获取的信息 · 请刷新',
+      _ => null,
+    };
     return DesignPage(
       children: [
         DesignHeader(title: '连接与诊断', onBack: onBack),
@@ -163,11 +176,11 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
           ),
         WebsiteLatencySection(controller: _websiteLatency),
         const DesignSectionTitle('运行状态快照'),
-        if (!linked)
+        if (snapshotNotice != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Text(
-              '后台未连接 · 上次获取的信息',
+              snapshotNotice,
               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
           ),
@@ -198,7 +211,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
                     ),
                     IconButton(
                       tooltip: '刷新快照',
-                      onPressed: () => setState(() => _captured = _capture()),
+                      onPressed: () => setState(_capture),
                       icon: const Icon(Icons.refresh_rounded, size: 19),
                     ),
                     IconButton(
@@ -209,7 +222,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
                   ],
                 ),
               ),
-              SnapshotCodeView(text: _captured ?? ''),
+              SnapshotCodeView(text: _captured.text),
             ],
           ),
         ),

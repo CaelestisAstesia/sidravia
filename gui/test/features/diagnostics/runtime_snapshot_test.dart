@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -53,7 +54,66 @@ class SnapshotClient extends OfflineDemoClient {
   ];
 }
 
+class SharedSnapshotFixtureClient extends OfflineDemoClient {
+  SharedSnapshotFixtureClient(this.fixture);
+
+  final Map<String, dynamic> fixture;
+
+  @override
+  Future<DaemonStatus> daemonStatus() async =>
+      decodeDaemonStatus(jsonEncode(fixture['status']));
+
+  @override
+  Future<List<ConfigurationSummary>> configurationList() async => [
+    for (final page in fixture['configurationPages'] as List)
+      ...decodeConfigurationPage(jsonEncode(page)).configurations,
+  ];
+
+  @override
+  Future<List<SessionSummary>> sessionList() async =>
+      decodeSessions((fixture['sessionList'] as String));
+
+  @override
+  Future<NetworkInterfacesSnapshot> networkInterfaces() async =>
+      decodeNetworkInterfaces(jsonEncode(fixture['network']));
+}
+
 void main() {
+  test('full diagnostic matches the shared CTL artifact', () async {
+    final source = File(
+      '../internal/ipc/contract/testdata/v1/diagnostic_snapshot.json',
+    ).readAsStringSync();
+    final fixture = jsonDecode(source) as Map<String, dynamic>;
+    final client = SharedSnapshotFixtureClient(fixture);
+    final controller = GuiController(
+      bootstrapper: SecretBootstrap(),
+      connector: (_) async => client,
+    );
+    addTearDown(() async {
+      await controller.close();
+      controller.dispose();
+      client.dispose();
+    });
+
+    final unavailable =
+        jsonDecode(captureRuntimeSnapshot(controller)) as Map<String, dynamic>;
+    expect(unavailable['frontend']['snapshotState'], 'unavailable');
+    for (final key in ['backend', 'configurations', 'sessions', 'network']) {
+      expect(unavailable[key], isNull);
+    }
+
+    await controller.start();
+    final captured = captureRuntimeSnapshot(
+      controller,
+      capturedAt: DateTime.utc(2026, 11, 15),
+    );
+    final actual = jsonDecode(captured) as Map<String, dynamic>;
+    expect(actual.remove('capturedAt'), '2026-11-15T00:00:00.000Z');
+    expect(actual.remove('frontend')['snapshotState'], 'current');
+    expect(actual, fixture['expected']);
+    expect(captured, isNot(contains('private-')));
+  });
+
   testWidgets(
     'snapshot keeps code font and ordinary platform fallbacks',
     (tester) async {
@@ -153,6 +213,60 @@ void main() {
     client.dispose();
   });
 
+  testWidgets('snapshot notice matches the frozen capture after a reconnect', (
+    tester,
+  ) async {
+    final client = OfflineDemoClient();
+    var reachable = true;
+    final controller = GuiController(
+      bootstrapper: SecretBootstrap(),
+      connector: (_) async {
+        if (!reachable) throw const IpcTransportException('ipc_disconnected');
+        return client;
+      },
+      pollDelay: const Duration(days: 1),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ConnectionDiagnosticsPage(
+            controller: controller,
+            websiteLatencyEnabled: false,
+            onBack: () {},
+          ),
+        ),
+      ),
+    );
+    try {
+      expect(find.text('后台未连接 · 尚无快照'), findsOneWidget);
+      expect(displayedSnapshot(tester)['backend'], isNull);
+
+      await controller.start();
+      await tester.pumpAndSettle();
+      expect(find.text('尚无快照 · 请刷新'), findsOneWidget);
+      expect(displayedSnapshot(tester)['backend'], isNull);
+
+      reachable = false;
+      await controller.retry();
+      await tester.pumpAndSettle();
+      expect(find.text('后台未连接 · 尚无快照'), findsOneWidget);
+      expect(displayedSnapshot(tester)['backend'], isNull);
+
+      await tester.ensureVisible(find.byTooltip('刷新快照'));
+      await tester.tap(find.byTooltip('刷新快照'));
+      await tester.pumpAndSettle();
+      expect(find.text('后台未连接 · 上次获取的信息'), findsOneWidget);
+      final latest = displayedSnapshot(tester);
+      expect(latest['backend'], isNotNull);
+      expect(latest['frontend']['snapshotState'], 'last_observed');
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await controller.close();
+      controller.dispose();
+      client.dispose();
+    }
+  });
+
   testWidgets(
     'capture stays fixed while backend changes and copy matches display before and after refresh',
     (tester) async {
@@ -191,14 +305,14 @@ void main() {
       await tester.pumpAndSettle();
       String shown() => displayedSnapshotText(tester);
       final initial = shown();
-      await tester.enterText(find.byType(TextField), 'business');
+      await tester.enterText(find.byType(TextField), 'connectionState');
       await tester.pumpAndSettle();
       expect(shown(), initial);
       expect(find.text('1 / 1'), findsOneWidget);
       await tester.pump(const Duration(seconds: 2));
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        'business',
+        'connectionState',
       );
       expect(find.text('1 / 1'), findsOneWidget);
       final codeScroll = tester.widget<SingleChildScrollView>(

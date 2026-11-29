@@ -99,31 +99,41 @@ func callConfiguration(connection daemonconn.Client, method string, payload any)
 
 func runConfigList(deps dependencies) error {
 	return daemonconn.With(deps.connection, func(connection daemonconn.Client) error {
-		var result contract.ConfigurationListResult
-		cursors := make(map[string]bool)
-		cursor := ""
-		for {
-			raw, err := callConfiguration(connection, contract.MethodConfigurationList, contract.ConfigurationListPayload{Cursor: cursor})
-			if err != nil {
-				return err
-			}
-			page, err := decodeConfigurationList(raw)
-			if err != nil {
-				return terminal.Failure("解码配置列表", err)
-			}
-			result.StorageProtection = page.StorageProtection
-			result.Configurations = append(result.Configurations, page.Configurations...)
-			cursor = page.NextCursor
-			if cursor == "" {
-				return terminal.WriteConfigurationList(deps.Stdout, result)
-			}
-			if cursors[cursor] {
-				return errors.New("配置列表分页结果无效")
-			}
-			cursors[cursor] = true
+		result, err := ReadConfigurations(connection)
+		if err != nil {
+			return err
 		}
+		return terminal.WriteConfigurationList(deps.Stdout, result)
 	})
 }
+
+// ReadConfigurations reads the public configuration list on an owned connection.
+func ReadConfigurations(connection daemonconn.Client) (contract.ConfigurationListResult, error) {
+	var result contract.ConfigurationListResult
+	cursors := make(map[string]bool)
+	cursor := ""
+	for {
+		raw, err := callConfiguration(connection, contract.MethodConfigurationList, contract.ConfigurationListPayload{Cursor: cursor})
+		if err != nil {
+			return result, err
+		}
+		page, err := decodeConfigurationList(raw)
+		if err != nil {
+			return result, terminal.Failure("解码配置列表", err)
+		}
+		result.StorageProtection = page.StorageProtection
+		result.Configurations = append(result.Configurations, page.Configurations...)
+		cursor = page.NextCursor
+		if cursor == "" {
+			return result, nil
+		}
+		if cursors[cursor] {
+			return result, errors.New("配置列表分页结果无效")
+		}
+		cursors[cursor] = true
+	}
+}
+
 func runConfigShow(id string, deps dependencies) error {
 	return daemonconn.With(deps.connection, func(connection daemonconn.Client) error {
 		raw, err := callConfiguration(connection, contract.MethodConfigurationGet, contract.ConfigurationIDPayload{ConfigurationID: id})

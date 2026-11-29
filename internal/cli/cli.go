@@ -175,7 +175,7 @@ type commandDependencies struct {
 	profileList       func() error
 	networkInterfaces func() error
 
-	diagnosticsExport func(string) error
+	diagnosticsExport func(string, bool) error
 	configList        func() error
 	configShow        func(string) error
 	configCreate      func(configcmd.CreateOptions) error
@@ -207,8 +207,8 @@ func defaultCommandDependencies(identity daemonctl.Identity) commandDependencies
 		},
 		profileList:       func() error { return profileList(identity) },
 		networkInterfaces: func() error { return networkInterfaces(identity) },
-		diagnosticsExport: func(path string) error {
-			return diagnosticsExport(identity, path)
+		diagnosticsExport: func(path string, full bool) error {
+			return diagnosticsExport(identity, path, full)
 		},
 		configList:        func() error { return configcmd.List(identity) },
 		configShow:        func(id string) error { return configcmd.Show(identity, id) },
