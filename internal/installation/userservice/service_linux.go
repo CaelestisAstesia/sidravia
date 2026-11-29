@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"sidravia/internal/background/userlease"
+	"sidravia/internal/background/instancelock"
 	"sidravia/internal/installation/internal/integrationfile"
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/installation/userservice/registration"
@@ -293,7 +293,7 @@ func applyService(ctx context.Context, path, action string, layout productlayout
 		}
 		apply := func() (err error) {
 			if !before.Registered && next != nil {
-				release, err := userlease.Acquire()
+				release, err := instancelock.Acquire()
 				if err != nil {
 					return errors.Join(ErrServiceConflict, err)
 				}

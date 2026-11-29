@@ -1,7 +1,7 @@
 //go:build linux
 
-// Package userlease arbitrates production daemon launches and registration.
-package userlease
+// Package instancelock arbitrates production daemon launches and registration.
+package instancelock
 
 import (
 	"errors"

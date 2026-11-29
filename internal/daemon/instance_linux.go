@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"time"
 
+	"sidravia/internal/background/instancelock"
 	launchcontract "sidravia/internal/background/launch"
-	"sidravia/internal/background/userlease"
 	host "sidravia/internal/daemon/internal/endpoint"
 	"sidravia/internal/installation/userservice"
 	"sidravia/internal/installation/userservice/registration"
@@ -30,8 +30,8 @@ func acquireUserInstance() (func() error, error) {
 	if options.Namespace != "" {
 		return noop, nil
 	}
-	release, err := userlease.Acquire()
-	if errors.Is(err, userlease.ErrBusy) {
+	release, err := instancelock.Acquire()
+	if errors.Is(err, instancelock.ErrBusy) {
 		return nil, host.ErrAlreadyRunning
 	}
 	if err != nil {

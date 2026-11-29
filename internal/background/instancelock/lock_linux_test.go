@@ -1,6 +1,6 @@
 //go:build linux
 
-package userlease_test
+package instancelock_test
 
 import (
 	"errors"
@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"sidravia/internal/background/userlease"
+	"sidravia/internal/background/instancelock"
 )
 
 func TestInstanceLeasePreventsConcurrentStartupAndCleansUp(t *testing.T) {
@@ -24,11 +24,11 @@ func TestInstanceLeasePreventsConcurrentStartupAndCleansUp(t *testing.T) {
 	}
 	defer unix.Close(dir)
 	uid := uint32(os.Geteuid())
-	release, err := userlease.AcquireAt(dir, uid)
+	release, err := instancelock.AcquireAt(dir, uid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if next, err := userlease.AcquireAt(dir, uid); !errors.Is(err, userlease.ErrBusy) {
+	if next, err := instancelock.AcquireAt(dir, uid); !errors.Is(err, instancelock.ErrBusy) {
 		if next != nil {
 			next()
 		}
@@ -38,10 +38,10 @@ func TestInstanceLeasePreventsConcurrentStartupAndCleansUp(t *testing.T) {
 	if err := release(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(filepath.Join(root, userlease.LeaseName)); !os.IsNotExist(err) {
+	if _, err := os.Lstat(filepath.Join(root, instancelock.LeaseName)); !os.IsNotExist(err) {
 		t.Fatalf("lease remained after exit: %v", err)
 	}
-	release, err = userlease.AcquireAt(dir, uid)
+	release, err = instancelock.AcquireAt(dir, uid)
 	if err != nil {
 		t.Fatal(err)
 	}
