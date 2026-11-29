@@ -26,9 +26,6 @@ func main() {
 	if len(args) > 0 && args[0] == "service" {
 		os.Exit(runService(args[1:], os.Stdout))
 	}
-	if len(args) >= 2 && args[0] == "autostart" && args[1] == "launch" {
-		os.Exit(runLoginLaunch(args[2:], os.Stdout))
-	}
 	os.Exit(run(args, os.Stdout, os.Executable, func(directory string, operation shellintegration.Operation, confirmation string) (shellintegration.Result, error) {
 		if runtime.GOOS == "linux" {
 			release, err := startgate.AcquireRun()

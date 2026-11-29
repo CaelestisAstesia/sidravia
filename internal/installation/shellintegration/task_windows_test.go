@@ -35,7 +35,6 @@ function Expect($task, $want) {
 }
 Expect $null 'disabled'
 Expect (Fixture) 'daemon'
-$x=Fixture; $x.Actions[0].Execute=Join-Path $dir 'sidraviamanager.exe'; $x.Actions[0].Arguments='autostart launch --log-level debug'; Expect $x 'daemon'
 $x=Fixture; $x.Actions[0].Execute=Join-Path $dir 'Sidravia.exe'; $x.Actions[0].Arguments='--start-hidden'; Expect $x 'gui'
 $x=Fixture; $x.Actions[0].Execute=Join-Path $dir 'Sidravia.exe'; $x.Actions[0].Arguments=''; Expect $x 'gui'
 $x=Fixture; $x.Actions[0].Execute='C:\Other\sidraviactl.exe'; Expect $x 'conflict'
@@ -62,7 +61,7 @@ func TestNativeStartupStatusAndRepair(t *testing.T) {
 	// Targets exist only to satisfy the production existence check. They are
 	// never executed; every task read/write below is an in-memory replacement.
 	dir := t.TempDir()
-	for _, name := range []string{"Sidravia.exe", "sidraviactl.exe", "sidraviamanager.exe"} {
+	for _, name := range []string{"Sidravia.exe", "sidraviactl.exe"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("not an executable"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +105,7 @@ $fixtureSID = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $global:writes = 0
 $global:current = [pscustomobject]@{
     TaskName='SidraviaDaemon'; TaskPath='\';
-    Actions=@([pscustomobject]@{Execute=(Join-Path $fixtureDir 'sidraviamanager.exe');Arguments='autostart launch --log-level debug';WorkingDirectory=$fixtureDir});
+    Actions=@([pscustomobject]@{Execute=(Join-Path $fixtureDir 'sidraviactl.exe');Arguments='daemon start --log-level debug';WorkingDirectory=$fixtureDir});
     Triggers=@([pscustomobject]@{UserId=$fixtureSID;Enabled=$true;CimClass=[pscustomobject]@{CimClassName='MSFT_TaskLogonTrigger'}});
     Principal=[pscustomobject]@{UserId=$fixtureSID;LogonType='Interactive';RunLevel='Limited'};
     Settings=[pscustomobject]@{Enabled=$true;DisallowStartIfOnBatteries=$false;StopIfGoingOnBatteries=$false;ExecutionTimeLimit='PT0S'}
@@ -115,7 +114,6 @@ switch ($scenario) {
     'absent' { $global:current=$null }
     'disabled-task' { $global:current.Settings.Enabled=$false }
     'disabled-trigger' { $global:current.Triggers[0].Enabled=$false }
-    'legacy-target' { $global:current.Actions[0].Execute=Join-Path $fixtureDir 'sidraviactl.exe'; $global:current.Actions[0].Arguments='daemon start --log-level debug' }
     'legacy-settings' { $global:current.Settings.DisallowStartIfOnBatteries=$true; $global:current.Settings.StopIfGoingOnBatteries=$true; $global:current.Settings.ExecutionTimeLimit='PT72H' }
     'conflict' { $global:current.Actions[0].Execute='C:\Other\sidraviactl.exe' }
     'verify-disabled' { $global:current.Triggers[0].Enabled=$false }
@@ -145,13 +143,11 @@ foreach($name in @('Get-ScheduledTask','Register-ScheduledTask','Unregister-Sche
 		{"disabled-task", "status", "disabled", "ok", false, true},
 		{"disabled-trigger", "status", "disabled", "ok", false, true},
 		{"correct", "status", "daemon", "ok", false, true},
-		{"legacy-target", "status", "daemon", "ok", false, true},
 		{"conflict", "status", "conflict", "ok", false, true},
 		{"absent", "autostart set daemon", "daemon", "ok", true, true},
 		{"disabled-task", "autostart set daemon", "daemon", "ok", true, true},
 		{"disabled-trigger", "autostart set daemon", "daemon", "ok", true, true},
 		{"legacy-settings", "autostart set daemon", "daemon", "ok", true, true},
-		{"legacy-target", "autostart set daemon", "daemon", "ok", true, true},
 		{"correct", "autostart set daemon", "daemon", "ok", false, true},
 		{"conflict", "autostart set daemon", "conflict", "scheduled_task_conflict", false, false},
 		{"verify-disabled", "autostart set daemon", "daemon", "scheduled_task_verify_failed", true, false},

@@ -22,15 +22,12 @@ function Classify-Task($Task, [string]$Directory, [string]$SID) {
         if (-not [IO.Path]::IsPathRooted([string]$Task.Actions[0].Execute)) { return 'conflict' }
         $actual = [IO.Path]::GetFullPath([string]$Task.Actions[0].Execute)
         $ctl = [IO.Path]::GetFullPath((Join-Path $Directory 'sidraviactl.exe'))
-        $manager = [IO.Path]::GetFullPath((Join-Path $Directory 'sidraviamanager.exe'))
         $gui = [IO.Path]::GetFullPath((Join-Path $Directory 'Sidravia.exe'))
     } catch { return 'conflict' }
     $work = [string]$Task.Actions[0].WorkingDirectory
     if ($work -and -not $work.Equals($Directory, [StringComparison]::OrdinalIgnoreCase)) { return 'conflict' }
     if ($actual.Equals($ctl, [StringComparison]::OrdinalIgnoreCase) -and
         [string]$Task.Actions[0].Arguments -in @('daemon start --log-level info', 'daemon start --log-level debug', 'daemon start --log-level trace')) { return 'daemon' }
-    if ($actual.Equals($manager, [StringComparison]::OrdinalIgnoreCase) -and
-        [string]$Task.Actions[0].Arguments -eq 'autostart launch --log-level debug') { return 'daemon' }
     if ($actual.Equals($gui, [StringComparison]::OrdinalIgnoreCase) -and
         [string]$Task.Actions[0].Arguments -in @('', '--start-hidden')) { return 'gui' }
     return 'conflict'
@@ -84,7 +81,7 @@ try {
             $response.mode = 'disabled'
         } else {
             if ($op -eq 'autostart set gui') { $desired = 'gui'; $exe = Join-Path $dir 'Sidravia.exe'; $arguments = '' }
-            elseif ($op -eq 'autostart set daemon') { $desired = 'daemon'; $exe = Join-Path $dir 'sidraviamanager.exe'; $arguments = 'autostart launch --log-level debug' }
+            elseif ($op -eq 'autostart set daemon') { $desired = 'daemon'; $exe = Join-Path $dir 'sidraviactl.exe'; $arguments = 'daemon start --log-level debug' }
             else { throw 'invalid_arguments' }
             if (-not [IO.File]::Exists($exe)) { throw 'autostart_target_missing' }
             if ($mode -ne $desired -or -not (Startup-SettingsMatch $task) -or [string]$task.Actions[0].Arguments -ne $arguments) {
@@ -99,8 +96,7 @@ try {
                 $response.changed = $true
             }
             $after = Read-Task
-            if ((Classify-Task $after $dir $sid) -ne $desired -or -not (Startup-SettingsMatch $after) -or [string]$after.Actions[0].Arguments -ne $arguments -or
-                -not ([string]$after.Actions[0].Execute).Equals($exe, [StringComparison]::OrdinalIgnoreCase)) { throw 'scheduled_task_verify_failed' }
+            if ((Classify-Task $after $dir $sid) -ne $desired -or -not (Startup-SettingsMatch $after) -or [string]$after.Actions[0].Arguments -ne $arguments) { throw 'scheduled_task_verify_failed' }
             $response.mode = $desired
         }
     }

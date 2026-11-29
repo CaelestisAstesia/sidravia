@@ -32,7 +32,7 @@ class _Fixture {
       final file = File('${product.path}/$name');
       file.writeAsStringSync('''#!/usr/bin/python3
 import os,json,sys
-if os.path.basename(sys.argv[0]) == 'sidraviamanager' and sys.argv[1:3] != ['autostart', 'launch']:
+if os.path.basename(sys.argv[0]) == 'sidraviamanager':
     target = ${jsonEncode('${product.path}/manager-fixture')}
     os.execv(target, [target] + sys.argv[1:])
 open(${jsonEncode('${root.path}/observed')},"w").write(json.dumps([os.environ.get("SIDRAVIA_NAMESPACE"),sys.argv]))
@@ -240,7 +240,7 @@ sys.stdout.write('x' * ((2 << 20) + 1))
       expect((await m.status()).autostart, 'daemon');
       expect(await f.launchEntry(), [
         'fixture-a',
-        ['./sidraviamanager', 'autostart', 'launch', '--log-level', 'info'],
+        ['./sidraviactl', 'daemon', 'start', '--log-level', 'info'],
       ]);
       await m.change(IntegrationChange.startGui);
       expect(f.desktop.readAsStringSync(), gui);
@@ -279,13 +279,13 @@ sys.stdout.write('x' * ((2 << 20) + 1))
     );
     Link(entry.path).deleteSync();
     File('${f.product.path}/sidraviactl').deleteSync();
-    expect((await m.status()).autostart, 'disabled');
-    File('${f.product.path}/sidraviamanager').deleteSync();
-    await expectLater(m.status(), throwsA(isA<IntegrationFailure>()));
+    expect((await m.status()).daemonAutostartSupported, isFalse);
     await expectLater(
       m.change(IntegrationChange.startDaemon),
       throwsA(isA<IntegrationFailure>()),
     );
+    File('${f.product.path}/sidraviamanager').deleteSync();
+    await expectLater(m.status(), throwsA(isA<IntegrationFailure>()));
     expect(entry.existsSync(), isFalse);
     await m.close();
   }, skip: !Platform.isLinux);
