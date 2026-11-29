@@ -75,13 +75,9 @@ def author(payload, inputs, desktop_paths, work):
     manager = "f" + component_id("sidraviamanager.exe")
     uninstall = ('Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE '
                  'AND NOT SIDRAVIAPRESERVEUSERINTEGRATION')
-    for action, command, position in (
-        ("RemoveUserAutostart", "autostart disable", "1501"),
-        ("RemoveUserPath", "path disable", "1502"),
-    ):
-        element(product, "CustomAction", Id=action, FileKey=manager, ExeCommand=command,
-                Execute="deferred", Impersonate="yes", Return="ignore")
-        element(sequence, "Custom", Action=action, Sequence=position).text = uninstall
+    element(product, "CustomAction", Id="RemoveUserIntegration", FileKey=manager,
+            ExeCommand="msi uninstall-integration", Execute="deferred", Impersonate="yes", Return="ignore")
+    element(sequence, "Custom", Action="RemoveUserIntegration", Sequence="1501").text = uninstall
 
     target = element(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     user = element(target, "Directory", Id="LocalAppDataFolder")
@@ -174,8 +170,8 @@ def verify_tables(msiinfo, package, inputs, payload):
         raise ValueError("MSI unattended installations must check local ownership")
     if not execute_actions["InstallFinalize"] < execute_actions["RemoveExistingProducts"]:
         raise ValueError("MSI must commit the new product before removing the old version")
-    if not (execute_actions["InstallInitialize"] < execute_actions["RemoveUserAutostart"] <
-            execute_actions["RemoveUserPath"] < execute_actions["ProcessComponents"]):
+    if not (execute_actions["InstallInitialize"] < execute_actions["RemoveUserIntegration"] <
+            execute_actions["ProcessComponents"]):
         raise ValueError("MSI uninstall integration needs the installed component registration")
     directory = next(row for row in msi_table(msiinfo, package, "Directory") if row[0] == INSTALL_DIRECTORY)
     if directory[1:] != ["UserPrograms", "Sidravia"] or INSTALL_DIRECTORY.isupper():
