@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 
 	launchcontract "sidravia/internal/background/launch"
@@ -31,6 +32,7 @@ var (
 	ErrDaemonStopped          = errors.New("daemon is not running")
 	ErrConnectionUnavailable  = errors.New("unable to connect to daemon")
 	ErrIncompatibleGeneration = errors.New("incompatible daemon generation")
+	ErrInstallationMismatch   = errors.New("当前桌面后台来自另一安装目录；请使用该安装的 sidraviactl")
 	ErrModeConflict           = errors.New("守护进程正在由另一种模式使用；请先退出当前模式")
 	ErrDesktopUnsupported     = errors.New("当前平台不支持图形界面 bootstrap")
 )
@@ -120,20 +122,20 @@ func Connect(ctx context.Context, identity Identity, info contract.RuntimeInfo) 
 	return connectWithDependencies(ctx, identity, info, defaultDependencies())
 }
 
-// ConnectExistingHeadless opens a client only when the currently described
-// runtime generation is reachable, identity-matching and headless. It never
-// launches a process or changes runtime state.
-func ConnectExistingHeadless(ctx context.Context, identity Identity) (Client, error) {
-	return connectExisting(ctx, identity, true)
+// ConnectExistingForObservation opens a read-only caller's connection to the
+// selected installation's current daemon, including a desktop-owned daemon.
+// It never launches a process or changes runtime state.
+func ConnectExistingForObservation(ctx context.Context, identity Identity) (Client, error) {
+	return connectExisting(ctx, identity, verifyDesktopInstallation)
 }
 
-// ConnectExistingForDiagnostics connects to the selected installation's current
-// generation for observation, including a daemon owned by the desktop GUI.
+// ConnectExistingForDiagnostics preserves the full diagnostic export's access
+// to the current generation selected by the runtime layout.
 func ConnectExistingForDiagnostics(ctx context.Context, identity Identity) (Client, error) {
-	return connectExisting(ctx, identity, false)
+	return connectExisting(ctx, identity, nil)
 }
 
-func connectExisting(ctx context.Context, identity Identity, headlessOnly bool) (Client, error) {
+func connectExisting(ctx context.Context, identity Identity, verifyDesktop func(int) error) (Client, error) {
 	deps := defaultDependencies()
 	ns, err := deps.namespace()
 	if err != nil {
@@ -145,10 +147,10 @@ func connectExisting(ctx context.Context, identity Identity, headlessOnly bool) 
 		}
 		return connectService(ctx, identity, layout)
 	}
-	return connectExistingApplication(ctx, identity, deps, headlessOnly)
+	return connectExistingApplication(ctx, identity, deps, verifyDesktop)
 }
 
-func connectExistingApplication(ctx context.Context, identity Identity, deps dependencies, headlessOnly bool) (Client, error) {
+func connectExistingApplication(ctx context.Context, identity Identity, deps dependencies, verifyDesktop func(int) error) (Client, error) {
 	ns, err := deps.namespace()
 	if err != nil {
 		return nil, wrapSafeOperation("运行命名空间", err)
@@ -165,8 +167,13 @@ func connectExistingApplication(ctx context.Context, identity Identity, deps dep
 	case ProbeReachable:
 		if result.Status == nil ||
 			(result.Status.Mode != string(launchcontract.ModeHeadless) &&
-				(headlessOnly || result.Status.Mode != string(launchcontract.ModeDesktop))) {
+				result.Status.Mode != string(launchcontract.ModeDesktop)) {
 			return nil, ErrModeConflict
+		}
+		if result.Status.Mode == string(launchcontract.ModeDesktop) && verifyDesktop != nil {
+			if err := verifyDesktop(result.Info.PID); err != nil {
+				return nil, err
+			}
 		}
 	case ProbeUnreachable:
 		if result.Status != nil && (result.Status.ProductVersion != identity.ProductVersion || result.Status.BuildID != identity.BuildID) {
@@ -186,6 +193,29 @@ func connectExistingApplication(ctx context.Context, identity Identity, deps dep
 		return nil, ErrConnectionUnavailable
 	}
 	return connection, nil
+}
+
+func verifyDesktopInstallation(pid int) error {
+	daemonPath, err := desktopDaemonExecutable(pid)
+	if err != nil {
+		return wrapSafeOperation("核对桌面后台所属安装", err)
+	}
+	ctlPath, err := os.Executable()
+	if err != nil {
+		return wrapSafeOperation("核对当前安装", err)
+	}
+	daemonDir, err := os.Stat(filepath.Dir(daemonPath))
+	if err != nil {
+		return wrapSafeOperation("核对桌面后台所属安装", err)
+	}
+	ctlDir, err := os.Stat(filepath.Dir(ctlPath))
+	if err != nil {
+		return wrapSafeOperation("核对当前安装", err)
+	}
+	if !os.SameFile(daemonDir, ctlDir) {
+		return ErrInstallationMismatch
+	}
+	return nil
 }
 
 func connectWithDependencies(ctx context.Context, identity Identity, info contract.RuntimeInfo, deps dependencies) (Client, error) {

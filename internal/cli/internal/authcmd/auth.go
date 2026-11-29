@@ -37,7 +37,7 @@ func Start(identity daemonctl.Identity, options StartOptions) error {
 }
 
 func Status(identity daemonctl.Identity, sessionID string) error {
-	return runAuthStatus(sessionID, commandDependencies(daemonconn.Existing(identity)))
+	return runAuthStatus(sessionID, commandDependencies(daemonconn.ForObservation(identity)))
 }
 
 func Stop(identity daemonctl.Identity, sessionID string) error {
@@ -238,7 +238,7 @@ func decodeSessionStartResult(data []byte) (contract.SessionStartResult, error) 
 }
 
 func Business(identity daemonctl.Identity, sessionID string) error {
-	return runAuthBusiness(sessionID, commandDependencies(daemonconn.Existing(identity)))
+	return runAuthBusiness(sessionID, commandDependencies(daemonconn.ForObservation(identity)))
 }
 
 func runAuthBusiness(sessionID string, deps dependencies) error {

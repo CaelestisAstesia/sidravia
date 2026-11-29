@@ -120,9 +120,9 @@ func defaultCommandDependencies(identity daemonctl.Identity) commandDependencies
 		authStop:    func(sessionID string) error { return authcmd.Stop(identity, sessionID) },
 		authRestart: func(sessionID string) error { return authcmd.Restart(identity, sessionID) },
 		authRemove:  func(sessionID string) error { return authcmd.Remove(identity, sessionID) },
-		authList:    func() error { return authcmd.List(daemonconn.Existing(identity), os.Stdout) },
+		authList:    func() error { return authcmd.List(daemonconn.ForObservation(identity), os.Stdout) },
 		authWatch: func(ctx context.Context) error {
-			return authcmd.Watch(ctx, daemonconn.Existing(identity), os.Stdout, os.Stderr)
+			return authcmd.Watch(ctx, daemonconn.ForObservation(identity), os.Stdout, os.Stderr)
 		},
 		profileList:       func() error { return profileList(identity) },
 		networkInterfaces: func() error { return networkInterfaces(identity) },

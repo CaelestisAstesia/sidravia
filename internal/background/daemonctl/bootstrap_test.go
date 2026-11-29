@@ -450,7 +450,7 @@ func TestAcquisitionCancellationInterruptsStatusProbe(t *testing.T) {
 			go func() {
 				var err error
 				if existingOnly {
-					_, err = connectExistingApplication(ctx, identity, deps, true)
+					_, err = connectExistingApplication(ctx, identity, deps, nil)
 				} else {
 					_, err = acquire(ctx, identity, launchcontract.Headless(), "", deps)
 				}

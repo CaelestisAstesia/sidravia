@@ -40,12 +40,10 @@ func Observe(pid uint32) (*Process, error) {
 	if err != nil {
 		return fail(err)
 	}
-	name := make([]uint16, 32768)
-	n := uint32(len(name))
-	if err = windows.QueryFullProcessImageName(h, 0, &name[0], &n); err != nil {
+	p.Path, err = executablePath(h)
+	if err != nil {
 		return fail(err)
 	}
-	p.Path = windows.UTF16ToString(name[:n])
 	var token windows.Token
 	if err = windows.OpenProcessToken(h, windows.TOKEN_QUERY, &token); err != nil {
 		return fail(err)
@@ -76,6 +74,26 @@ func Observe(pid uint32) (*Process, error) {
 	}
 	return p, nil
 }
+
+// ExecutablePath reads the image path using query-only process access.
+func ExecutablePath(pid uint32) (string, error) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return "", err
+	}
+	path, err := executablePath(h)
+	return path, errors.Join(err, windows.CloseHandle(h))
+}
+
+func executablePath(h windows.Handle) (string, error) {
+	name := make([]uint16, 32768)
+	n := uint32(len(name))
+	if err := windows.QueryFullProcessImageName(h, 0, &name[0], &n); err != nil {
+		return "", err
+	}
+	return windows.UTF16ToString(name[:n]), nil
+}
+
 func (p *Process) Close() error { return windows.CloseHandle(p.handle) }
 func (p *Process) Wait(ctx context.Context) error {
 	ticker := time.NewTicker(10 * time.Millisecond)
