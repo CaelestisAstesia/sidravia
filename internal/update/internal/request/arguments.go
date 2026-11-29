@@ -70,16 +70,16 @@ func Resolve(kind string, check bool) (productlayout.Layout, string, bool, *Fail
 				return layout, "", false, &Failure{"invalid_target", "更新包必须与已安装的组件组合一致。", nil}
 			}
 			kind = installedKind
-		} else if release.QtRepositoryProfile(kind) != "" {
-			return layout, "", false, &Failure{"invalid_target", "无法确认 Qt 安装。", nil}
+		} else if windowsUpdateKind(kind) {
+			return layout, "", false, &Failure{"invalid_target", "无法确认 Windows 安装。", nil}
 		}
 		if kind == "" {
 			kind = DefaultPackageKind(runtime.GOOS, runtime.GOARCH, layout)
 		}
-		if !check && (runtime.GOOS != "windows" || release.QtRepositoryProfile(kind) == "") {
+		if !check && (runtime.GOOS != "windows" || !windowsUpdateKind(kind)) {
 			return layout, "", false, &Failure{"apply_unavailable", "当前安装不支持应用内安装更新。", nil}
 		}
-		if kind != "gui-portable" && kind != "core-portable" && release.QtRepositoryProfile(kind) == "" {
+		if kind != "gui-portable" && kind != "core-portable" && !windowsUpdateKind(kind) {
 			return layout, "", false, &Failure{"invalid_arguments", "更新包类型无效。", nil}
 		}
 	}
@@ -101,6 +101,13 @@ func ValidApplyTarget(layout productlayout.Layout, kind string) bool {
 	if runtime.GOOS != "windows" || layout.Mode != productlayout.ModeInstalled {
 		return false
 	}
+	if kind == release.MSIGUIInstaller {
+		return MSIInstallation(layout)
+	}
 	installed, err := windowsInstalledKind(layout)
 	return err == nil && installed == kind && len(QtMaintenanceDigest) == 64
+}
+
+func windowsUpdateKind(kind string) bool {
+	return kind == release.MSIGUIInstaller || release.QtRepositoryProfile(kind) != ""
 }

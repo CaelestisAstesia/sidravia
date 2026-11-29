@@ -17,6 +17,12 @@ import (
 
 func Run(ctx context.Context, args []string, version, buildID string, out io.Writer) int {
 	emit := request.Writer(out)
+	if handled, err := runMSIWorker(args); handled {
+		if err != nil {
+			return emit(false, "msi_worker_failed", err.Error(), nil)
+		}
+		return emit(true, "ok", "", nil)
+	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
 		return emit(true, "ok", "Sidravia updater: check | download --candidate ID | apply --candidate ID --confirm | status | version", nil)
 	}
@@ -61,6 +67,19 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 	}
 	if operation == "status" {
 		previous = projectInstalledVersion(previous, version)
+		if kind == release.MSIGUIInstaller {
+			outcome, message, err := readMSIStatus(ctx, store.Root(), version)
+			if err != nil {
+				return emit(false, "operation_status_unavailable", "无法确认 Windows Installer 结果，请检查当前版本。", nil)
+			}
+			if outcome != nil {
+				return emit(true, "ok", message, struct {
+					candidatecache.State
+					Installation any `json:"installation"`
+				}{previous, outcome})
+			}
+		}
+
 		if release.QtRepositoryProfile(kind) != "" {
 			outcome, present, err := readQtOutcome(ctx, store.Root(), version)
 			if err != nil {
@@ -108,12 +127,16 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 			if err != nil {
 				return m.SourceFailure(ctx, err, applyErrorCode(err), applyErrorMessage(err), outcome)
 			}
-			return request.Outcome{OK: true, Code: "handed_over", Message: "维护工具正在继续安装更新，完成后可重新打开 Sidravia", Result: outcome}
+			message := "维护工具正在继续安装更新，完成后可重新打开 Sidravia"
+			if kind == release.MSIGUIInstaller {
+				message = "Windows Installer 正在继续安装更新，装完后会恢复已打开的 Sidravia"
+			}
+			return request.Outcome{OK: true, Code: "handed_over", Message: message, Result: outcome}
 		}
 		newDownload := ""
 		if operation == "download" {
-			if release.QtRepositoryProfile(kind) != "" && !result.PublisherVerified {
-				return request.Fail("publisher_signature_required", "更新仓库缺少可信发行签名。", nil)
+			if (release.QtRepositoryProfile(kind) != "" || kind == release.MSIGUIInstaller) && !result.PublisherVerified {
+				return request.Fail("publisher_signature_required", "更新制品缺少可信发行签名。", nil)
 			}
 			if state.Downloaded == "" {
 				path, err := github.Download(ctx, nil, *result.Candidate, m.Root())

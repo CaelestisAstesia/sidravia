@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"sidravia/internal/release"
 
@@ -29,6 +30,9 @@ func DefaultPackageKind(goos, arch string, layout productlayout.Layout) string {
 
 // windowsInstalledKind uses IFW's inventory as the installed component record.
 func windowsInstalledKind(layout productlayout.Layout) (string, error) {
+	if MSIInstallation(layout) {
+		return release.MSIGUIInstaller, nil
+	}
 	root, err := os.OpenRoot(layout.ExecutableDirectory)
 	if err != nil {
 		return "", err
@@ -83,4 +87,17 @@ func windowsInstalledKind(layout productlayout.Layout) (string, error) {
 		return release.QtGUIRepository, nil
 	}
 	return release.QtCoreRepository, nil
+}
+
+// MSIInstallation checks the prototype destination and MSI-owned marker.
+func MSIInstallation(layout productlayout.Layout) bool {
+	if layout.Mode != productlayout.ModeInstalled {
+		return false
+	}
+	dir := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Sidravia-MSI-PoC")
+	if !filepath.IsAbs(dir) || !strings.EqualFold(filepath.Clean(layout.ExecutableDirectory), dir) {
+		return false
+	}
+	info, err := os.Lstat(filepath.Join(dir, "sidravia-msi-poc"))
+	return err == nil && info.Mode().IsRegular() && info.Size() == 0
 }

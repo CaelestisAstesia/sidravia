@@ -21,6 +21,8 @@ const QtReleaseManifestName = "sidravia-release-qt.json"
 const QtReleaseSignatureName = "sidravia-release-qt.sig"
 const ExtendedReleaseManifestName = "sidravia-release-extended.json"
 const ExtendedReleaseSignatureName = "sidravia-release-extended.sig"
+const MSIReleaseManifestName = "sidravia-release-msi.json"
+const MSIReleaseSignatureName = "sidravia-release-msi.sig"
 const ReleaseManifestLimit = 256 << 10
 
 // ReleaseManifest v2 binds executable identity and the separately authenticated
@@ -176,7 +178,7 @@ func ValidateReleaseManifest(data []byte) (ReleaseManifest, error) {
 		selection := Selection{OS: a.OS, Arch: a.Arch, Kind: a.Kind, Channel: "preview"}
 		c := Candidate{Version: m.Version, Name: a.Name, Size: a.Size, SHA256: a.SHA256, DownloadURL: "https://github.com/" + Repository + "/releases/download/v" + m.Version + "/" + a.Name}
 		qtProfile := QtRepositoryProfile(a.Kind)
-		if (qtProfile != "" && qtProfile != a.PayloadKind) || (a.PayloadKind != "core" && a.PayloadKind != "gui") || (a.Kind == "core-portable" && a.PayloadKind != "core") || ((a.Kind == "gui-portable" || a.Kind == QtOfflineInstaller) && a.PayloadKind != "gui") || !AssetNameValid(m.Version, selection, a.Name) || ValidateCandidate(c) != nil || !packagefiles.ValidSHA256(a.FilesSHA256) || seen[a.Name] {
+		if (qtProfile != "" && qtProfile != a.PayloadKind) || (a.PayloadKind != "core" && a.PayloadKind != "gui") || (a.Kind == "core-portable" && a.PayloadKind != "core") || ((a.Kind == "gui-portable" || a.Kind == QtOfflineInstaller || a.Kind == MSIGUIInstaller) && a.PayloadKind != "gui") || !AssetNameValid(m.Version, selection, a.Name) || ValidateCandidate(c) != nil || !packagefiles.ValidSHA256(a.FilesSHA256) || seen[a.Name] {
 			return ReleaseManifest{}, ErrMetadata
 		}
 		target := a.OS + "/" + a.Arch + "/" + a.Kind
@@ -192,6 +194,9 @@ func ValidateReleaseManifest(data []byte) (ReleaseManifest, error) {
 // ManifestNames keeps newly supported targets out of the manifests parsed
 // by older clients. ARM64 core retains its previous metadata locations.
 func ManifestNames(arch, kind string, xz bool) (manifest, signature string) {
+	if kind == MSIGUIInstaller {
+		return MSIReleaseManifestName, MSIReleaseSignatureName
+	}
 	if kind == QtOfflineInstaller || QtRepositoryProfile(kind) != "" {
 		return QtReleaseManifestName, QtReleaseSignatureName
 	}
