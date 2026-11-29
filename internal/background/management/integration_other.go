@@ -13,7 +13,7 @@ func RunIntegration(_ context.Context, directory string, action shellintegration
 	if action == shellintegration.LayoutStatus {
 		return installationStatus(directory)
 	}
-	if runtime.GOOS != "windows" || action == shellintegration.RemoveMSIIntegration {
+	if runtime.GOOS != "windows" || (action == shellintegration.RemoveMSIIntegration || action == shellintegration.RestoreMSIIntegration) {
 		return shellintegration.Run(directory, action, confirmation)
 	}
 	installation, err := installationStatus(directory)

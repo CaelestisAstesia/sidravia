@@ -68,7 +68,33 @@ try {
     $task = Read-Task
     $mode = Classify-Task $task $dir $sid
     $response.mode = $mode
-    if ($op -eq 'status') {
+    if ($op -eq 'msi capture autostart') {
+        if ($mode -in @('gui', 'daemon')) {
+            $response.xml = Export-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction Stop
+        }
+    } elseif ($op -eq 'msi remove autostart') {
+        if ($mode -notin @('gui', 'daemon') -or
+            (Export-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction Stop) -cne [string]$request.xml) {
+            throw 'scheduled_task_changed'
+        }
+        Unregister-ScheduledTask -TaskName $TaskName -TaskPath '\' -Confirm:$false -ErrorAction Stop
+        $response.changed = $true
+        if ($null -ne (Read-Task)) { throw 'scheduled_task_verify_failed' }
+        $response.mode = 'disabled'
+    } elseif ($op -eq 'msi restore autostart') {
+        if ($null -eq $task) {
+            # Without -Force the rollback cannot replace a task registered
+            # between the read and this call.
+            Register-ScheduledTask -TaskName $TaskName -TaskPath '\' -Xml ([string]$request.xml) -ErrorAction Stop | Out-Null
+            $response.changed = $true
+            $mode = Classify-Task (Read-Task) $dir $sid
+        }
+        if ($mode -notin @('gui', 'daemon') -or
+            (Export-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction Stop) -cne [string]$request.xml) {
+            throw 'scheduled_task_changed'
+        }
+        $response.mode = $mode
+    } elseif ($op -eq 'status') {
         if ($mode -ne 'conflict' -and -not (Task-Enabled $task)) { $response.mode = 'disabled' }
     } else {
         if ($mode -eq 'conflict') { throw 'scheduled_task_conflict' }
@@ -102,7 +128,7 @@ try {
     }
     $response.ok = $true; $response.code = 'ok'
 } catch {
-    $safe = @('scheduled_task_query_failed','scheduled_task_conflict','scheduled_task_verify_failed','unsupported_release_script_host','autostart_target_missing','invalid_arguments')
+    $safe = @('scheduled_task_changed','scheduled_task_query_failed','scheduled_task_conflict','scheduled_task_verify_failed','unsupported_release_script_host','autostart_target_missing','invalid_arguments')
     if ($_.Exception.Message -in $safe) { $response.code = $_.Exception.Message }
 }
 $response | ConvertTo-Json -Compress

@@ -13,6 +13,8 @@ import xml.etree.ElementTree as ET
 UPGRADE = uuid.UUID("54eba942-659c-4599-b4c0-5099f2df81e6")
 ARCHITECTURES = {"amd64": "x64", "arm64": "arm64"}
 INSTALL_DIRECTORY = "SidraviaFolder"
+GENERATION_KEY = r"Software\Sidravia\Installer\Products"
+GENERATION_PROPERTY = "SIDRAVIAINSTALLGENERATION"
 NAMESPACE = "http://schemas.microsoft.com/wix/2006/wi"
 ET.register_namespace("", NAMESPACE)
 
@@ -50,6 +52,7 @@ def author(payload, inputs, desktop_paths, work):
     element(product, "Condition", Message="A later Sidravia version is already installed.").text = "Installed OR NOT SIDRAVIA_NEWER_PRODUCTS"
     element(product, "Property", Id="ARPNOMODIFY", Value="1")
     element(product, "Property", Id="SIDRAVIACOREONLY", Secure="yes")
+    element(product, "Property", Id=GENERATION_PROPERTY, Value="manual", Secure="yes")
     element(product, "Property", Id="SIDRAVIAPRESERVEUSERINTEGRATION", Secure="yes")
     # ExecuteAction forwards feature values produced by the native UI costing
     # in a second sequence. Reject externally preselected features in the
@@ -75,9 +78,17 @@ def author(payload, inputs, desktop_paths, work):
     manager = "f" + component_id("sidraviamanager.exe")
     uninstall = ('Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE '
                  'AND NOT SIDRAVIAPRESERVEUSERINTEGRATION')
+    element(product, "CustomAction", Id="UninstallRequiresRollback",
+            Error="Sidravia cannot safely remove its user integration while Windows Installer rollback is disabled.")
+    element(sequence, "Custom", Action="UninstallRequiresRollback", Sequence="1495").text = (
+        f"({uninstall}) AND (RollbackDisabled OR DISABLEROLLBACK=1)"
+    )
+    element(product, "CustomAction", Id="RestoreUserIntegration", FileKey=manager,
+            ExeCommand="msi rollback-integration [ProductCode]", Execute="rollback", Impersonate="yes", Return="ignore")
+    element(sequence, "Custom", Action="RestoreUserIntegration", Sequence="1501").text = uninstall
     element(product, "CustomAction", Id="RemoveUserIntegration", FileKey=manager,
-            ExeCommand="msi uninstall-integration", Execute="deferred", Impersonate="yes", Return="ignore")
-    element(sequence, "Custom", Action="RemoveUserIntegration", Sequence="1501").text = uninstall
+            ExeCommand="msi uninstall-integration [ProductCode]", Execute="deferred", Impersonate="yes", Return="check")
+    element(sequence, "Custom", Action="RemoveUserIntegration", Sequence="1502").text = uninstall
 
     target = element(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     user = element(target, "Directory", Id="LocalAppDataFolder")
@@ -86,6 +97,17 @@ def author(payload, inputs, desktop_paths, work):
     menu = element(target, "Directory", Id="ProgramMenuFolder")
     menu = element(menu, "Directory", Id="SidraviaProgramMenu", Name="Sidravia")
     core = element(product, "Feature", Id="Core", Title="Sidravia Core", Level="1")
+    # Unlike the shared payload components, these registrations belong to one
+    # ProductCode, so two versions can remain active after a failed removal.
+    registry_id = component_id(product.attrib["Id"] + "/InstallGeneration")
+    state = element(install, "Directory", Id="SidraviaUninstallState", Name="uninstall-state")
+    generation = element(state, "Component", Id="c" + registry_id,
+                         Guid=guid(uuid.UUID(registry_id)), Win64="yes")
+    element(generation, "RegistryValue", Root="HKCU", Key=GENERATION_KEY,
+            Name=product.attrib["Id"], Type="string", Value=f"[{GENERATION_PROPERTY}]", KeyPath="yes")
+    element(generation, "RemoveFile", Id="RemoveUninstallSnapshot", Name=product.attrib["Id"] + ".json", On="uninstall")
+    element(generation, "RemoveFolder", Id="RemoveUninstallStateDirectory", On="uninstall")
+    element(core, "ComponentRef", Id="c" + registry_id)
     desktop = element(product, "Feature", Id="Desktop", Title="Sidravia Desktop", Level="1")
     element(desktop, "Condition", Level="200").text = (
         "SIDRAVIACOREONLY AND NOT Installed AND NOT SIDRAVIA_REPLACED_PRODUCTS"
@@ -158,6 +180,11 @@ def verify_tables(msiinfo, package, inputs, payload):
     expected = {"f" + component_id(p.relative_to(payload).as_posix()) for p in payload.rglob("*") if p.is_file()}
     if set(files) != expected or hashed != {key for key, row in files.items() if not row[4]}:
         raise ValueError("MSI file version and hash coverage does not match the staged payload")
+    product_code = dict(row[:2] for row in msi_table(msiinfo, package, "Property"))["ProductCode"]
+    expected_generation = ["1", GENERATION_KEY, product_code, f"[{GENERATION_PROPERTY}]",
+                           "c" + component_id(product_code + "/InstallGeneration")]
+    if not any(row[1:] == expected_generation for row in msi_table(msiinfo, package, "Registry")):
+        raise ValueError("MSI must own a per-product installation generation")
     desktop = files["f" + component_id("Sidravia.exe")]
     exact_version = inputs["version"].split("-")[0] + "." + str(inputs["fileBuild"])
     if desktop[4] != exact_version or desktop[5] != "1033":
@@ -170,9 +197,15 @@ def verify_tables(msiinfo, package, inputs, payload):
         raise ValueError("MSI unattended installations must check local ownership")
     if not execute_actions["InstallFinalize"] < execute_actions["RemoveExistingProducts"]:
         raise ValueError("MSI must commit the new product before removing the old version")
-    if not (execute_actions["InstallInitialize"] < execute_actions["RemoveUserIntegration"] <
-            execute_actions["ProcessComponents"]):
-        raise ValueError("MSI uninstall integration needs the installed component registration")
+    if not (execute_actions["InstallInitialize"] < execute_actions["RestoreUserIntegration"] <
+            execute_actions["RemoveUserIntegration"] < execute_actions["ProcessComponents"]):
+        raise ValueError("MSI uninstall rollback must be scripted before the integration action")
+    action_types = {row[0]: int(row[1]) for row in msi_table(msiinfo, package, "CustomAction")}
+    if action_types["RemoveUserIntegration"] != 0x412 or action_types["RestoreUserIntegration"] != 0x552:
+        raise ValueError("MSI must stop on cleanup failure and continue system rollback on compensation conflict")
+    if ["RemoveUninstallSnapshot", expected_generation[-1], product_code + ".json",
+            "SidraviaUninstallState", "2"] not in msi_table(msiinfo, package, "RemoveFile"):
+        raise ValueError("MSI must own removal of the exact uninstall scratch record")
     directory = next(row for row in msi_table(msiinfo, package, "Directory") if row[0] == INSTALL_DIRECTORY)
     if directory[1:] != ["UserPrograms", "Sidravia"] or INSTALL_DIRECTORY.isupper():
         raise ValueError("MSI installation directory must be fixed and private")

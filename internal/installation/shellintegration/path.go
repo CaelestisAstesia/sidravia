@@ -36,16 +36,17 @@ type Result struct {
 type Operation string
 
 const (
-	Status               Operation = "status"
-	LayoutStatus         Operation = "status --layout"
-	EnablePath           Operation = "path enable"
-	DisablePath          Operation = "path disable"
-	RemoveUnownedPath    Operation = "path remove-unowned"
-	StartGUI             Operation = "autostart set gui"
-	StartDaemon          Operation = "autostart set daemon"
-	DisableAutostart     Operation = "autostart disable"
-	ReconcileAutostart   Operation = "autostart reconcile"
-	RemoveMSIIntegration Operation = "msi uninstall-integration"
+	Status                Operation = "status"
+	LayoutStatus          Operation = "status --layout"
+	EnablePath            Operation = "path enable"
+	DisablePath           Operation = "path disable"
+	RemoveUnownedPath     Operation = "path remove-unowned"
+	StartGUI              Operation = "autostart set gui"
+	StartDaemon           Operation = "autostart set daemon"
+	DisableAutostart      Operation = "autostart disable"
+	ReconcileAutostart    Operation = "autostart reconcile"
+	RemoveMSIIntegration  Operation = "msi uninstall-integration"
+	RestoreMSIIntegration Operation = "msi rollback-integration"
 )
 
 type pathValue struct {
@@ -123,6 +124,14 @@ func edit(value, directory string, enabled bool) string {
 	return value
 }
 
+func withoutOwnedPath(before pathValue, directory string, owned pathOwnership) pathValue {
+	if owned == pathCreated && before.text == directory && before.kind == pathExpandable {
+		return pathValue{}
+	}
+	before.text = edit(before.text, directory, false)
+	return before
+}
+
 // unownedPathToken identifies one exact entry and the PATH value the user saw.
 func unownedPathToken(value pathValue, directory string) string {
 	if !value.exists {
@@ -179,11 +188,8 @@ func operate(store pathStore, directory string, operation Operation, confirmatio
 				next = pathCreated
 			}
 		case operation == DisablePath && owned != pathUnowned:
-			desired.text = edit(before.text, directory, false)
+			desired = withoutOwnedPath(before, directory, owned)
 			next = pathUnowned
-			if owned == pathCreated && before.text == directory && before.kind == pathExpandable {
-				desired = pathValue{}
-			}
 		case operation == DisablePath && r.PathEnabled:
 			r.Warning = "path_entry_not_owned"
 			r.PathRemovalToken = unownedPathToken(before, directory)

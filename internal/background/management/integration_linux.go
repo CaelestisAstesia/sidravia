@@ -15,7 +15,7 @@ import (
 )
 
 func RunIntegration(ctx context.Context, directory string, action shellintegration.Operation, _ string) (shellintegration.Result, error) {
-	if action == shellintegration.RemoveMSIIntegration {
+	if action == shellintegration.RemoveMSIIntegration || action == shellintegration.RestoreMSIIntegration {
 		return shellintegration.Run(directory, action, "")
 	}
 	release, err := startgate.AcquireRun()

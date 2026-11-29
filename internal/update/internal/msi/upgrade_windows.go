@@ -65,7 +65,7 @@ func (op *Upgrade) Cancel(shutdownStarted bool) error {
 // Apply runs the installer after the application exits. The caller still holds
 // the MSI operation lock and installation gate.
 func (op *Upgrade) Apply(installationLog, cleanupLog string) error {
-	code, installerErr := runInstaller("/i", op.plan.Archive, installationLog)
+	code, installerErr := runInstaller("/i", op.plan.Archive, installationLog, "SIDRAVIAINSTALLGENERATION="+op.tx.Token)
 	op.tx.Outcome.ExitCode = code
 	state, err := op.tx.state(op.plan.Installation, op.proof)
 	op.tx.Outcome.State = state
@@ -108,6 +108,10 @@ func prepareMSIUpgrade(op UpgradePlan) (msiTransaction, error) {
 	}
 	for _, product := range installed {
 		tx.Old = product
+	}
+	tx.OldGeneration, err = msiinstall.EnsureGeneration(tx.Old, tx.Token)
+	if err != nil {
+		return tx, err
 	}
 	proof, err := tx.verify()
 	if err != nil {

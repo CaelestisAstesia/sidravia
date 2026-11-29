@@ -43,9 +43,14 @@ type Product struct {
 
 // Valid checks the canonical ProductCode and Windows Installer version.
 func (p Product) Valid() bool {
-	guid, err := windows.GUIDFromString(p.Code)
 	_, versionOK := msiVersion(p.Version)
-	return err == nil && guid != (windows.GUID{}) && guid.String() == p.Code && versionOK
+	return ValidProductCode(p.Code) && versionOK
+}
+
+// ValidProductCode verifies the canonical spelling of a nonzero MSI ProductCode.
+func ValidProductCode(code string) bool {
+	guid, err := windows.GUIDFromString(code)
+	return err == nil && guid != (windows.GUID{}) && guid.String() == code
 }
 
 // OlderThan compares two valid Windows Installer versions.

@@ -58,18 +58,27 @@ func invokePowerShell(script string, input []byte) ([]byte, error) {
 }
 
 func taskOperation(directory string, operation Operation) (Result, error) {
+	result, _, err := callTask(directory, operation, "")
+	return result, err
+}
+
+const (
+	captureMSITask Operation = "msi capture autostart"
+	removeMSITask  Operation = "msi remove autostart"
+	restoreMSITask Operation = "msi restore autostart"
+)
+
+func callTask(directory string, operation Operation, taskXML string) (Result, string, error) {
 	r := Result{Version: 1, Directory: directory, Capabilities: []string{"user_path", "user_autostart"}}
-	fail := func(code string, cause error) (Result, error) {
+	fail := func(code string, cause error) (Result, string, error) {
 		r.Code = code
-		return r, &Failure{Code: code, Cause: cause}
-	}
-	if operation != Status && operation != StartGUI && operation != StartDaemon && operation != DisableAutostart {
-		return fail("invalid_arguments", errors.New("unknown task operation"))
+		return r, "", &Failure{Code: code, Cause: cause}
 	}
 	input, err := json.Marshal(struct {
 		Directory string    `json:"directory"`
 		Operation Operation `json:"operation"`
-	}{directory, operation})
+		XML       string    `json:"xml,omitempty"`
+	}{directory, operation, taskXML})
 	if err != nil {
 		return fail("scheduled_task_operation_failed", err)
 	}
@@ -82,6 +91,7 @@ func taskOperation(directory string, operation Operation) (Result, error) {
 		Code    string `json:"code"`
 		Mode    string `json:"mode"`
 		Changed bool   `json:"changed"`
+		XML     string `json:"xml"`
 	}
 	if err := json.Unmarshal(output, &response); err != nil {
 		return fail("scheduled_task_response_invalid", err)
@@ -90,7 +100,7 @@ func taskOperation(directory string, operation Operation) (Result, error) {
 	r.Autostart = response.Mode
 	if !response.OK {
 		switch response.Code {
-		case "scheduled_task_query_failed", "scheduled_task_conflict", "scheduled_task_verify_failed", "unsupported_release_script_host", "autostart_target_missing", "invalid_arguments", "scheduled_task_operation_failed":
+		case "scheduled_task_changed", "scheduled_task_query_failed", "scheduled_task_conflict", "scheduled_task_verify_failed", "unsupported_release_script_host", "autostart_target_missing", "invalid_arguments", "scheduled_task_operation_failed":
 			return fail(response.Code, errors.New("platform task operation failed"))
 		default:
 			return fail("scheduled_task_response_invalid", errors.New("unknown platform error"))
@@ -101,5 +111,5 @@ func taskOperation(directory string, operation Operation) (Result, error) {
 	}
 	r.OK = true
 	r.Code = "ok"
-	return r, nil
+	return r, response.XML, nil
 }
