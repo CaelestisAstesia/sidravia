@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	msiUpgradeCode      = "{39A6D4B7-1A50-4642-B358-3BFA1B3DA67D}"
-	msiUpdaterComponent = "{E7DC772B-3BE3-5189-8686-F9AF1B3BCFBE}"
+	msiUpgradeCode      = "{54EBA942-659C-4599-B4C0-5099F2DF81E6}"
+	msiUpdaterComponent = "{C1D64937-EDD0-5E83-91CA-46D7BDDFE4ED}"
 	msiUserManaged      = 1
 	msiUserUnmanaged    = 2
 	msiMachine          = 4

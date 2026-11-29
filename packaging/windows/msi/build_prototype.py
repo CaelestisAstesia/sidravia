@@ -9,7 +9,7 @@ import uuid
 import xml.etree.ElementTree as ET
 
 
-UPGRADE = uuid.UUID("39a6d4b7-1a50-4642-b358-3bfa1b3da67d")
+UPGRADE = uuid.UUID("54eba942-659c-4599-b4c0-5099f2df81e6")
 NAMESPACE = "http://schemas.microsoft.com/wix/2006/wi"
 ET.register_namespace("", NAMESPACE)
 
