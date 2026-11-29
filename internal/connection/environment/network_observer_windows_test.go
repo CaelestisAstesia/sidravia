@@ -3,6 +3,7 @@
 package environment
 
 import (
+	"context"
 	"net/netip"
 	"testing"
 )
@@ -76,5 +77,19 @@ func TestWindowsObserverRetainsRealLoopbackIPv4(t *testing.T) {
 		if isUsableUnicastIPv4(netip.MustParseAddr(ip)) {
 			t.Fatal("unusable IPv4 retained")
 		}
+	}
+}
+
+func TestWindowsNetworkChangeSubscriptionStartsAndStops(t *testing.T) {
+	source, err := subscribeWindowsNetworkChanges(context.Background())
+	if source.stop != nil {
+		t.Cleanup(func() {
+			if err := source.stop(); err != nil {
+				t.Errorf("close IP Helper registrations: %v", err)
+			}
+		})
+	}
+	if err != nil {
+		t.Fatalf("subscribe to IP Helper notifications: %v", err)
 	}
 }

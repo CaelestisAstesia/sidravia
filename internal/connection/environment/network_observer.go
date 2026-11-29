@@ -16,8 +16,8 @@ type Observer interface {
 }
 
 // NewSystemObserver returns the production network Observer for the current
-// platform. Linux reconciles on system notifications and while those are
-// unavailable. Windows periodically reconciles. Other platforms are unsupported.
+// platform. Linux and Windows reconcile on system notifications, with a
+// periodic fallback for Windows and degraded subscriptions on Linux.
 func NewSystemObserver(logger *slog.Logger) Observer {
 	if logger == nil {
 		logger = slog.Default()
