@@ -16,6 +16,16 @@ INSTALL_DIRECTORY = "SidraviaFolder"
 GENERATION_KEY = r"Software\Sidravia\Installer\Products"
 GENERATION_PROPERTY = "SIDRAVIAINSTALLGENERATION"
 NAMESPACE = "http://schemas.microsoft.com/wix/2006/wi"
+UNINSTALL_MANAGER = "SidraviaUninstallManager"
+UNINSTALL_ACTION = "RemoveUserIntegration"
+UNINSTALL_COMMAND = "msi uninstall-integration [ProductCode]"
+UNINSTALL_CONDITION = ('Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE '
+                       'AND NOT SIDRAVIAPRESERVEUSERINTEGRATION')
+# Type 2 (embedded EXE), Continue, Commit, InScript. Without NoImpersonate
+# the standard per-user transaction runs it as the current user.
+UNINSTALL_ACTION_TYPE = 2 | 64 | 512 | 1024
+UNINSTALL_ACTION_SEQUENCE = 1501
+
 ET.register_namespace("", NAMESPACE)
 
 
@@ -75,12 +85,7 @@ def author(payload, inputs, desktop_paths, work):
     element(product, "CustomAction", Id="SetInstallLocation", Property="ARPINSTALLLOCATION", Value=f"[{INSTALL_DIRECTORY}]")
     element(sequence, "Custom", Action="SetInstallLocation", After="CostFinalize")
     element(sequence, "RemoveExistingProducts", After="InstallFinalize")
-    manager = "f" + component_id("sidraviamanager.exe")
-    uninstall = ('Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE '
-                 'AND NOT SIDRAVIAPRESERVEUSERINTEGRATION')
-    element(product, "CustomAction", Id="RemoveUserIntegration", FileKey=manager,
-            ExeCommand="msi uninstall-integration", Execute="deferred", Impersonate="yes", Return="ignore")
-    element(sequence, "Custom", Action="RemoveUserIntegration", Sequence="1501").text = uninstall
+    element(product, "Binary", Id=UNINSTALL_MANAGER, SourceFile="payload/sidraviamanager.exe")
 
     target = element(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     user = element(target, "Directory", Id="LocalAppDataFolder")
@@ -186,9 +191,16 @@ def verify_tables(msiinfo, package, inputs, payload):
         raise ValueError("MSI unattended installations must check local ownership")
     if not execute_actions["InstallFinalize"] < execute_actions["RemoveExistingProducts"]:
         raise ValueError("MSI must commit the new product before removing the old version")
-    if not (execute_actions["InstallInitialize"] < execute_actions["RemoveUserIntegration"] <
-            execute_actions["ProcessComponents"]):
-        raise ValueError("MSI uninstall integration needs the installed component registration")
+    uninstall = next((row for row in msi_table(msiinfo, package, "CustomAction") if row[0] == UNINSTALL_ACTION), None)
+    if uninstall is None or uninstall[1:4] != [str(UNINSTALL_ACTION_TYPE), UNINSTALL_MANAGER, UNINSTALL_COMMAND]:
+        raise ValueError("MSI must run its impersonated integration cleanup only on commit")
+    uninstall_sequence = [UNINSTALL_ACTION, UNINSTALL_CONDITION, str(UNINSTALL_ACTION_SEQUENCE)]
+    if uninstall_sequence not in msi_table(msiinfo, package, "InstallExecuteSequence") or not (
+            execute_actions["InstallInitialize"] < UNINSTALL_ACTION_SEQUENCE < execute_actions["InstallFinalize"]):
+        raise ValueError("MSI must queue integration cleanup only for manual full removal")
+    embedded = subprocess.check_output([msiinfo, "extract", package, "Binary." + UNINSTALL_MANAGER])
+    if hashlib.sha256(embedded).hexdigest() != digest(payload / "sidraviamanager.exe"):
+        raise ValueError("MSI commit action must use the exact packaged manager")
     directory = next(row for row in msi_table(msiinfo, package, "Directory") if row[0] == INSTALL_DIRECTORY)
     if directory[1:] != ["UserPrograms", "Sidravia"] or INSTALL_DIRECTORY.isupper():
         raise ValueError("MSI installation directory must be fixed and private")
@@ -240,6 +252,13 @@ def main():
         subprocess.run([args.msibuild.resolve(), package, "-i", authoring / "existing_installation" / "AppSearch.idt",
                         "-i", authoring / "existing_installation" / "DrLocator.idt",
                         "-i", authoring / "existing_installation" / "Signature.idt"], check=True)
+        # The pinned Wixl supports Binary streams but emits Type 50 for EXE
+        # actions with no FileKey. Add the standard Type 2 rows before signing.
+        subprocess.run([args.msibuild.resolve(), package, "-q",
+                        f"INSERT INTO CustomAction (Action, Type, Source, Target) VALUES "
+                        f"('{UNINSTALL_ACTION}',{UNINSTALL_ACTION_TYPE},'{UNINSTALL_MANAGER}','{UNINSTALL_COMMAND}')",
+                        "-q", f"INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
+                        f"('{UNINSTALL_ACTION}','{UNINSTALL_CONDITION}',{UNINSTALL_ACTION_SEQUENCE})"], check=True)
         verify_tables(args.msiinfo.resolve(), package, inputs, payload)
         path_prefix = "Programs/Sidravia/"
         expected = {path_prefix + path.relative_to(payload).as_posix() for path in payload.rglob("*") if path.is_file()}
