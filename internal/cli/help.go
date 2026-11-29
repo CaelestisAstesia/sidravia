@@ -367,3 +367,10 @@ func renderHelpCompletion(cmd *cobra.Command) error {
 	p := terminal.NewPresentation(cmd.OutOrStdout())
 	return terminal.Failure("显示帮助", p.Complete(renderHelp(p, cmd)))
 }
+
+// isHelpRequest reports whether args is exactly a sole --help or -h token. A
+// help token combined with any other token is not a help request and remains
+// an invalid argument set handled by the private argument parser.
+func isHelpRequest(args []string) bool {
+	return len(args) == 1 && (args[0] == "--help" || args[0] == "-h")
+}
