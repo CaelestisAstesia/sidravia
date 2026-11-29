@@ -128,3 +128,22 @@ func AssetNameValid(version string, s Selection, name string) bool {
 	}
 	return false
 }
+
+// AssetSelection resolves the package type from its canonical release filename.
+func AssetSelection(version, name string) (Selection, error) {
+	prefix := "sidravia-v" + version + "-"
+	if !strings.HasPrefix(name, prefix) {
+		return Selection{}, ErrMetadata
+	}
+	osName, target, _ := strings.Cut(strings.TrimPrefix(name, prefix), "-")
+	arch, suffix, _ := strings.Cut(target, "-")
+	kind, _, _ := strings.Cut(suffix, ".")
+	if suffix == "setup.msi" {
+		kind = MSIInstaller
+	}
+	selection := Selection{OS: osName, Arch: arch, Kind: kind, Channel: "preview"}
+	if !AssetNameValid(version, selection, name) {
+		return Selection{}, ErrMetadata
+	}
+	return selection, nil
+}

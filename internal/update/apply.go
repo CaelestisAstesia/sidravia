@@ -6,7 +6,6 @@ import (
 	"net/url"
 
 	"sidravia/internal/release"
-	"sidravia/internal/release/qtrepository"
 	"sidravia/internal/update/internal/candidatecache"
 	"sidravia/internal/update/internal/github"
 	"sidravia/internal/update/internal/request"
@@ -35,8 +34,6 @@ func applyErrorCode(err error) string {
 		return "rate_limited"
 	case errors.Is(err, errSourceProof):
 		return "source_proof_unavailable"
-	case errors.Is(err, qtrepository.ErrMaintenanceImage):
-		return "maintenance_image_requires_reinstall"
 	case errors.Is(err, errPreparationRejected):
 		return "preparation_rejected"
 	case errors.Is(err, errOperation):
@@ -56,8 +53,6 @@ func applyErrorMessage(err error) string {
 		return "更新未完成，请查看 status 确认执行阶段"
 	case "source_proof_unavailable":
 		return "当前安装缺少匹配的发行签名证明，请手动升级到可信基线"
-	case "maintenance_image_requires_reinstall":
-		return "此版本需要更换维护工具，请从发行页下载完整安装包并按说明升级。"
 	case "update_busy":
 		return "另一项更新仍在进行，或操作阶段不允许重复执行"
 	case "preparation_rejected":

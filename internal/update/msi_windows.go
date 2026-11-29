@@ -49,7 +49,7 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 		return nil, err
 	}
 	defer self.Close()
-	if !ownsQtProcess(self, self, installation, "sidraviaupdater.exe") {
+	if !ownsInstalledProcess(self, self, installation, "sidraviaupdater.exe") {
 		return nil, winproc.ErrPeer
 	}
 
@@ -78,7 +78,7 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 	}
 	if parent, err := winproc.ObserveParent(); err == nil {
 		defer parent.Close()
-		if ownsQtProcess(parent, self, installation, "sidraviactl.exe") {
+		if ownsInstalledProcess(parent, self, installation, "sidraviactl.exe") {
 			op.Caller = parent.PID
 		}
 	}
@@ -106,12 +106,12 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 		return nil, err
 	}
 
-	ready, err := openQtHandoffEvent(msiEvent(op.Token, "ready"))
+	ready, err := createUpdateEvent(msiEvent(op.Token, "ready"))
 	if err != nil {
 		return nil, err
 	}
 	defer windows.CloseHandle(ready)
-	proceed, err := openQtHandoffEvent(msiEvent(op.Token, "proceed"))
+	proceed, err := createUpdateEvent(msiEvent(op.Token, "proceed"))
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 		if handedOver {
 			_ = child.Process.Release()
 		} else {
-			err = errors.Join(err, cancelQtMaintenance(child), preserveMSIWorkerFailure(cache, log))
+			err = errors.Join(err, cancelUpdateWorker(child), preserveMSIWorkerFailure(cache, log))
 		}
 	}()
 	wait, cancel := context.WithTimeout(ctx, 25*time.Second)
@@ -137,7 +137,7 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 	if err := winproc.WaitForEventOrExit(wait, ready, child.Process); err != nil {
 		return nil, err
 	}
-	if err := quiesceQt(wait, installation, id, self, op.Token, &before); err != nil {
+	if err := quiesceInstallation(wait, installation, id, self, op.Token, before); err != nil {
 		return nil, err
 	}
 	if err := windows.SetEvent(proceed); err != nil {
@@ -226,7 +226,7 @@ func installMSI(spec string) error {
 		return err
 	}
 	defer parent.Close()
-	if parent.PID != op.Updater || !ownsQtProcess(parent, self, installation, "sidraviaupdater.exe") {
+	if parent.PID != op.Updater || !ownsInstalledProcess(parent, self, installation, "sidraviaupdater.exe") {
 		return winproc.ErrPeer
 	}
 	var caller *winproc.Process
@@ -236,7 +236,7 @@ func installMSI(spec string) error {
 			return err
 		}
 		defer caller.Close()
-		if !ownsQtProcess(caller, self, installation, "sidraviactl.exe") {
+		if !ownsInstalledProcess(caller, self, installation, "sidraviactl.exe") {
 			return winproc.ErrPeer
 		}
 	}
@@ -283,7 +283,7 @@ func executeMSI(spec string, ready, proceed windows.Handle, updater, caller *win
 	}
 	wait, cancel := context.WithTimeout(context.Background(), 55*time.Second)
 	defer cancel()
-	if err := waitQtReady(wait, proceed); err != nil {
+	if err := waitUpdateEvent(wait, proceed); err != nil {
 		return nil, errors.Join(err, installationOp.Cancel())
 	}
 	if err := updater.Wait(wait); err != nil {

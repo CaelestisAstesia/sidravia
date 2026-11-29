@@ -7,7 +7,6 @@ import (
 	"io"
 	"runtime"
 
-	"sidravia/internal/installation/startgate"
 	"sidravia/internal/release"
 	"sidravia/internal/update/internal/candidatecache"
 	"sidravia/internal/update/internal/github"
@@ -95,22 +94,6 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 			}
 		}
 
-		if release.QtRepositoryProfile(kind) != "" {
-			outcome, present, err := readQtOutcome(ctx, store.Root(), version)
-			if err != nil {
-				return emit(false, "operation_status_unavailable", "无法确认维护工具结果，请检查当前版本。", nil)
-			}
-			if present {
-				if outcome.State == "pending" {
-					unlock, err := startgate.AcquireStart()
-					if err == nil {
-						unlock()
-						outcome.State = "unconfirmed"
-					}
-				}
-				return emit(true, "ok", outcome.message(), qtStatusResult{State: previous, Installation: outcome})
-			}
-		}
 		if !exists {
 			return emit(true, "not_checked", "尚未检查更新。", nil)
 		}
@@ -142,15 +125,11 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 			if err != nil {
 				return m.SourceFailure(ctx, err, applyErrorCode(err), applyErrorMessage(err), outcome)
 			}
-			message := "维护工具正在继续安装更新，完成后可重新打开 Sidravia"
-			if kind == release.MSIInstaller {
-				message = "Windows Installer 正在继续安装更新，装完后会恢复已打开的 Sidravia"
-			}
-			return request.Outcome{OK: true, Code: "handed_over", Message: message, Result: outcome}
+			return request.Outcome{OK: true, Code: "handed_over", Message: "Windows Installer 正在继续安装更新，装完后会恢复已打开的 Sidravia", Result: outcome}
 		}
 		newDownload := ""
 		if operation == "download" {
-			if (release.QtRepositoryProfile(kind) != "" || kind == release.MSIInstaller) && !result.PublisherVerified {
+			if kind == release.MSIInstaller && !result.PublisherVerified {
 				return request.Fail("publisher_signature_required", "更新制品缺少可信发行签名。", nil)
 			}
 			if state.Downloaded == "" {

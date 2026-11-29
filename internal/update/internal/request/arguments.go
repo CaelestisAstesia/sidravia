@@ -44,7 +44,7 @@ func Resolve(kind string, check bool) (productlayout.Layout, string, bool, *Fail
 	if err != nil {
 		return layout, "", false, &Failure{productlayout.ErrorCode(err), "无法确认当前程序布局。请检查安装是否完整。", nil}
 	}
-	manager, core := facts.Package, facts.Profile == "core"
+	manager := facts.Package
 	wanted := ""
 	switch facts.UpdateMethod {
 	case "system":
@@ -61,14 +61,7 @@ func Resolve(kind string, check bool) (productlayout.Layout, string, bool, *Fail
 		}
 		wanted = facts.Profile + "-portable"
 	case "application":
-		switch {
-		case facts.Package == "msi":
-			wanted = release.MSIInstaller
-		case core:
-			wanted = release.QtCoreRepository
-		default:
-			wanted = release.QtGUIRepository
-		}
+		wanted = release.MSIInstaller
 	default:
 		return layout, "", false, &Failure{"apply_unavailable", "当前布局没有适用的发行更新。", nil}
 	}
@@ -86,27 +79,12 @@ func ApplyPlatformSupported() bool {
 	return release.DesktopArchitecture(runtime.GOARCH) && runtime.GOOS == "windows"
 }
 
-// QtMaintenanceDigest binds the maintenance image to the package toolchain.
-var QtMaintenanceDigest string
-
 func ValidApplyTarget(layout productlayout.Layout, kind string) bool {
 	if runtime.GOOS != "windows" || layout.Mode != productlayout.ModeInstalled {
 		return false
 	}
 	facts, err := productlayout.Inspect(layout.ExecutableDirectory)
-	if err != nil {
-		return false
-	}
-	switch facts.Package {
-	case "msi":
-		if kind != release.MSIInstaller {
-			return false
-		}
-	case "qt":
-		if len(QtMaintenanceDigest) != 64 || release.QtRepositoryProfile(kind) != facts.Profile {
-			return false
-		}
-	default:
+	if err != nil || facts.Package != "msi" || kind != release.MSIInstaller {
 		return false
 	}
 	updater, err := os.Lstat(filepath.Join(layout.ExecutableDirectory, "sidraviaupdater.exe"))

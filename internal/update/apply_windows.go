@@ -36,8 +36,5 @@ func applyDownloaded(ctx context.Context, root string, layout productlayout.Layo
 		return nil, release.ErrUnsupported
 	}
 	identity := daemonctl.Identity{ProductVersion: version, BuildID: build}
-	if asset.Kind == release.MSIInstaller {
-		return applyMSI(ctx, root, layout, identity, c, next, path)
-	}
-	return applyQt(ctx, root, layout, identity, c, next, path)
+	return applyMSI(ctx, root, layout, identity, c, next, path)
 }

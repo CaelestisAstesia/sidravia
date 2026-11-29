@@ -106,25 +106,6 @@ func Inspect(directory string) (Installation, error) {
 		}
 		return Installation{ModeInstalled, manager, profile, "system", "system"}, nil
 	}
-	if runtime.GOOS == "windows" {
-		qt, err := hasQtEvidence(directory)
-		if err != nil {
-			return Installation{}, err
-		}
-		if qt {
-			if description != InstalledDescription {
-				return Installation{}, &installationError{"layout_conflict", nil}
-			}
-			profile, err := qtProfile(directory)
-			if err != nil {
-				return Installation{}, err
-			}
-			if err := checkRunner(directory, profile); err != nil {
-				return Installation{}, err
-			}
-			return Installation{ModeInstalled, "qt", profile, "application", "user"}, nil
-		}
-	}
 	if description == InstalledDescription {
 		profile, err := msiProfile(directory)
 		if err != nil {
