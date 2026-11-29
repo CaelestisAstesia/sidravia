@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 
 
 UPGRADE = uuid.UUID("54eba942-659c-4599-b4c0-5099f2df81e6")
+ARCHITECTURES = {"amd64": "x64", "arm64": "arm64"}
 NAMESPACE = "http://schemas.microsoft.com/wix/2006/wi"
 ET.register_namespace("", NAMESPACE)
 
@@ -23,10 +24,10 @@ def element(parent, tag, **attributes):
     return ET.Element(name, attributes) if parent is None else ET.SubElement(parent, name, attributes)
 
 
-def author(payload, version, work, upgrade_code):
+def author(payload, version, work, upgrade_code, target="x64"):
     root = element(None, "Wix")
     product = element(root, "Product", Name="Sidravia MSI Prototype", Manufacturer="Sidravia",
-                      Id=guid(uuid.uuid5(upgrade_code, "x64:" + version)), UpgradeCode=guid(upgrade_code),
+                      Id=guid(uuid.uuid5(upgrade_code, f"{target}:{version}")), UpgradeCode=guid(upgrade_code),
                       Version=version, Language="1033")
     element(product, "Package", Id="*", InstallerVersion="500", Compressed="yes", InstallScope="perUser")
     element(product, "Media", Id="1", Cabinet="payload.cab", EmbedCab="yes")
@@ -76,22 +77,29 @@ def author(payload, version, work, upgrade_code):
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--wixl", type=Path, required=True)
-    parser.add_argument("--payload", type=Path, required=True)
+    parser.add_argument("--payload", type=Path, required=True, help="validated bundle for the selected architecture")
     parser.add_argument("--version", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--arch", choices=ARCHITECTURES, default="amd64")
     parser.add_argument("--upgrade-code", type=uuid.UUID, default=UPGRADE)
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.version):
         parser.error("the MSI prototype requires an explicit three-field Installer version")
-    payload, output = args.payload.resolve(), args.output.resolve()
-    if not (payload / "sidravia-msi-poc").is_file() or output.exists():
+    payload, output = args.payload.resolve(), args.output.absolute()
+    if not (payload / "sidravia-msi-poc").is_file() or output.exists() or output.is_symlink():
         parser.error("requires a dedicated MSI payload and a new output path")
+    target = ARCHITECTURES[args.arch]
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         work = Path(tmp)
         (work / "payload").symlink_to(payload, target_is_directory=True)
-        author(payload, args.version, work, args.upgrade_code)
-        subprocess.run([args.wixl.resolve(), "-a", "x64", "-o", output, "prototype.wxs"],
+        try:
+            author(payload, args.version, work, args.upgrade_code, target)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        package = work / "candidate.msi"
+        subprocess.run([args.wixl.resolve(), "-a", target, "-o", package, "prototype.wxs"],
                        cwd=work, check=True)
+        output.hardlink_to(package)
 
 
 if __name__ == "__main__":
