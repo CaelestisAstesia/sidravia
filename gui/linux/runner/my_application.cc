@@ -1,5 +1,6 @@
 #include "my_application.h"
 #include "desktop_shell.h"
+#include "../../native/frame_geometry.h"
 
 #include <flutter_linux/flutter_linux.h>
 #ifdef GDK_WINDOWING_X11
@@ -37,8 +38,8 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_default_size(window, 420, 720);
   gtk_window_set_position(window, GTK_WIN_POS_CENTER);
   GdkGeometry geometry = {};
-  geometry.min_width = 400;
-  geometry.min_height = 690;
+  geometry.min_width = sidravia_frame::kMinimumWindowWidth;
+  geometry.min_height = sidravia_frame::kMinimumWindowHeight;
   gtk_window_set_geometry_hints(window, nullptr, &geometry, GDK_HINT_MIN_SIZE);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();

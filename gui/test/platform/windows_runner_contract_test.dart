@@ -66,14 +66,24 @@ void main() {
     }
     expect(flutterWindow, contains('WM_NCHITTEST'));
     expect(flutterWindow, contains('setDarkMode'));
-    expect(runner, contains('kMinimumWindowWidth = 400'));
-    expect(runner, contains('kMinimumWindowHeight = 690'));
+    expect(
+      runner,
+      contains('PhysicalMinimum(sidravia_frame::kMinimumWindowWidth'),
+    );
+    expect(
+      runner,
+      contains('PhysicalMinimum(sidravia_frame::kMinimumWindowHeight'),
+    );
     expect(flutterWindow, contains('"sidravia/window"'));
     expect(flutterWindow, contains('call.method_name() == "minimize"'));
     expect(flutterWindow, contains('ShowWindow(window, SW_MINIMIZE)'));
     expect(flutterWindow, contains('call.method_name() == "close"'));
     expect(flutterWindow, contains('PostMessage(window, WM_CLOSE, 0, 0)'));
-    expect(main, contains('Win32Window::Size size(400, 690)'));
+    expect(
+      main,
+      contains('Win32Window::Size size(sidravia_frame::kMinimumWindowWidth,'),
+    );
+    expect(main, contains('sidravia_frame::kMinimumWindowHeight'));
   });
 
   test('Windows runner owns the desktop presence surface', () {

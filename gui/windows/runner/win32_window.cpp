@@ -21,9 +21,6 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
-// Logical outer-frame minimum; Scale converts it to monitor physical pixels.
-constexpr int kMinimumWindowWidth = 400;
-constexpr int kMinimumWindowHeight = 690;
 
 // The number of Win32Window objects that currently exist.
 static int g_active_window_count = 0;
@@ -235,9 +232,9 @@ Win32Window::MessageHandler(HWND hwnd,
       }
       UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
       min_max_info->ptMinTrackSize.x =
-          sidravia_frame::PhysicalMinimum(kMinimumWindowWidth, dpi);
+          sidravia_frame::PhysicalMinimum(sidravia_frame::kMinimumWindowWidth, dpi);
       min_max_info->ptMinTrackSize.y =
-          sidravia_frame::PhysicalMinimum(kMinimumWindowHeight, dpi);
+          sidravia_frame::PhysicalMinimum(sidravia_frame::kMinimumWindowHeight, dpi);
       return 0;
     }
     case WM_SIZE: {
