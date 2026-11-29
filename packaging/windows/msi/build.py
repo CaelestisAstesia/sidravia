@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 
 UPGRADE = uuid.UUID("54eba942-659c-4599-b4c0-5099f2df81e6")
 ARCHITECTURES = {"amd64": "x64", "arm64": "arm64"}
+INSTALL_DIRECTORY = "SidraviaFolder"
 NAMESPACE = "http://schemas.microsoft.com/wix/2006/wi"
 ET.register_namespace("", NAMESPACE)
 
@@ -63,24 +64,24 @@ def author(payload, inputs, desktop_paths, work):
     ui_sequence = element(product, "InstallUISequence")
     element(ui_sequence, "AppSearch", Sequence="75")
     element(ui_sequence, "LaunchConditions", Sequence="100")
-    element(product, "CustomAction", Id="SetInstallLocation", Property="ARPINSTALLLOCATION", Value="[INSTALLFOLDER]")
+    element(product, "CustomAction", Id="SetInstallLocation", Property="ARPINSTALLLOCATION", Value=f"[{INSTALL_DIRECTORY}]")
     element(sequence, "Custom", Action="SetInstallLocation", After="CostFinalize")
     element(sequence, "RemoveExistingProducts", After="InstallFinalize")
     manager = "f" + component_id("sidraviamanager.exe")
     uninstall = ('Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE '
                  'AND NOT SIDRAVIAPRESERVEUSERINTEGRATION')
     for action, command, position in (
-        ("RemoveUserAutostart", "autostart disable", "RemoveUserPath"),
-        ("RemoveUserPath", "path disable", "RemoveFiles"),
+        ("RemoveUserAutostart", "autostart disable", "1501"),
+        ("RemoveUserPath", "path disable", "1502"),
     ):
         element(product, "CustomAction", Id=action, FileKey=manager, ExeCommand=command,
                 Execute="deferred", Impersonate="yes", Return="ignore")
-        element(sequence, "Custom", Action=action, Before=position).text = uninstall
+        element(sequence, "Custom", Action=action, Sequence=position).text = uninstall
 
     target = element(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     user = element(target, "Directory", Id="LocalAppDataFolder")
     programs = element(user, "Directory", Id="UserPrograms", Name="Programs")
-    install = element(programs, "Directory", Id="INSTALLFOLDER", Name="Sidravia")
+    install = element(programs, "Directory", Id=INSTALL_DIRECTORY, Name="Sidravia")
     menu = element(target, "Directory", Id="ProgramMenuFolder")
     menu = element(menu, "Directory", Id="SidraviaProgramMenu", Name="Sidravia")
     core = element(product, "Feature", Id="Core", Title="Sidravia Core", Level="1")
@@ -114,7 +115,7 @@ def author(payload, inputs, desktop_paths, work):
                 element(shortcut, "RegistryValue", Root="HKCU", Key=r"Software\Sidravia\Installer\Files",
                         Name=menu_id, Type="string", Value="1", KeyPath="yes")
                 element(shortcut, "Shortcut", Id="SidraviaStartMenu", Name="Sidravia",
-                        Target=f"[#f{stable_id}]", WorkingDirectory="INSTALLFOLDER")
+                        Target=f"[#f{stable_id}]", WorkingDirectory=INSTALL_DIRECTORY)
                 element(shortcut, "RemoveFolder", Id="RemoveSidraviaProgramMenu", On="uninstall")
                 element(desktop, "ComponentRef", Id="c" + menu_id)
     tree = ET.ElementTree(root)
@@ -168,6 +169,12 @@ def verify_tables(msiinfo, package, inputs, payload):
         raise ValueError("MSI unattended installations must check local ownership")
     if not execute_actions["InstallFinalize"] < execute_actions["RemoveExistingProducts"]:
         raise ValueError("MSI must commit the new product before removing the old version")
+    if not (execute_actions["InstallInitialize"] < execute_actions["RemoveUserAutostart"] <
+            execute_actions["RemoveUserPath"] < execute_actions["ProcessComponents"]):
+        raise ValueError("MSI uninstall integration needs the installed component registration")
+    directory = next(row for row in msi_table(msiinfo, package, "Directory") if row[0] == INSTALL_DIRECTORY)
+    if directory[1:] != ["UserPrograms", "Sidravia"] or INSTALL_DIRECTORY.isupper():
+        raise ValueError("MSI installation directory must be fixed and private")
     menu = msi_table(msiinfo, package, "Shortcut")
     if len(menu) != 1 or menu[0][4] != "[#f" + component_id("Sidravia.exe") + "]":
         raise ValueError("MSI Start menu shortcut must start the installed desktop directly")
