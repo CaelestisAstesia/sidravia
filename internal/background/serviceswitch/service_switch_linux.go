@@ -41,7 +41,7 @@ func SwitchService(ctx context.Context, identity daemonctl.Identity, action stri
 	err = userservice.WithServiceSwitch(ctx, func(lease *userservice.SwitchLease) error {
 		var operationErr error
 		result, operationErr = withSwitchLoginStartup(ctx, lease, layout, action, func(login switchLoginStartup) (userservice.ServiceState, error) {
-			if action == "unregister" {
+			if action == "unregister" && login.intent == "" {
 				return lease.Service(ctx, action, layout, nil)
 			}
 			return switchService(ctx, lease, identity, layout, ns, action, owner, interruptOneShot, login)
@@ -89,6 +89,17 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 		layout.ServiceCacheRoot = registered.ServiceCacheRoot
 		if registered != layout {
 			return empty, daemonctl.ErrModeConflict
+		}
+	}
+	if pending && action == "recover" {
+		if state.Layout.ExecutableDirectory != layout.ExecutableDirectory ||
+			state.Layout.ConfigurationsPath != layout.ConfigurationsPath || state.Layout.RuntimeInfoPath != layout.RuntimeInfoPath {
+			return empty, userservice.ErrServiceRecovery
+		}
+		if !found && state.Mode == string(launchcontract.ModeSystemd) {
+			// Restoring an unregistered portable service must re-use the cache
+			// root captured by its previous registration.
+			layout = state.Layout
 		}
 	}
 	service := func(ctx context.Context, action string) (userservice.ServiceState, error) {
@@ -299,8 +310,7 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 		return actual, errors.Join(err, statusErr)
 	}
 	if pending {
-		if action != "recover" || state.Layout.ExecutableDirectory != layout.ExecutableDirectory ||
-			state.Layout.ConfigurationsPath != layout.ConfigurationsPath || state.Layout.RuntimeInfoPath != layout.RuntimeInfoPath {
+		if action != "recover" {
 			return before, userservice.ErrServiceRecovery
 		}
 		return result(restore(ctx))
@@ -348,6 +358,19 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 		ID: id, Layout: layout, Enabled: before.Enabled, LogLevel: before.ConfiguredLogLevel,
 		LoginIntent: login.intent, LoginRoot: login.desktop.Root,
 		Expires: time.Now().Add(15 * time.Minute).UTC(),
+	}
+	if action == "unregister" && observed.State == daemonctl.ProbeReachable {
+		// Explicit unregister stops the owned service without moving the
+		// running session into an application-managed process.
+		state.Mode = string(launchcontract.ModeSystemd)
+		state.RuntimePID = observed.Info.PID
+		if err := lease.Save(ctx, state); err != nil {
+			return before, err
+		}
+		if err := changeRegistration(ctx); err != nil {
+			return complete(err)
+		}
+		return complete(finish(ctx, &login.original))
 	}
 	if observed.State == daemonctl.ProbeStopped {
 		if before.Running {
