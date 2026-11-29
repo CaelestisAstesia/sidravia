@@ -251,7 +251,6 @@ func TestRuntimeReportsIPCPublicationFailureAndRecoveryWithoutPrivateDetails(t *
 	failed := logs.String()
 	if strings.Count(failed, "event=daemon_runtime_failed") != 1 ||
 		!strings.Contains(failed, "phase=ipc_publish reason_code=operation_failed") ||
-		strings.Contains(failed, "event=daemon_ipc_published") ||
 		strings.Contains(failed, "event=daemon_runtime_stopped") {
 		t.Fatalf("unexpected failed publication events: %s", failed)
 	}
@@ -283,9 +282,7 @@ func TestRuntimeReportsIPCPublicationFailureAndRecoveryWithoutPrivateDetails(t *
 		t.Fatalf("runtime file survived shutdown: %v", err)
 	}
 	finished := logs.String()
-	published := strings.Index(finished, "event=daemon_ipc_published")
-	stopped := strings.Index(finished, "event=daemon_runtime_stopped")
-	if published < 0 || stopped < published {
+	if !strings.Contains(finished, "event=daemon_runtime_stopped ipc_published=true") {
 		t.Fatalf("unexpected recovered publication events: %s", finished)
 	}
 	for _, marker := range []string{runtimeInfo, tokenMarker, "127.0.0.1", "host: write runtime info"} {
@@ -295,24 +292,24 @@ func TestRuntimeReportsIPCPublicationFailureAndRecoveryWithoutPrivateDetails(t *
 	}
 }
 
-type blockedPublicationLog struct {
+type blockedTerminalLog struct {
 	entered chan struct{}
 	release chan struct{}
 }
 
-func (w blockedPublicationLog) Write(p []byte) (int, error) {
-	if bytes.Contains(p, []byte("event=daemon_ipc_published")) {
+func (w blockedTerminalLog) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("event=daemon_runtime_stopped ipc_published=true")) {
 		close(w.entered)
 		<-w.release
 	}
 	return len(p), nil
 }
 
-func TestRuntimeIPCServesWhilePublicationLogIsBlocked(t *testing.T) {
+func TestRuntimePublishesAndClosesIPCBeforeWritingTerminalLog(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("uses the Linux secure runtime-info publication fixture")
 	}
-	output := blockedPublicationLog{entered: make(chan struct{}), release: make(chan struct{})}
+	output := blockedTerminalLog{entered: make(chan struct{}), release: make(chan struct{})}
 	fixture := composeRuntimeWithJLUProfile(t, newDaemonLogger(output, slog.LevelDebug))
 	rt := fixture.runtime
 	rt.hostRunner = host.Run
@@ -327,11 +324,17 @@ func TestRuntimeIPCServesWhilePublicationLogIsBlocked(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	waitForSignal(t, output.entered, "blocked publication log")
-
-	wire, err := os.ReadFile(fixture.paths.runtimeInfo)
-	if err != nil {
-		t.Fatal(err)
+	var wire []byte
+	for {
+		var err error
+		wire, err = os.ReadFile(fixture.paths.runtimeInfo)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, os.ErrNotExist) || ctx.Err() != nil {
+			t.Fatalf("read runtime info: %v", err)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 	var info struct{ Endpoint string }
 	if err := json.Unmarshal(wire, &info); err != nil || !strings.HasPrefix(info.Endpoint, "ws://127.0.0.1:") {
@@ -340,10 +343,18 @@ func TestRuntimeIPCServesWhilePublicationLogIsBlocked(t *testing.T) {
 	client := http.Client{Timeout: time.Second}
 	response, err := client.Get("http" + strings.TrimPrefix(info.Endpoint, "ws"))
 	if err != nil {
-		t.Fatalf("IPC could not serve while logging was blocked: %v", err)
+		t.Fatalf("IPC probe did not reach the published endpoint: %v", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusNoContent {
 		t.Fatalf("IPC probe returned %d", response.StatusCode)
+	}
+	cancel()
+	waitForSignal(t, output.entered, "blocked terminal log")
+	if _, err := os.Stat(fixture.paths.runtimeInfo); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("runtime info still exists before terminal log completes: %v", err)
+	}
+	if _, err := client.Get("http" + strings.TrimPrefix(info.Endpoint, "ws")); err == nil {
+		t.Fatal("endpoint still serving before terminal log completes")
 	}
 }

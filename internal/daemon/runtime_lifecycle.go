@@ -94,30 +94,19 @@ func (rt *composedRuntime) run(ctx context.Context) error {
 	var initiator error
 	received := 0
 	inspectRemaining := false
-	published := hostReady
-	notePublication := func() {
-		published = nil
-		rt.logger.Debug("后台 IPC 运行信息已发布", slog.String("event", "daemon_ipc_published"))
-	}
-waitForStop:
-	for {
-		select {
-		case <-published:
-			// Keep log I/O off the endpoint's synchronous publication callback.
-			notePublication()
-		case <-ctx.Done():
-			inspectRemaining = true
-			break waitForStop
-		case <-rt.stopCh:
-			// A committed daemon.stop response has been written to the client.
-			rt.logger.Info(msgDaemonStopRequested, slog.String("event", eventDaemonStopRequested))
-			break waitForStop
-		case result := <-results:
-			received = 1
-			initiator = classifyRuntimeResult(ctx, result)
-			inspectRemaining = ctx.Err() != nil
-			break waitForStop
-		}
+	select {
+	case <-ctx.Done():
+		inspectRemaining = true
+	case <-rt.stopCh:
+		// A committed daemon.stop response has been written to the client. Begin
+		// graceful shutdown: cancel the child context so host/observer/delivery
+		// exit, then close and wait for Supervisor through the existing path.
+		rt.logger.Info(msgDaemonStopRequested, slog.String("event", eventDaemonStopRequested))
+		inspectRemaining = false
+	case result := <-results:
+		received = 1
+		initiator = classifyRuntimeResult(ctx, result)
+		inspectRemaining = ctx.Err() != nil
 	}
 
 	cancel()
@@ -139,14 +128,6 @@ waitForStop:
 		if inspectRemaining && initiator == nil {
 			initiator = classifyRuntimeResult(ctx, result)
 		}
-	}
-
-	// The host may have published and stopped before the loop consumed
-	// its notification. All host activity has now returned.
-	select {
-	case <-published:
-		notePublication()
-	default:
 	}
 
 	traceWorker.Wait()
@@ -172,7 +153,15 @@ waitForStop:
 		}
 	}
 	if finalErr == nil {
-		rt.logger.Info(msgDaemonRuntimeStopped, slog.String("event", eventDaemonRuntimeStopped))
+		// The host has returned and all resources have closed. Record whether
+		// IPC was ever published on the existing terminal event.
+		published := false
+		select {
+		case <-hostReady:
+			published = true
+		default:
+		}
+		rt.logger.Info(msgDaemonRuntimeStopped, slog.String("event", eventDaemonRuntimeStopped), slog.Bool("ipc_published", published))
 	}
 	// A failed runtime does not also log the normal stopped event. The single
 	// daemon_runtime_failed record is owned by the process boundary (runMain) so
