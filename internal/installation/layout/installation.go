@@ -113,7 +113,7 @@ func Inspect(directory string) (Installation, error) {
 		}
 		if profile != "" {
 			if err := checkRunner(directory, profile); err != nil {
-				return Installation{}, err
+				return Installation{}, &installationError{"msi_runner_conflict", err}
 			}
 			return Installation{ModeInstalled, "msi", profile, "application", "user"}, nil
 		}

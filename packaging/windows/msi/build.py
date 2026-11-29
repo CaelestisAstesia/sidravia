@@ -29,10 +29,9 @@ def component_id(relative):
     return uuid.uuid5(UPGRADE, relative.casefold()).hex
 
 
-def author(payload, inputs, work):
+def author(payload, inputs, desktop_paths, work):
     version = inputs["productVersion"]
     target = ARCHITECTURES[inputs["target"].split("-")[1]]
-    desktop_paths = set(inputs["desktop"])
     if "Sidravia.exe" not in desktop_paths:
         raise ValueError("the Desktop feature requires the native Sidravia executable")
     root = element(None, "Wix")
@@ -137,11 +136,13 @@ def validate_payload(payload, inputs, build_id):
     files = {path.relative_to(payload).as_posix(): path for path in payload.rglob("*") if path.is_file()}
     files.pop("sidravia-files.json")
     indexed = {item["path"]: item for item in manifest["files"]}
-    if set(files) != set(indexed) or not set(inputs["desktop"]).issubset(files):
+    desktop = set(manifest["desktopFiles"])
+    if set(files) != set(indexed) or not desktop < set(files):
         raise ValueError("MSI payload files differ from the native file manifest")
     for name, path in files.items():
         if (path.stat().st_size, digest(path)) != (indexed[name]["size"], indexed[name]["sha256"]):
             raise ValueError(f"MSI payload file changed: {name}")
+    return desktop
 
 
 def msi_table(msiinfo, package, table):
@@ -204,8 +205,8 @@ def main():
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         work = Path(tmp)
         (work / "payload").symlink_to(payload, target_is_directory=True)
-        validate_payload(payload, inputs, args.build_id)
-        author(payload, inputs, work)
+        desktop = validate_payload(payload, inputs, args.build_id)
+        author(payload, inputs, desktop, work)
         package = work / "candidate.msi"
         subprocess.run([args.wixl.resolve(), "-a", target, "--ext", "ui", "--extdir",
                         args.wixl_extensions.resolve(), "-o", package, "package.wxs", authoring / "install_choice.wxs"],

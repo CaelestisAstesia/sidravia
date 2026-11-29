@@ -46,21 +46,17 @@ func windowsInstallerVersion(version string) (string, int, error) {
 	return fmt.Sprintf("%s.%s.%d", fields[0], fields[1], patch*256+uint64(rank)), rank, nil
 }
 
-func writeMSIInput(directory string, cfg config, entries, desktop []archiveEntry) error {
+func writeMSIInput(directory string, cfg config, entries []archiveEntry) error {
 	version, fileBuild, err := windowsInstallerVersion(cfg.version)
 	if err != nil {
 		return err
 	}
 	input := struct {
-		Version        string   `json:"version"`
-		ProductVersion string   `json:"productVersion"`
-		FileBuild      int      `json:"fileBuild"`
-		Target         string   `json:"target"`
-		Desktop        []string `json:"desktop"`
+		Version        string `json:"version"`
+		ProductVersion string `json:"productVersion"`
+		FileBuild      int    `json:"fileBuild"`
+		Target         string `json:"target"`
 	}{Version: cfg.version, ProductVersion: version, FileBuild: fileBuild, Target: cfg.target}
-	for _, entry := range desktop {
-		input.Desktop = append(input.Desktop, entry.name)
-	}
 	for _, entry := range entries {
 		path := filepath.Join(directory, "payload", filepath.FromSlash(entry.name))
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {

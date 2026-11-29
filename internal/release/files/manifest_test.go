@@ -62,3 +62,36 @@ func TestOwnershipRejectsMalformedWireAndResourceBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopFilesPartitionWindowsInstallerPayload(t *testing.T) {
+	manifest := Manifest{
+		SchemaVersion: 1, Version: "1.0.0", BuildID: "build", OS: "windows", Arch: "amd64", PayloadKind: "gui",
+		Files: []File{
+			{Path: "sidraviactl.exe", SHA256: strings.Repeat("a", 64), Mode: 0644},
+			{Path: "Sidravia.exe", SHA256: strings.Repeat("b", 64), Mode: 0644},
+			{Path: "data/app.so", SHA256: strings.Repeat("c", 64), Mode: 0644},
+		},
+		DesktopFiles: []string{"data/app.so", "Sidravia.exe"},
+	}
+	raw, err := Encode(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Decode(raw)
+	if err != nil || len(got.DesktopFiles) != 2 || got.DesktopFiles[0] != "Sidravia.exe" {
+		t.Fatalf("desktop partition %v: %v", got.DesktopFiles, err)
+	}
+	for _, paths := range [][]string{
+		{"Sidravia.exe", "Sidravia.exe"},
+		{"Sidravia.exe", "data/does-not-exist"},
+		{"sidravia.exe"},
+		{"data/app.so"},
+		{"Sidravia.exe", "data/app.so", "sidraviactl.exe"},
+	} {
+		bad := manifest
+		bad.DesktopFiles = paths
+		if _, err := Encode(bad); err == nil {
+			t.Errorf("accepted invalid Windows desktop partition %v", paths)
+		}
+	}
+}

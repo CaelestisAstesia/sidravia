@@ -13,7 +13,7 @@ func portablePayload(entries []archiveEntry, owned packagefiles.Manifest) ([]arc
 		}
 	}
 	portableOwned := owned
-	portableOwned.Files = nil
+	portableOwned.Files, portableOwned.DesktopFiles = nil, nil
 	for _, file := range owned.Files {
 		if file.Path != "sidraviaupdater.exe" && file.Path != layout.DescriptionName {
 			portableOwned.Files = append(portableOwned.Files, file)

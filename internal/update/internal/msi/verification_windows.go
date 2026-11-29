@@ -96,7 +96,28 @@ func (tx msiTransaction) targetFiles(directory string, desktop bool, proof relea
 	if err != nil {
 		return err
 	}
-	return verifyMSILaunchFiles(directory, desktop, inventory.Files)
+	desktopFiles := make(map[string]bool, len(inventory.DesktopFiles))
+	for _, name := range inventory.DesktopFiles {
+		desktopFiles[name] = true
+	}
+	required := msiLaunchFiles(desktop)
+	for _, file := range inventory.Files {
+		if !desktop && desktopFiles[file.Path] {
+			name := filepath.FromSlash(file.Path)
+			if _, err := root.Lstat(name); !errors.Is(err, os.ErrNotExist) {
+				return errors.Join(release.ErrMetadata, err)
+			}
+			continue
+		}
+		if err := verifyMSIFile(directory, file); err != nil {
+			return err
+		}
+		delete(required, file.Path)
+	}
+	if len(required) != 0 {
+		return release.ErrMetadata
+	}
+	return nil
 }
 
 func msiLaunchFiles(desktop bool) map[string]bool {
@@ -136,11 +157,7 @@ func verifyMSILaunchFiles(directory string, desktop bool, files []packagefiles.F
 	required := msiLaunchFiles(desktop)
 	for _, file := range files {
 		if required[file.Path] {
-			pin, err := winproc.PinExecutable(filepath.Join(directory, file.Path), file.Size, file.SHA256)
-			if err != nil {
-				return err
-			}
-			if err := pin.Close(); err != nil {
+			if err := verifyMSIFile(directory, file); err != nil {
 				return err
 			}
 			delete(required, file.Path)
@@ -150,4 +167,12 @@ func verifyMSILaunchFiles(directory string, desktop bool, files []packagefiles.F
 		return release.ErrMetadata
 	}
 	return nil
+}
+
+func verifyMSIFile(directory string, file packagefiles.File) error {
+	pin, err := winproc.PinExecutable(filepath.Join(directory, filepath.FromSlash(file.Path)), file.Size, file.SHA256)
+	if err != nil {
+		return err
+	}
+	return pin.Close()
 }

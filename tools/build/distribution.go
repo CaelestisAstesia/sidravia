@@ -126,6 +126,11 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 		payloadKind = "gui"
 	}
 	owned := packagefiles.Manifest{SchemaVersion: 1, Version: t.cfg.version, BuildID: t.cfg.buildID, OS: targetOS, Arch: arch, PayloadKind: payloadKind}
+	if t.cfg.installer {
+		for _, entry := range gui {
+			owned.DesktopFiles = append(owned.DesktopFiles, entry.name)
+		}
+	}
 	for _, entry := range entries {
 		mode := uint32(entry.mode.Perm())
 		if targetOS == "windows" {
@@ -177,7 +182,7 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 		return err
 	}
 	if t.cfg.installer {
-		if err := writeMSIInput(filepath.Join(final, "msi-input"), t.cfg, entries, gui); err != nil {
+		if err := writeMSIInput(filepath.Join(final, "msi-input"), t.cfg, entries); err != nil {
 			return err
 		}
 	}

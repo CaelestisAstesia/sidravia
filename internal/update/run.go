@@ -44,7 +44,7 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 		return emit(false, "invalid_arguments", argumentError, nil)
 	}
 	if operation == "recover" && !options.Confirmed {
-		return emit(false, "confirmation_required", "请使用 --confirm 确认重试旧版清理。", nil)
+		return emit(false, "confirmation_required", "请使用 --confirm 确认重试 Windows 安装恢复。", nil)
 	}
 	if operation == "apply" && !options.Confirmed {
 		return emit(false, "confirmation_required", "请检查候选编号，并使用 --confirm 明确确认", nil)
@@ -63,7 +63,7 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 		}
 		result, err := msi.Recover(ctx, layout.ExecutableDirectory)
 		if err != nil {
-			return emit(false, "msi_recovery_incomplete", "旧版清理未完成。请查看更新状态。", result)
+			return emit(false, "msi_recovery_incomplete", "Windows 安装恢复未完成。请查看更新状态。", result)
 		}
 		return emit(true, "ok", "Windows Installer 已检查更新状态。", result)
 	}

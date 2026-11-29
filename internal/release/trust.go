@@ -116,6 +116,9 @@ func (v VerifiedRelease) VerifyFiles(c Candidate, data []byte) (packagefiles.Man
 	if err != nil || m.Version != v.manifest.Version || m.BuildID != v.manifest.BuildID || m.OS != a.OS || m.Arch != a.Arch || m.PayloadKind != a.PayloadKind {
 		return packagefiles.Manifest{}, ErrMetadata
 	}
+	if (a.Kind == MSIInstaller) != (len(m.DesktopFiles) != 0) {
+		return packagefiles.Manifest{}, ErrMetadata
+	}
 	return m, nil
 }
 

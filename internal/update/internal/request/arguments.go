@@ -42,7 +42,17 @@ func Parse(args []string, version string) (Options, string) {
 func Resolve(kind string, check bool) (productlayout.Layout, string, bool, *Failure) {
 	layout, facts, err := productlayout.ResolveInstallation()
 	if err != nil {
-		return layout, "", false, &Failure{productlayout.ErrorCode(err), "无法确认当前程序布局。请检查安装是否完整。", nil}
+		code := productlayout.ErrorCode(err)
+		message := "无法确认当前程序布局。请检查安装是否完整。"
+		switch code {
+		case "msi_registration_conflict":
+			message = "Windows Installer 登记或组件归属不一致。请在 Windows 的已安装应用中检查 Sidravia。"
+		case "msi_feature_conflict":
+			message = "Windows Installer 登记的 Core 和桌面组件状态不一致。请检查安装类型。"
+		case "msi_runner_conflict":
+			message = "桌面程序与 Windows Installer 登记的安装类型不一致。请检查当前安装文件。"
+		}
+		return layout, "", false, &Failure{code, message, nil}
 	}
 	manager := facts.Package
 	wanted := ""
