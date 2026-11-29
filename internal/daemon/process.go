@@ -16,9 +16,8 @@ import (
 	"sidravia/internal/installation/startgate"
 )
 
-// Run checks installation admission before acquiring the user instance lock.
-// It holds that lock through runtime shutdown and closes its log sink before
-// releasing the lock.
+// Run checks installation admission before attempting the user instance lock.
+// An acquired lock stays owned through runtime shutdown and log-sink close.
 func Run(productVersion, buildID string) (code int) {
 	releaseStart, startErr := startgate.AcquireRun()
 	if startErr != nil {
@@ -39,7 +38,11 @@ func Run(productVersion, buildID string) (code int) {
 		return launchcontract.ExitSingletonContention
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, msgDaemonStartFailed)
+		phase := "acquire_instance"
+		if errors.Is(err, launchcontract.ErrInvalidOptions) {
+			phase = "parse_launch"
+		}
+		fmt.Fprintf(os.Stderr, "%s phase=%s reason_code=%s\n", msgDaemonStartFailed, phase, daemonFailureReason(err))
 		return 1
 	}
 	defer func() {
@@ -54,7 +57,7 @@ func Run(productVersion, buildID string) (code int) {
 	if err != nil {
 		// Cannot log via slog yet; write the fixed safe line to stderr without
 		// echoing the invalid value.
-		fmt.Fprintln(os.Stderr, msgDaemonStartFailed)
+		fmt.Fprintf(os.Stderr, "%s phase=configure_logging reason_code=%s\n", msgDaemonStartFailed, daemonFailureReason(err))
 		return 1
 	}
 	if traceLoggingEnabled(level) {
@@ -157,16 +160,22 @@ func reportFatal(logger *slog.Logger, event, msg, phase string, cause error) {
 	if endpointPhase := host.FailureStage(cause); endpointPhase != "" {
 		phase = endpointPhase
 	}
-	reason := "operation_failed"
+	logger.Error(msg, slog.String("event", event), slog.String("phase", phase), slog.String("reason_code", daemonFailureReason(cause)))
+}
+
+func daemonFailureReason(cause error) string {
 	switch {
 	case errors.Is(cause, context.DeadlineExceeded):
-		reason = "deadline_exceeded"
+		return "deadline_exceeded"
 	case errors.Is(cause, context.Canceled):
-		reason = "canceled"
+		return "canceled"
 	case errors.Is(cause, os.ErrPermission):
-		reason = "permission_denied"
+		return "permission_denied"
+	case errors.Is(cause, launchcontract.ErrInvalidOptions):
+		return "invalid_launch_options"
+	default:
+		return "operation_failed"
 	}
-	logger.Error(msg, slog.String("event", event), slog.String("phase", phase), slog.String("reason_code", reason))
 }
 
 type runtimeFailure struct {

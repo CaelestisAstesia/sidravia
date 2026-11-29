@@ -3,8 +3,10 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"runtime"
 	"strings"
@@ -290,5 +292,58 @@ func TestRuntimeReportsIPCPublicationFailureAndRecoveryWithoutPrivateDetails(t *
 		if strings.Contains(failed, marker) || strings.Contains(finished, marker) {
 			t.Fatal("private endpoint detail appeared in runtime events")
 		}
+	}
+}
+
+type blockedPublicationLog struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (w blockedPublicationLog) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("event=daemon_ipc_published")) {
+		close(w.entered)
+		<-w.release
+	}
+	return len(p), nil
+}
+
+func TestRuntimeIPCServesWhilePublicationLogIsBlocked(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses the Linux secure runtime-info publication fixture")
+	}
+	output := blockedPublicationLog{entered: make(chan struct{}), release: make(chan struct{})}
+	fixture := composeRuntimeWithJLUProfile(t, newDaemonLogger(output, slog.LevelDebug))
+	rt := fixture.runtime
+	rt.hostRunner = host.Run
+	rt.hostCfg.Token = strings.Repeat("b", 64)
+	rt.hostCfg.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	done := runRuntime(rt, ctx)
+	defer func() {
+		close(output.release)
+		cancel()
+		if err := waitForRuntimeResult(t, done); err != nil {
+			t.Error(err)
+		}
+	}()
+	waitForSignal(t, output.entered, "blocked publication log")
+
+	wire, err := os.ReadFile(fixture.paths.runtimeInfo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var info struct{ Endpoint string }
+	if err := json.Unmarshal(wire, &info); err != nil || !strings.HasPrefix(info.Endpoint, "ws://127.0.0.1:") {
+		t.Fatal("invalid local test endpoint")
+	}
+	client := http.Client{Timeout: time.Second}
+	response, err := client.Get("http" + strings.TrimPrefix(info.Endpoint, "ws"))
+	if err != nil {
+		t.Fatalf("IPC could not serve while logging was blocked: %v", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		t.Fatalf("IPC probe returned %d", response.StatusCode)
 	}
 }

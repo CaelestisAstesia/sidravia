@@ -286,13 +286,15 @@ func (w *automaticLoginTestWallet) WaitForChange(ctx context.Context, _ credenti
 
 func TestAutomaticLoginReportsWalletWaitAndOnlyResubmitsCurrentIntent(t *testing.T) {
 	for _, tc := range []struct {
-		name         string
-		edit         bool
-		want         AutomaticLoginCredentialEvent
-		wantSessions int
+		name          string
+		edit          bool
+		startManually bool
+		want          AutomaticLoginCredentialEvent
+		wantSessions  int
 	}{
-		{"same intent", false, AutomaticLoginCredentialEvent{Phase: "resubmitted"}, 1},
-		{"edited intent", true, AutomaticLoginCredentialEvent{Phase: "abandoned", ReasonCode: "configuration_changed"}, 0},
+		{"same intent", false, false, AutomaticLoginCredentialEvent{Phase: "resubmitted"}, 1},
+		{"edited intent", true, false, AutomaticLoginCredentialEvent{Phase: "abandoned", ReasonCode: "configuration_changed"}, 0},
+		{"started manually", false, true, AutomaticLoginCredentialEvent{Phase: "already_running"}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wallet := &automaticLoginTestWallet{change: make(chan struct{})}
@@ -330,6 +332,14 @@ func TestAutomaticLoginReportsWalletWaitAndOnlyResubmitsCurrentIntent(t *testing
 				enable = false
 				if _, err := setup.application.UpdateConfiguration(ctx, "configuration-1", config.Update{Patch: connectionconfig.Patch{AutoLogin: &enable}}); err != nil {
 					t.Fatal(err)
+				}
+			}
+			if tc.startManually {
+				// Permit the explicit read before notifying the automatic waiter.
+				wallet.locked.Store(false)
+				result, err := setup.application.StartConfigurationAuthentication(ctx, "configuration-1")
+				if err != nil || result.Outcome != SessionStartCreated {
+					t.Fatalf("manual start = %q, %v", result.Outcome, err)
 				}
 			}
 			if err := wallet.Unlock(ctx, ""); err != nil {

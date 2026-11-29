@@ -23,15 +23,15 @@ type automaticLoginIntent struct {
 
 // Recheck the same still-enabled configuration under the normal start gate
 // after waking. An edit or a different auto-login selection ends this intent.
-func (application *Application) attemptAutomaticLogin(ctx context.Context, expected *automaticLoginIntent) (*automaticLoginIntent, bool, error) {
+func (application *Application) attemptAutomaticLogin(ctx context.Context, expected *automaticLoginIntent) (*automaticLoginIntent, string, error) {
 	application.operationMu.Lock()
 	defer application.operationMu.Unlock()
 	if application.maintenanceActive.Load() {
-		return nil, false, nil
+		return nil, "", nil
 	}
 	configurations, err := application.catalog.List(ctx)
 	if err != nil {
-		return nil, false, &automaticLoginFailure{cause: err}
+		return nil, "", &automaticLoginFailure{cause: err}
 	}
 	var id connectionconfig.ID
 	for _, configuration := range configurations {
@@ -41,31 +41,32 @@ func (application *Application) attemptAutomaticLogin(ctx context.Context, expec
 		}
 	}
 	if id == "" || expected != nil && expected.id != id {
-		return nil, false, nil
+		return nil, "", nil
 	}
 	if expected != nil {
 		version, err := application.catalog.Version(ctx, id)
 		if err != nil {
-			return nil, false, &automaticLoginFailure{cause: err}
+			return nil, "", &automaticLoginFailure{cause: err}
 		}
 		if version != expected.version {
-			return nil, false, nil
+			return nil, "", nil
 		}
 	}
-	if _, err := application.startConfigurationAuthentication(ctx, id); err != nil {
+	result, err := application.startConfigurationAuthentication(ctx, id)
+	if err != nil {
 		if !retryableCredentialRead(err) {
-			return nil, false, &automaticLoginFailure{cause: err}
+			return nil, "", &automaticLoginFailure{cause: err}
 		}
 		if expected != nil {
-			return expected, false, &automaticLoginFailure{cause: err}
+			return expected, "", &automaticLoginFailure{cause: err}
 		}
 		version, versionErr := application.catalog.Version(ctx, id)
 		if versionErr != nil {
-			return nil, false, &automaticLoginFailure{cause: errors.Join(err, versionErr)}
+			return nil, "", &automaticLoginFailure{cause: errors.Join(err, versionErr)}
 		}
-		return &automaticLoginIntent{id: id, version: version}, false, &automaticLoginFailure{cause: err}
+		return &automaticLoginIntent{id: id, version: version}, "", &automaticLoginFailure{cause: err}
 	}
-	return nil, true, nil
+	return nil, result.Outcome, nil
 }
 
 // AutomaticLoginCredentialEvent carries only a phase and a stable reason code.
@@ -108,12 +109,17 @@ func (runtime *Runtime) PerformAutomaticLogin(ctx context.Context, observe func(
 			return nil
 		case <-timer.C:
 		}
-		var submitted bool
-		intent, submitted, err = runtime.application.attemptAutomaticLogin(ctx, intent)
-		if submitted {
+		var outcome string
+		intent, outcome, err = runtime.application.attemptAutomaticLogin(ctx, intent)
+		switch outcome {
+		case SessionStartCreated, SessionStartResumed:
 			report("resubmitted", "")
-		} else if intent == nil && err == nil {
-			report("abandoned", "intent_not_active")
+		case SessionStartAlreadyRunning:
+			report("already_running", "")
+		case "":
+			if intent == nil && err == nil {
+				report("abandoned", "intent_not_active")
+			}
 		}
 		delay = min(2*delay, time.Minute)
 	}
