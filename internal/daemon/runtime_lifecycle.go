@@ -56,7 +56,12 @@ func (rt *composedRuntime) run(ctx context.Context) error {
 	hostReady := make(chan struct{})
 	var readyOnce sync.Once
 	hostCfg := rt.hostCfg
-	hostCfg.OnReady = func() { readyOnce.Do(func() { close(hostReady) }) }
+	hostCfg.OnReady = func() {
+		readyOnce.Do(func() {
+			rt.logger.Debug("后台 IPC 运行信息已发布", slog.String("event", "daemon_ipc_published"))
+			close(hostReady)
+		})
+	}
 	snapshotCh := make(chan environment.Snapshot, 1)
 	activityCount := 3
 	if rt.desktopOwner != nil {
@@ -134,7 +139,7 @@ func (rt *composedRuntime) run(ctx context.Context) error {
 	finalErr := rt.closeAndWait(initiator)
 	if rt.desktopOwner != nil {
 		if closeErr := rt.desktopOwner.Close(); closeErr != nil {
-			wrapped := fmt.Errorf("sidraviad: close desktop owner: %w", closeErr)
+			wrapped := &runtimeFailure{"close_desktop_owner", fmt.Errorf("sidraviad: close desktop owner: %w", closeErr)}
 			if finalErr != nil {
 				finalErr = errors.Join(finalErr, wrapped)
 			} else {
@@ -144,7 +149,7 @@ func (rt *composedRuntime) run(ctx context.Context) error {
 	}
 	if ipcResult != nil {
 		if ipcErr := <-ipcResult; ipcErr != nil {
-			wrapped := fmt.Errorf("sidraviad: IPC shutdown: %w", ipcErr)
+			wrapped := &runtimeFailure{"ipc_shutdown", fmt.Errorf("sidraviad: IPC shutdown: %w", ipcErr)}
 			if finalErr != nil {
 				finalErr = errors.Join(finalErr, wrapped)
 			} else {
@@ -172,22 +177,22 @@ func classifyRuntimeResult(ctx context.Context, result runtimeActivityResult) er
 		if result.err == nil {
 			return nil
 		}
-		return fmt.Errorf("sidraviad: host: %w", result.err)
+		return &runtimeFailure{"ipc_host", fmt.Errorf("sidraviad: host: %w", result.err)}
 	case runtimeActivityObserver:
 		if result.err == nil {
-			return errors.New("sidraviad: observer stopped unexpectedly")
+			return &runtimeFailure{"observe_network", errors.New("sidraviad: observer stopped unexpectedly")}
 		}
-		return fmt.Errorf("sidraviad: observer: %w", result.err)
+		return &runtimeFailure{"observe_network", fmt.Errorf("sidraviad: observer: %w", result.err)}
 	case runtimeActivityDelivery:
 		if result.err == nil {
-			return errors.New("sidraviad: snapshot delivery stopped unexpectedly")
+			return &runtimeFailure{"deliver_network_snapshot", errors.New("sidraviad: snapshot delivery stopped unexpectedly")}
 		}
-		return fmt.Errorf("sidraviad: snapshot delivery: %w", result.err)
+		return &runtimeFailure{"deliver_network_snapshot", fmt.Errorf("sidraviad: snapshot delivery: %w", result.err)}
 	case runtimeActivityDesktopOwner:
 		if result.err == nil {
 			return nil
 		}
-		return fmt.Errorf("sidraviad: desktop owner: %w", result.err)
+		return &runtimeFailure{"watch_desktop_owner", fmt.Errorf("sidraviad: desktop owner: %w", result.err)}
 	default:
 		return errors.New("sidraviad: unknown runtime activity stopped")
 	}
@@ -199,7 +204,7 @@ func (rt *composedRuntime) closeAndWait(initiator error) error {
 	if closeErr == nil {
 		return initiator
 	}
-	wrapped := fmt.Errorf("sidraviad: supervisor close: %w", closeErr)
+	wrapped := &runtimeFailure{"close_supervisor", fmt.Errorf("sidraviad: supervisor close: %w", closeErr)}
 	if initiator != nil {
 		return errors.Join(initiator, wrapped)
 	}

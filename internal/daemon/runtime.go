@@ -140,14 +140,14 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 		os.Getenv(launchcontract.EnvNamespace),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("sidraviad: parse launch options: %w", err)
+		return nil, &runtimeFailure{"parse_launch", fmt.Errorf("sidraviad: parse launch options: %w", err)}
 	}
 	launchOptions.SkipAutoLogin = os.Getenv(launchcontract.EnvSkipAutoLogin) == "1"
 	if launchOptions.Mode == launchcontract.ModeDesktop {
 		launchOptions.DesktopOwnerStart = os.Getenv(launchcontract.EnvDesktopOwnerStart)
 	}
 	if err := launchOptions.Validate(); err != nil {
-		return nil, err
+		return nil, &runtimeFailure{"parse_launch", err}
 	}
 	launchOptions.LogLevel = os.Getenv(launchcontract.EnvLogLevel)
 	if launchOptions.LogLevel == "" {
@@ -172,7 +172,7 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 		if owner != nil {
 			_ = owner.Close()
 		}
-		return nil, err
+		return nil, &runtimeFailure{"resolve_layout", err}
 	}
 
 	if err := configureServiceSwitch(&launchOptions, paths); err != nil {

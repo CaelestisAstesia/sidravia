@@ -62,13 +62,13 @@ func Run(ctx context.Context, cfg Config) error {
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return fmt.Errorf("host: listen: %w", err)
+		return &startupFailure{"ipc_listen", fmt.Errorf("host: listen: %w", err)}
 	}
 	defer listener.Close()
 
 	info, err := publishRuntimeInfo(ctx, cfg, listener, store)
 	if err != nil {
-		return err
+		return &startupFailure{"ipc_publish", err}
 	}
 
 	// Ensure runtime info cleanup on all exit paths.

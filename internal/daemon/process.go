@@ -16,7 +16,9 @@ import (
 	"sidravia/internal/installation/startgate"
 )
 
-// Run starts one daemon with the version and build identity supplied by the command.
+// Run checks installation admission before acquiring the user instance lock.
+// It holds that lock through runtime shutdown and closes its log sink before
+// releasing the lock.
 func Run(productVersion, buildID string) (code int) {
 	releaseStart, startErr := startgate.AcquireRun()
 	if startErr != nil {
@@ -48,8 +50,6 @@ func Run(productVersion, buildID string) (code int) {
 			}
 		}
 	}()
-	// Portable admission stays held until exit; its shared lock permits child
-	// startup while excluding executable replacement. RPM keeps its own gate.
 	logger, level, output, err := newProductionLogger()
 	if err != nil {
 		// Cannot log via slog yet; write the fixed safe line to stderr without
@@ -98,14 +98,14 @@ func runMain(logger *slog.Logger, productVersion, buildID string) int {
 func runMainWith(logger *slog.Logger, construct systemConstructor) int {
 	rt, err := construct(context.Background(), logger)
 	if err != nil {
-		reportFatal(logger, eventDaemonStartFailed, msgDaemonStartFailed)
+		reportFatal(logger, eventDaemonStartFailed, msgDaemonStartFailed, "compose_runtime", err)
 		return 1
 	}
 	if err := rt.run(context.Background()); err != nil {
 		if errors.Is(err, host.ErrAlreadyRunning) {
 			return launchcontract.ExitSingletonContention
 		}
-		reportFatal(logger, eventDaemonRuntimeFailed, msgDaemonRuntimeFailed)
+		reportFatal(logger, eventDaemonRuntimeFailed, msgDaemonRuntimeFailed, "run_runtime", err)
 		return 1
 	}
 	return 0
@@ -149,6 +149,30 @@ func newDaemonLogger(w io.Writer, level slog.Level) *slog.Logger {
 
 // reportFatal emits exactly one process-boundary failure event. It never
 // includes the returned error or wrapped cause.
-func reportFatal(logger *slog.Logger, event, msg string) {
-	logger.Error(msg, slog.String("event", event))
+func reportFatal(logger *slog.Logger, event, msg, phase string, cause error) {
+	var staged *runtimeFailure
+	if errors.As(cause, &staged) {
+		phase, cause = staged.phase, staged.cause
+	}
+	if endpointPhase := host.FailureStage(cause); endpointPhase != "" {
+		phase = endpointPhase
+	}
+	reason := "operation_failed"
+	switch {
+	case errors.Is(cause, context.DeadlineExceeded):
+		reason = "deadline_exceeded"
+	case errors.Is(cause, context.Canceled):
+		reason = "canceled"
+	case errors.Is(cause, os.ErrPermission):
+		reason = "permission_denied"
+	}
+	logger.Error(msg, slog.String("event", event), slog.String("phase", phase), slog.String("reason_code", reason))
 }
+
+type runtimeFailure struct {
+	phase string
+	cause error
+}
+
+func (e *runtimeFailure) Error() string { return e.cause.Error() }
+func (e *runtimeFailure) Unwrap() error { return e.cause }
