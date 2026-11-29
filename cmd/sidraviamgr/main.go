@@ -17,10 +17,14 @@ import (
 var ProductVersion = "0.5.0-alpha.1"
 var BuildID = "dev"
 
-const usage = "sidraviamgr: status [--directory absolute-path] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nOnly current-user PATH and login startup are managed here. Installation, upgrade, uninstall and data cleanup belong to the installer.\n"
+const usage = "sidraviamgr: status [--directory absolute-path] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported user services. Installation, upgrade, uninstall and data cleanup belong to the installer.\n"
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Executable, func(directory string, operation shellintegration.Operation, confirmation string) (shellintegration.Result, error) {
+	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "service" {
+		os.Exit(runService(args[1:], os.Stdout))
+	}
+	os.Exit(run(args, os.Stdout, os.Executable, func(directory string, operation shellintegration.Operation, confirmation string) (shellintegration.Result, error) {
 		return management.RunIntegration(context.Background(), directory, operation, confirmation)
 	}))
 }

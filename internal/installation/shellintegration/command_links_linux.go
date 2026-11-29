@@ -12,21 +12,26 @@ import (
 	productlayout "sidravia/internal/installation/layout"
 )
 
-var publicLinuxCommands = []string{"sidraviactl", "sidraviad", "sidravia_gui"}
+var coreLinuxCommands = []string{"sidraviactl", "sidraviad"}
 
 // LinuxCommandLinks inspects or changes only links targeting this installation.
-func LinuxCommandLinks(layout productlayout.Layout, operation Operation) (enabled, supported bool, notice string, err error) {
+func LinuxCommandLinks(layout productlayout.Layout, operation Operation) (enabled, supported, changed bool, notice string, err error) {
 	if productlayout.SystemManaged(layout) {
 		if operation != Status {
-			return true, false, "path_system_package", &Failure{Code: "unsupported", Cause: errRPMDesktopUnavailable}
+			return true, false, false, "path_system_package", &Failure{Code: "unsupported", Cause: errRPMDesktopUnavailable}
 		}
-		return true, false, "path_system_package", nil
+		return true, false, false, "path_system_package", nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || !filepath.IsAbs(home) {
-		return false, false, "path_read_failed", errors.Join(errRPMDesktopUnavailable, err)
+		return false, false, changed, "path_read_failed", errors.Join(errRPMDesktopUnavailable, err)
 	}
 	bin := filepath.Join(home, ".local", "bin")
+	programs := append(slices.Clone(coreLinuxCommands), "sidravia_gui", "sidraviaupdater")
+	active := coreLinuxCommands
+	if executableFile(filepath.Join(layout.ExecutableDirectory, "sidravia_gui")) {
+		active = append(slices.Clone(active), "sidravia_gui")
+	}
 	linkState := func(name string) (owned, conflict bool, err error) {
 		link := filepath.Join(bin, name)
 		value, err := os.Readlink(link)
@@ -57,12 +62,14 @@ func LinuxCommandLinks(layout productlayout.Layout, operation Operation) (enable
 			}
 			defer unlock()
 			if operation == DisablePath {
-				for _, name := range append(slices.Clone(publicLinuxCommands), "sidraviaupdater") {
+				for _, name := range programs {
 					owned, _, err := linkState(name)
 					if err != nil {
 						resultErr = errors.Join(resultErr, err)
 					} else if owned {
-						resultErr = errors.Join(resultErr, os.Remove(filepath.Join(bin, name)))
+						removeErr := os.Remove(filepath.Join(bin, name))
+						changed = changed || removeErr == nil
+						resultErr = errors.Join(resultErr, removeErr)
 					}
 				}
 				return resultErr
@@ -71,7 +78,7 @@ func LinuxCommandLinks(layout productlayout.Layout, operation Operation) (enable
 				return &Failure{Code: "unsupported", Cause: errRPMDesktopUnavailable}
 			}
 			var missing []string
-			for _, name := range publicLinuxCommands {
+			for _, name := range active {
 				owned, conflict, err := linkState(name)
 				if err != nil || conflict || !executableFile(filepath.Join(layout.ExecutableDirectory, name)) {
 					return &Failure{Code: "path_link_conflict", Cause: errors.Join(errRPMDesktopConflict, err)}
@@ -96,20 +103,21 @@ func LinuxCommandLinks(layout productlayout.Layout, operation Operation) (enable
 				}
 				created = append(created, name)
 			}
+			changed = len(created) > 0
 			return nil
 		}()
 		if err != nil {
-			return false, true, "path_write_failed", err
+			return false, true, changed, "path_write_failed", err
 		}
 	}
 	if err := plainDirectory(bin); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return false, false, "path_read_failed", err
+		return false, false, changed, "path_read_failed", err
 	}
 	ownedCount, conflict := 0, false
-	for _, name := range publicLinuxCommands {
+	for _, name := range active {
 		owned, foreign, err := linkState(name)
 		if err != nil {
-			return false, false, "path_read_failed", err
+			return false, false, changed, "path_read_failed", err
 		}
 		if owned {
 			ownedCount++
@@ -117,12 +125,12 @@ func LinuxCommandLinks(layout productlayout.Layout, operation Operation) (enable
 		conflict = conflict || foreign
 	}
 	if conflict {
-		return ownedCount > 0, true, "path_link_conflict", nil
+		return ownedCount > 0, true, changed, "path_link_conflict", nil
 	}
-	if ownedCount > 0 && ownedCount != len(publicLinuxCommands) {
-		return true, true, "path_links_incomplete", nil
+	if ownedCount > 0 && ownedCount != len(active) {
+		return true, true, changed, "path_links_incomplete", nil
 	}
-	enabled = ownedCount == len(publicLinuxCommands)
+	enabled = ownedCount == len(active)
 	shadowed := false
 	for _, entry := range strings.Split(os.Getenv("PATH"), ":") {
 		if entry == "" {
@@ -130,17 +138,17 @@ func LinuxCommandLinks(layout productlayout.Layout, operation Operation) (enable
 		}
 		directory, err := filepath.Abs(entry)
 		if err != nil {
-			return enabled, true, "path_read_failed", err
+			return enabled, true, changed, "path_read_failed", err
 		}
 		if directory == bin {
 			if shadowed {
-				return enabled, true, "path_shadowed", nil
+				return enabled, true, changed, "path_shadowed", nil
 			}
-			return enabled, true, "path_links", nil
+			return enabled, true, changed, "path_links", nil
 		}
-		for _, name := range publicLinuxCommands {
+		for _, name := range active {
 			shadowed = shadowed || executableFile(filepath.Join(directory, name))
 		}
 	}
-	return enabled, true, "path_missing", nil
+	return enabled, true, changed, "path_missing", nil
 }

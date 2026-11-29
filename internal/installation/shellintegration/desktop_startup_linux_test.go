@@ -3,8 +3,12 @@
 package shellintegration
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	productlayout "sidravia/internal/installation/layout"
 )
 
 func TestPackagedDesktopEntryMatchesCleanupAndPreservesWindowPreference(t *testing.T) {
@@ -23,5 +27,30 @@ func TestPackagedDesktopEntryMatchesCleanupAndPreservesWindowPreference(t *testi
 				t.Fatal("cleanup did not recognize exact legacy ownership")
 			}
 		})
+	}
+}
+
+func TestCorePackageCommandLinksDoNotRequireGUI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	layout := productlayout.Layout{ExecutableDirectory: dir, Mode: productlayout.ModePortable}
+	for _, name := range coreLinuxCommands {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, check := range []struct {
+		op               Operation
+		enabled, changed bool
+	}{
+		{EnablePath, true, true},
+		{EnablePath, true, false},
+		{DisablePath, false, true},
+		{DisablePath, false, false},
+	} {
+		enabled, supported, changed, _, err := LinuxCommandLinks(layout, check.op)
+		if err != nil || !supported || enabled != check.enabled || changed != check.changed {
+			t.Fatalf("%s: enabled=%v supported=%v changed=%v error=%v", check.op, enabled, supported, changed, err)
+		}
 	}
 }

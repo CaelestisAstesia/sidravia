@@ -345,8 +345,10 @@ func applyService(ctx context.Context, path, action string, layout productlayout
 		err = stopService(ctx, before.Running)
 	case "start", "recover-start":
 		if !before.Running {
-			err = startService(ctx)
-			startedHere = err == nil
+			if err = reloadLogLevel(ctx, path, before.ConfiguredLogLevel); err == nil {
+				err = startService(ctx)
+				startedHere = err == nil
+			}
 		}
 	case "restart":
 		if err = stopService(ctx, before.Running); err == nil {

@@ -321,8 +321,11 @@ class GuiController extends ChangeNotifier {
           session?.intent == SessionIntent.maintainAuthentication &&
           session?.state != SessionState.stopping &&
           session?.state != SessionState.suspended;
-      _restoreConfiguration = maintain ? session?.configurationId : null;
+      _restoreConfiguration = maintain && !usesSystemdLogs
+          ? session?.configurationId
+          : null;
       if (maintain &&
+          !usesSystemdLogs &&
           (_restoreConfiguration == null ||
               !snapshot!.configurations.any(
                 (c) => c.id == _restoreConfiguration,
@@ -376,6 +379,7 @@ class GuiController extends ChangeNotifier {
         return;
       }
       if (restore != null &&
+          !_serviceManaged &&
           !(snapshot?.sessions.any(
                 (session) => session.configurationId == restore,
               ) ??

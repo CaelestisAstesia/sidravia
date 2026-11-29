@@ -8,7 +8,7 @@ import (
 	"os"
 
 	"sidravia/internal/background/daemonctl"
-	"sidravia/internal/background/serviceswitch"
+	"sidravia/internal/background/management"
 	"sidravia/internal/cli/internal/terminal"
 	"sidravia/internal/installation/userservice"
 	"sidravia/internal/ipc/contract"
@@ -44,6 +44,10 @@ const (
 func daemonCommandError(command string, err error) error {
 	if err == nil {
 		return nil
+	}
+	var serviceFailure *integrationOperationError
+	if errors.As(err, &serviceFailure) {
+		return terminal.Failure(serviceFailure.Error(), err)
 	}
 	if errors.Is(err, daemonctl.ErrModeConflict) {
 		return terminal.Failure(daemonctl.ErrModeConflict.Error(), err)
@@ -245,7 +249,7 @@ func daemonStop(identity daemonctl.Identity) error {
 		if err != nil {
 			return err
 		}
-		if _, err := serviceswitch.ServiceOperation(context.Background(), identity, "stop"); err != nil {
+		if _, err := management.RunService(context.Background(), identity, management.ServiceRequest{Action: "stop"}); err != nil {
 			return err
 		}
 		return writeDaemonStopped(os.Stdout)
@@ -266,15 +270,9 @@ func daemonRestart(identity daemonctl.Identity, logLevel string) error {
 		if err != nil {
 			return err
 		}
-		if logLevel != "" {
-			state, _, err := serviceswitch.RestartService(context.Background(), identity, logLevel)
-			if err != nil {
-				return serviceRestartFailure(state, err)
-			}
-			return writeDaemonRestarted(os.Stdout)
-		}
-		if _, err := serviceswitch.ServiceOperation(context.Background(), identity, "restart"); err != nil {
-			return err
+		result, err := management.RunService(context.Background(), identity, management.ServiceRequest{Action: "restart", LogLevel: logLevel})
+		if err != nil {
+			return serviceRestartFailure(result.State, err)
 		}
 		return writeDaemonRestarted(os.Stdout)
 	}
@@ -300,5 +298,5 @@ func serviceRestartFailure(state userservice.ServiceState, err error) error {
 			running = "后台已停止"
 		}
 	}
-	return terminal.Failure(fmt.Sprintf("用户服务日志等级未确认。已保存等级为 %s，实际运行等级为 %s。请检查用户服务状态后重试。", configured, running), err)
+	return integrationFailure(fmt.Sprintf("用户服务日志等级未确认。已保存等级为 %s，实际运行等级为 %s。请检查用户服务状态后重试。", configured, running), err)
 }

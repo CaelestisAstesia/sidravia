@@ -42,7 +42,7 @@ func RunIntegration(ctx context.Context, directory string, action shellintegrati
 		pathAction = action
 	}
 	var pathSupported bool
-	r.PathEnabled, pathSupported, r.PathNotice, err = shellintegration.LinuxCommandLinks(layout, pathAction)
+	r.PathEnabled, pathSupported, r.Changed, r.PathNotice, err = shellintegration.LinuxCommandLinks(layout, pathAction)
 	if pathSupported {
 		r.Capabilities = append(r.Capabilities, "user_path")
 	}
@@ -67,6 +67,7 @@ func RunIntegration(ctx context.Context, directory string, action shellintegrati
 	r.Autostart = login.Intent
 	r.ManagementMode = login.Management
 	r.AutostartNeedsRepair = login.NeedsRepair
+	r.Changed = r.Changed || login.Changed
 	r.UserService = login.Service
 	if err != nil {
 		return fail(err)

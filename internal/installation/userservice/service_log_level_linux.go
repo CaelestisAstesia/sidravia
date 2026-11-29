@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +34,13 @@ func (op logLevelRestart) run(ctx context.Context, path string, target productla
 	before.ConfiguredLogLevel = registration.UnitLogLevel(layout, old)
 	if err != nil {
 		return before, err
+	}
+	info, err := os.Stat(filepath.Join(layout.ExecutableDirectory, "sidraviad"))
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+		return before, errors.Join(ErrServiceUnavailable, err)
+	}
+	if op.level == "" {
+		op.level = before.ConfiguredLogLevel
 	}
 	next, err := registration.EncodeWithLogLevel(layout, op.level)
 	if err != nil {

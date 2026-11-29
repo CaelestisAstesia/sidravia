@@ -5,15 +5,19 @@ package serviceswitch
 import (
 	"context"
 	"errors"
+	"time"
 
+	"sidravia/internal/background/daemonctl"
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/installation/shellintegration"
 	"sidravia/internal/installation/userservice"
+	"sidravia/internal/installation/userservice/registration"
 )
 
 type LoginStartupStatus struct {
 	Intent      string
 	Management  string
+	Changed     bool
 	NeedsRepair bool
 	Service     *userservice.ServiceState
 }
@@ -52,7 +56,7 @@ func LoginStartup(ctx context.Context, layout productlayout.Layout, startup shel
 				}
 				return userservice.Service(ctx, action, layout, nil)
 			}
-			state, _ = service("status") // RegistrationKnown distinguishes unavailable observation.
+			state = observeLoginService(service)
 		}
 		entry, readErr := startup.Read()
 		observe(state, entry)
@@ -68,14 +72,18 @@ func LoginStartup(ctx context.Context, layout productlayout.Layout, startup shel
 		if readErr != nil || snapshot.Intent == shellintegration.StartupConflict {
 			return &shellintegration.Failure{Code: "autostart_conflict", Cause: errors.Join(userservice.ErrServiceConflict, readErr)}
 		}
-		if err := setLoginStartup(startup, entry, state, mode, service); err != nil {
-			return err
-		}
+		changeErr := setLoginStartup(startup, entry, state, mode, service)
+		after := state
 		if service != nil {
-			state, _ = service("status")
+			after = observeLoginService(service)
 		}
-		entry, err := startup.Read()
-		observe(state, entry)
+		current, err := startup.Read()
+		snapshot.Changed = err == nil && current != entry ||
+			after.RegistrationKnown && after.Enabled != state.Enabled
+		observe(after, current)
+		if changeErr != nil {
+			return errors.Join(changeErr, err)
+		}
 		if err != nil || snapshot.Intent != mode || snapshot.NeedsRepair {
 			return &shellintegration.Failure{Code: "autostart_verify_failed", Cause: errors.Join(userservice.ErrServiceConflict, err)}
 		}
@@ -88,6 +96,14 @@ func LoginStartup(ctx context.Context, layout productlayout.Layout, startup shel
 		err = apply(nil)
 	}
 	return snapshot, err
+}
+
+func observeLoginService(service func(string) (userservice.ServiceState, error)) userservice.ServiceState {
+	state, err := service("status")
+	if err != nil {
+		state.Supported = false
+	}
+	return state
 }
 
 func startupIntent(layout productlayout.Layout, state userservice.ServiceState, entry shellintegration.DesktopStartupEntry) string {
@@ -151,83 +167,80 @@ func setLoginStartup(startup shellintegration.DesktopStartup, entry shellintegra
 	return nil
 }
 
-// switchManagementLoginStartup moves the login intent while the caller holds
-// the same lease used for the daemon and registration handoff.
-func switchManagementLoginStartup(ctx context.Context, lease *userservice.SwitchLease,
-	layout productlayout.Layout, action string, change func() (userservice.ServiceState, error),
+type switchLoginStartup struct {
+	desktop  shellintegration.DesktopStartup
+	original shellintegration.DesktopStartupEntry
+	intent   string
+}
+
+// withSwitchLoginStartup prepares the application login handler before service
+// disablement and keeps the original entry for failures before handoff.
+func withSwitchLoginStartup(ctx context.Context, lease *userservice.SwitchLease,
+	layout productlayout.Layout, action string, change func(switchLoginStartup) (userservice.ServiceState, error),
 ) (userservice.ServiceState, error) {
-	if action != "takeover" && action != "release" && action != "unregister" && action != "recover" {
-		return change()
+	if action != "register" && action != "takeover" && action != "release" && action != "unregister" {
+		return change(switchLoginStartup{})
 	}
 	startup, err := shellintegration.NewDesktopStartup(layout)
 	if err != nil {
 		return userservice.ServiceState{}, err
 	}
 	before, err := lease.Service(ctx, "status", layout, nil)
-	if err != nil && action != "recover" {
+	if err != nil {
 		return before, err
 	}
-	if action == "unregister" {
-		if before.RecoveryBlocked {
-			_, _, journalErr := userservice.PendingServiceSwitch()
-			return before, errors.Join(userservice.ErrServiceJournal, journalErr)
-		}
-		if before.RecoveryPending {
-			return before, userservice.ErrServiceRecovery
-		}
-		if !before.Registered || before.Directory != layout.ExecutableDirectory {
-			return change()
+	if before.RecoveryBlocked {
+		_, _, journalErr := userservice.PendingServiceSwitch()
+		return before, errors.Join(userservice.ErrServiceJournal, journalErr)
+	}
+	if before.RecoveryPending {
+		return before, userservice.ErrServiceRecovery
+	}
+	if action == "unregister" && (!before.Registered || before.Directory != layout.ExecutableDirectory) {
+		return change(switchLoginStartup{})
+	}
+	if before.Registered {
+		registered, found, err := registration.Lookup()
+		layout.ServiceCacheRoot = registered.ServiceCacheRoot
+		if err != nil || !found || registered != layout {
+			return before, errors.Join(daemonctl.ErrModeConflict, err)
 		}
 	}
 	original, err := startup.Read()
-	if err != nil && action != "recover" {
+	if err != nil {
 		return before, err
 	}
 	intent := startupIntent(layout, before, original)
+	if intent == shellintegration.StartupConflict {
+		return before, userservice.ErrServiceConflict
+	}
 	prepared := original
-	if action != "recover" {
-		if intent == shellintegration.StartupConflict {
-			return before, userservice.ErrServiceConflict
+	if (action == "release" || action == "unregister") && before.Registered && intent != original.Mode {
+		if err := startup.Set(original, intent); err != nil {
+			return before, err
 		}
-		if (action == "release" || action == "unregister") && before.Registered {
-			if err := startup.Set(original, intent); err != nil {
-				return before, err
+		prepared, err = startup.Read()
+		if err != nil || prepared.Mode != intent {
+			return before, errors.Join(userservice.ErrServiceConflict, err)
+		}
+	}
+	actual, err := change(switchLoginStartup{desktop: startup, original: prepared, intent: intent})
+	if err != nil && prepared != original {
+		observe, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
+		defer cancel()
+		state, observeErr := lease.Service(observe, "status", layout, nil)
+		err = errors.Join(err, observeErr)
+		if observeErr == nil {
+			actual = state
+			if state.Registered && state.RegistrationKnown && state.Directory == layout.ExecutableDirectory &&
+				!state.RecoveryPending && !state.RecoveryBlocked {
+				current, readErr := startup.Read()
+				err = errors.Join(err, readErr)
+				if readErr == nil && current == prepared {
+					err = errors.Join(err, startup.Restore(prepared, original))
+				}
 			}
-			prepared, err = startup.Read()
-			if err != nil || prepared.Mode != intent {
-				return before, errors.Join(userservice.ErrServiceConflict, err)
-			}
 		}
 	}
-	actual, err := change()
-	if err != nil {
-		if prepared != original && actual.Registered && actual.RegistrationKnown &&
-			actual.Directory == layout.ExecutableDirectory && !actual.RecoveryPending && !actual.RecoveryBlocked {
-			err = errors.Join(err, startup.Restore(prepared, original))
-		}
-		return actual, err
-	}
-	if action == "unregister" || !actual.Registered || actual.Directory != layout.ExecutableDirectory || !actual.RegistrationKnown {
-		return actual, nil
-	}
-	// For takeover keep the XDG entry until systemd enablement has committed.
-	// Following recovery, an exact prepared entry is also enough to reconstruct
-	// the intent. A successful retry retires any redundant daemon XDG entry.
-	current, err := startup.Read()
-	if err != nil {
-		return actual, err
-	}
-	if action == "recover" {
-		intent = startupIntent(layout, actual, current)
-	}
-	if intent == shellintegration.StartupConflict || current != prepared {
-		return actual, userservice.ErrServiceConflict
-	}
-	if err := setLoginStartup(startup, current, actual, intent, func(action string) (userservice.ServiceState, error) {
-		return lease.Service(ctx, action, layout, nil)
-	}); err != nil {
-		observed, readErr := lease.Service(ctx, "status", layout, nil)
-		return observed, errors.Join(err, readErr)
-	}
-	return lease.Service(ctx, "status", layout, nil)
+	return actual, err
 }

@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"sidravia/internal/background/daemonctl"
-	"sidravia/internal/background/serviceswitch"
+	"sidravia/internal/background/management"
 	"sidravia/internal/installation/shellintegration"
 	"sidravia/internal/installation/userservice"
 )
@@ -73,21 +73,21 @@ func newIntegrationCommand(out io.Writer, invoke func(context.Context, []string)
 		for _, action := range []string{"status", "register", "replace", "unregister", "start", "stop", "restart", "enable", "disable", "linger-on", "linger-off", "takeover", "release", "recover", "discard", "discard-damaged"} {
 			var owner int
 			var interrupt bool
-			changesMode := action == "unregister" || action == "takeover" || action == "release" || action == "recover" || action == "discard" || action == "discard-damaged"
+			var logLevel string
 			command := &cobra.Command{Use: action, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-				var state userservice.ServiceState
-				var err error
-				if changesMode {
-					state, err = serviceswitch.SwitchService(cmd.Context(), identities[0], action, owner, interrupt)
-				} else {
-					state, err = serviceswitch.ServiceOperation(cmd.Context(), identities[0], action)
-				}
-				if outputErr := json.NewEncoder(out).Encode(state); outputErr != nil {
+				result, err := management.RunService(cmd.Context(), identities[0], management.ServiceRequest{
+					Action: action, OwnerPID: owner, InterruptSession: interrupt, LogLevel: logLevel,
+				})
+				if outputErr := json.NewEncoder(out).Encode(result.State); outputErr != nil {
 					return outputErr
 				}
 				if err != nil {
 					message := "用户服务操作失败，请刷新并检查实际状态。"
 					switch {
+					case action == "restart" && !errors.Is(err, management.ErrInvalidServiceRequest):
+						return wrapCommandOperation(serviceRestartFailure(result.State, err))
+					case errors.Is(err, management.ErrInvalidServiceRequest):
+						message = "用户服务参数无效。"
 					case errors.Is(err, userservice.ErrServiceJournalDamaged):
 						message = "切换记录已损坏，无法自动恢复。确认放弃后运行 sidraviactl integration service discard-damaged --yes 清除记录。"
 					case errors.Is(err, userservice.ErrServiceJournal):
@@ -121,6 +121,9 @@ func newIntegrationCommand(out io.Writer, invoke func(context.Context, []string)
 			}
 			if action == "takeover" || action == "release" {
 				command.Flags().BoolVar(&interrupt, "interrupt-session", false, "确认中断一次性认证")
+			}
+			if action == "restart" {
+				command.Flags().StringVar(&logLevel, "log-level", "", "重启后使用的日志等级（info、debug 或 trace）")
 			}
 			if action == "release" {
 				command.Flags().IntVar(&owner, "owner-pid", 0, "接管后台的 GUI 进程")
