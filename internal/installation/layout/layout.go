@@ -43,6 +43,10 @@ type Layout struct {
 // portableMarker is the fixed regular-file marker that enables portable mode.
 const portableMarker = "sidravia.portable"
 
+// ConfigurationsFileName is the active catalog. Earlier catalogs are retained
+// in their original locations, outside the formal release's active layout.
+const ConfigurationsFileName = "configurations-v5.json"
+
 // CredentialHelperRelativePath locates the private libsecret companion in Linux packages.
 const CredentialHelperRelativePath = "libexec/sidravia-credential-helper"
 
@@ -115,27 +119,27 @@ func resolveWithNamespace(r osResolver, ns Namespace) (Layout, error) {
 			return Layout{}, err
 		}
 		if ns.IsProduction() {
-			layout.ConfigurationsPath = filepath.Join(configRoot, "configurations.json")
+			layout.ConfigurationsPath = filepath.Join(configRoot, ConfigurationsFileName)
 			layout.InstitutionProfilesDirectory = filepath.Join(exeDir, "institution-profiles")
 			layout.RuntimeInfoPath = filepath.Join(cacheRoot, "runtime.json")
 			layout.DaemonLogPath = filepath.Join(cacheRoot, "logs", "sidraviad.log")
 			return layout, nil
 		}
 		root := filepath.Join(configRoot, "namespaces", ns.String())
-		layout.ConfigurationsPath = filepath.Join(root, "configurations.json")
+		layout.ConfigurationsPath = filepath.Join(root, ConfigurationsFileName)
 		layout.InstitutionProfilesDirectory = filepath.Join(root, "institution-profiles")
 		layout.RuntimeInfoPath = filepath.Join(root, "runtime.json")
 		layout.DaemonLogPath = filepath.Join(root, "logs", "sidraviad.log")
 	case ModePortable:
 		if ns.IsProduction() {
-			layout.ConfigurationsPath = filepath.Join(exeDir, "config", "configurations.json")
+			layout.ConfigurationsPath = filepath.Join(exeDir, "config", ConfigurationsFileName)
 			layout.InstitutionProfilesDirectory = filepath.Join(exeDir, "institution-profiles")
 			layout.RuntimeInfoPath = filepath.Join(exeDir, "runtime", "runtime.json")
 			layout.DaemonLogPath = filepath.Join(exeDir, "logs", "sidraviad.log")
 			return layout, nil
 		}
 		root := filepath.Join(exeDir, "namespaces", ns.String())
-		layout.ConfigurationsPath = filepath.Join(root, "configurations.json")
+		layout.ConfigurationsPath = filepath.Join(root, ConfigurationsFileName)
 		layout.InstitutionProfilesDirectory = filepath.Join(root, "institution-profiles")
 		layout.RuntimeInfoPath = filepath.Join(root, "runtime.json")
 		layout.DaemonLogPath = filepath.Join(root, "logs", "sidraviad.log")

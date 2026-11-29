@@ -31,7 +31,7 @@ function Prepare-Bundle([string]$Bundle, [string]$Namespace) {
   if (Test-Path $state) { throw 'Refusing pre-existing namespace' }
   New-Item -ItemType Directory (Join-Path $state 'institution-profiles') -Force | Out-Null
   Copy-Item (Join-Path $OwnedRoot 'r6-loopback.json') (Join-Path $state 'institution-profiles\r6-loopback.json')
-  foreach ($path in @('config\configurations.json','config\gui-settings.json','runtime\runtime.json')) {
+  foreach ($path in @('config\configurations-v5.json','config\configurations.json','config\gui-settings.json','runtime\runtime.json')) {
     $sentinel = Join-Path $Bundle $path
     if (!(Test-Path $sentinel)) {
       New-Item -ItemType Directory -Force ([IO.Path]::GetDirectoryName($sentinel)) | Out-Null
@@ -122,7 +122,7 @@ function Run-ReleaseSmoke([string]$Bundle, [string]$Namespace) {
   }
 }
 function Assert-Sentinels([string]$Bundle) {
-  foreach ($path in @('config\configurations.json','config\gui-settings.json','runtime\runtime.json')) {
+  foreach ($path in @('config\configurations-v5.json','config\configurations.json','config\gui-settings.json','runtime\runtime.json')) {
     if ([IO.File]::ReadAllText((Join-Path $Bundle $path)) -ne 'r6-owned-production-sentinel') { throw 'Namespace touched production-shaped sentinel' }
   }
 }

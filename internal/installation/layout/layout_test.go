@@ -61,7 +61,7 @@ func TestResolveInstalledModeWithoutMarker(t *testing.T) {
 	}
 	configRoot := filepath.Join(configDir, "Sidravia")
 	cacheRoot := filepath.Join(cacheDir, "Sidravia")
-	if layout.ConfigurationsPath != filepath.Join(configRoot, "configurations.json") {
+	if layout.ConfigurationsPath != filepath.Join(configRoot, "configurations-v5.json") {
 		t.Fatalf("ConfigurationsPath = %q", layout.ConfigurationsPath)
 	}
 	if layout.InstitutionProfilesDirectory != filepath.Join(exeDir, "institution-profiles") {
@@ -103,7 +103,7 @@ func TestResolvePortableModeWithRegularMarker(t *testing.T) {
 	if userDirCalls != 0 {
 		t.Fatalf("portable mode called user directory resolvers %d times", userDirCalls)
 	}
-	if layout.ConfigurationsPath != filepath.Join(exeDir, "config", "configurations.json") {
+	if layout.ConfigurationsPath != filepath.Join(exeDir, "config", "configurations-v5.json") {
 		t.Fatalf("ConfigurationsPath = %q", layout.ConfigurationsPath)
 	}
 	if layout.InstitutionProfilesDirectory != filepath.Join(exeDir, "institution-profiles") {
@@ -300,7 +300,7 @@ func TestResolveNamespaceInstalledIsolatedRoot(t *testing.T) {
 		t.Fatalf("Namespace = %q, want %q", layout.Namespace, ns)
 	}
 	root := filepath.Join(configDir, "Sidravia", "namespaces", "mock-test")
-	if layout.ConfigurationsPath != filepath.Join(root, "configurations.json") {
+	if layout.ConfigurationsPath != filepath.Join(root, "configurations-v5.json") {
 		t.Fatalf("ConfigurationsPath = %q", layout.ConfigurationsPath)
 	}
 	if layout.InstitutionProfilesDirectory != filepath.Join(root, "institution-profiles") {
@@ -329,7 +329,7 @@ func TestResolveNamespacePortableIsolatedRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := filepath.Join(exeDir, "namespaces", "mock-test")
-	if layout.ConfigurationsPath != filepath.Join(root, "configurations.json") {
+	if layout.ConfigurationsPath != filepath.Join(root, "configurations-v5.json") {
 		t.Fatalf("ConfigurationsPath = %q", layout.ConfigurationsPath)
 	}
 	if layout.InstitutionProfilesDirectory != filepath.Join(root, "institution-profiles") {

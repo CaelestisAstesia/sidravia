@@ -15,7 +15,7 @@ func TestPackageHostResolvesOriginalPortableTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Mode != ModePortable || got.ExecutableDirectory != root || got.ConfigurationsPath != filepath.Join(root, "config", "configurations.json") {
+	if got.Mode != ModePortable || got.ExecutableDirectory != root || got.ConfigurationsPath != filepath.Join(root, "config", "configurations-v5.json") {
 		t.Fatalf("layout=%+v", got)
 	}
 	if _, err = ResolveTarget("relative", Namespace{}); err == nil {

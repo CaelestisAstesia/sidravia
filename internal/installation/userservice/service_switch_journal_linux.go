@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"sidravia/internal/installation/internal/integrationfile"
+	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/installation/userservice/registration"
 )
 
@@ -64,6 +65,13 @@ func loadServiceSwitch(path string) (ServiceSwitch, bool, error) {
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&state) != nil || decoder.Decode(new(any)) != io.EOF || !validServiceSwitch(state) {
 		return ServiceSwitch{}, false, ErrServiceJournalDamaged
+	}
+	// Older journals identify the same configuration directory using the
+	// Alpha catalog basename. Upgrade that in-memory address for the recovery
+	// comparisons; the journal bytes and the old catalog stay untouched.
+	catalogPath := state.Layout.ConfigurationsPath
+	if filepath.Clean(catalogPath) == catalogPath && filepath.Base(catalogPath) == "configurations.json" {
+		state.Layout.ConfigurationsPath = filepath.Join(filepath.Dir(catalogPath), productlayout.ConfigurationsFileName)
 	}
 	return state, true, nil
 }

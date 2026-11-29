@@ -327,7 +327,7 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
         launch()
         driver('verify')
         driver('start-loopback')
-        config_hash = digest(state / 'configurations.json')
+        config_hash = digest(state / 'configurations-v5.json')
         preferences_hash = digest(state / 'gui-settings.json')
         command(rpm + ['-Uvh', str(packages[1])], 'rpm-upgrade')
         transaction_stopped_gui()
@@ -375,7 +375,7 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
         remaining = subprocess.run(rpm + ['-q', 'sidravia'], stdout=subprocess.DEVNULL)
         if remaining.returncode != 1:
             raise RuntimeError('RPM uninstall retained package inventory')
-        if digest(state / 'configurations.json') != config_hash or digest(state / 'gui-settings.json') != preferences_hash:
+        if digest(state / 'configurations-v5.json') != config_hash or digest(state / 'gui-settings.json') != preferences_hash:
             raise RuntimeError('upgrade/uninstall changed private user data')
         if not entry.exists() or (home / '.local/bin').exists():
             raise RuntimeError('RPM transaction changed explicit user integration')

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"time"
 
 	launchcontract "sidravia/internal/background/launch"
@@ -48,10 +47,7 @@ func Open(
 	var configurations *configstore.Catalog
 	var err error
 	if paths.CredentialLayout != nil {
-		// Formal releases initialize their own protected catalog. Alpha files
-		// are left in place for the user without reading or importing them.
-		path := filepath.Join(filepath.Dir(paths.Configurations), "configurations-v5.json")
-		configurations, err = configstore.OpenCatalogWithCredentials(ctx, store, path, credentialstore.New(*paths.CredentialLayout))
+		configurations, err = configstore.OpenCatalogWithCredentials(ctx, store, paths.Configurations, credentialstore.New(*paths.CredentialLayout))
 	} else {
 		configurations, err = configstore.OpenCatalog(ctx, store, paths.Configurations)
 	}

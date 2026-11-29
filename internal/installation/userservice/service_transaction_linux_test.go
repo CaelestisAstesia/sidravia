@@ -22,7 +22,7 @@ func switchRecordForLease(root string) ServiceSwitch {
 		ID: "11111111111111111111111111111111",
 		Layout: productlayout.Layout{
 			ExecutableDirectory: filepath.Join(root, "product"),
-			ConfigurationsPath:  filepath.Join(root, "configurations.json"),
+			ConfigurationsPath:  filepath.Join(root, productlayout.ConfigurationsFileName),
 			RuntimeInfoPath:     filepath.Join(root, "runtime.json"),
 		},
 		Mode: "headless", RuntimePID: 1, Expires: time.Now().UTC().Add(time.Minute),
@@ -199,5 +199,32 @@ func TestRegistrationReplacementDoesNotWriteWithoutObservedExit(t *testing.T) {
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(after, initial) {
 		t.Fatalf("registration changed without exit evidence: %q %v", after, err)
+	}
+}
+
+func TestServiceSwitchReadsAlphaCatalogAddressWithoutWritingIt(t *testing.T) {
+	root := t.TempDir()
+	unit := filepath.Join(root, registration.UnitName)
+	record := switchRecordForLease(root)
+	current := record.Layout
+	record.Layout.ConfigurationsPath = filepath.Join(root, "configurations.json")
+	if err := saveServiceSwitchAt(unit, &record); err != nil {
+		t.Fatal(err)
+	}
+	path := switchPath(unit)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(before, []byte("configurations.json")) {
+		t.Fatal("fixture did not serialize the previous catalog path")
+	}
+	got, exists, err := loadServiceSwitch(path)
+	if err != nil || !exists || got.Layout != current {
+		t.Fatalf("legacy journal did not resolve the current address: %+v, %v", got.Layout, err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("reading recovery state changed the original journal: %v", err)
 	}
 }
