@@ -6,6 +6,7 @@
 #include <windowsx.h>
 #include "../../native/frame_geometry.h"
 
+#include <cstdint>
 #include <cwchar>
 #include <optional>
 #include <string>

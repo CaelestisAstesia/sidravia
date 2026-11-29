@@ -3,12 +3,29 @@ package daemon
 import (
 	"context"
 	"errors"
+	"os"
+	"runtime"
+	"strconv"
 	"sync"
 	"testing"
 
 	launchcontract "sidravia/internal/background/launch"
 	"sidravia/internal/daemon/internal/desktopowner"
 )
+
+func TestProductionConstructorRejectsWrongDesktopGeneration(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		t.Skip("desktop owner observation is unavailable")
+	}
+	t.Setenv(launchcontract.EnvMode, string(launchcontract.ModeDesktop))
+	t.Setenv(launchcontract.EnvDesktopOwnerPID, strconv.Itoa(os.Getpid()))
+	t.Setenv(launchcontract.EnvDesktopOwnerStart, "1")
+	t.Setenv(launchcontract.EnvNamespace, "wrong-owner-test")
+	_, err := constructProductionSystem(t.Context(), discardLogger(), "0.1.0-dev", "test")
+	if !errors.Is(err, desktopowner.ErrIdentityUnavailable) {
+		t.Fatalf("wrong generation did not fail at owner admission: %v", err)
+	}
+}
 
 type fakeDesktopOwner struct {
 	started    chan struct{}
