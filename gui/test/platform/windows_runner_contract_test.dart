@@ -226,7 +226,7 @@ void main() {
     );
     expect(
       flutterWindow,
-      contains('if (!(tray_available_ && startup_hidden_.value_or(false)))'),
+      contains('if (requested_hidden && StartWatchingTray()) return;'),
     );
     expect(flutterWindow, contains('if (!startup_hidden_.has_value())'));
 
