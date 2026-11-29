@@ -29,23 +29,31 @@ const (
 	msiUnconfirmed    = "unconfirmed"
 )
 
+var errMSIInstallationReplaced = errors.New("MSI update receipt belongs to a different installation generation")
+
 type msiOutcome struct {
-	TargetVersion      string    `json:"targetVersion"`
-	State              string    `json:"state"`
-	ExitCode           int       `json:"exitCode"`
-	CleanupExitCode    *int      `json:"cleanupExitCode,omitempty"`
-	Recovery           string    `json:"applicationRecovery,omitempty"`
-	StartedAt          time.Time `json:"startedAt"`
-	FinishedAt         time.Time `json:"finishedAt"`
-	CleanupFinishedAt  time.Time `json:"cleanupFinishedAt,omitempty"`
-	RestartRequestedAt time.Time `json:"restartRequestedAt"`
-	RestartPID         int       `json:"restartPid,omitempty"`
+	TargetVersion        string    `json:"targetVersion"`
+	State                string    `json:"state"`
+	ExitCode             int       `json:"exitCode"`
+	CleanupExitCode      *int      `json:"cleanupExitCode,omitempty"`
+	Recovery             string    `json:"applicationRecovery,omitempty"`
+	InstallationReplaced bool      `json:"installationReplaced,omitempty"`
+	StartedAt            time.Time `json:"startedAt"`
+	FinishedAt           time.Time `json:"finishedAt"`
+	CleanupFinishedAt    time.Time `json:"cleanupFinishedAt,omitempty"`
+	RestartRequestedAt   time.Time `json:"restartRequestedAt"`
+	RestartPID           int       `json:"restartPid,omitempty"`
 }
 
 func (tx msiTransaction) state(directory string, proof release.VerifiedRelease) (string, error) {
 	old, target, err := tx.registrations(directory)
 	if err != nil || (!old && !target) {
 		return msiUnconfirmed, errors.Join(release.ErrMetadata, err)
+	}
+	if old {
+		if err := verifyMSIGeneration(tx.Old, tx.OldGeneration); err != nil {
+			return msiUnconfirmed, err
+		}
 	}
 	if !target {
 		desktop, err := msiinstall.HasDesktop(tx.Old)
@@ -56,6 +64,9 @@ func (tx msiTransaction) state(directory string, proof release.VerifiedRelease) 
 			return msiUnconfirmed, err
 		}
 		return msiNotCommitted, nil
+	}
+	if err := verifyMSIGeneration(tx.Target, tx.Token); err != nil {
+		return msiUnconfirmed, err
 	}
 	desktop, err := msiinstall.HasDesktop(tx.Target)
 	if err != nil || desktop != tx.Desktop {
@@ -68,6 +79,17 @@ func (tx msiTransaction) state(directory string, proof release.VerifiedRelease) 
 		return msiCleanupPending, nil
 	}
 	return msiCompleted, nil
+}
+
+func verifyMSIGeneration(product msiinstall.Product, expected string) error {
+	current, err := msiinstall.Generation(product)
+	if err != nil {
+		return err
+	}
+	if current != expected {
+		return errMSIInstallationReplaced
+	}
+	return nil
 }
 
 func runInstaller(operation, target, log string, properties ...string) (int, error) {
@@ -125,12 +147,15 @@ func reconcileMSI(ctx context.Context, directory string) (msiTransaction, error)
 	if err != nil {
 		return msiTransaction{}, err
 	}
-	if tx.Outcome.needsReboot() {
-		return tx, errors.New("restart required before MSI recovery")
+	if tx.Outcome.InstallationReplaced {
+		return tx, nil
 	}
 	state, err := tx.state(directory, proof)
-	if err != nil && tx.adoptReinstalledProfile(directory, proof) {
+	if errors.Is(err, errMSIInstallationReplaced) && tx.retireReinstalledReceipt(directory, proof) {
 		return tx, tx.saveResult()
+	}
+	if tx.Outcome.needsReboot() {
+		return tx, errors.New("restart required before MSI recovery")
 	}
 	if err == nil && state == msiCleanupPending {
 		logRoot, logErr := layout.UpdateCacheRoot()
@@ -178,15 +203,18 @@ func clearPriorMSIProof(directory string) error {
 	if err != nil {
 		return err
 	}
+	if tx.Outcome.InstallationReplaced {
+		return tx.saveResult()
+	}
+	state, err := tx.state(directory, proof)
+	if errors.Is(err, errMSIInstallationReplaced) && tx.retireReinstalledReceipt(directory, proof) {
+		return tx.saveResult()
+	}
 	if tx.Outcome.needsReboot() {
 		return errors.New("restart required before updating Sidravia")
 	}
-	state, err := tx.state(directory, proof)
 	if err == nil && (state == msiCompleted || state == msiNotCommitted) {
 		tx.Outcome.State = state
-		return tx.saveResult()
-	}
-	if tx.adoptReinstalledProfile(directory, proof) {
 		return tx.saveResult()
 	}
 	// A new installation after normal uninstall can have a different
@@ -202,43 +230,29 @@ func clearPriorMSIProof(directory string) error {
 	return errors.Join(errors.New("previous MSI transaction needs recovery"), err)
 }
 
-// A manual uninstall and fresh install can reuse a ProductCode and choose
-// the other feature. A terminal receipt may adopt that observed shape only
-// when its sole prior product and executable identity are still verifiable.
-func (tx *msiTransaction) adoptReinstalledProfile(directory string, proof release.VerifiedRelease) bool {
-	completed := tx.Outcome.State == msiCompleted
-	if !completed && tx.Outcome.State != msiNotCommitted {
-		return false
-	}
+// A sole matching registration with a different generation can replace this
+// receipt only after its files are still verified. In particular, both active
+// ProductCodes require recovery evidence and cannot be discarded this way.
+func (tx *msiTransaction) retireReinstalledReceipt(directory string, proof release.VerifiedRelease) bool {
 	old, target, err := tx.registrations(directory)
-	if err != nil || old == completed || target != completed {
+	if err != nil || old == target {
 		return false
 	}
-	current := tx.Old
-	if completed {
-		current = tx.Target
-	}
-	desktop, err := msiinstall.HasDesktop(current)
-	if err != nil || desktop == tx.Desktop {
+	if target {
+		desktop, err := msiinstall.HasDesktop(tx.Target)
+		if err != nil || tx.targetFiles(directory, desktop, proof) != nil {
+			return false
+		}
+	} else if verifyMSILaunchFiles(directory, false, tx.Baseline) != nil {
+		// Changing from Core to Desktop does not authenticate a new GUI from
+		// an old Core-only receipt. Verify Core and suppress all old launches.
 		return false
 	}
-	if completed {
-		if err := tx.targetFiles(directory, desktop, proof); err != nil {
-			return false
-		}
-	} else {
-		// Authenticate the previous Core first. Capture a coherent baseline for
-		// the fresh role while the installation gate protects the observation.
-		if err := verifyMSILaunchFiles(directory, false, tx.Baseline); err != nil {
-			return false
-		}
-		baseline, err := snapshotMSILaunchFiles(directory, desktop)
-		if err != nil {
-			return false
-		}
-		tx.Baseline = baseline
+	tx.Outcome.State = msiNotCommitted
+	if target {
+		tx.Outcome.State = msiCompleted
 	}
-	tx.Desktop = desktop
+	tx.Outcome.InstallationReplaced = true
 	tx.RestartMode = ""
 	tx.Outcome.Recovery = "not_requested"
 	tx.Outcome.RestartPID = 0
