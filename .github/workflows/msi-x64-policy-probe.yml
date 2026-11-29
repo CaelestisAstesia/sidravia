@@ -8,17 +8,65 @@ on:
 permissions: {}
 
 jobs:
-  msi-policy:
+  ui-build:
+    name: Native x64 runner for the versioned candidate
+    permissions:
+      contents: read
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build only the newer x64 Flutter runtime
+        shell: pwsh
+        run: .github/scripts/msi-native/build-gui.ps1 -Architecture amd64 -Output msi-gui-next -StableOnly
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: msi-gui-next-amd64
+          path: msi-gui-next/
+          if-no-files-found: error
+          retention-days: 7
+
+  msi-first-install:
+    permissions:
+      actions: read
     strategy:
       fail-fast: false
       matrix:
         image: [windows-2022, windows-2025-vs2026]
     runs-on: ${{ matrix.image }}
-    timeout-minutes: 5
+    timeout-minutes: 8
     env:
       PROBE_IMAGE: ${{ matrix.image }}
     steps:
-      - name: Read installer policy as a temporary standard user
+      - name: Fetch the exact x64 test MSI from the first acceptance
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $repo = 'CaelestisAstesia/sidravia'
+          $run = 46238855164
+          $id = 15300879006
+          $digest = '698a6d99b84ee0d01b7a8ecd81fea0544050fab7d75ce2ad1ef61ed988943f7f'
+          $source = gh api "repos/$repo/actions/runs/$run" | ConvertFrom-Json
+          $artifacts = gh api "repos/$repo/actions/runs/$run/artifacts" | ConvertFrom-Json
+          $fixture = @($artifacts.artifacts | Where-Object { $_.id -eq $id -and $_.name -ceq 'msi-fixtures-amd64' })
+          if ($env:GITHUB_REPOSITORY -cne $repo -or $source.repository.full_name -cne $repo -or
+              $source.head_sha -cne '510c02a128fd5768659cacedbf4ec5595ec63e13' -or $source.run_attempt -ne 1 -or
+              $fixture.Count -ne 1 -or $fixture[0].expired -or $fixture[0].digest -cne "sha256:$digest") {
+              throw 'Unexpected fixture archive source'
+          }
+          $headers = @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github+json'}
+          Invoke-WebRequest -Uri "https://api.github.com/repos/$repo/actions/artifacts/$id/zip" -OutFile 'fixtures.zip' -Headers $headers
+          if ((Get-FileHash -LiteralPath fixtures.zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest) {
+              throw 'x64 fixture archive digest mismatch'
+          }
+          Expand-Archive -LiteralPath fixtures.zip -DestinationPath fixtures
+      - name: Install and remove the existing Core MSI as a temporary standard user
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -27,6 +75,15 @@ jobs:
           $name = 'smsp-' + $id.Substring(0,12)
           $password = ConvertTo-SecureString ($id + 'Msi5!') -AsPlainText -Force
           $work = (New-Item -ItemType Directory -Path (Join-Path $env:PUBLIC ('SidraviaMsiPolicy-' + $id))).FullName
+          $artifact = 'good/0.6.0-rc.1/sidravia-v0.6.0-rc.1-windows-amd64-gui-msi.msi'
+          $metadata = Get-Content -LiteralPath 'fixtures/formal-gate-metadata.json' -Raw | ConvertFrom-Json -AsHashtable
+          $asset = Join-Path 'fixtures' $artifact
+          if ($metadata.source -cne '5919caa9136a774d11d7a24fb88015d03f8450aa' -or $metadata.arch -cne 'amd64' -or
+              (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant() -cne $metadata.inputs[$artifact].sha256) {
+              throw 'x64 MSI input does not match its source and digest'
+          }
+          Copy-Item -LiteralPath $asset -Destination (Join-Path $work 'fixture.msi')
+          Set-Content -LiteralPath (Join-Path $work 'product-code.txt') -Value $metadata.packages.old.productCode
           $account = New-LocalUser -Name $name -Password $password -Description 'Disposable MSI policy probe'
           $process = $null
           try {
@@ -56,7 +113,7 @@ jobs:
                       }
                   }
                   $system = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
-                  @{
+                  $report = @{
                       architecture = $env:PROCESSOR_ARCHITECTURE
                       administrator = $administrator
                       session = $session
@@ -65,7 +122,30 @@ jobs:
                       build = $system.CurrentBuildNumber
                       machinePolicy = (Read-InstallerPolicy HKLM)
                       ordinaryUserPolicy = (Read-InstallerPolicy HKCU)
-                  } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath 'policy.json' -Encoding UTF8
+                  }
+                  $installer = Join-Path $env:SystemRoot 'System32\msiexec.exe'
+                  $profileKey = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($identity.User.Value)"
+                  $profileDirectory = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty -LiteralPath $profileKey).ProfileImagePath)
+                  $installDir = Join-Path $profileDirectory 'AppData\Local\Programs\Sidravia-MSI-PoC'
+                  $product = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'product-code.txt') -Raw).Trim()
+                  if ((Test-Path -LiteralPath $installDir) -or $product -cnotmatch '^\{[A-F0-9-]{36}\}$') {
+                      throw 'Expected a fresh isolated fixture installation'
+                  }
+                  $report.installExitCode = (Start-Process -FilePath $installer -PassThru -Wait -ArgumentList @(
+                      '/i', ('"' + (Join-Path $PSScriptRoot 'fixture.msi') + '"'), '/qn', '/norestart',
+                      '/L*V', ('"' + (Join-Path $PSScriptRoot 'fresh-install.msi.log') + '"'),
+                      'ADDLOCAL=Core', 'REMOVE=Desktop'
+                  )).ExitCode
+                  if ($report.installExitCode -eq 0) {
+                      $report.coreInstalled = (Test-Path -LiteralPath (Join-Path $installDir 'sidraviactl.exe')) -and
+                                              !(Test-Path -LiteralPath (Join-Path $installDir 'Sidravia.exe'))
+                      $report.uninstallExitCode = (Start-Process -FilePath $installer -PassThru -Wait -ArgumentList @(
+                          '/x', $product, '/qn', '/norestart', '/L*V',
+                          ('"' + (Join-Path $PSScriptRoot 'uninstall.msi.log') + '"')
+                      )).ExitCode
+                      $report.coreRemoved = !(Test-Path -LiteralPath (Join-Path $installDir 'sidraviactl.exe'))
+                  }
+                  $report | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath 'policy.json' -Encoding UTF8
               }
               $script = Join-Path $work 'read-policy.ps1'
               $probe.ToString() | Set-Content -LiteralPath $script -Encoding utf8BOM
@@ -74,7 +154,7 @@ jobs:
               $process = Start-Process -FilePath $powershell -ArgumentList @(
                   '-NoProfile', '-NonInteractive', '-File', ('"' + $script + '"')
               ) -WorkingDirectory $work -Credential $credential -LoadUserProfile -PassThru
-              if (!$process.WaitForExit(45000)) {
+              if (!$process.WaitForExit(90000)) {
                   $process.Kill($true)
                   $process.WaitForExit()
                   throw 'Installer policy probe timed out'
@@ -85,13 +165,19 @@ jobs:
               $report = Get-Content -LiteralPath (Join-Path $work 'policy.json') -Raw | ConvertFrom-Json
               $report | Add-Member -NotePropertyName image -NotePropertyValue $env:PROBE_IMAGE
               $report | ConvertTo-Json -Depth 4 | Tee-Object -FilePath policy.json
+              foreach ($file in 'fresh-install.msi.log','uninstall.msi.log') {
+                  $log = Join-Path $work $file
+                  if (Test-Path -LiteralPath $log) { Copy-Item -LiteralPath $log -Destination . }
+              }
           } finally {
               if ($process) { $process.Dispose() }
               Remove-LocalUser -SID $account.SID
           }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: msi-policy-${{ matrix.image }}
-          path: policy.json
+          name: msi-first-install-${{ matrix.image }}
+          path: |
+            policy.json
+            *.msi.log
           if-no-files-found: error
           retention-days: 7
