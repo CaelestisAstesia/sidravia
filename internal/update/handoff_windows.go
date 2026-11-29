@@ -56,17 +56,21 @@ func createUpdateEvent(name string) (windows.Handle, error) {
 	return handle, nil
 }
 
-func waitUpdateEvent(ctx context.Context, event windows.Handle) error {
+func waitUpdateDecision(ctx context.Context, proceed, abort windows.Handle) (bool, error) {
+	handles := []windows.Handle{abort, proceed}
 	for ctx.Err() == nil {
-		result, err := windows.WaitForSingleObject(event, 100)
+		result, err := windows.WaitForMultipleObjects(handles, false, 100)
 		if err != nil {
-			return err
+			return false, err
 		}
-		if result == windows.WAIT_OBJECT_0 {
-			return nil
+		switch result {
+		case windows.WAIT_OBJECT_0:
+			return false, nil
+		case windows.WAIT_OBJECT_0 + 1:
+			return true, nil
 		}
 	}
-	return ctx.Err()
+	return false, ctx.Err()
 }
 
 func ownsInstalledProcess(process, self *winproc.Process, installation layout.Layout, name string) bool {
@@ -74,7 +78,7 @@ func ownsInstalledProcess(process, self *winproc.Process, installation layout.La
 		strings.EqualFold(process.Path, filepath.Join(installation.ExecutableDirectory, name))
 }
 
-func quiesceInstallation(ctx context.Context, installation layout.Layout, identity daemonctl.Identity, self *winproc.Process, operation string, expected daemonctl.ProbeResult) error {
+func quiesceInstallation(ctx context.Context, installation layout.Layout, identity daemonctl.Identity, self *winproc.Process, operation string, expected daemonctl.ProbeResult, beforeCommit func() error) error {
 	namespace, err := layout.NewNamespace(os.Getenv(launch.EnvNamespace))
 	if err != nil {
 		return err
@@ -170,10 +174,14 @@ func quiesceInstallation(ctx context.Context, installation layout.Layout, identi
 	if state.OperationID != operation || state.Phase != "prepared" {
 		return errOperation
 	}
+	if err := beforeCommit(); err != nil {
+		return err
+	}
+	// The daemon can act on the request even if its response is interrupted.
+	committed = true
 	if err := call(ctx, contract.MethodUpdateCommit, payload, nil); err != nil {
 		return err
 	}
-	committed = true
 	if gui != nil {
 		if err := gui.Wait(ctx); err != nil {
 			return err

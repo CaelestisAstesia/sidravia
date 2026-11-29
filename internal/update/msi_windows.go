@@ -32,6 +32,7 @@ const msiWorkerVerb = "msi-run-internal"
 type msiOperation struct {
 	Token, Archive, Installation string
 	Updater, Caller              uint32
+	Daemon, Desktop              uint32
 	Candidate                    release.Candidate
 	Manifest, Signature          []byte
 	RestartMode, LogLevel        string
@@ -71,6 +72,10 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 		Updater: self.PID, Candidate: candidate, Manifest: manifest, Signature: signature, Before: id,
 	}
 	if before.State == daemonctl.ProbeReachable && before.Status != nil {
+		op.Daemon = uint32(before.Info.PID)
+		if before.Status.DesktopOwnerPID != nil {
+			op.Desktop = uint32(*before.Status.DesktopOwnerPID)
+		}
 		op.RestartMode, op.LogLevel = before.Status.Mode, before.Status.LogLevel
 		if op.RestartMode != "desktop" && op.RestartMode != "headless" {
 			return nil, errOperation
@@ -87,9 +92,9 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 	if err != nil {
 		return nil, err
 	}
-	handedOver := false
+	handedOver, retainWorker := false, false
 	defer func() {
-		if !handedOver {
+		if !retainWorker {
 			err = errors.Join(err, os.RemoveAll(childDir))
 		}
 	}()
@@ -116,6 +121,16 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 		return nil, err
 	}
 	defer windows.CloseHandle(proceed)
+	abort, err := createUpdateEvent(msiEvent(op.Token, "abort"))
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(abort)
+	stopping, err := createUpdateEvent(msiEvent(op.Token, "stopping"))
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(stopping)
 	log, err := os.OpenFile(filepath.Join(childDir, "worker.log"), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
@@ -125,9 +140,13 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 	if err != nil {
 		return nil, err
 	}
+	workerReady := false
 	defer func() {
-		if handedOver {
-			_ = child.Process.Release()
+		if workerReady {
+			if !handedOver {
+				err = errors.Join(err, windows.SetEvent(abort))
+			}
+			err = errors.Join(err, child.Process.Release())
 		} else {
 			err = errors.Join(err, cancelUpdateWorker(child), preserveMSIWorkerFailure(cache, log))
 		}
@@ -137,7 +156,13 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 	if err := winproc.WaitForEventOrExit(wait, ready, child.Process); err != nil {
 		return nil, err
 	}
-	if err := quiesceInstallation(wait, installation, id, self, op.Token, before); err != nil {
+	workerReady = true
+	// The ready worker owns completion or abort. Preserve its inputs and log
+	// even if this coordinator returns without authorizing installation.
+	retainWorker = true
+	if err := quiesceInstallation(wait, installation, id, self, op.Token, before, func() error {
+		return windows.SetEvent(stopping)
+	}); err != nil {
 		return nil, err
 	}
 	if err := windows.SetEvent(proceed); err != nil {
@@ -241,6 +266,14 @@ func installMSI(spec string) error {
 		}
 	}
 
+	oldProcesses, err := msiShutdownPeers(op, self, installation)
+	if err != nil {
+		return err
+	}
+	for _, process := range oldProcesses {
+		defer process.Close()
+	}
+
 	ready, err := connectMSIEvent(msiEvent(op.Token, "ready"))
 	if err != nil {
 		return err
@@ -252,6 +285,17 @@ func installMSI(spec string) error {
 	}
 	defer windows.CloseHandle(proceed)
 
+	abort, err := connectMSIEvent(msiEvent(op.Token, "abort"))
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(abort)
+	stopping, err := connectMSIEvent(msiEvent(op.Token, "stopping"))
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(stopping)
+
 	unlockOperation, err := winmutex.AcquireMSIUpdate()
 	if err != nil {
 		return err
@@ -261,7 +305,7 @@ func installMSI(spec string) error {
 	if err != nil {
 		return err
 	}
-	installationOp, installErr := executeMSI(spec, ready, proceed, parent, caller, op, proof, pin)
+	installationOp, installErr := executeMSI(spec, ready, proceed, abort, stopping, parent, caller, oldProcesses, op, proof, pin)
 	releaseGate()
 	if installationOp == nil {
 		return installErr
@@ -269,7 +313,8 @@ func installMSI(spec string) error {
 	return errors.Join(installErr, installationOp.Restore())
 }
 
-func executeMSI(spec string, ready, proceed windows.Handle, updater, caller *winproc.Process, op msiOperation, proof release.VerifiedRelease, pin *os.File) (*msi.Upgrade, error) {
+func executeMSI(spec string, ready, proceed, abort, stopping windows.Handle, updater, caller *winproc.Process,
+	oldProcesses []*winproc.Process, op msiOperation, proof release.VerifiedRelease, pin *os.File) (*msi.Upgrade, error) {
 	installationOp, err := msi.PrepareUpgrade(msi.UpgradePlan{
 		Token: op.Token, Archive: op.Archive, Installation: op.Installation, Candidate: op.Candidate,
 		Manifest: op.Manifest, Signature: op.Signature, RestartMode: op.RestartMode, LogLevel: op.LogLevel,
@@ -279,23 +324,67 @@ func executeMSI(spec string, ready, proceed windows.Handle, updater, caller *win
 		return nil, fmt.Errorf("prepare MSI upgrade: %w", err)
 	}
 	if err := windows.SetEvent(ready); err != nil {
-		return nil, errors.Join(err, installationOp.Cancel())
+		return nil, errors.Join(err, installationOp.Cancel(false))
 	}
 	wait, cancel := context.WithTimeout(context.Background(), 55*time.Second)
 	defer cancel()
-	if err := waitUpdateEvent(wait, proceed); err != nil {
-		return nil, errors.Join(err, installationOp.Cancel())
+	allowed, decisionErr := waitUpdateDecision(wait, proceed, abort)
+	if !allowed || decisionErr != nil {
+		signal, signalErr := windows.WaitForSingleObject(stopping, 0)
+		if signalErr != nil || signal != windows.WAIT_OBJECT_0 {
+			return nil, errors.Join(decisionErr, signalErr, installationOp.Cancel(signalErr != nil))
+		}
+		// A failed acknowledgement can hide an accepted shutdown. Wait on
+		// the original, authenticated processes before automatically restoring.
+		exits, stopWaiting := context.WithTimeout(context.Background(), 8*time.Second)
+		defer stopWaiting()
+		for _, process := range oldProcesses {
+			if err := process.Wait(exits); err != nil {
+				return nil, errors.Join(decisionErr, err, installationOp.Cancel(true))
+			}
+		}
+		return installationOp, errors.Join(decisionErr, installationOp.Cancel(true))
 	}
 	if err := updater.Wait(wait); err != nil {
-		return nil, err
+		return installationOp, errors.Join(err, installationOp.Cancel(true))
 	}
 	if caller != nil {
 		if err := caller.Wait(wait); err != nil {
-			return nil, err
+			return installationOp, errors.Join(err, installationOp.Cancel(true))
 		}
 	}
 	directory := filepath.Dir(spec)
 	return installationOp, installationOp.Apply(filepath.Join(directory, "installation.log"), filepath.Join(directory, "cleanup.log"))
+}
+
+func msiShutdownPeers(op msiOperation, self *winproc.Process, installation layout.Layout) ([]*winproc.Process, error) {
+	if op.RestartMode == "" && (op.Daemon != 0 || op.Desktop != 0) ||
+		op.RestartMode != "" && op.Daemon == 0 ||
+		(op.RestartMode == "desktop") != (op.Desktop != 0) {
+		return nil, winproc.ErrPeer
+	}
+	var observed []*winproc.Process
+	for _, peer := range []struct {
+		pid  uint32
+		name string
+	}{{op.Daemon, "sidraviad.exe"}, {op.Desktop, "Sidravia.exe"}} {
+		if peer.pid == 0 {
+			continue
+		}
+		process, err := winproc.Observe(peer.pid)
+		if err == nil && ownsInstalledProcess(process, self, installation, peer.name) {
+			observed = append(observed, process)
+			continue
+		}
+		if process != nil {
+			process.Close()
+		}
+		for _, found := range observed {
+			found.Close()
+		}
+		return nil, errors.Join(winproc.ErrPeer, err)
+	}
+	return observed, nil
 }
 
 func connectMSIEvent(name string) (windows.Handle, error) {

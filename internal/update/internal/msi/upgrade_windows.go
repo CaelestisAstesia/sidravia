@@ -51,11 +51,15 @@ func PrepareUpgrade(plan UpgradePlan, proof release.VerifiedRelease, pin *os.Fil
 
 // Cancel records a handoff that ended before Windows Installer ran, with the
 // MSI operation lock and installation gate still held.
-func (op *Upgrade) Cancel() error {
-	op.tx.Outcome.State = msiNotCommitted
+func (op *Upgrade) Cancel(shutdownStarted bool) error {
+	state, err := op.tx.state(op.plan.Installation, op.proof)
+	op.tx.Outcome.State = state
 	op.tx.Outcome.Recovery = "not_requested"
+	if shutdownStarted && op.plan.RestartMode != "" {
+		op.tx.Outcome.Recovery = "retry_required"
+	}
 	op.tx.Outcome.FinishedAt = time.Now().UTC()
-	return op.tx.saveResult()
+	return errors.Join(err, op.tx.saveResult())
 }
 
 // Apply runs the installer after the application exits. The caller still holds

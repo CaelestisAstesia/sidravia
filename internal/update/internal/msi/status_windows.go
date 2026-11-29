@@ -45,6 +45,9 @@ func ReadStatus(ctx context.Context, directory, version string) (any, string, er
 	case msiCleanupPending:
 		return result, "新版已安装，旧版还需清理。可运行 sidraviactl update recover --confirm 重试。", nil
 	case msiNotCommitted:
+		if result.Recovery == "retry_required" {
+			return result, "新版未安装，旧应用尚未确认恢复。可运行 sidraviactl update recover --confirm 重试恢复。", nil
+		}
 		return result, "新版未安装。可重新检查并重试更新。", nil
 	case msiAwaitingResult:
 		return result, "Windows Installer 正在更新。若更新已中断，可运行 sidraviactl update recover --confirm 检查安装结果。", nil
