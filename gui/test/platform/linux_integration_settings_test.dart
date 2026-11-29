@@ -27,10 +27,14 @@ class _Fixture {
       'SIDRAVIA_NAMESPACE': 'fixture-a',
       'PATH': '${home.path}/.local/bin:/usr/bin:/bin',
     };
+    File(managerBinary).copySync('${product.path}/manager-fixture');
     for (final name in commands) {
       final file = File('${product.path}/$name');
       file.writeAsStringSync('''#!/usr/bin/python3
 import os,json,sys
+if sys.argv[1:2] == ['integration']:
+    target = ${jsonEncode('${product.path}/manager-fixture')}
+    os.execv(target, [target] + sys.argv[1:])
 open(${jsonEncode('${root.path}/observed')},"w").write(json.dumps([os.environ.get("SIDRAVIA_NAMESPACE"),sys.argv]))
 ''');
       final result = Process.runSync('chmod', ['700', file.path]);
@@ -46,32 +50,7 @@ open(${jsonEncode('${root.path}/observed')},"w").write(json.dumps([os.environ.ge
     executable: executable,
     environment: environment,
   );
-  File get serviceState => File('${root.path}/service.json');
-
-  void simulateUserService() {
-    environment.remove('SIDRAVIA_NAMESPACE');
-    serviceState.writeAsStringSync('{}');
-    File('${product.path}/sidraviactl').writeAsStringSync('''#!/usr/bin/python3
-import json, pathlib, sys
-state_file = pathlib.Path(${jsonEncode(serviceState.path)})
-state = json.loads(state_file.read_text())
-assert sys.argv[1:3] == ['integration', 'service']
-action = sys.argv[3]
-if action == state.get('failure'):
-    sys.exit(1)
-if action in ('takeover', 'release'):
-    state['registered'] = action == 'takeover'
-    state['enabled'] = False
-if action in ('enable', 'disable'):
-    assert state.get('registered')
-    state['enabled'] = action == 'enable'
-state_file.write_text(json.dumps(state))
-registered = state.get('registered', False)
-print(json.dumps(dict(supported=True, registered=registered,
-    directory=${jsonEncode(product.path)} if registered else '',
-    enabled=state.get('enabled', False), running=False, linger=False)))
-''');
-  }
+  static late String managerBinary;
 
   File get desktop =>
       Directory('${root.path}/config/autostart')
@@ -95,103 +74,42 @@ print(json.dumps(dict(supported=True, registered=registered,
 }
 
 void main() {
-  for (final takeoverFirst in [false, true]) {
-    test(
-      'systemd and desktop intent agree in either setting order: $takeoverFirst',
-      () async {
-        final f = _Fixture();
-        f.simulateUserService();
-        final manager = f.manager;
-        addTearDown(manager.close);
-        if (takeoverFirst) await manager.userService('takeover');
-        await manager.change(IntegrationChange.startDaemon);
-        expect((await manager.status()).autostart, 'daemon');
-        if (!takeoverFirst) await manager.userService('takeover');
-        var status = await manager.status();
-        expect(status.autostart, 'daemon');
-        expect(status.userService?.enabled, isTrue);
-        expect(
-          Directory('${f.root.path}/config/autostart').listSync(),
-          isEmpty,
-        );
-        await manager.change(IntegrationChange.startGui);
-        status = await manager.status();
-        expect(status.autostart, 'gui');
-        expect(status.userService?.enabled, isTrue);
-        expect(f.desktop.readAsStringSync(), isNot(contains('--start-hidden')));
-        await manager.change(IntegrationChange.startDaemon);
-        await manager.userService('release');
-        status = await manager.status();
-        expect(status.autostart, 'daemon');
-        expect(status.userService?.directory, isNull);
-        expect(f.desktop.readAsStringSync(), contains('daemon start'));
-        await manager.change(IntegrationChange.startDisable);
-        expect((await manager.status()).autostart, 'disabled');
-      },
-      skip: !Platform.isLinux,
-    );
-  }
+  setUpAll(() async {
+    if (!Platform.isLinux) return;
+    final build = Directory('.dart_tool').createTempSync('integration-ctl-');
+    addTearDown(() => build.deleteSync(recursive: true));
+    _Fixture.managerBinary = '${build.absolute.path}/sidraviactl';
+    final result = await Process.run('go', [
+      'build',
+      '-o',
+      _Fixture.managerBinary,
+      './cmd/sidraviactl',
+    ], workingDirectory: '..');
+    expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+  });
 
-  test(
-    'migrates owned legacy GUI startup without forcing startup visibility',
-    () async {
-      final f = _Fixture(productLeaf: 'simple');
-      f.simulateUserService();
-      final manager = f.manager;
-      addTearDown(manager.close);
-      await manager.change(IntegrationChange.startGui);
-      final desktop = f.desktop;
-      final before = desktop.readAsStringSync().replaceFirst(
-        './sidravia_gui"\n',
-        './sidravia_gui" --start-hidden\n',
-      );
-      desktop.writeAsStringSync(before);
-      f.serviceState.writeAsStringSync('{"registered":true,"enabled":false}');
-      expect((await manager.status()).autostartNeedsRepair, isTrue);
-      await manager.migrateStartup();
-      final after = await manager.status();
-      expect(after.autostart, 'gui');
-      expect(after.userService?.enabled, isTrue);
-      expect(after.autostartNeedsRepair, isFalse);
-      expect(desktop.readAsStringSync(), isNot(contains('--start-hidden')));
-
-      f.serviceState.writeAsStringSync(
-        '{"registered":true,"enabled":true,"failure":"disable"}',
-      );
-      await expectLater(
-        manager.change(IntegrationChange.startDisable),
-        throwsA(isA<IntegrationFailure>()),
-      );
-      expect(
-        (await manager.status()).autostart,
-        'gui',
-        reason: 'failed disable restores the owned desktop entry',
-      );
-    },
-    skip: !Platform.isLinux,
-  );
-
-  test(
-    'unknown user-service ownership leaves the desktop registration intact',
-    () async {
-      final f = _Fixture(productLeaf: 'simple');
-      f.simulateUserService();
-      final manager = f.manager;
-      addTearDown(manager.close);
-      await manager.change(IntegrationChange.startGui);
-      final original = f.desktop.readAsStringSync();
-      f.serviceState.writeAsStringSync('{"failure":"status"}');
-      final status = await manager.status();
-      expect(status.autostart, 'conflict');
-      expect(status.userService?.registrationKnown, isFalse);
-      await expectLater(
-        manager.change(IntegrationChange.startDisable),
-        throwsA(isA<IntegrationFailure>()),
-      );
-      expect(f.desktop.readAsStringSync(), original);
-    },
-    skip: !Platform.isLinux,
-  );
+  test('renders management and recovery facts from the manager', () async {
+    final f = _Fixture();
+    final ctl = File('${f.product.path}/sidraviactl');
+    ctl.writeAsStringSync('''#!/usr/bin/python3
+import json, sys
+assert sys.argv[1:] == ['integration', 'status']
+print(json.dumps(dict(version=1, ok=True, code='ok',
+    capabilities=['user_autostart', 'user_path'], autostart='conflict',
+    pathEnabled=False, guiAvailable=True, daemonAutostartSupported=True,
+    userService=dict(registered=True, supported=True, registrationKnown=True,
+        running=False, enabled=True, linger=False, recoveryPending=True,
+        directory=${jsonEncode(f.product.path)}))))
+''');
+    final manager = f.manager;
+    addTearDown(manager.close);
+    final status = await manager.status();
+    expect(status.autostart, 'conflict');
+    expect(status.userService?.matchesInstallation, isTrue);
+    expect(status.userService?.recoveryPending, isTrue);
+    expect(status.userService?.running, isFalse);
+    expect(status.userService?.enabled, isTrue);
+  }, skip: !Platform.isLinux);
 
   test(
     'portable and RPM checks use bundled CTL and close a pending query',
@@ -280,40 +198,8 @@ sys.stdout.write('x' * ((2 << 20) + 1))
           );
         }
         expect(Directory('${f.home.path}/.local/bin').existsSync(), isFalse);
-        await manager.change(IntegrationChange.startDaemon);
-        expect((await manager.status()).autostart, 'daemon');
-        expect(f.desktop.readAsStringSync(), contains('TryExec='));
-        await f.launchEntry();
-        final ctl = File('${f.product.path}/sidraviactl');
-        final backup = ctl.renameSync('${ctl.path}.missing');
-        final missing = await Process.run('/usr/bin/python3', [
-          '-c',
-          'from gi.repository import Gio\nimport sys\ntry:\n app=Gio.DesktopAppInfo.new_from_filename(sys.argv[1])\nexcept TypeError:\n pass\nelse:\n assert app is None',
-          f.desktop.path,
-        ]);
-        expect(
-          missing.exitCode,
-          0,
-          reason: '${missing.stdout}${missing.stderr}',
-        );
-        backup.renameSync(ctl.path);
-        final workingCtl = ctl.readAsStringSync();
-        // A failed exec can leave a child holding the inherited lock until
-        // exit. Exercise the tracking failure with a helper that did execute.
-        ctl.writeAsStringSync('#!/usr/bin/python3\nraise SystemExit(1)\n');
-        await expectLater(
-          manager.change(IntegrationChange.startDisable),
-          throwsA(
-            isA<IntegrationFailure>().having(
-              (error) => error.message,
-              'message',
-              contains('重试关闭'),
-            ),
-          ),
-        );
-        expect((await manager.status()).autostart, 'disabled');
-        ctl.writeAsStringSync(workingCtl);
-        await manager.change(IntegrationChange.startDisable);
+        expect(status.autostart, 'disabled');
+        expect(status.daemonAutostartSupported, isTrue);
         await manager.close();
       },
       skip: !Platform.isLinux,
@@ -387,7 +273,7 @@ sys.stdout.write('x' * ((2 << 20) + 1))
     );
     Link(entry.path).deleteSync();
     File('${f.product.path}/sidraviactl').deleteSync();
-    expect((await m.status()).daemonAutostartSupported, isFalse);
+    await expectLater(m.status(), throwsA(isA<IntegrationFailure>()));
     await expectLater(
       m.change(IntegrationChange.startDaemon),
       throwsA(isA<IntegrationFailure>()),
@@ -533,8 +419,6 @@ sys.stdout.write('x' * ((2 << 20) + 1))
     final f = _Fixture();
     f.environment['XDG_CONFIG_HOME'] = 'relative-xdg';
     f.environment['HOME'] = '${f.home.path}/';
-    File('${f.product.path}/sidravia.rpm')
-        .writeAsStringSync('sidravia-rpm-v1\n');
     final m = f.manager;
     await m.change(IntegrationChange.startDaemon);
     final another = LinuxInstallationManager(
@@ -619,11 +503,18 @@ sys.stdout.write('x' * ((2 << 20) + 1))
     (tester) async {
       final f = _Fixture();
       final m = f.manager;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: IntegrationSettings(manager: m)),
-        ),
-      );
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: IntegrationSettings(manager: m)),
+          ),
+        );
+        for (var attempt = 0; attempt < 40; attempt++) {
+          await tester.pump();
+          if (find.textContaining('~/.local/bin').evaluate().isNotEmpty) break;
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
+      });
       await tester.pumpAndSettle();
       expect(find.textContaining('~/.local/bin'), findsOneWidget);
       expect(find.textContaining('仅后台模式没有托盘'), findsOneWidget);

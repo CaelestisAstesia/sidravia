@@ -54,7 +54,10 @@ class IntegrationStatus {
   }
 }
 
-Map<String, dynamic> decodeManagerResponse(String text) {
+Map<String, dynamic> decodeManagerResponse(
+  String text, {
+  List<String> requiredCapabilities = const ['user_path', 'user_autostart'],
+}) {
   final dynamic raw;
   try {
     raw = jsonDecode(text);
@@ -71,6 +74,8 @@ Map<String, dynamic> decodeManagerResponse(String text) {
     final message = switch (raw['code']) {
       'scheduled_task_conflict' => '开机自启任务属于其他安装或定义不匹配，请先处理冲突。',
       'autostart_target_missing' => '所选启动程序不存在，请检查安装是否完整。',
+      'autostart_conflict' => '自启项或后台登记存在冲突，请确认实际状态。',
+      'path_link_conflict' => '用户命令路径存在冲突或必要程序缺失，请检查后重试。',
       'unsupported' => '当前平台尚不支持系统集成管理。',
       _ => '系统集成操作失败，请刷新状态后重试。',
     };
@@ -79,8 +84,7 @@ Map<String, dynamic> decodeManagerResponse(String text) {
   final capabilities = raw['capabilities'];
   if (raw['code'] != 'ok' ||
       capabilities is! List ||
-      !capabilities.contains('user_path') ||
-      !capabilities.contains('user_autostart')) {
+      !requiredCapabilities.every(capabilities.contains)) {
     throw const IntegrationFailure('维护工具版本不兼容。');
   }
   return raw;
