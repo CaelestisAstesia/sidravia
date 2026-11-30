@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"sidravia/internal/installation/layout"
 	packagefiles "sidravia/internal/release/files"
 )
 
@@ -432,49 +434,108 @@ func TestLinuxGUIBoundary(t *testing.T) {
 	}
 }
 
-func TestInstallerAndPortableHaveIndependentExactInventories(t *testing.T) {
-	owned := packagefiles.Manifest{SchemaVersion: 1, Version: "1.0.0", BuildID: "test", OS: "windows", Arch: "amd64", PayloadKind: "gui"}
-	entries := []archiveEntry{{"Sidravia.exe", []byte("gui"), 0755}, {"sidraviaupdater.exe", []byte("installer only"), 0644}}
-	for _, entry := range entries {
-		owned.Files = append(owned.Files, packagefiles.File{Path: entry.name, Size: int64(len(entry.data)), SHA256: sha256Hex(entry.data), Mode: 0644})
+func TestWindowsCombinedDistributionBuildInfo(t *testing.T) {
+	for _, target := range []struct {
+		arch string
+		pe   uint16
+		elf  uint16
+	}{
+		{arch: "amd64", pe: 0x8664, elf: 62},
+		{arch: "arm64", pe: 0xaa64, elf: 183},
+	} {
+		t.Run(target.arch, func(t *testing.T) {
+			gui := t.TempDir()
+			dlls := []string{"flutter_windows.dll", "msvcp140.dll", "vcruntime140.dll"}
+			if target.arch == "amd64" {
+				dlls = append(dlls, "vcruntime140_1.dll")
+			}
+			for _, name := range append(dlls, "Sidravia.exe") {
+				writeTestFile(t, filepath.Join(gui, name), testPE(target.pe))
+			}
+			for _, name := range []string{"data/icudtl.dat", "data/flutter_assets/AssetManifest.bin", "data/flutter_assets/NOTICES.Z"} {
+				writeTestFile(t, filepath.Join(gui, name), "runtime")
+			}
+			writeTestFile(t, filepath.Join(gui, "data/app.so"), testELF(target.elf))
+			writeTestFile(t, filepath.Join(gui, "data/flutter_assets/FontManifest.json"), "[]")
+
+			cfg := config{
+				version: "0.6.0-alpha.1", buildID: "test", goBin: "go",
+				target: "windows-" + target.arch, output: filepath.Join(t.TempDir(), "dist"),
+				guiDirectory: gui, installer: true,
+			}
+			builder := &fakeBuilder{}
+			if err := newFakeTool(cfg, setupRepoRoot(t), builder).execute(io.Discard, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			if len(builder.calls) != 4 {
+				t.Fatalf("combined distribution compiled %d programs, want 4", len(builder.calls))
+			}
+
+			portableName := "sidravia-v" + cfg.version + "-" + cfg.target + "-gui-portable.zip"
+			portable := readZipContents(t, filepath.Join(cfg.output, "portable", portableName))
+			installer := map[string][]byte{}
+			payload := filepath.Join(cfg.output, "msi-input", "payload")
+			err := filepath.WalkDir(payload, func(path string, info fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if info.IsDir() {
+					return nil
+				}
+				name, err := filepath.Rel(payload, path)
+				if err != nil {
+					return err
+				}
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				installer[filepath.ToSlash(name)] = data
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			names := []string{"sidraviactl.exe", "sidraviad.exe", "sidraviamanager.exe"}
+			portableInventory := assertWindowsDistributionInventory(t, cfg, portable, names)
+			installerInventory := assertWindowsDistributionInventory(t, cfg, installer, append(names, "sidraviaupdater.exe"))
+			if _, present := portable["sidraviaupdater.exe"]; present {
+				t.Fatal("portable ZIP contains the MSI updater")
+			}
+			if string(portable[layout.DescriptionName]) != layout.PortableGUIDescription ||
+				string(installer[layout.DescriptionName]) != layout.InstalledDescription {
+				t.Fatal("incorrect distribution layout")
+			}
+			if len(portableInventory.DesktopFiles) != 0 || !slices.Contains(installerInventory.DesktopFiles, "Sidravia.exe") {
+				t.Fatal("incorrect desktop ownership")
+			}
+		})
 	}
-	raw, err := packagefiles.Encode(owned)
-	if err != nil {
-		t.Fatal(err)
+}
+
+func assertWindowsDistributionInventory(t *testing.T, cfg config, entries map[string][]byte, names []string) packagefiles.Manifest {
+	t.Helper()
+	info := "ProductVersion: " + cfg.version + "\nBuildID: " + cfg.buildID + "\nTarget: " + cfg.target + "\nArtifactKind: distribution\n"
+	for _, name := range names {
+		data, present := entries[name]
+		if !present {
+			t.Fatal("missing program", name)
+		}
+		info += "BinarySHA256: " + sha256Hex(data) + "  " + name + "\n"
 	}
-	entries = append(entries, archiveEntry{packagefiles.Name, raw, 0644})
-	portable, err := portablePayload(entries, owned)
-	if err != nil {
-		t.Fatal(err)
+	if got := string(entries["BUILD-INFO.txt"]); got != info {
+		t.Fatalf("binary provenance does not match payload: got %q, want %q", got, info)
 	}
-	files := map[string][]byte{}
-	for _, entry := range portable {
-		files[entry.name] = entry.data
+	inventory, err := packagefiles.Decode(entries[packagefiles.Name])
+	if err != nil || len(inventory.Files) != len(entries)-1 {
+		t.Fatalf("ownership does not cover exact payload: %+v %v", inventory, err)
 	}
-	if _, exists := files["sidraviaupdater.exe"]; exists {
-		t.Fatal("portable retained installed updater")
-	}
-	index, err := packagefiles.Decode(files[packagefiles.Name])
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range index.Files {
-		b, exists := files[f.Path]
-		if !exists || sha256Hex(b) != f.SHA256 {
-			t.Fatal("portable index declares absent/wrong bytes", f.Path)
+	for _, f := range inventory.Files {
+		data, present := entries[f.Path]
+		if !present || sha256Hex(data) != f.SHA256 || f.Size != int64(len(data)) || f.Mode != 0644 {
+			t.Fatal("ownership hash, size or mode mismatch", f.Path)
 		}
 	}
-	if len(index.Files) != len(files)-1 {
-		t.Fatal("portable inventory incomplete")
-	}
-	setup, err := packagefiles.Decode(raw)
-	if err != nil || len(setup.Files) != 2 {
-		t.Fatal("setup inventory changed", err)
-	}
-	if string(raw) == string(files[packagefiles.Name]) {
-		t.Fatal("different product formats shared one inventory")
-	}
-	if len(owned.Files) != 2 {
-		t.Fatal("portable generation mutated setup inventory")
-	}
+	return inventory
 }

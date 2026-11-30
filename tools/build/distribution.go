@@ -30,8 +30,6 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 		entries = append(entries, archiveEntry{name, data, 0644})
 	}
 	entries = append(entries, profiles...)
-	buildInfoIndex := len(entries)
-	entries = append(entries, archiveEntry{"BUILD-INFO.txt", []byte("ProductVersion: " + t.cfg.version + "\nBuildID: " + t.cfg.buildID + "\nTarget: " + t.cfg.target + "\nArtifactKind: distribution\n"), 0644})
 	targetOS, arch, _ := strings.Cut(t.cfg.target, "-")
 	var gui []archiveEntry
 	if targetOS == "linux" {
@@ -90,20 +88,15 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	if targetOS == "linux" {
 		suffix = ""
 	}
-	programs := []string{"sidraviactl", "sidraviad", "sidraviamanager"}
-	if t.cfg.installer {
-		programs = append(programs, "sidraviaupdater")
-		entries = append(entries, archiveEntry{layout.DescriptionName, []byte(layout.InstalledDescription), 0644})
-	}
-	var binarySums strings.Builder
-	for _, program := range programs {
-		fmt.Fprintln(stderr, "building", program+suffix)
-		data, err := t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, program+suffix), "./cmd/"+program, t.cfg.version, t.cfg.buildID))
+	var binaries []archiveEntry
+	for _, program := range []string{"sidraviactl", "sidraviad", "sidraviamanager"} {
+		name := program + suffix
+		fmt.Fprintln(stderr, "building", name)
+		data, err := t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, name), "./cmd/"+program, t.cfg.version, t.cfg.buildID))
 		if err != nil {
 			return err
 		}
-		entries = append(entries, archiveEntry{program + suffix, data, 0755})
-		fmt.Fprintf(&binarySums, "BinarySHA256: %s  %s\n", sha256Hex(data), program+suffix)
+		binaries = append(binaries, archiveEntry{name, data, 0755})
 	}
 	if targetOS == "linux" {
 		fmt.Fprintln(stderr, "building", linuxCredentialHelper)
@@ -111,37 +104,35 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		entries = append(entries, archiveEntry{linuxCredentialHelper, data, 0755})
-		fmt.Fprintf(&binarySums, "BinarySHA256: %s  %s\n", sha256Hex(data), linuxCredentialHelper)
+		binaries = append(binaries, archiveEntry{linuxCredentialHelper, data, 0755})
 	}
-	entries[buildInfoIndex].data = append(entries[buildInfoIndex].data, []byte(binarySums.String())...)
-	// The ownership index describes product bytes. The portable producer
-	// adds its layout declaration and excludes the installer-only updater.
+
 	payloadKind := "core"
+	portableLayout := layout.PortableCoreDescription
 	if len(gui) > 0 {
 		payloadKind = "gui"
+		portableLayout = layout.PortableGUIDescription
 	}
-	owned := packagefiles.Manifest{SchemaVersion: 1, Version: t.cfg.version, BuildID: t.cfg.buildID, OS: targetOS, Arch: arch, PayloadKind: payloadKind}
-	if t.cfg.installer {
-		for _, entry := range gui {
-			owned.DesktopFiles = append(owned.DesktopFiles, entry.name)
-		}
-	}
-	for _, entry := range entries {
-		mode := uint32(entry.mode.Perm())
-		if targetOS == "windows" {
-			mode = 0644
-		} // Windows ignores Unix executable bits.
-		owned.Files = append(owned.Files, packagefiles.File{Path: entry.name, Size: int64(len(entry.data)), SHA256: sha256Hex(entry.data), Mode: mode})
-	}
-	ownership, err := packagefiles.Encode(owned)
-	if err != nil {
-		return fmt.Errorf("encode product file ownership: %w", err)
-	}
-	entries = append(entries, archiveEntry{packagefiles.Name, ownership, 0644})
-	portable, err := portablePayload(entries, owned)
+	identity := packagefiles.Manifest{SchemaVersion: 1, Version: t.cfg.version, BuildID: t.cfg.buildID, OS: targetOS, Arch: arch, PayloadKind: payloadKind}
+	portable, err := distributionPayload(entries, binaries, identity, portableLayout)
 	if err != nil {
 		return err
+	}
+	var installer []archiveEntry
+	if t.cfg.installer {
+		const name = "sidraviaupdater.exe"
+		fmt.Fprintln(stderr, "building", name)
+		data, err := t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, name), "./cmd/sidraviaupdater", t.cfg.version, t.cfg.buildID))
+		if err != nil {
+			return err
+		}
+		for _, entry := range gui {
+			identity.DesktopFiles = append(identity.DesktopFiles, entry.name)
+		}
+		installer, err = distributionPayload(entries, append(binaries, archiveEntry{name, data, 0755}), identity, layout.InstalledDescription)
+		if err != nil {
+			return err
+		}
 	}
 	base := "sidravia-v" + t.cfg.version + "-" + t.cfg.target
 	kind := "core-portable"
@@ -178,7 +169,7 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 		return err
 	}
 	if t.cfg.installer {
-		if err := writeMSIInput(filepath.Join(final, "msi-input"), t.cfg, entries); err != nil {
+		if err := writeMSIInput(filepath.Join(final, "msi-input"), t.cfg, installer); err != nil {
 			return err
 		}
 	}

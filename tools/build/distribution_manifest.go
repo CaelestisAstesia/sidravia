@@ -1,35 +1,43 @@
 package main
 
 import (
+	"fmt"
+	"strings"
+
 	"sidravia/internal/installation/layout"
 	packagefiles "sidravia/internal/release/files"
 )
 
-func portablePayload(entries []archiveEntry, owned packagefiles.Manifest) ([]archiveEntry, error) {
-	var result []archiveEntry
+const buildInfoName = "BUILD-INFO.txt"
+
+// distributionPayload derives provenance and ownership from one payload's
+// selected files. The installer and portable archive each call it separately.
+func distributionPayload(common, binaries []archiveEntry, owned packagefiles.Manifest, description string) ([]archiveEntry, error) {
+	entries := make([]archiveEntry, 0, len(common)+len(binaries)+3)
+	entries = append(entries, common...)
+	entries = append(entries, binaries...)
+
+	var buildInfo strings.Builder
+	fmt.Fprintf(&buildInfo, "ProductVersion: %s\nBuildID: %s\nTarget: %s-%s\nArtifactKind: distribution\n",
+		owned.Version, owned.BuildID, owned.OS, owned.Arch)
+	for _, binary := range binaries {
+		fmt.Fprintf(&buildInfo, "BinarySHA256: %s  %s\n", sha256Hex(binary.data), binary.name)
+	}
+	entries = append(entries,
+		archiveEntry{buildInfoName, []byte(buildInfo.String()), 0644},
+		archiveEntry{layout.DescriptionName, []byte(description), 0644},
+	)
+
 	for _, entry := range entries {
-		if entry.name != "sidraviaupdater.exe" && entry.name != packagefiles.Name && entry.name != layout.DescriptionName {
-			result = append(result, entry)
+		mode := uint32(entry.mode.Perm())
+		if owned.OS == "windows" {
+			mode = 0644 // Windows ignores Unix executable bits.
 		}
+		owned.Files = append(owned.Files, packagefiles.File{Path: entry.name, Size: int64(len(entry.data)), SHA256: sha256Hex(entry.data), Mode: mode})
 	}
-	portableOwned := owned
-	portableOwned.Files, portableOwned.DesktopFiles = nil, nil
-	for _, file := range owned.Files {
-		if file.Path != "sidraviaupdater.exe" && file.Path != layout.DescriptionName {
-			portableOwned.Files = append(portableOwned.Files, file)
-		}
-	}
-	description := layout.PortableCoreDescription
-	if owned.PayloadKind == "gui" {
-		description = layout.PortableGUIDescription
-	}
-	data := []byte(description)
-	portableOwned.Files = append(portableOwned.Files, packagefiles.File{
-		Path: layout.DescriptionName, Size: int64(len(data)), SHA256: sha256Hex(data), Mode: 0644,
-	})
-	raw, err := packagefiles.Encode(portableOwned)
+	raw, err := packagefiles.Encode(owned)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("encode product file ownership: %w", err)
 	}
-	return append(result, archiveEntry{packagefiles.Name, raw, 0644}, archiveEntry{layout.DescriptionName, data, 0644}), nil
+	return append(entries, archiveEntry{packagefiles.Name, raw, 0644}), nil
 }

@@ -91,7 +91,7 @@ func readGUI(root string, existing []archiveEntry, arch string) ([]archiveEntry,
 	if !filepath.IsAbs(root) {
 		return nil, fmt.Errorf("GUI directory must be absolute")
 	}
-	reserved := map[string]bool{packagefiles.Name: true, "sidravia.portable": true, "sidravia.layout": true, "sidraviactl.exe": true, "sidraviad.exe": true, "sidraviamanager.exe": true, "sidraviaupdater.exe": true}
+	reserved := map[string]bool{strings.ToLower(buildInfoName): true, packagefiles.Name: true, "sidravia.portable": true, "sidravia.layout": true, "sidraviactl.exe": true, "sidraviad.exe": true, "sidraviamanager.exe": true, "sidraviaupdater.exe": true}
 	for _, entry := range existing {
 		reserved[strings.ToLower(entry.name)] = true
 	}
