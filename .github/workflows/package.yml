@@ -38,6 +38,8 @@ jobs:
           number=$(go run -mod=readonly ./tools/build --windows-build-number "$BUILD_VERSION")
           [[ "$number" =~ ^[0-9]+$ ]]
           printf 'windows-build-number=%s\n' "$number" >> "$GITHUB_OUTPUT"
+      - name: Check the Windows ZIP and MSI input contract
+        run: go test -mod=readonly -count=1 -v -run '^TestWindowsCombinedDistributionBuildInfo$' ./tools/build
 
   windows:
     needs: preflight

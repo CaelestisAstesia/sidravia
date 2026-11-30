@@ -41,9 +41,17 @@ handoff.
 
 Package validates the shared version with the Go distribution producer before
 starting the build matrix. The preflight emits the Windows PE build number used
-by both Windows architectures. Native Windows payload construction, Wixl
-toolchain setup, MSI authoring, Linux portable assembly, and RPM or DEB assembly
-have separate step results. Fix invalid dispatch inputs in a new dispatch.
+by both Windows architectures and exercises the combined Windows ZIP and MSI
+input producer with fixtures before any Flutter build. Native Windows payload
+construction, portable archive acceptance, Wixl setup, MSI authoring, and Linux
+portable and system packaging each have their own step results. Fix invalid
+dispatch inputs in a new dispatch.
+
+When a change affects the shared payload, its manifests, or release-input
+handoff, use a valid version to exercise Package on the candidate commit and
+inspect the affected archives and receipts. Verify covers source tests and
+compilation. Native installer acceptance covers the installed form and its
+lifecycle.
 
 For a transient job failure with unchanged inputs, rerun only failed jobs
 from the existing run. If a native acceptance fixture changed after packages
