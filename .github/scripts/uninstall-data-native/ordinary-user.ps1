@@ -142,6 +142,14 @@ try {
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'native-result.json')
     exit 0
 } catch {
+    if ($local) {
+        $receiptDir = Join-Path $local 'Sidravia-uninstall'
+        if (Test-Path -LiteralPath $receiptDir) {
+            Get-ChildItem -LiteralPath $receiptDir -File | ForEach-Object {
+                Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $PSScriptRoot ($_.Name + '.json'))
+            }
+        }
+    }
     Write-Host $_
     exit 1
 } finally {

@@ -23,7 +23,13 @@ jobs:
             'pkgconfig(libgcab-1.0)' libxml2-devel libgsf-devel vala meson bison perl-interpreter gettext
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          ref: fbb10ff64e8df374008ec230114a0053763b8e68
+          path: product
           persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: product/go.mod
+          cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: sidravia-windows-input-windows-arm64
@@ -31,13 +37,29 @@ jobs:
           github-token: ${{ github.token }}
           path: candidate
       - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          import shutil
+
+          source = Path('candidate/msi-input/payload')
+          target = Path('gui-fixture')
+          for name in json.loads((source / 'sidravia-files.json').read_text())['desktopFiles']:
+              dest = target / name
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(source / name, dest)
+          PY
+          cd product
+          build_id=$(git rev-parse HEAD)
+          go run -mod=readonly ./tools/build --version 0.6.0-alpha.1 --build-id "$build_id" \
+            --target windows-arm64 --output ../fresh --go go --gui-directory "$GITHUB_WORKSPACE/gui-fixture" --installer-input msi
           bash packaging/windows/msi/build-toolchain.sh msi-tools
           tools="$PWD/msi-tools/build/tools"
-          mkdir -p refit/msi
-          output=refit/msi/sidravia-v0.6.0-alpha.1-windows-arm64-setup.msi
+          mkdir -p ../refit/msi
+          output=../refit/msi/sidravia-v0.6.0-alpha.1-windows-arm64-setup.msi
           python3 packaging/windows/msi/build.py --wixl "$tools/wixl/wixl" --msiinfo "$tools/msiinfo" \
             --msibuild "$tools/msibuild" --msiextract "$tools/msiextract" --wixl-extensions msi-tools/source/data/ext \
-            --input candidate/msi-input --output "$output" --receipt "$output.json" --build-id 008682ea0cedd78873a4e0f8315c9e39aa90d37c
+            --input ../fresh/msi-input --output "$output" --receipt "$output.json" --build-id "$build_id"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: reauthored-arm64-msi
@@ -69,7 +91,7 @@ jobs:
         run: |
           $msi = Join-Path $PWD "msi-candidate/msi/sidravia-v0.6.0-alpha.1-$env:BUILD_TARGET-setup.msi"
           $receipt = Get-Content -Raw "$msi.json" | ConvertFrom-Json
-          if ($receipt.buildId -ne '008682ea0cedd78873a4e0f8315c9e39aa90d37c') {
+          if ($receipt.buildId -ne 'fbb10ff64e8df374008ec230114a0053763b8e68') {
               throw 'The candidate does not match the development commit'
           }
           .github/scripts/uninstall-data-native/accept.ps1 -Package $msi -Evidence msi-cleanup-evidence
