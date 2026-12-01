@@ -34,6 +34,7 @@ try {
     $external = Join-Path $logs 'user-export.txt'
     $installed = Join-Path $local 'Programs\Sidravia'
     $ctl = Join-Path $installed 'sidraviactl.exe'
+    $desktop = Join-Path $installed 'Sidravia.exe'
     $manager = Join-Path $installed 'sidraviamanager.exe'
     $savedManager = Join-Path $local 'fixture-manager.exe'
     $engine = Join-Path $env:SystemRoot 'System32\msiexec.exe'
@@ -75,7 +76,16 @@ try {
 
     function InstallCore([string]$Log) {
         RunInstaller @('/i', $msiArguments, '/qn', 'SIDRAVIACOREONLY=1') $Log
-        if (!(Test-Path -LiteralPath $ctl)) { throw 'MSI did not install CTL' }
+        if (!(Test-Path -LiteralPath $ctl) -or (Test-Path -LiteralPath $desktop)) {
+            throw 'Core MSI installed the wrong feature set'
+        }
+    }
+
+    function InstallDesktop([string]$Log) {
+        RunInstaller @('/i', $msiArguments, '/qn') $Log
+        if (!(Test-Path -LiteralPath $ctl) -or !(Test-Path -LiteralPath $desktop)) {
+            throw 'Desktop MSI did not install both required features'
+        }
     }
 
     function ReceiptFingerprint([string]$File) {
@@ -188,7 +198,7 @@ try {
         !(CredentialExists $record) -or !(Test-Path -LiteralPath $settings)) {
         throw 'Full UI default removal did not preserve the user data'
     }
-    InstallCore 'reinstall-for-cleanup.msi.log'
+    InstallDesktop 'reinstall-for-cleanup.msi.log'
     RunFullUninstall 'clean' 'interactive-remove.msi.log'
 
     $receipt = Join-Path $local "Sidravia-uninstall\$productCode.json"
@@ -196,7 +206,7 @@ try {
     Copy-Item $receipt (Join-Path $PSScriptRoot 'uninstall-result.json')
     $result = Get-Content -Raw $receipt | ConvertFrom-Json
     if (!$result.ok -or $result.code -ne 'cleanup_completed') { throw "MSI cleanup returned $($result.code)" }
-    if ((Test-Path -LiteralPath $config) -or (CredentialExists $record) -or
+    if ((Test-Path -LiteralPath $desktop) -or (Test-Path -LiteralPath $config) -or (CredentialExists $record) -or
         (Test-Path -LiteralPath $settings) -or (Test-Path -LiteralPath $productLog) -or
         !(Test-Path -LiteralPath $external)) { throw 'MSI cleanup data scope does not match the request' }
     $before = (ReceiptFingerprint $receipt)
@@ -234,6 +244,7 @@ try {
         fullUIDefaultPreservedData = $true
         canceledSelectionPreservedData = $true
         fullUIRemovedData = $true
+        fullUIRemovedDesktop = $true
         credentialManagerVerified = $true
         ownedPathRemoved = $true
         directReplayRejected = $true
