@@ -8,8 +8,8 @@ import (
 
 	"sidravia/internal/connection/binding"
 	connectionconfig "sidravia/internal/connection/config"
+	config "sidravia/internal/connection/configstore"
 	profilevalue "sidravia/internal/connection/profile"
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
 	"sidravia/internal/document"
 	"sidravia/internal/document/securefile"
 	"sidravia/internal/ipc/contract"

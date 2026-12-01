@@ -13,11 +13,11 @@ import (
 
 	"sidravia/internal/connection/auth/protocol"
 	connectionconfig "sidravia/internal/connection/config"
+	config "sidravia/internal/connection/configstore"
+	"sidravia/internal/connection/configstore/credentialstore"
 	"sidravia/internal/connection/environment"
 	profilevalue "sidravia/internal/connection/profile"
 	profilecatalog "sidravia/internal/connection/profile/catalog"
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
-	"sidravia/internal/daemon/internal/application/internal/configstore/credentialstore"
 	"sidravia/internal/daemon/internal/session"
 	"sidravia/internal/daemon/internal/supervisor"
 	"sidravia/internal/document/securefile"

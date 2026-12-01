@@ -7,9 +7,9 @@ import (
 	"time"
 
 	connectionconfig "sidravia/internal/connection/config"
+	config "sidravia/internal/connection/configstore"
 	credential "sidravia/internal/connection/credential"
 	profilevalue "sidravia/internal/connection/profile"
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
 	"sidravia/internal/daemon/internal/session"
 	"sidravia/internal/daemon/internal/supervisor"
 	"sidravia/internal/ipc/contract"

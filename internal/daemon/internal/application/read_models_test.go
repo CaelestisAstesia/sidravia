@@ -12,9 +12,9 @@ import (
 	"sidravia/internal/connection/auth/protocol"
 	"sidravia/internal/connection/binding"
 	connectionconfig "sidravia/internal/connection/config"
+	config "sidravia/internal/connection/configstore"
 	profilevalue "sidravia/internal/connection/profile"
 	profilecatalog "sidravia/internal/connection/profile/catalog"
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
 	"sidravia/internal/daemon/internal/session"
 	"sidravia/internal/document"
 )

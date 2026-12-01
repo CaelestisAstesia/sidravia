@@ -8,7 +8,7 @@ import (
 
 	"sidravia/internal/connection/auth/protocol"
 	connectionconfig "sidravia/internal/connection/config"
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
+	config "sidravia/internal/connection/configstore"
 	"sidravia/internal/daemon/internal/session"
 	"sidravia/internal/daemon/internal/supervisor"
 )

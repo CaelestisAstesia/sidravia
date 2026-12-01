@@ -6,12 +6,12 @@ import (
 
 	"sidravia/internal/connection/auth/protocol"
 	connectionconfig "sidravia/internal/connection/config"
+	config "sidravia/internal/connection/configstore"
 	credential "sidravia/internal/connection/credential"
 	credentialinput "sidravia/internal/connection/credential/input"
 	"sidravia/internal/connection/environment"
 	profilevalue "sidravia/internal/connection/profile"
 	profilecatalog "sidravia/internal/connection/profile/catalog"
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
 	"sidravia/internal/daemon/internal/session"
 )
 

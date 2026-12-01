@@ -14,8 +14,8 @@ import (
 	"sync"
 
 	connectionconfig "sidravia/internal/connection/config"
+	"sidravia/internal/connection/configstore/credentialstore"
 	"sidravia/internal/connection/credential"
-	"sidravia/internal/daemon/internal/application/internal/configstore/credentialstore"
 	"sidravia/internal/document"
 	"sidravia/internal/document/securefile"
 )
