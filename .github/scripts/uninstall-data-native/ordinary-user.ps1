@@ -103,26 +103,50 @@ try {
         throw 'Default MSI removal modified user data'
     }
 
-    InstallCore 'reinstall.msi.log'
-    $trace = '"' + (Join-Path $PSScriptRoot 'interactive-remove.msi.log') + '"'
-    $uninstall = Start-Process $engine -ArgumentList @('/x', $productCode, '/qf', '/L*v', $trace) -PassThru
-    try {
-        $dialog = FindWindow 'Uninstall Sidravia'
-        $checkbox = FindControl $dialog ([Windows.Automation.ControlType]::CheckBox) ''
-        $toggle = $checkbox.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
-        if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off) { throw 'Optional cleanup is selected by default' }
-        $toggle.Toggle()
-        if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::On) { throw 'Cleanup option could not be selected' }
-        ClickButton $dialog 'Uninstall'
-        $completed = FindWindow 'Sidravia uninstalled' 50
-        ClickButton $completed 'Close'
-        if (!$uninstall.WaitForExit(15000) -or $uninstall.ExitCode -ne 0) {
-            throw 'Full UI MSI uninstall did not finish successfully'
+    function RunFullUninstall([string]$Mode, [string]$Log, [string[]]$Additional = @()) {
+        $trace = '"' + (Join-Path $PSScriptRoot $Log) + '"'
+        $uninstall = Start-Process $engine -ArgumentList (@('/x', $productCode, '/qf', '/L*v', $trace) + $Additional) -PassThru
+        try {
+            $dialog = FindWindow 'Uninstall Sidravia'
+            $checkbox = FindControl $dialog ([Windows.Automation.ControlType]::CheckBox) ''
+            $toggle = $checkbox.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+            if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off) { throw 'Optional cleanup is selected by default' }
+            if ($Mode -ne 'keep') {
+                $toggle.Toggle()
+                if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::On) { throw 'Cleanup option could not be selected' }
+            }
+            if ($Mode -eq 'cancel') {
+                ClickButton $dialog 'Cancel'
+                $expectedExit = 1602
+            } else {
+                ClickButton $dialog 'Uninstall'
+                $expectedExit = 0
+                if ($Mode -eq 'clean') {
+                    $completed = FindWindow 'Sidravia uninstalled' 50
+                    ClickButton $completed 'Close'
+                }
+            }
+            if (!$uninstall.WaitForExit(30000) -or $uninstall.ExitCode -ne $expectedExit) {
+                throw "Full UI MSI uninstall $Mode did not return $expectedExit"
+            }
+        } finally {
+            if (!$uninstall.HasExited) { $uninstall.Kill() }
+            $uninstall.Dispose()
         }
-    } finally {
-        if (!$uninstall.HasExited) { $uninstall.Kill() }
-        $uninstall.Dispose()
     }
+
+    InstallCore 'reinstall.msi.log'
+    RunFullUninstall 'cancel' 'cancel-remove.msi.log'
+    if (!(Test-Path -LiteralPath $ctl) -or !(Test-Path -LiteralPath $config) -or !(CredentialExists $record)) {
+        throw 'Canceling the full UI uninstall modified the installation or user data'
+    }
+    RunFullUninstall 'keep' 'full-default-remove.msi.log' @('SIDRAVIACLEANUPACCEPTED=1', 'SIDRAVIACLEANUPREQUEST=external', 'SIDRAVIACLEANDATA=1')
+    if ((Test-Path -LiteralPath $ctl) -or !(Test-Path -LiteralPath $config) -or
+        !(CredentialExists $record) -or !(Test-Path -LiteralPath $settings)) {
+        throw 'Full UI default removal did not preserve the user data'
+    }
+    InstallCore 'reinstall-for-cleanup.msi.log'
+    RunFullUninstall 'clean' 'interactive-remove.msi.log'
 
     $receipt = Join-Path $local "Sidravia-uninstall\$productCode.json"
     if (!(Test-Path -LiteralPath $receipt)) { throw 'MSI cleanup did not write a current result' }
@@ -137,6 +161,8 @@ try {
         session = (Get-Process -Id $PID).SessionId
         architecture = $env:PROCESSOR_ARCHITECTURE
         defaultPreservedData = $true
+        fullUIDefaultPreservedData = $true
+        canceledSelectionPreservedData = $true
         fullUIRemovedData = $true
         credentialManagerVerified = $true
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'native-result.json')
