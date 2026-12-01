@@ -121,11 +121,6 @@ func applyCleanup(ctx context.Context, layout productlayout.Layout, confirmation
 	if confirmation != "" && snapshot.confirmation != confirmation {
 		return cleanupResult("cleanup_preview_expired", true, false)
 	}
-	if len(snapshot.categories()) == 0 {
-		result := cleanupResult("cleanup_no_data", true, true)
-		result.Retained = cleanupRetained(layout)
-		return result
-	}
 	configRoot := filepath.Dir(layout.ConfigurationsPath)
 	if err := os.MkdirAll(configRoot, 0700); err != nil {
 		return cleanupResult("cleanup_scope_unavailable", true, false)
@@ -173,7 +168,11 @@ func applyCleanup(ctx context.Context, layout productlayout.Layout, confirmation
 	if err := snapshot.remove(ctx); err != nil {
 		return cleanupResult("cleanup_files_pending", true, false)
 	}
-	result := cleanupResult("cleanup_completed", true, true)
+	code := "cleanup_completed"
+	if len(snapshot.categories()) == 0 {
+		code = "cleanup_no_data"
+	}
+	result := cleanupResult(code, true, true)
 	result.Retained = cleanupRetained(layout)
 	return result
 }
