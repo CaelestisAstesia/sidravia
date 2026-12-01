@@ -13,11 +13,19 @@ try {
     try { $null = $window.Handle } finally { $window.Dispose() }
 
     $msi = Join-Path $PSScriptRoot 'candidate.msi'
-    $local = [Environment]::GetFolderPath('LocalApplicationData')
-    $roaming = [Environment]::GetFolderPath('ApplicationData')
-    if (!$local -or !$roaming) { throw 'The ordinary-user profile did not load' }
+    $profileKey = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($identity.User.Value)"
+    $homePath = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty -LiteralPath $profileKey).ProfileImagePath)
+    if (!$homePath) { throw 'The ordinary-user profile did not load' }
+    $local = Join-Path $homePath 'AppData\Local'
+    $roaming = Join-Path $homePath 'AppData\Roaming'
+    $env:USERPROFILE = $homePath
     $env:APPDATA = $roaming
     $env:LOCALAPPDATA = $local
+    $env:TEMP = Join-Path $local 'Temp'
+    $env:TMP = $env:TEMP
+    foreach ($path in $roaming,$env:TEMP) {
+        $null = New-Item -ItemType Directory -Path $path -Force
+    }
     $configRoot = Join-Path $roaming 'Sidravia'
     $config = Join-Path $configRoot 'configurations-v5.json'
     $settings = Join-Path $configRoot 'gui-settings.json'
