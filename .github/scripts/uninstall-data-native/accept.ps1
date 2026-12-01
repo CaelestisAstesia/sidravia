@@ -1,0 +1,55 @@
+param(
+    [Parameter(Mandatory)][string]$Package,
+    [Parameter(Mandatory)][string]$Evidence
+)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$packagePath = (Resolve-Path $Package).Path
+$receipt = Get-Content -Raw "$packagePath.json" | ConvertFrom-Json
+if ((Get-FileHash $packagePath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $receipt.sha256) {
+    throw 'MSI digest does not match the producer receipt'
+}
+$evidencePath = (New-Item -ItemType Directory -Path $Evidence).FullName
+$id = [Guid]::NewGuid().ToString('N')
+$name = 'sdcl-' + $id.Substring(0, 12)
+$password = ConvertTo-SecureString ($id + 'z9!') -AsPlainText -Force
+$work = Join-Path $env:PUBLIC "SidraviaCleanup-$id"
+$rule = "Sidravia-Cleanup-$id"
+$null = New-Item -ItemType Directory -Path $work
+Copy-Item $packagePath (Join-Path $work 'candidate.msi')
+Copy-Item "$PSScriptRoot/ordinary-user.ps1" $work
+$account = New-LocalUser -Name $name -Password $password -Description 'Disposable Sidravia MSI cleanup fixture'
+try {
+    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
+    $sid = $account.SID.Value
+    icacls.exe $work /grant "*${sid}:(OI)(CI)M" | Out-Null
+    $null = New-NetFirewallRule -Name $rule -DisplayName $rule -Direction Outbound -Action Block -Profile Any `
+        -LocalUser "D:(A;;CC;;;$sid)" -RemoteAddress @(
+            '0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255',
+            '::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff')
+    if ((Get-NetFirewallRule -PolicyStore ActiveStore -Name $rule).Action -ne 'Block') {
+        throw 'Disposable-user outbound restriction is unavailable'
+    }
+    $credential = [PSCredential]::new("$env:COMPUTERNAME\$name", $password)
+    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $process = Start-Process -FilePath $powershell -ArgumentList @(
+        '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+        '-File', ('"' + (Join-Path $work 'ordinary-user.ps1') + '"')
+    ) -WorkingDirectory $work -Credential $credential -LoadUserProfile -PassThru
+    try {
+        if (!$process.WaitForExit(300000)) {
+            $process.Kill($true)
+            throw 'Native MSI cleanup acceptance timed out'
+        }
+        if ($process.ExitCode -ne 0) {
+            throw "Native MSI cleanup acceptance failed with exit $($process.ExitCode)"
+        }
+    } finally {
+        $process.Dispose()
+    }
+} finally {
+    Get-ChildItem -LiteralPath $work -File | Where-Object { $_.Extension -in '.log','.json' } |
+        Copy-Item -Destination $evidencePath
+    Remove-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue
+    Remove-LocalUser -Name $name
+}

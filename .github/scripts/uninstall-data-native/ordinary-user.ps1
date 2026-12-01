@@ -1,0 +1,142 @@
+$ErrorActionPreference = 'Stop'
+Start-Transcript -LiteralPath (Join-Path $PSScriptRoot 'ordinary-user.log')
+try {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    Add-Type -AssemblyName System.Windows.Forms
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+    if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+        (Get-Process -Id $PID).SessionId -eq 0) {
+        throw 'MSI fixture is not in an ordinary interactive session'
+    }
+    $window = [Windows.Forms.Form]::new()
+    try { $null = $window.Handle } finally { $window.Dispose() }
+
+    $msi = Join-Path $PSScriptRoot 'candidate.msi'
+    $local = [Environment]::GetFolderPath('LocalApplicationData')
+    $roaming = [Environment]::GetFolderPath('ApplicationData')
+    if (!$local -or !$roaming) { throw 'The ordinary-user profile did not load' }
+    $env:APPDATA = $roaming
+    $env:LOCALAPPDATA = $local
+    $configRoot = Join-Path $roaming 'Sidravia'
+    $config = Join-Path $configRoot 'configurations-v5.json'
+    $settings = Join-Path $configRoot 'gui-settings.json'
+    $logs = Join-Path $local 'Sidravia\logs'
+    $productLog = Join-Path $logs 'manager.log'
+    $external = Join-Path $logs 'user-export.txt'
+    $installed = Join-Path $local 'Programs\Sidravia'
+    $ctl = Join-Path $installed 'sidraviactl.exe'
+    $engine = Join-Path $env:SystemRoot 'System32\msiexec.exe'
+    $msiArguments = '"' + $msi + '"'
+
+    function RunInstaller([string[]]$Arguments, [string]$Log) {
+        $trace = '"' + (Join-Path $PSScriptRoot $Log) + '"'
+        $process = Start-Process $engine -ArgumentList ($Arguments + @('/L*v', $trace)) -PassThru -Wait
+        if ($process.ExitCode -ne 0) { throw "MSI $Log returned $($process.ExitCode)" }
+    }
+
+    function FindWindow([string]$Title, [int]$Seconds = 20) {
+        $end = [DateTime]::UtcNow.AddSeconds($Seconds)
+        $match = [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::NameProperty, $Title)
+        do {
+            $element = [Windows.Automation.AutomationElement]::RootElement.FindFirst(
+                [Windows.Automation.TreeScope]::Children, $match)
+            if ($element) { return $element }
+            Start-Sleep -Milliseconds 150
+        } until ([DateTime]::UtcNow -ge $end)
+        throw "Native MSI did not show '$Title'"
+    }
+
+    function FindControl($Window, $Type, [string]$Name) {
+        $controls = $Window.FindAll([Windows.Automation.TreeScope]::Descendants,
+            [Windows.Automation.PropertyCondition]::new(
+                [Windows.Automation.AutomationElement]::ControlTypeProperty, $Type))
+        foreach ($control in $controls) {
+            if (!$Name -or $control.Current.Name -eq $Name) { return $control }
+        }
+        throw "Native MSI did not expose the requested control: $Name"
+    }
+
+    function ClickButton($Window, [string]$Name) {
+        $button = FindControl $Window ([Windows.Automation.ControlType]::Button) $Name
+        $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
+
+    function InstallCore([string]$Log) {
+        RunInstaller @('/i', $msiArguments, '/qn', 'SIDRAVIACOREONLY=1') $Log
+        if (!(Test-Path -LiteralPath $ctl)) { throw 'MSI did not install CTL' }
+    }
+
+    function CredentialExists([string]$Reference) {
+        $entries = & "$env:SystemRoot\System32\cmdkey.exe" /list
+        if ($LASTEXITCODE -ne 0) { throw 'Could not read ordinary-user credential labels' }
+        return [bool]($entries | Select-String -SimpleMatch "Sidravia/ConfigurationCredential/$Reference")
+    }
+
+    InstallCore 'install.msi.log'
+    $productKey = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
+        Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'Sidravia' } | Select-Object -First 1
+    if (!$productKey) { throw 'Sidravia product registration is missing' }
+    $productCode = $productKey.PSChildName
+    'synthetic-keyring-password' | & $ctl config create --id cleanup-fixture --name Cleanup --profile jlu --username synthetic --password-stdin --password-storage keyring --auto-login=false
+    if ($LASTEXITCODE -ne 0) { throw 'Could not seed a synthetic credential through CTL' }
+    $record = (Get-Content -Raw $config | ConvertFrom-Json).configurations[0].credentialReference
+    if ($record -notmatch '^[0-9a-f]{32}$' -or !(CredentialExists $record)) {
+        throw 'Synthetic credential was not written to Windows Credential Manager'
+    }
+    & $ctl daemon stop
+    if ($LASTEXITCODE -ne 0) { throw 'Could not stop the fixture daemon' }
+    $null = New-Item -ItemType Directory -Path $logs -Force
+    Set-Content -LiteralPath $settings -Value '{"schemaVersion":6}' -Encoding utf8
+    Set-Content -LiteralPath $productLog -Value 'synthetic application log'
+    Set-Content -LiteralPath $external -Value 'retain synthetic export'
+    RunInstaller @('/x', $productCode, '/qn') 'default-remove.msi.log'
+    if (!(Test-Path -LiteralPath $config) -or !(CredentialExists $record) -or !(Test-Path -LiteralPath $settings)) {
+        throw 'Default MSI removal modified user data'
+    }
+
+    InstallCore 'reinstall.msi.log'
+    $trace = '"' + (Join-Path $PSScriptRoot 'interactive-remove.msi.log') + '"'
+    $uninstall = Start-Process $engine -ArgumentList @('/x', $productCode, '/qf', '/L*v', $trace) -PassThru
+    try {
+        $dialog = FindWindow 'Uninstall Sidravia'
+        $checkbox = FindControl $dialog ([Windows.Automation.ControlType]::CheckBox) ''
+        $toggle = $checkbox.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off) { throw 'Optional cleanup is selected by default' }
+        $toggle.Toggle()
+        if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::On) { throw 'Cleanup option could not be selected' }
+        ClickButton $dialog 'Uninstall'
+        $completed = FindWindow 'Sidravia uninstalled' 50
+        ClickButton $completed 'Close'
+        if (!$uninstall.WaitForExit(15000) -or $uninstall.ExitCode -ne 0) {
+            throw 'Full UI MSI uninstall did not finish successfully'
+        }
+    } finally {
+        if (!$uninstall.HasExited) { $uninstall.Kill() }
+        $uninstall.Dispose()
+    }
+
+    $receipt = Join-Path $local "Sidravia-uninstall\$productCode.json"
+    if (!(Test-Path -LiteralPath $receipt)) { throw 'MSI cleanup did not write a current result' }
+    Copy-Item $receipt (Join-Path $PSScriptRoot 'uninstall-result.json')
+    $result = Get-Content -Raw $receipt | ConvertFrom-Json
+    if (!$result.ok -or $result.code -ne 'cleanup_completed') { throw "MSI cleanup returned $($result.code)" }
+    if ((Test-Path -LiteralPath $config) -or (CredentialExists $record) -or
+        (Test-Path -LiteralPath $settings) -or (Test-Path -LiteralPath $productLog) -or
+        !(Test-Path -LiteralPath $external)) { throw 'MSI cleanup data scope does not match the request' }
+    [pscustomobject]@{
+        passed = $true
+        session = (Get-Process -Id $PID).SessionId
+        architecture = $env:PROCESSOR_ARCHITECTURE
+        defaultPreservedData = $true
+        fullUIRemovedData = $true
+        credentialManagerVerified = $true
+    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'native-result.json')
+    exit 0
+} catch {
+    Write-Host $_
+    exit 1
+} finally {
+    Stop-Transcript
+}
