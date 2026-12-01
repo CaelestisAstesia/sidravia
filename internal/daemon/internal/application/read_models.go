@@ -54,7 +54,7 @@ func (application *Application) describeConfiguration(ctx context.Context, value
 		return ConfigurationResult{}, err
 	}
 	result := ConfigurationResult{Version: version, Configuration: value.Clone(), CredentialStored: stored, PasswordStorage: storage, StorageProtection: application.catalog.StorageProtection()}
-	profile, err := application.profiles.Get(ctx, value.InstitutionProfileID)
+	name, protocolID, err := application.profiles.DisplayNameAndProtocol(ctx, value.InstitutionProfileID)
 	if contextErr := readModelContextError(ctx); contextErr != nil {
 		return ConfigurationResult{}, errors.Join(err, contextErr)
 	}
@@ -66,9 +66,9 @@ func (application *Application) describeConfiguration(ctx context.Context, value
 		}
 		return ConfigurationResult{}, err
 	}
-	result.InstitutionDisplayName = profile.DisplayName
-	result.AuthenticationProtocolID = string(profile.AuthenticationProtocolID)
-	factory, err := application.authenticationResolver.protocols.GetFactory(profile.AuthenticationProtocolID)
+	result.InstitutionDisplayName = name
+	result.AuthenticationProtocolID = string(protocolID)
+	factory, err := application.authenticationResolver.protocols.GetFactory(protocolID)
 	if contextErr := readModelContextError(ctx); contextErr != nil {
 		return ConfigurationResult{}, errors.Join(err, contextErr)
 	}

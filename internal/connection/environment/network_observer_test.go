@@ -509,3 +509,14 @@ func TestSystemObserverPollsOnlyDuringNotificationOutage(t *testing.T) {
 		}
 	})
 }
+
+func BenchmarkInterfaceFactsEqual(b *testing.B) {
+	left := testInterfaceWithGateway("eth0", netip.MustParseAddr("192.0.2.1"))
+	right := left.clone()
+	b.ReportAllocs()
+	for b.Loop() {
+		if !interfaceFactsEqual(left, right) {
+			b.Fatal("equivalent observations differ")
+		}
+	}
+}

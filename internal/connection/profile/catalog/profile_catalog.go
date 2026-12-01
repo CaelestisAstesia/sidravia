@@ -29,19 +29,36 @@ func NewProfileCatalog(profiles []profilevalue.Profile) (*ProfileCatalog, error)
 }
 
 func (catalog *ProfileCatalog) Get(ctx context.Context, id profilevalue.ID) (profilevalue.Profile, error) {
+	catalog.mu.RLock()
+	defer catalog.mu.RUnlock()
+	profile, err := catalog.lookup(ctx, id)
+	if err != nil {
+		return profilevalue.Profile{}, err
+	}
+	return profile.Clone(), nil
+}
+
+// DisplayNameAndProtocol returns the immutable fields used to describe a configuration.
+func (catalog *ProfileCatalog) DisplayNameAndProtocol(ctx context.Context, id profilevalue.ID) (string, profilevalue.ProtocolID, error) {
+	catalog.mu.RLock()
+	defer catalog.mu.RUnlock()
+	profile, err := catalog.lookup(ctx, id)
+	return profile.DisplayName, profile.AuthenticationProtocolID, err
+}
+
+// lookup returns a borrowed value while the caller holds the catalog read lock.
+func (catalog *ProfileCatalog) lookup(ctx context.Context, id profilevalue.ID) (profilevalue.Profile, error) {
 	if err := validateInstitutionProfileID(id); err != nil {
 		return profilevalue.Profile{}, err
 	}
 	if err := validateProfileCatalogContext(ctx); err != nil {
 		return profilevalue.Profile{}, err
 	}
-	catalog.mu.RLock()
-	defer catalog.mu.RUnlock()
 	profile, exists := catalog.profiles[id]
 	if !exists {
 		return profilevalue.Profile{}, document.NewFailure(document.FailureNotFound, nil)
 	}
-	return profile.Clone(), nil
+	return profile, nil
 }
 
 func (catalog *ProfileCatalog) ListSummaries(ctx context.Context) ([]profilevalue.Summary, error) {

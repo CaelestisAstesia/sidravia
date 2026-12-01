@@ -494,3 +494,13 @@ func TestConfigurationPageCountsEscapedRowBytesAndKeepsCursor(t *testing.T) {
 	verify(rows, rows[:1], "", cursor)
 	verify(rows, rows[1:], cursor, "")
 }
+
+func BenchmarkConfigurationSinglePage(b *testing.B) {
+	rows := []contract.ConfigurationResult{toConfigurationResult(completeConfigurationResult())}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := configurationPage(rows, securefile.ProtectionProtected, ""); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

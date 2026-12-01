@@ -16,17 +16,7 @@ import (
 // versions. A changed catalog invalidates the cursor rather than returning a
 // mixed generation. No per-client snapshot or cursor is retained by the daemon.
 func configurationPage(values []contract.ConfigurationResult, protection securefile.ProtectionStatus, cursor string) (json.RawMessage, error) {
-	digest := sha256.New()
-	line := append([]byte(protection), '\n')
-	digest.Write(line)
-	for _, value := range values {
-		line = append(line[:0], value.ConfigurationID...)
-		line = append(line, ' ')
-		line = append(line, value.Version...)
-		line = append(line, '\n')
-		digest.Write(line)
-	}
-	snapshot := hex.EncodeToString(digest.Sum(nil))
+	var snapshot string
 	start := 0
 	if cursor != "" {
 		version, offset, ok := strings.Cut(cursor, ":")
@@ -34,6 +24,7 @@ func configurationPage(values []contract.ConfigurationResult, protection securef
 		if !ok || err != nil || index <= 0 {
 			return nil, NewResolutionFailure(InvalidConfiguration, nil)
 		}
+		snapshot = configurationSnapshotDigest(values, protection)
 		if version != snapshot || index >= len(values) {
 			return nil, config.ErrVersionConflict
 		}
@@ -68,9 +59,26 @@ func configurationPage(values []contract.ConfigurationResult, protection securef
 		StorageProtection: string(protection), Configurations: values[start:end],
 	}
 	if end < len(values) {
+		if snapshot == "" {
+			snapshot = configurationSnapshotDigest(values, protection)
+		}
 		result.NextCursor = snapshot + ":" + strconv.Itoa(end)
 	}
 	return contract.MarshalConfigurationListResult(result)
+}
+
+func configurationSnapshotDigest(values []contract.ConfigurationResult, protection securefile.ProtectionStatus) string {
+	digest := sha256.New()
+	line := append([]byte(protection), '\n')
+	digest.Write(line)
+	for _, value := range values {
+		line = append(line[:0], value.ConfigurationID...)
+		line = append(line, ' ')
+		line = append(line, value.Version...)
+		line = append(line, '\n')
+		digest.Write(line)
+	}
+	return hex.EncodeToString(digest.Sum(nil))
 }
 
 type configurationRowSize int
