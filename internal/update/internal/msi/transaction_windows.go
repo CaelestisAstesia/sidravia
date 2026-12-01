@@ -82,7 +82,7 @@ func (tx msiTransaction) state(directory string, proof release.VerifiedRelease) 
 }
 
 func verifyMSIGeneration(product msiinstall.Product, expected string) error {
-	current, err := msiinstall.Generation(product)
+	current, err := msiinstall.Generation(product.Code)
 	if err != nil {
 		return err
 	}
