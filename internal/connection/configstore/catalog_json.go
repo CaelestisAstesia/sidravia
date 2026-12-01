@@ -10,8 +10,8 @@ import (
 
 	binding "sidravia/internal/connection/binding"
 	connectionconfig "sidravia/internal/connection/config"
+	"sidravia/internal/connection/configstore/credentialstore"
 	profilevalue "sidravia/internal/connection/profile"
-	"sidravia/internal/daemon/internal/application/internal/configstore/credentialstore"
 	persistence "sidravia/internal/document"
 	"sidravia/internal/document/jsondoc"
 )

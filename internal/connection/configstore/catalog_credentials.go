@@ -7,7 +7,7 @@ import (
 	"time"
 
 	connectionconfig "sidravia/internal/connection/config"
-	"sidravia/internal/daemon/internal/application/internal/configstore/credentialstore"
+	"sidravia/internal/connection/configstore/credentialstore"
 	"sidravia/internal/document"
 )
 

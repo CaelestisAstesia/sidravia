@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
+	config "sidravia/internal/connection/configstore"
 	"sidravia/internal/document/securefile"
 	"sidravia/internal/ipc/contract"
 )

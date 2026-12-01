@@ -6,9 +6,9 @@ import (
 	"reflect"
 
 	connectionconfig "sidravia/internal/connection/config"
+	config "sidravia/internal/connection/configstore"
 	"sidravia/internal/connection/credential/input"
 	profilevalue "sidravia/internal/connection/profile"
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
 	"sidravia/internal/document"
 	"sidravia/internal/document/securefile"
 )

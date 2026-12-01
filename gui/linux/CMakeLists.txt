@@ -153,7 +153,7 @@ set(SIDRAVIA_CORE_DIRECTORY "$ENV{SIDRAVIA_CORE_DIRECTORY}")
 if(SIDRAVIA_CORE_DIRECTORY)
   pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1)
   set(CREDENTIAL_HELPER_SOURCE
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../internal/daemon/internal/application/internal/configstore/credentialstore/libsecret")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../internal/connection/configstore/credentialstore/libsecret")
   add_executable(sidravia-credential-helper
     "${CREDENTIAL_HELPER_SOURCE}/main.c"
     "${CREDENTIAL_HELPER_SOURCE}/protocol.c"

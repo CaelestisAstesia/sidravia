@@ -12,8 +12,8 @@ import (
 
 	"sidravia/internal/connection/auth/protocol"
 	connectionconfig "sidravia/internal/connection/config"
+	config "sidravia/internal/connection/configstore"
 	profilevalue "sidravia/internal/connection/profile"
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
 	"sidravia/internal/daemon/internal/session"
 	"sidravia/internal/ipc/contract"
 )

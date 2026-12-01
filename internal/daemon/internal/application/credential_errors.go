@@ -3,7 +3,7 @@ package application
 import (
 	"errors"
 
-	"sidravia/internal/daemon/internal/application/internal/configstore/credentialstore"
+	"sidravia/internal/connection/configstore/credentialstore"
 	"sidravia/internal/ipc/contract"
 )
 

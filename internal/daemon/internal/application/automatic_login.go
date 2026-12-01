@@ -6,8 +6,8 @@ import (
 	"time"
 
 	connectionconfig "sidravia/internal/connection/config"
-	"sidravia/internal/daemon/internal/application/internal/configstore"
-	"sidravia/internal/daemon/internal/application/internal/configstore/credentialstore"
+	"sidravia/internal/connection/configstore"
+	"sidravia/internal/connection/configstore/credentialstore"
 )
 
 // automaticLoginFailure keeps internal error identity without echoing its text.

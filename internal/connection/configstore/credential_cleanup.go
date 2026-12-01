@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"sidravia/internal/daemon/internal/application/internal/configstore/credentialstore"
+	"sidravia/internal/connection/configstore/credentialstore"
 )
 
 var ErrCredentialCleanupPending = errors.New("credential cleanup pending")
