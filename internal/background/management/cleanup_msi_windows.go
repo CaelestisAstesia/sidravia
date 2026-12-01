@@ -31,44 +31,54 @@ type msiCleanupParent struct {
 	created uint64
 }
 
-func msiCleanupContext(productCode, stamp string) (string, string, msiCleanupParent, error) {
+func msiCleanupPaths(productCode, stamp string) (string, string, error) {
 	if !cleanupAccountAvailable() || stamp == "" || len(stamp) > 128 || strings.ContainsAny(stamp, "\x00\r\n\"") {
-		return "", "", msiCleanupParent{}, errCleanupScopeChanged
+		return "", "", errCleanupScopeChanged
 	}
 	product, err := windows.GUIDFromString(productCode)
 	if err != nil || product == (windows.GUID{}) || product.String() != productCode {
-		return "", "", msiCleanupParent{}, errCleanupScopeChanged
-	}
-	parent, err := winproc.ParentPID(uint32(os.Getpid()))
-	if err != nil || parent == 0 {
-		return "", "", msiCleanupParent{}, errCleanupScopeChanged
-	}
-	image, err := winproc.ExecutablePath(parent)
-	system, systemErr := windows.GetSystemDirectory()
-	if err != nil || systemErr != nil || !strings.EqualFold(image, filepath.Join(system, "msiexec.exe")) {
-		return "", "", msiCleanupParent{}, errCleanupScopeChanged
+		return "", "", errCleanupScopeChanged
 	}
 	local, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
 	if err != nil {
-		return "", "", msiCleanupParent{}, err
+		return "", "", err
+	}
+	return filepath.Join(local, "Programs", "Sidravia"), filepath.Join(local, "Sidravia-uninstall"), nil
+}
+
+func nativeInstallerParent() (msiCleanupParent, string) {
+	parent, err := winproc.ParentPID(uint32(os.Getpid()))
+	if err != nil || parent == 0 {
+		return msiCleanupParent{}, "cleanup_parent_unavailable"
+	}
+	image, err := winproc.ExecutablePath(parent)
+	system, systemErr := windows.GetSystemDirectory()
+	if err != nil || systemErr != nil {
+		return msiCleanupParent{}, "cleanup_parent_image_unavailable"
+	}
+	if !strings.EqualFold(image, filepath.Join(system, "msiexec.exe")) {
+		return msiCleanupParent{}, "cleanup_parent_is_not_installer"
 	}
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, parent)
 	if err != nil {
-		return "", "", msiCleanupParent{}, err
+		return msiCleanupParent{}, "cleanup_parent_unavailable"
 	}
 	defer windows.CloseHandle(handle)
 	created, err := winproc.CreationTime(handle)
 	if err != nil {
-		return "", "", msiCleanupParent{}, err
+		return msiCleanupParent{}, "cleanup_parent_generation_unavailable"
 	}
-	return filepath.Join(local, "Programs", "Sidravia"), filepath.Join(local, "Sidravia-uninstall"),
-		msiCleanupParent{pid: parent, created: created}, nil
+	return msiCleanupParent{pid: parent, created: created}, ""
 }
 
 func AuthorizeMSICleanup(ctx context.Context, productCode, stamp string) CleanupResult {
-	directory, receiptRoot, parent, err := msiCleanupContext(productCode, stamp)
+	directory, receiptRoot, err := msiCleanupPaths(productCode, stamp)
 	if err != nil {
 		return cleanupResult("cleanup_identity_failed", false, false)
+	}
+	parent, code := nativeInstallerParent()
+	if code != "" {
+		return cleanupResult(code, false, false)
 	}
 	products, err := msi.Inventory(directory)
 	product, found := products[productCode]
@@ -94,7 +104,7 @@ func AuthorizeMSICleanup(ctx context.Context, productCode, stamp string) Cleanup
 }
 
 func CleanupRemovedMSI(ctx context.Context, productCode, stamp string) (result CleanupResult) {
-	directory, receiptRoot, parent, err := msiCleanupContext(productCode, stamp)
+	directory, receiptRoot, err := msiCleanupPaths(productCode, stamp)
 	if err != nil {
 		return cleanupResult("cleanup_identity_failed", false, false)
 	}
@@ -116,6 +126,10 @@ func CleanupRemovedMSI(ctx context.Context, productCode, stamp string) (result C
 			result = cleanupResult("cleanup_receipt_failed", true, false)
 		}
 	}()
+	parent, code := nativeInstallerParent()
+	if code != "" {
+		return cleanupResult(code, false, false)
+	}
 	release, err := acquireCleanupLease()
 	if err != nil {
 		return cleanupLeaseFailure(err)
