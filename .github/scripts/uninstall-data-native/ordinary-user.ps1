@@ -138,7 +138,27 @@ try {
             } else {
                 ClickButton $dialog 'Uninstall'
                 $expectedExit = 0
-                if ($Mode -eq 'rollback') { $expectedExit = 1603 }
+                if ($Mode -eq 'rollback') {
+                    $expectedExit = 1603
+                    $deadline = [DateTime]::UtcNow.AddSeconds(40)
+                    $isOK = [Windows.Automation.PropertyCondition]::new(
+                        [Windows.Automation.AutomationElement]::NameProperty, 'OK')
+                    do {
+                        $windows = [Windows.Automation.AutomationElement]::RootElement.FindAll(
+                            [Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)
+                        foreach ($errorWindow in $windows) {
+                            if ($errorWindow.Current.ProcessId -eq $uninstall.Id -or
+                                $errorWindow.Current.Name -in 'Sidravia', 'Windows Installer') {
+                                $okButton = $errorWindow.FindFirst([Windows.Automation.TreeScope]::Descendants, $isOK)
+                                if ($okButton) {
+                                    $okButton.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                                    Start-Sleep -Milliseconds 300
+                                }
+                            }
+                        }
+                        Start-Sleep -Milliseconds 150
+                    } while (!$uninstall.HasExited -and [DateTime]::UtcNow -lt $deadline)
+                }
                 if ($Mode -eq 'clean') {
                     $completed = FindWindow 'Sidravia uninstalled' 50
                     ClickButton $completed 'Close'
