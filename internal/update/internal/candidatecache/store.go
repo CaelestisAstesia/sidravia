@@ -27,16 +27,20 @@ func Open(directory string, selection release.Selection) (*Store, *request.Failu
 	if err != nil {
 		return nil, &request.Failure{Code: "cache_unavailable", Message: "更新缓存不可用。"}
 	}
-	identity := sha256.Sum256([]byte(directory + "\x00" + selection.Kind + "\x00" + selection.Channel))
 	secure, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
 	if err != nil {
 		return nil, &request.Failure{Code: "cache_unavailable", Message: "更新缓存保护不可用。"}
 	}
-	return &Store{root: filepath.Join(base, hex.EncodeToString(identity[:16])), base: base, secure: secure}, nil
+	return &Store{root: Directory(base, directory, selection), base: base, secure: secure}, nil
+}
+
+func Directory(base, directory string, selection release.Selection) string {
+	identity := sha256.Sum256([]byte(directory + "\x00" + selection.Kind + "\x00" + selection.Channel))
+	return filepath.Join(base, hex.EncodeToString(identity[:16]))
 }
 
 func (s *Store) Read(ctx context.Context) (State, bool, *request.Failure) {
-	data, exists, err := s.secure.Read(ctx, filepath.Join(s.root, "state.json"), 2<<20)
+	data, exists, err := s.secure.Read(ctx, filepath.Join(s.root, stateFileName), 2<<20)
 	if err != nil {
 		return State{}, false, &request.Failure{Code: "cache_unavailable", Message: "无法安全读取更新缓存。"}
 	}
@@ -123,7 +127,7 @@ func (m Mutation) Commit(ctx context.Context, state State, newDownload string) r
 	if err != nil {
 		return request.Fail("update_failed", "更新操作失败。", nil)
 	}
-	if err := m.store.secure.Replace(ctx, filepath.Join(m.store.root, "state.json"), data); err != nil {
+	if err := m.store.secure.Replace(ctx, filepath.Join(m.store.root, stateFileName), data); err != nil {
 		if newDownload != "" {
 			if cleanupErr := removeCached(m.store.root, newDownload, state.Check.Candidate); cleanupErr != nil {
 				return request.Fail("cache_cleanup_failed", "更新结果无法保存且缓存无法清理，请检查缓存。", nil)

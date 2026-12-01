@@ -55,6 +55,7 @@ class SettingsPage extends StatelessWidget {
       List<Widget> startupRows = const [],
       Widget? path,
       Widget? update,
+      Widget? cleanup,
     }) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -207,6 +208,7 @@ class SettingsPage extends StatelessWidget {
               onTap: () => onNavigate(AppPage.diagnostics),
             ),
             ?update,
+            ?cleanup,
             ...projectSettingsRows(
               context,
               version: controller.snapshot?.daemon.productVersion ?? '暂不可用',
@@ -352,10 +354,11 @@ class SettingsPage extends StatelessWidget {
               createManager:
                   createIntegrationManager ??
                   () => createInstallationManager(updateCheck: updateCheck),
-              builder: (startupRows, path, update) => applicationGroup(
+              builder: (startupRows, path, update, cleanup) => applicationGroup(
                 startupRows: showIntegration ? startupRows : const [],
                 path: showIntegration ? path : null,
                 update: update,
+                cleanup: cleanup,
               ),
             )
           else

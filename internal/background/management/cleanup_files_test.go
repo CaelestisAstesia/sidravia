@@ -1,0 +1,68 @@
+//go:build linux
+
+package management
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	productlayout "sidravia/internal/installation/layout"
+)
+
+func TestCleanupScopeAndStalePreview(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout := productlayout.Layout{
+		ExecutableDirectory: filepath.Join(root, "installed"),
+		ConfigurationsPath:  filepath.Join(root, "settings", "configurations.json"),
+		RuntimeInfoPath:     filepath.Join(root, "cache", "runtime.json"),
+		DaemonLogPath:       filepath.Join(root, "cache", "logs", "sidraviad.log"),
+	}
+	settings := filepath.Join(filepath.Dir(layout.ConfigurationsPath), "gui-settings.json")
+	unknown := filepath.Join(filepath.Dir(layout.DaemonLogPath), "my-export.txt")
+	for _, path := range []string{settings, unknown, layout.DaemonLogPath, layout.RuntimeInfoPath} {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("synthetic"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := inspectCleanup(layout)
+	if err != nil || !slices.Equal(before.categories(), []string{"gui_settings", "runtime", "logs"}) {
+		t.Fatalf("inspectCleanup: %v %v", before.categories(), err)
+	}
+	changed := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(settings, changed, changed); err != nil {
+		t.Fatal(err)
+	}
+	if result := applyCleanup(t.Context(), layout, before.confirmation); result.Code != "cleanup_preview_expired" {
+		t.Fatalf("stale apply result: %+v", result)
+	}
+	if err := os.Symlink(unknown, filepath.Join(filepath.Dir(layout.DaemonLogPath), "manager.log")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inspectCleanup(layout); err == nil {
+		t.Fatal("cleanup accepted a linked log")
+	}
+	if err := os.Remove(filepath.Join(filepath.Dir(layout.DaemonLogPath), "manager.log")); err != nil {
+		t.Fatal(err)
+	}
+	result := applyCleanup(t.Context(), layout, "")
+	if !result.OK || result.Code != "cleanup_completed" {
+		t.Fatalf("apply result: %+v", result)
+	}
+	for _, path := range []string{settings, layout.RuntimeInfoPath, layout.DaemonLogPath} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("product file survives cleanup: %v", err)
+		}
+	}
+	if data, err := os.ReadFile(unknown); err != nil || string(data) != "synthetic" {
+		t.Fatalf("external export changed: %v", err)
+	}
+}

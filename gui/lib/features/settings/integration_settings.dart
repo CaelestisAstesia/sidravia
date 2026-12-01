@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:sidravia_gui/platform/installation/data_cleanup.dart';
 import 'package:sidravia_gui/platform/installation/installation_manager.dart';
 import 'package:sidravia_gui/platform/integration_failure.dart';
 import 'package:sidravia_gui/platform/update/package_update_checker.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
 
+import 'cleanup_settings.dart';
 import 'settings_dropdown.dart';
 import 'update_settings.dart';
 
@@ -22,7 +24,12 @@ class IntegrationSettings extends StatefulWidget {
   });
   final InstallationManager? manager;
   final InstallationManager Function()? createManager;
-  final Widget Function(List<Widget> startupRows, Widget path, Widget? update)?
+  final Widget Function(
+    List<Widget> startupRows,
+    Widget path,
+    Widget? update,
+    Widget? cleanup,
+  )?
   builder;
   final Future<bool> Function(String action)? onManagedAction;
   final Future<void> Function(String? action)? onServiceChanged;
@@ -386,7 +393,15 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
     final update = checker?.supportsUpdateCheck == true
         ? UpdateSettings(checker: checker!)
         : null;
-    return widget.builder?.call(startupRows, withRetry(pathRow), update) ??
+    final cleanup = status != null && manager is DataCleanupManager
+        ? CleanupSettings(manager: manager as DataCleanupManager)
+        : null;
+    return widget.builder?.call(
+          startupRows,
+          withRetry(pathRow),
+          update,
+          cleanup,
+        ) ??
         DesignGroup(children: [...startupRows, withRetry(pathRow)]);
   }
 }

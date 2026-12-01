@@ -5,11 +5,12 @@ import '../update/package_update_checker.dart';
 import '../update/update_check_process.dart';
 import '../update/update_check_response.dart';
 import '../update/update_release_version.dart';
+import 'data_cleanup.dart';
 import 'installation_manager.dart';
 import 'manager_process.dart';
 
 class WindowsInstallationManager
-    implements InstallationManager, PackageUpdateChecker {
+    implements InstallationManager, PackageUpdateChecker, DataCleanupManager {
   WindowsInstallationManager(this._updateCheck);
 
   final UpdateCheckProcess _updateCheck;
@@ -77,7 +78,7 @@ class WindowsInstallationManager
     decodeManagerResponse(await _run(change.managerArguments));
   }
 
-  Future<String> _run(List<String> args) async {
+  Future<String> _run(List<String> args, {bool cleanup = false}) async {
     if (_busy || _closed) {
       throw const IntegrationFailure('维护操作正在进行或已取消。');
     }
@@ -88,7 +89,11 @@ class WindowsInstallationManager
         args,
         timeout: const Duration(seconds: 45),
       );
-      if (code != 0) {
+      if (cleanup) {
+        if (decodeManagerEnvelope(output)['ok'] != (code == 0)) {
+          throw const IntegrationFailure('维护工具退出状态与结果不一致。');
+        }
+      } else if (code != 0) {
         decodeManagerResponse(output);
         throw const IntegrationFailure('维护操作未成功完成。');
       }
@@ -97,6 +102,20 @@ class WindowsInstallationManager
       _busy = false;
     }
   }
+
+  @override
+  Future<DataCleanupPreview?> previewCleanup() async =>
+      DataCleanupPreview.decode(await _runCleanup(const ['cleanup', 'status']));
+
+  @override
+  Future<void> applyCleanup(String confirmation) async {
+    requireCleanupSuccess(
+      await _runCleanup(['cleanup', 'apply', '--confirm', confirmation]),
+    );
+  }
+
+  Future<Map<String, dynamic>> _runCleanup(List<String> args) async =>
+      decodeManagerEnvelope(await _run(args, cleanup: true));
 
   @override
   Future<void> close() async {

@@ -25,6 +25,17 @@ UNINSTALL_CONDITION = ('Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE 
 # the standard per-user transaction runs it as the current user.
 UNINSTALL_ACTION_TYPE = 2 | 64 | 512 | 1024
 UNINSTALL_ACTION_SEQUENCE = 1501
+CLEANUP_ACTION = "RemoveUserData"
+CLEANUP_COMMAND = 'msi cleanup-data [ProductCode] "[SidraviaCleanupRequest]"'
+CLEANUP_AUTHORIZE = "AuthorizeUserDataCleanup"
+CLEANUP_AUTHORIZE_COMMAND = 'msi authorize-cleanup [ProductCode] "[SidraviaCleanupRequest]"'
+CLEANUP_AUTHORIZE_TYPE = 2 | 64 | 1024
+CLEANUP_STAMP = "StampCleanupRequest"
+CLEANUP_STAMP_SEQUENCE = 1497
+CLEANUP_AUTHORIZE_SEQUENCE = 1502
+CLEANUP_CONDITION = (UNINSTALL_CONDITION + ' AND UILevel >= 5 AND SIDRAVIACLEANDATA="1"'
+                     ' AND SIDRAVIACLEANUPACCEPTED="1" AND NOT RollbackDisabled')
+CLEANUP_ACTION_SEQUENCE = 1503
 
 ET.register_namespace("", NAMESPACE)
 
@@ -76,7 +87,10 @@ def author(payload, inputs, desktop_paths, work):
     element(product, "Condition", Message="Uninstall the earlier Sidravia before installing here.").text = (
         "Installed OR SIDRAVIA_REPLACED_PRODUCTS OR NOT SIDRAVIAEXISTINGFILES"
     )
+    element(product, "Property", Id="SIDRAVIACLEANDATA", Secure="yes")
+    element(product, "Property", Id="SIDRAVIACLEANUPACCEPTED", Secure="yes")
     element(product, "UIRef", Id="SidraviaFirstInstall")
+    element(product, "UIRef", Id="SidraviaUninstallUI")
     sequence = element(product, "InstallExecuteSequence")
     element(sequence, "AppSearch", Sequence="75")
     ui_sequence = element(product, "InstallUISequence")
@@ -86,6 +100,13 @@ def author(payload, inputs, desktop_paths, work):
     element(sequence, "Custom", Action="SetInstallLocation", After="CostFinalize")
     element(sequence, "RemoveExistingProducts", After="InstallFinalize")
     element(product, "Binary", Id=UNINSTALL_MANAGER, SourceFile="payload/sidraviamanager.exe")
+    element(product, "CustomAction", Id=CLEANUP_STAMP, Property="SidraviaCleanupRequest", Value="[Date] [Time]")
+    element(sequence, "Custom", Action=CLEANUP_STAMP, Sequence=str(CLEANUP_STAMP_SEQUENCE)).text = CLEANUP_CONDITION
+    for index, (action, command) in enumerate(((CLEANUP_AUTHORIZE, CLEANUP_AUTHORIZE_COMMAND),
+                                                (CLEANUP_ACTION, CLEANUP_COMMAND)), start=1):
+        setter = "Set" + action + "Arguments"
+        element(product, "CustomAction", Id=setter, Property=action, Value=command)
+        element(sequence, "Custom", Action=setter, Sequence=str(CLEANUP_STAMP_SEQUENCE + index)).text = CLEANUP_CONDITION
 
     target = element(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     user = element(target, "Directory", Id="LocalAppDataFolder")
@@ -198,6 +219,33 @@ def verify_tables(msiinfo, package, inputs, payload):
     if uninstall_sequence not in msi_table(msiinfo, package, "InstallExecuteSequence") or not (
             execute_actions["InstallInitialize"] < UNINSTALL_ACTION_SEQUENCE < execute_actions["InstallFinalize"]):
         raise ValueError("MSI must queue integration cleanup only for manual full removal")
+    cleanup = next((row for row in msi_table(msiinfo, package, "CustomAction") if row[0] == CLEANUP_ACTION), None)
+    if cleanup is None or cleanup[1:4] != [str(UNINSTALL_ACTION_TYPE), UNINSTALL_MANAGER, "[CustomActionData]"]:
+        raise ValueError("MSI must use the impersonated commit action for optional data cleanup")
+    if [CLEANUP_ACTION, CLEANUP_CONDITION, str(CLEANUP_ACTION_SEQUENCE)] not in msi_table(msiinfo, package, "InstallExecuteSequence") or not (
+            UNINSTALL_ACTION_SEQUENCE < CLEANUP_AUTHORIZE_SEQUENCE < CLEANUP_ACTION_SEQUENCE < execute_actions["InstallFinalize"]):
+        raise ValueError("MSI must schedule optional data cleanup after integration cleanup")
+    authorize = next((row for row in msi_table(msiinfo, package, "CustomAction") if row[0] == CLEANUP_AUTHORIZE), None)
+    if authorize is None or authorize[1:4] != [str(CLEANUP_AUTHORIZE_TYPE), UNINSTALL_MANAGER, "[CustomActionData]"]:
+        raise ValueError("MSI must bind user-data cleanup to the uninstall request")
+    if [CLEANUP_AUTHORIZE, CLEANUP_CONDITION, str(CLEANUP_AUTHORIZE_SEQUENCE)] not in msi_table(msiinfo, package, "InstallExecuteSequence") or not (
+            execute_actions["InstallValidate"] < execute_actions[CLEANUP_STAMP] <
+            execute_actions["InstallInitialize"] < CLEANUP_AUTHORIZE_SEQUENCE < execute_actions["RemoveFiles"]):
+        raise ValueError("MSI must authorize cleanup while its product registration is present")
+    custom_actions = {row[0]: row[1:4] for row in msi_table(msiinfo, package, "CustomAction")}
+    for index, (action, command) in enumerate(((CLEANUP_AUTHORIZE, CLEANUP_AUTHORIZE_COMMAND),
+                                                (CLEANUP_ACTION, CLEANUP_COMMAND)), start=1):
+        setter = "Set" + action + "Arguments"
+        if custom_actions.get(setter) != ["51", action, command] or execute_actions.get(setter) != CLEANUP_STAMP_SEQUENCE + index:
+            raise ValueError("MSI must pass the same uninstall request to both in-script actions")
+    if not ui_actions["LaunchConditions"] < ui_actions["SidraviaUninstall"] < ui_actions["ExecuteAction"]:
+        raise ValueError("MSI must offer cleanup before the uninstall transaction")
+    properties = dict(row[:2] for row in msi_table(msiinfo, package, "Property"))
+    for name in ("SIDRAVIACLEANDATA", "SIDRAVIACLEANUPACCEPTED"):
+        if name in properties or name not in properties["SecureCustomProperties"].split(";"):
+            raise ValueError("MSI cleanup selection must be explicit and forwarded to execution")
+    if ["SIDRAVIACLEANDATA", "1"] not in msi_table(msiinfo, package, "CheckBox"):
+        raise ValueError("MSI must expose the optional cleanup selection as a checkbox")
     embedded = subprocess.check_output([msiinfo, "extract", package, "Binary." + UNINSTALL_MANAGER])
     if hashlib.sha256(embedded).hexdigest() != digest(payload / "sidraviamanager.exe"):
         raise ValueError("MSI commit action must use the exact packaged manager")
@@ -245,7 +293,8 @@ def main():
         author(payload, inputs, desktop, work)
         package = work / "candidate.msi"
         subprocess.run([args.wixl.resolve(), "-a", target, "--ext", "ui", "--extdir",
-                        args.wixl_extensions.resolve(), "-o", package, "package.wxs", authoring / "install_choice.wxs"],
+                        args.wixl_extensions.resolve(), "-o", package, "package.wxs", authoring / "install_choice.wxs",
+                        authoring / "uninstall.wxs"],
                        cwd=work, check=True)
         # Wixl does not yet author DirectorySearch. Add the standard Installer
         # tables before signing so an unmanaged payload is never overwritten.
@@ -258,7 +307,15 @@ def main():
                         f"INSERT INTO CustomAction (Action, Type, Source, Target) VALUES "
                         f"('{UNINSTALL_ACTION}',{UNINSTALL_ACTION_TYPE},'{UNINSTALL_MANAGER}','{UNINSTALL_COMMAND}')",
                         "-q", f"INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
-                        f"('{UNINSTALL_ACTION}','{UNINSTALL_CONDITION}',{UNINSTALL_ACTION_SEQUENCE})"], check=True)
+                        f"('{UNINSTALL_ACTION}','{UNINSTALL_CONDITION}',{UNINSTALL_ACTION_SEQUENCE})",
+                        "-q", "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES "
+                        f"('{CLEANUP_ACTION}',{UNINSTALL_ACTION_TYPE},'{UNINSTALL_MANAGER}','[CustomActionData]')",
+                        "-q", "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
+                        f"('{CLEANUP_ACTION}','{CLEANUP_CONDITION}',{CLEANUP_ACTION_SEQUENCE})",
+                        "-q", "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES "
+                        f"('{CLEANUP_AUTHORIZE}',{CLEANUP_AUTHORIZE_TYPE},'{UNINSTALL_MANAGER}','[CustomActionData]')",
+                        "-q", "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
+                        f"('{CLEANUP_AUTHORIZE}','{CLEANUP_CONDITION}',{CLEANUP_AUTHORIZE_SEQUENCE})"], check=True)
         verify_tables(args.msiinfo.resolve(), package, inputs, payload)
         path_prefix = "Programs/Sidravia/"
         expected = {path_prefix + path.relative_to(payload).as_posix() for path in payload.rglob("*") if path.is_file()}

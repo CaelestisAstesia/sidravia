@@ -253,6 +253,7 @@ func newRootCommand(deps commandDependencies, output io.Writer, helpErr *error) 
 		newRetiredStatusCommand(),
 		newGUICommand(deps.identity, output, deps.guiBootstrap),
 		newIntegrationCommand(output, invokeInstallationManager),
+		newCleanupCommand(output, invokeInstallationManager),
 		newUpdateCommand(output, func(ctx context.Context, args []string) ([]byte, error) {
 			return invokeUpdater(ctx, args, deps.identity)
 		}),
