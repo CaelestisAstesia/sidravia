@@ -23,7 +23,7 @@ jobs:
             'pkgconfig(libgcab-1.0)' libxml2-devel libgsf-devel vala meson bison perl-interpreter gettext
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: cd7f4a7bc7298234a91407a807ee6770b3989e2e
+          ref: e0014d98b3d3131777959cd72e1705c2b383c60a
           path: product
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
@@ -91,7 +91,7 @@ jobs:
         run: |
           $msi = Join-Path $PWD "msi-candidate/msi/sidravia-v0.6.0-alpha.1-$env:BUILD_TARGET-setup.msi"
           $receipt = Get-Content -Raw "$msi.json" | ConvertFrom-Json
-          if ($receipt.buildId -ne 'cd7f4a7bc7298234a91407a807ee6770b3989e2e') {
+          if ($receipt.buildId -ne 'e0014d98b3d3131777959cd72e1705c2b383c60a') {
               throw 'The candidate does not match the development commit'
           }
           .github/scripts/uninstall-data-native/accept.ps1 -Package $msi -Evidence msi-cleanup-evidence

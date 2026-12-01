@@ -34,6 +34,8 @@ try {
     $external = Join-Path $logs 'user-export.txt'
     $installed = Join-Path $local 'Programs\Sidravia'
     $ctl = Join-Path $installed 'sidraviactl.exe'
+    $manager = Join-Path $installed 'sidraviamanager.exe'
+    $savedManager = Join-Path $local 'fixture-manager.exe'
     $engine = Join-Path $env:SystemRoot 'System32\msiexec.exe'
     $msiArguments = '"' + $msi + '"'
 
@@ -86,6 +88,12 @@ try {
     $product = Select-String -LiteralPath (Join-Path $PSScriptRoot 'install.msi.log') -Pattern '^Property\(S\): ProductCode = (\{[A-Fa-f0-9-]{36}\})$' | Select-Object -First 1
     if (!$product) { throw 'Windows Installer did not record the installed ProductCode' }
     $productCode = $product.Matches[0].Groups[1].Value
+    Copy-Item -LiteralPath $manager -Destination $savedManager
+    $pathResult = & $manager path enable | ConvertFrom-Json
+    $shellPath = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
+    if ($LASTEXITCODE -ne 0 -or !$pathResult.ok -or $installed -notin $shellPath) {
+        throw 'Could not register the installed command directory in ordinary-user PATH'
+    }
     'synthetic-keyring-password' | & $ctl config create --id cleanup-fixture --name Cleanup --profile jlu --username synthetic --password-stdin --password-storage keyring --auto-login=false
     if ($LASTEXITCODE -ne 0) { throw 'Could not seed a synthetic credential through CTL' }
     $record = (Get-Content -Raw $config | ConvertFrom-Json).configurations[0].credentialReference
@@ -135,6 +143,11 @@ try {
         }
     }
 
+    $shellPath = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
+    if ((Test-Path -LiteralPath $ctl) -or $installed -in $shellPath) {
+        throw 'Default MSI removal retained its executable or managed PATH entry'
+    }
+
     InstallCore 'reinstall.msi.log'
     RunFullUninstall 'cancel' 'cancel-remove.msi.log'
     if (!(Test-Path -LiteralPath $ctl) -or !(Test-Path -LiteralPath $config) -or !(CredentialExists $record)) {
@@ -156,6 +169,11 @@ try {
     if ((Test-Path -LiteralPath $config) -or (CredentialExists $record) -or
         (Test-Path -LiteralPath $settings) -or (Test-Path -LiteralPath $productLog) -or
         !(Test-Path -LiteralPath $external)) { throw 'MSI cleanup data scope does not match the request' }
+    $before = (Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash
+    & $savedManager msi cleanup-data $productCode $result.request
+    if ($LASTEXITCODE -ne 1 -or (Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash -ne $before) {
+        throw 'A direct invocation outside Windows Installer altered the verified receipt'
+    }
     [pscustomobject]@{
         passed = $true
         session = (Get-Process -Id $PID).SessionId
@@ -165,6 +183,8 @@ try {
         canceledSelectionPreservedData = $true
         fullUIRemovedData = $true
         credentialManagerVerified = $true
+        ownedPathRemoved = $true
+        directReplayRejected = $true
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'native-result.json')
     exit 0
 } catch {
