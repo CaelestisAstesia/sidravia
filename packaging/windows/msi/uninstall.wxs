@@ -6,13 +6,14 @@
                 <Control Id="Description" Type="Text" X="18" Y="15" Width="284" Height="25"
                          Text="Uninstall Sidravia for your account. Local data is kept by default." />
                 <Control Id="Cleanup" Type="CheckBox" X="18" Y="49" Width="284" Height="18"
-                         Property="SIDRAVIACLEANDATA" CheckBoxValue="1"
+                         Property="SidraviaCleanData" CheckBoxValue="1"
                          DisableCondition="RollbackDisabled" EnableCondition="NOT RollbackDisabled" Text="Also &amp;delete local data" />
                 <Control Id="Scope" Type="Text" X="31" Y="71" Width="256" Height="39"
                          Text="Removes your connections, saved passwords, settings, and application logs after uninstall. Requires Windows Installer rollback support." />
                 <Control Id="Remove" Type="PushButton" X="175" Y="111" Width="62" Height="19"
                          Default="yes" Text="Uninstall">
-                    <Publish Property="SIDRAVIACLEANUPACCEPTED" Value="1">SIDRAVIACLEANDATA = "1"</Publish>
+                    <Publish Property="SIDRAVIACLEANUPACCEPTED" Value="1" Condition="SidraviaCleanData = &quot;1&quot;" />
+                    <Publish Property="SIDRAVIACLEANUPACCEPTED" Value="{}" Condition="NOT SidraviaCleanData" />
                     <Publish Event="EndDialog" Value="Return">1</Publish>
                 </Control>
                 <Control Id="Cancel" Type="PushButton" X="243" Y="111" Width="62" Height="19"
@@ -32,7 +33,7 @@
                 <Show Dialog="SidraviaUninstall" Sequence="751"
                       Condition="UILevel &gt;= 5 AND Installed AND REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
                 <Show Dialog="SidraviaUninstallComplete" OnExit="success"
-                      Condition="SIDRAVIACLEANUPREQUEST AND SIDRAVIACLEANUPACCEPTED = &quot;1&quot; AND SIDRAVIACLEANDATA = &quot;1&quot;" />
+                      Condition="SIDRAVIACLEANUPREQUEST AND SIDRAVIACLEANUPACCEPTED = &quot;1&quot; AND SidraviaCleanData = &quot;1&quot;" />
             </InstallUISequence>
         </UI>
     </Fragment>

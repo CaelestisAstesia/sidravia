@@ -78,7 +78,7 @@ func nativeInstallerParent() (msiCleanupParent, string) {
 }
 
 func AuthorizeMSICleanup(ctx context.Context, productCode, stamp string) CleanupResult {
-	directory, receiptRoot, err := msiCleanupPaths(productCode, stamp)
+	_, receiptRoot, err := msiCleanupPaths(productCode, stamp)
 	if err != nil {
 		return cleanupResult("cleanup_identity_failed", false, false)
 	}
@@ -86,12 +86,10 @@ func AuthorizeMSICleanup(ctx context.Context, productCode, stamp string) Cleanup
 	if code != "" {
 		return cleanupResult(code, false, false)
 	}
-	products, err := msi.Inventory(directory)
-	product, found := products[productCode]
-	if err != nil || !found || len(products) != 1 {
-		return cleanupResult("cleanup_scope_changed", false, false)
-	}
-	generation, err := msi.Generation(product)
+	// Windows Installer can unpublish the product before its deferred
+	// actions run. The per-product marker is still present until it runs
+	// RemoveRegistryValues. The commit action verifies the final inventory.
+	generation, err := msi.Generation(productCode)
 	if err != nil {
 		return cleanupResult("cleanup_scope_changed", false, false)
 	}

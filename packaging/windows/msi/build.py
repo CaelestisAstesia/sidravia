@@ -33,7 +33,7 @@ CLEANUP_AUTHORIZE_TYPE = 2 | 64 | 1024
 CLEANUP_STAMP = "StampCleanupRequest"
 CLEANUP_STAMP_SEQUENCE = 752
 CLEANUP_AUTHORIZE_SEQUENCE = 1502
-CLEANUP_CONDITION = (UNINSTALL_CONDITION + ' AND UILevel >= 5 AND SIDRAVIACLEANDATA="1"'
+CLEANUP_CONDITION = (UNINSTALL_CONDITION + ' AND UILevel >= 5'
                      ' AND SIDRAVIACLEANUPACCEPTED="1" AND NOT RollbackDisabled AND SIDRAVIACLEANUPREQUEST')
 CLEANUP_ACTION_SEQUENCE = 1503
 
@@ -87,7 +87,6 @@ def author(payload, inputs, desktop_paths, work):
     element(product, "Condition", Message="Uninstall the earlier Sidravia before installing here.").text = (
         "Installed OR SIDRAVIA_REPLACED_PRODUCTS OR NOT SIDRAVIAEXISTINGFILES"
     )
-    element(product, "Property", Id="SIDRAVIACLEANDATA", Secure="yes")
     element(product, "Property", Id="SIDRAVIACLEANUPACCEPTED", Secure="yes")
     element(product, "Property", Id="SIDRAVIACLEANUPREQUEST", Secure="yes")
     element(product, "UIRef", Id="SidraviaFirstInstall")
@@ -104,7 +103,7 @@ def author(payload, inputs, desktop_paths, work):
     element(product, "CustomAction", Id=CLEANUP_STAMP, Property="SIDRAVIACLEANUPREQUEST", Value="[Date] [Time]")
     element(ui_sequence, "Custom", Action=CLEANUP_STAMP, Sequence=str(CLEANUP_STAMP_SEQUENCE)).text = (
         'UILevel >= 5 AND Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE '
-        'AND SIDRAVIACLEANDATA="1" AND SIDRAVIACLEANUPACCEPTED="1" AND NOT RollbackDisabled')
+        'AND SidraviaCleanData="1" AND SIDRAVIACLEANUPACCEPTED="1" AND NOT RollbackDisabled')
 
     target = element(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     user = element(target, "Directory", Id="LocalAppDataFolder")
@@ -227,16 +226,21 @@ def verify_tables(msiinfo, package, inputs, payload):
     if authorize is None or authorize[1:4] != [str(CLEANUP_AUTHORIZE_TYPE), UNINSTALL_MANAGER, CLEANUP_AUTHORIZE_COMMAND]:
         raise ValueError("MSI must bind user-data cleanup to the uninstall request")
     if [CLEANUP_AUTHORIZE, CLEANUP_CONDITION, str(CLEANUP_AUTHORIZE_SEQUENCE)] not in msi_table(msiinfo, package, "InstallExecuteSequence") or not (
-            execute_actions["InstallInitialize"] < CLEANUP_AUTHORIZE_SEQUENCE < execute_actions["RemoveFiles"]):
-        raise ValueError("MSI must authorize cleanup while its product registration is present")
+            execute_actions["InstallInitialize"] < CLEANUP_AUTHORIZE_SEQUENCE < execute_actions["RemoveRegistryValues"]):
+        raise ValueError("MSI must authorize cleanup before removing the per-product generation marker")
     if not ui_actions["LaunchConditions"] < ui_actions["SidraviaUninstall"] < ui_actions[CLEANUP_STAMP] < ui_actions["ExecuteAction"]:
         raise ValueError("MSI must offer cleanup before the uninstall transaction")
     properties = dict(row[:2] for row in msi_table(msiinfo, package, "Property"))
-    for name in ("SIDRAVIACLEANDATA", "SIDRAVIACLEANUPACCEPTED", "SIDRAVIACLEANUPREQUEST"):
+    for name in ("SIDRAVIACLEANUPACCEPTED", "SIDRAVIACLEANUPREQUEST"):
         if name in properties or name not in properties["SecureCustomProperties"].split(";"):
             raise ValueError("MSI cleanup selection must be explicit and forwarded to execution")
-    if ["SIDRAVIACLEANDATA", "1"] not in msi_table(msiinfo, package, "CheckBox"):
+    if ["SidraviaCleanData", "1"] not in msi_table(msiinfo, package, "CheckBox"):
         raise ValueError("MSI must expose the optional cleanup selection as a checkbox")
+    consent = {tuple(row[2:5]) for row in msi_table(msiinfo, package, "ControlEvent")
+               if row[:2] == ["SidraviaUninstall", "Remove"]}
+    if not {("[SIDRAVIACLEANUPACCEPTED]", "1", 'SidraviaCleanData = "1"'),
+            ("[SIDRAVIACLEANUPACCEPTED]", "{}", "NOT SidraviaCleanData")} <= consent:
+        raise ValueError(f"MSI must accept cleanup only when the user selects the checkbox: {consent}")
     embedded = subprocess.check_output([msiinfo, "extract", package, "Binary." + UNINSTALL_MANAGER])
     if hashlib.sha256(embedded).hexdigest() != digest(payload / "sidraviamanager.exe"):
         raise ValueError("MSI commit action must use the exact packaged manager")

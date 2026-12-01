@@ -20,8 +20,8 @@ func ValidGeneration(value string) bool {
 	return err == nil && len(data) == 16 && hex.EncodeToString(data) == value
 }
 
-func readGeneration(key registry.Key, product Product) (string, error) {
-	value, kind, err := key.GetStringValue(product.Code)
+func readGeneration(key registry.Key, productCode string) (string, error) {
+	value, kind, err := key.GetStringValue(productCode)
 	if err != nil {
 		return "", err
 	}
@@ -31,14 +31,14 @@ func readGeneration(key registry.Key, product Product) (string, error) {
 	return value, nil
 }
 
-// Generation reads the marker for a product already verified at its install root.
-func Generation(product Product) (string, error) {
+// Generation reads the per-user marker owned by the specified MSI product.
+func Generation(productCode string) (string, error) {
 	key, err := registry.OpenKey(registry.CURRENT_USER, generationKey, registry.QUERY_VALUE)
 	if err != nil {
 		return "", err
 	}
 	defer key.Close()
-	return readGeneration(key, product)
+	return readGeneration(key, productCode)
 }
 
 // EnsureGeneration stamps a manual install while the update holds the installation
@@ -52,7 +52,7 @@ func EnsureGeneration(product Product, token string) (string, error) {
 		return "", err
 	}
 	defer key.Close()
-	value, err := readGeneration(key, product)
+	value, err := readGeneration(key, product.Code)
 	if err != nil || value != "manual" {
 		return value, err
 	}
