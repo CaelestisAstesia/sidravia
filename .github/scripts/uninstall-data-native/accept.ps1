@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Package,
     [Parameter(Mandatory)][string]$Evidence,
-    [string]$RollbackPackage
+    [string]$RollbackPackage,
+    [string]$UpgradePackage
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -25,6 +26,14 @@ if ($RollbackPackage) {
         throw 'Rollback fixture digest does not match its supplied checksum'
     }
     Copy-Item $rollbackPath (Join-Path $work 'rollback-fixture.msi')
+}
+if ($UpgradePackage) {
+    $upgradePath = (Resolve-Path $UpgradePackage).Path
+    if ((Get-FileHash $upgradePath -Algorithm SHA256).Hash.ToLowerInvariant() -ne
+        'cf93ec3ff8cdad17455ab30fcff91639e9caebe858272d29b649c42b81b5905f') {
+        throw 'Upgrade fixture digest does not match the independently verified MSI'
+    }
+    Copy-Item $upgradePath (Join-Path $work 'upgrade-fixture.msi')
 }
 Copy-Item "$PSScriptRoot/ordinary-user.ps1" $work
 $account = New-LocalUser -Name $name -Password $password -Description 'Disposable Sidravia MSI cleanup fixture'
@@ -51,7 +60,7 @@ try {
         '-File', ('"' + (Join-Path $work 'ordinary-user.ps1') + '"')
     ) -WorkingDirectory $work -Credential $credential -LoadUserProfile -PassThru
     try {
-        if (!$process.WaitForExit(300000)) {
+        if (!$process.WaitForExit(420000)) {
             $process.Kill($true)
             throw 'Native MSI cleanup acceptance timed out'
         }

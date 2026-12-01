@@ -90,6 +90,12 @@ jobs:
         with:
           name: reauthored-arm64-msi
           path: msi-candidate
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: msi-fixtures-arm64
+          run-id: 46263831133
+          github-token: ${{ github.token }}
+          path: msi-upgrade
       - name: Accept default retention and full UI cleanup as an ordinary user
         shell: pwsh
         env:
@@ -101,7 +107,8 @@ jobs:
               throw 'The candidate does not match the development commit'
           }
           $rollback = Join-Path (Split-Path $msi) 'rollback-fixture.msi'
-          .github/scripts/uninstall-data-native/accept.ps1 -Package $msi -RollbackPackage $rollback -Evidence msi-cleanup-evidence
+          $upgrade = Join-Path $PWD 'msi-upgrade/official/sidravia-v0.6.0-windows-arm64-setup.msi'
+          .github/scripts/uninstall-data-native/accept.ps1 -Package $msi -RollbackPackage $rollback -UpgradePackage $upgrade -Evidence msi-cleanup-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

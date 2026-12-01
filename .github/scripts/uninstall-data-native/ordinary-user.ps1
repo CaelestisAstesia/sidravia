@@ -198,6 +198,25 @@ try {
         !(CredentialExists $record) -or !(Test-Path -LiteralPath $settings)) {
         throw 'Full UI default removal did not preserve the user data'
     }
+    $upgradePreservedData = $false
+    $upgradeFixture = Join-Path $PSScriptRoot 'upgrade-fixture.msi'
+    if (Test-Path -LiteralPath $upgradeFixture) {
+        InstallCore 'upgrade-source-install.msi.log'
+        RunInstaller @('/i', ('"' + $upgradeFixture + '"'), '/qn') 'upgrade.msi.log'
+        $upgradeProductCode = '{03EEBA4D-D348-5456-A023-84BDD049F61E}'
+        $products = Get-Item -LiteralPath 'HKCU:\SOFTWARE\Sidravia\Installer\Products'
+        if ($products.GetValue($productCode) -or !$products.GetValue($upgradeProductCode) -or
+            !(Test-Path -LiteralPath $ctl) -or !(Test-Path -LiteralPath $config) -or
+            !(Test-Path -LiteralPath $settings) -or !(CredentialExists $record)) {
+            throw 'MSI major upgrade did not replace the old product while preserving user data'
+        }
+        RunInstaller @('/x', $upgradeProductCode, '/qn') 'upgrade-target-remove.msi.log'
+        if (!(Test-Path -LiteralPath $config) -or !(Test-Path -LiteralPath $settings) -or !(CredentialExists $record)) {
+            throw 'Removing the MSI upgrade fixture did not preserve user data for the remaining tests'
+        }
+        $upgradePreservedData = $true
+    }
+
     InstallDesktop 'reinstall-for-cleanup.msi.log'
     RunFullUninstall 'clean' 'interactive-remove.msi.log'
 
@@ -249,6 +268,7 @@ try {
         ownedPathRemoved = $true
         directReplayRejected = $true
         failedTransactionPreservedData = $rolledBack
+        majorUpgradePreservedData = $upgradePreservedData
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'native-result.json')
     exit 0
 } catch {
