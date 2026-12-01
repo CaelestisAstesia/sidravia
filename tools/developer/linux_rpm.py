@@ -13,6 +13,7 @@ import tarfile
 import tempfile
 import uuid
 
+from linux_installation_docs import bundled_installation_guide
 from verification_commands import resolve_flutter_sdk
 from verify_distribution import LINUX_CREDENTIAL_HELPER, native_arch
 
@@ -226,13 +227,16 @@ def build(root, archive, output, release, env, source, current_source, *, core=F
             icon = stage / f'usr/share/icons/hicolor/256x256/apps/{DESKTOP}.png'
             icon.parent.mkdir(parents=True)
             shutil.copy2(installed / 'data/icons/sidravia.png', icon)
-        documentation = [('usr/share/licenses/sidravia/LICENSE', root / 'LICENSE')]
+        license_path = stage / 'usr/share/licenses/sidravia/LICENSE'
+        license_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / 'LICENSE', license_path)
         if not core:
-            documentation.append(('usr/share/doc/sidravia/linux-rpm.md', root / 'docs/linux-rpm.md'))
-        for name, source_path in documentation:
-            target = stage / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source_path, target)
+            guide_path = stage / 'usr/share/doc/sidravia/linux-rpm.md'
+            guide_path.parent.mkdir(parents=True, exist_ok=True)
+            guide_path.write_text(
+                bundled_installation_guide(root, source['commit']),
+                encoding='utf-8',
+            )
         for path in stage.rglob('*'):
             if not path.is_symlink():
                 executable = path.is_dir() or path.name in COMMANDS or path == installed / LINUX_CREDENTIAL_HELPER

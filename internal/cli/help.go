@@ -166,6 +166,7 @@ var helpSpecs = map[string]helpNode{
 		usage:       []string{"sidraviactl auth <command>"},
 		children: []helpChild{
 			{"list", "列出 Session"},
+			{"business", "显示服务器账户统计及最近文字通知"},
 			{"watch", "持续查看最新 Session 与网络状态"},
 			{"start", "启动一次性认证 Session"},
 			{"status", "显示 Session 状态"},
@@ -207,6 +208,11 @@ var helpSpecs = map[string]helpNode{
 			"sidraviactl auth start --session session-1",
 			"sidraviactl auth start --config campus",
 		},
+	},
+	"sidraviactl auth business": {
+		description: "显示服务器账户统计及最近文字通知（只读）。",
+		usage:       []string{"sidraviactl auth business <session-id>"},
+		args:        []string{"<session-id>：必填，Session ID"},
 	},
 	"sidraviactl auth status": {
 		description: "显示指定 Session 的公开状态。",

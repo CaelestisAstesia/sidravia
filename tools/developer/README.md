@@ -298,7 +298,7 @@ stamps version.json and both producer/consumer check its actual version. For
 (the exact release request `guiDirectory`) and `receipt.json`. Keep this evidence
 with its candidate locally. Upload only the distribution assets. No installation, account autostart,
 release upload or signing is performed. Runtime requirements and movement rules
-are shipped in `data/linux-portable.md` from `docs/linux-portable.md`.
+are shipped in `data/linux-portable.md` from `docs/installation.md`.
 Supplemental links in that copy point to the exact producer revision and need network access.
 
 After producing the archive, accept that exact clean-source package on the
@@ -342,7 +342,7 @@ project-downloaded replacements. Build the verified clean-source GUI portable
 first, then wrap that exact payload. The RPM replaces the portable layout description with the installed declaration and excludes the portable file inventory. CTL checks GitHub Releases metadata and reports package-manager ownership for downloads and installation. The RPM uses `/usr/lib64/sidravia` plus package-owned `/usr/bin` links, desktop entry,
 and icon. Reviewed Python pre/preun scriptlets coordinate only this installation;
 no account scan or automatic autostart registration is performed. Initial support
-and user-data/upgrade rules: [linux-rpm.md](../../docs/linux-rpm.md).
+and user-data/upgrade rules: [Fedora RPM guide](../../docs/installation.md#fedora).
 
 ```sh
 mkdir -p .local
@@ -408,7 +408,7 @@ producer copies it to `debian/` in the temporary source tree used by
 `dpkg-buildpackage`. Each package's maintainer scripts embed the shared Linux
 maintenance operations alongside its own transaction callbacks.
 
-Use APT to install the selected local DEB. See [Debian installation and removal](../../docs/linux-deb.md).
+Use APT to install the selected local DEB. See [Debian installation and removal](../../docs/installation.md#debian).
 
 
 ## Isolated account-business fixture
@@ -1034,7 +1034,7 @@ component profile. Start with the candidate's own GUI or CTL.
 
 - Confirm one-time authentication, the selected network binding, successful
   keepalives, disconnect, and session removal. Use the existing CTL
-  [authentication commands](../../docs/advance.md) for a Core-only test.
+  [authentication commands](../../docs/cli.md) for a Core-only test.
 - If the test session is authorized to save credentials, check automatic
   authentication after restarting the background process with a protected
   test configuration.

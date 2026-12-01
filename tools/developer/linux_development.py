@@ -4,11 +4,11 @@ from __future__ import annotations
 import json
 import os
 import platform
-import re
 import shutil
 import subprocess
 from pathlib import Path
 
+from linux_installation_docs import bundled_installation_guide
 from verification_commands import resolve_flutter_sdk
 from verify_distribution import native_arch
 
@@ -27,14 +27,6 @@ def producer_directory(output):
 
 def read_portable_receipt(archive):
     return json.loads((producer_directory(archive.parent) / "receipt.json").read_text())
-
-
-def portable_guide(root, commit):
-    guide = (root / "docs/linux-portable.md").read_text()
-    # The archive contains this page. Supplemental links point to the exact
-    # published source; in-page recovery steps remain readable offline.
-    origin = f"https://github.com/CaelestisAstesia/sidravia/blob/{commit}/docs/"
-    return re.sub(r"\]\(((?:[a-z0-9-]+)\.md(?:#[^ )]+)?)\)", lambda match: "](" + origin + match[1] + ")", guide)
 
 
 def run(root, args, env, *, metadata, same_source):
@@ -145,7 +137,10 @@ def run(root, args, env, *, metadata, same_source):
         gui_version.update(version=args.version, build_number="1")
         version_file.write_text(json.dumps(gui_version, separators=(",", ":")))
         shutil.copy2(Path(sdk["flutterRoot"]) / "LICENSE", stage / "FLUTTER-LICENSE")
-        (stage / "data/linux-portable.md").write_text(portable_guide(root, source_before["commit"]))
+        (stage / "data/linux-portable.md").write_text(
+            bundled_installation_guide(root, source_before["commit"]),
+            encoding="utf-8",
+        )
         licenses = stage / "data/licenses"
         licenses.mkdir()
         shutil.copy2(Path(sdk["flutterRoot"]) / "bin/cache/pkg/sky_engine/LICENSE", licenses / "FLUTTER-ENGINE-LICENSE")
