@@ -3,7 +3,7 @@ name: Native MSI user data cleanup
 on:
   push:
     branches: [codex/uninstall-data-cleanup-ci-native]
-    paths: [.github/workflows/uninstall-data-native.yml]
+    paths: [.github/workflows/uninstall-data-native.yml, '.github/scripts/uninstall-data-native/**']
 
 permissions:
   contents: read

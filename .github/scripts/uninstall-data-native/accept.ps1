@@ -23,11 +23,16 @@ try {
     Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
     $sid = $account.SID.Value
     icacls.exe $work /grant "*${sid}:(OI)(CI)M" | Out-Null
-    $null = New-NetFirewallRule -Name $rule -DisplayName $rule -Direction Outbound -Action Block -Profile Any `
-        -LocalUser "D:(A;;CC;;;$sid)" -RemoteAddress @(
-            '0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255',
-            '::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff')
-    if ((Get-NetFirewallRule -PolicyStore ActiveStore -Name $rule).Action -ne 'Block') {
+    $firewall = @{
+        Name=$rule; DisplayName=$rule; Direction='Outbound'; Action='Block'; Profile='Any'
+        LocalUser="D:(A;;CC;;;$sid)"
+        RemoteAddress=@('0.0.0.0-126.255.255.255','128.0.0.0-255.255.255.255',
+                        '::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff')
+    }
+    New-NetFirewallRule @firewall | Out-Null
+    $active = Get-NetFirewallRule -PolicyStore ActiveStore -Name $rule
+    if ($active.Action -ne 'Block' -or $active.Enabled -ne 'True' -or
+        ($active | Get-NetFirewallSecurityFilter).LocalUser -notlike "*$sid*") {
         throw 'Disposable-user outbound restriction is unavailable'
     }
     $credential = [PSCredential]::new("$env:COMPUTERNAME\$name", $password)
