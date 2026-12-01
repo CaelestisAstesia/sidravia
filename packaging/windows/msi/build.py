@@ -26,15 +26,16 @@ UNINSTALL_CONDITION = ('Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE 
 UNINSTALL_ACTION_TYPE = 2 | 64 | 512 | 1024
 UNINSTALL_ACTION_SEQUENCE = 1501
 CLEANUP_ACTION = "RemoveUserData"
-CLEANUP_COMMAND = 'msi cleanup-data [ProductCode] "[SidraviaCleanupRequest]"'
+CLEANUP_COMMAND = 'msi cleanup-data [ProductCode] "[SIDRAVIACLEANUPREQUEST]"'
 CLEANUP_AUTHORIZE = "AuthorizeUserDataCleanup"
-CLEANUP_AUTHORIZE_COMMAND = 'msi authorize-cleanup [ProductCode] "[SidraviaCleanupRequest]"'
+CLEANUP_AUTHORIZE_COMMAND = 'msi authorize-cleanup [ProductCode] "[SIDRAVIACLEANUPREQUEST]"'
 CLEANUP_AUTHORIZE_TYPE = 2 | 64 | 1024
 CLEANUP_STAMP = "StampCleanupRequest"
-CLEANUP_STAMP_SEQUENCE = 1497
+CLEANUP_STAMP_SEQUENCE = 752
+CLEANUP_SET_ARGUMENTS_SEQUENCE = 1498
 CLEANUP_AUTHORIZE_SEQUENCE = 1502
 CLEANUP_CONDITION = (UNINSTALL_CONDITION + ' AND UILevel >= 5 AND SIDRAVIACLEANDATA="1"'
-                     ' AND SIDRAVIACLEANUPACCEPTED="1" AND NOT RollbackDisabled')
+                     ' AND SIDRAVIACLEANUPACCEPTED="1" AND NOT RollbackDisabled AND SIDRAVIACLEANUPREQUEST')
 CLEANUP_ACTION_SEQUENCE = 1503
 
 ET.register_namespace("", NAMESPACE)
@@ -89,6 +90,7 @@ def author(payload, inputs, desktop_paths, work):
     )
     element(product, "Property", Id="SIDRAVIACLEANDATA", Secure="yes")
     element(product, "Property", Id="SIDRAVIACLEANUPACCEPTED", Secure="yes")
+    element(product, "Property", Id="SIDRAVIACLEANUPREQUEST", Secure="yes")
     element(product, "UIRef", Id="SidraviaFirstInstall")
     element(product, "UIRef", Id="SidraviaUninstallUI")
     sequence = element(product, "InstallExecuteSequence")
@@ -100,13 +102,15 @@ def author(payload, inputs, desktop_paths, work):
     element(sequence, "Custom", Action="SetInstallLocation", After="CostFinalize")
     element(sequence, "RemoveExistingProducts", After="InstallFinalize")
     element(product, "Binary", Id=UNINSTALL_MANAGER, SourceFile="payload/sidraviamanager.exe")
-    element(product, "CustomAction", Id=CLEANUP_STAMP, Property="SidraviaCleanupRequest", Value="[Date] [Time]")
-    element(sequence, "Custom", Action=CLEANUP_STAMP, Sequence=str(CLEANUP_STAMP_SEQUENCE)).text = CLEANUP_CONDITION
+    element(product, "CustomAction", Id=CLEANUP_STAMP, Property="SIDRAVIACLEANUPREQUEST", Value="[Date] [Time]")
+    element(ui_sequence, "Custom", Action=CLEANUP_STAMP, Sequence=str(CLEANUP_STAMP_SEQUENCE)).text = (
+        'UILevel >= 5 AND Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE '
+        'AND SIDRAVIACLEANDATA="1" AND SIDRAVIACLEANUPACCEPTED="1" AND NOT RollbackDisabled')
     for index, (action, command) in enumerate(((CLEANUP_AUTHORIZE, CLEANUP_AUTHORIZE_COMMAND),
-                                                (CLEANUP_ACTION, CLEANUP_COMMAND)), start=1):
+                                                (CLEANUP_ACTION, CLEANUP_COMMAND))):
         setter = "Set" + action + "Arguments"
         element(product, "CustomAction", Id=setter, Property=action, Value=command)
-        element(sequence, "Custom", Action=setter, Sequence=str(CLEANUP_STAMP_SEQUENCE + index)).text = CLEANUP_CONDITION
+        element(sequence, "Custom", Action=setter, Sequence=str(CLEANUP_SET_ARGUMENTS_SEQUENCE + index)).text = CLEANUP_CONDITION
 
     target = element(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     user = element(target, "Directory", Id="LocalAppDataFolder")
@@ -229,19 +233,19 @@ def verify_tables(msiinfo, package, inputs, payload):
     if authorize is None or authorize[1:4] != [str(CLEANUP_AUTHORIZE_TYPE), UNINSTALL_MANAGER, "[CustomActionData]"]:
         raise ValueError("MSI must bind user-data cleanup to the uninstall request")
     if [CLEANUP_AUTHORIZE, CLEANUP_CONDITION, str(CLEANUP_AUTHORIZE_SEQUENCE)] not in msi_table(msiinfo, package, "InstallExecuteSequence") or not (
-            execute_actions["InstallValidate"] < execute_actions[CLEANUP_STAMP] <
+            execute_actions["InstallValidate"] < CLEANUP_SET_ARGUMENTS_SEQUENCE <
             execute_actions["InstallInitialize"] < CLEANUP_AUTHORIZE_SEQUENCE < execute_actions["RemoveFiles"]):
         raise ValueError("MSI must authorize cleanup while its product registration is present")
     custom_actions = {row[0]: row[1:4] for row in msi_table(msiinfo, package, "CustomAction")}
     for index, (action, command) in enumerate(((CLEANUP_AUTHORIZE, CLEANUP_AUTHORIZE_COMMAND),
-                                                (CLEANUP_ACTION, CLEANUP_COMMAND)), start=1):
+                                                (CLEANUP_ACTION, CLEANUP_COMMAND))):
         setter = "Set" + action + "Arguments"
-        if custom_actions.get(setter) != ["51", action, command] or execute_actions.get(setter) != CLEANUP_STAMP_SEQUENCE + index:
+        if custom_actions.get(setter) != ["51", action, command] or execute_actions.get(setter) != CLEANUP_SET_ARGUMENTS_SEQUENCE + index:
             raise ValueError("MSI must pass the same uninstall request to both in-script actions")
-    if not ui_actions["LaunchConditions"] < ui_actions["SidraviaUninstall"] < ui_actions["ExecuteAction"]:
+    if not ui_actions["LaunchConditions"] < ui_actions["SidraviaUninstall"] < ui_actions[CLEANUP_STAMP] < ui_actions["ExecuteAction"]:
         raise ValueError("MSI must offer cleanup before the uninstall transaction")
     properties = dict(row[:2] for row in msi_table(msiinfo, package, "Property"))
-    for name in ("SIDRAVIACLEANDATA", "SIDRAVIACLEANUPACCEPTED"):
+    for name in ("SIDRAVIACLEANDATA", "SIDRAVIACLEANUPACCEPTED", "SIDRAVIACLEANUPREQUEST"):
         if name in properties or name not in properties["SecureCustomProperties"].split(";"):
             raise ValueError("MSI cleanup selection must be explicit and forwarded to execution")
     if ["SIDRAVIACLEANDATA", "1"] not in msi_table(msiinfo, package, "CheckBox"):

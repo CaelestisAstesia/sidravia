@@ -197,6 +197,7 @@ class FileGuiSettingsStore implements GuiSettingsStore {
   final String path;
   final bool coordinateCleanup;
   String? _expectedSettings;
+  String? _cleanupGeneration;
   Future<void> Function()? _confirmWrite;
   final Future<void> Function(File, String) _replace;
   bool _loaded = false, _writable = false;
@@ -219,6 +220,17 @@ class FileGuiSettingsStore implements GuiSettingsStore {
     _migrationOriginal = null;
     _migrationBackupCreated = false;
     _expectedSettings = null;
+    if (coordinateCleanup) {
+      final lock = File('$path.lock');
+      final type = FileSystemEntity.typeSync(lock.path, followLinks: false);
+      if (type != FileSystemEntityType.file &&
+          type != FileSystemEntityType.notFound) {
+        throw const FormatException('Invalid GUI settings lock');
+      }
+      _cleanupGeneration = type == FileSystemEntityType.file
+          ? await lock.readAsString()
+          : '';
+    }
     _checkType();
     try {
       final original = await File(path).readAsBytes();
@@ -260,6 +272,11 @@ class FileGuiSettingsStore implements GuiSettingsStore {
         }
         lock = await lockFile.open(mode: FileMode.append);
         await lock.lock(FileLock.exclusive, 0, 1);
+        await lock.setPosition(0);
+        final generation = ascii.decode(await lock.read(33));
+        if (generation != _cleanupGeneration) {
+          throw StateError('GUI settings were cleared since they were loaded');
+        }
         _checkType();
         final current = await file.exists() ? await file.readAsString() : null;
         if (current != _expectedSettings) {

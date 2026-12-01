@@ -22,6 +22,19 @@ void main() {
   tearDown(() => root.deleteSync(recursive: true));
 
   test(
+    'cleanup generation invalidates a viewer whose settings were absent',
+    () async {
+      final file = File('${root.path}/gui-settings.json');
+      final store = FileGuiSettingsStore(file.path, coordinateCleanup: true);
+      expect(await store.read(), isNull);
+      await File('${file.path}.lock')
+          .writeAsString('0123456789abcdef0123456789abcdef');
+      await expectLater(store.save(const GuiSettings()), throwsStateError);
+      expect(await file.exists(), isFalse);
+    },
+  );
+
+  test(
     'stored preferences cannot be resurrected after external cleanup',
     () async {
       final file = File('${root.path}/gui-settings.json');

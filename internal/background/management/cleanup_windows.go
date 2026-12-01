@@ -3,21 +3,16 @@
 package management
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
 	"sidravia/internal/background/instancelock"
-	"sidravia/internal/document/securefile"
 	productlayout "sidravia/internal/installation/layout"
-	"sidravia/internal/installation/msi"
-	"sidravia/internal/ipc/contract"
 	"sidravia/internal/process/winproc"
 )
 
@@ -73,30 +68,52 @@ func cleanupAccountAvailable() bool {
 }
 
 func cleanupBackendStopped(layout productlayout.Layout) bool {
-	info, err := cleanupFileInfo(layout.RuntimeInfoPath)
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return false
 	}
-	if info == nil {
+	defer windows.CloseHandle(snapshot)
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	err = windows.Process32First(snapshot, &entry)
+	for err == nil {
+		if strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), "sidraviad.exe") {
+			handle, procErr := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, entry.ProcessID)
+			if !errors.Is(procErr, windows.ERROR_INVALID_PARAMETER) {
+				if procErr != nil || !separateWindowsBackend(handle, entry.ProcessID, layout) {
+					return false
+				}
+			}
+		}
+		err = windows.Process32Next(snapshot, &entry)
+	}
+	return errors.Is(err, windows.ERROR_NO_MORE_FILES)
+}
+
+func separateWindowsBackend(handle windows.Handle, pid uint32, layout productlayout.Layout) bool {
+	defer windows.CloseHandle(handle)
+	var token windows.Token
+	if err := windows.OpenProcessToken(handle, windows.TOKEN_QUERY, &token); err != nil {
+		return false
+	}
+	defer token.Close()
+	current, err := windows.GetCurrentProcessToken().GetTokenUser()
+	owner, ownerErr := token.GetTokenUser()
+	if err != nil || ownerErr != nil {
+		return false
+	}
+	if !current.User.Sid.Equals(owner.User.Sid) {
 		return true
 	}
-	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
+	image, err := winproc.ExecutablePath(pid)
 	if err != nil {
+		return errors.Is(err, windows.ERROR_INVALID_PARAMETER)
+	}
+	directory := filepath.Dir(image)
+	if strings.EqualFold(directory, layout.ExecutableDirectory) {
 		return false
 	}
-	data, exists, err := store.Read(context.Background(), layout.RuntimeInfoPath, 16<<10)
-	if err != nil || !exists {
-		return err == nil
-	}
-	runtime, err := contract.DecodeRuntimeInfo(data)
-	if err != nil {
-		return false
-	}
-	image, err := winproc.ExecutablePath(uint32(runtime.PID))
-	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
-		return true
-	}
-	return err == nil && !strings.EqualFold(filepath.Base(image), "sidraviad.exe")
+	facts, err := productlayout.Inspect(directory)
+	return err == nil && facts.DataMode == productlayout.ModePortable
 }
 
 func cleanupRetained(layout productlayout.Layout) []string {
@@ -115,115 +132,4 @@ func cleanupRetained(layout productlayout.Layout) []string {
 		}
 	}
 	return retained
-}
-
-type msiCleanupRequest struct {
-	Stamp        string
-	Generation   string
-	AuthorizedAt time.Time
-}
-
-func msiCleanupContext(productCode, stamp string) (string, string, error) {
-	if !cleanupAccountAvailable() || stamp == "" || len(stamp) > 128 || strings.ContainsAny(stamp, "\x00\r\n\"") {
-		return "", "", errCleanupScopeChanged
-	}
-	product, err := windows.GUIDFromString(productCode)
-	if err != nil || product == (windows.GUID{}) || product.String() != productCode {
-		return "", "", errCleanupScopeChanged
-	}
-	parent, err := winproc.ParentPID(uint32(os.Getpid()))
-	if err != nil || parent == 0 {
-		return "", "", errCleanupScopeChanged
-	}
-	image, err := winproc.ExecutablePath(parent)
-	system, systemErr := windows.GetSystemDirectory()
-	if err != nil || systemErr != nil || !strings.EqualFold(image, filepath.Join(system, "msiexec.exe")) {
-		return "", "", errCleanupScopeChanged
-	}
-	local, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
-	if err != nil {
-		return "", "", err
-	}
-	return filepath.Join(local, "Programs", "Sidravia"), filepath.Join(local, "Sidravia-uninstall"), nil
-}
-
-func AuthorizeMSICleanup(ctx context.Context, productCode, stamp string) CleanupResult {
-	directory, receiptRoot, err := msiCleanupContext(productCode, stamp)
-	if err != nil {
-		return cleanupResult("cleanup_identity_failed", false, false)
-	}
-	products, err := msi.Inventory(directory)
-	product, found := products[productCode]
-	if err != nil || !found || len(products) != 1 {
-		return cleanupResult("cleanup_scope_changed", false, false)
-	}
-	generation, err := msi.Generation(product)
-	if err != nil {
-		return cleanupResult("cleanup_scope_changed", false, false)
-	}
-	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
-	if err == nil {
-		var data []byte
-		data, err = json.Marshal(msiCleanupRequest{Stamp: stamp, Generation: generation, AuthorizedAt: time.Now().UTC()})
-		if err == nil {
-			err = store.Replace(ctx, filepath.Join(receiptRoot, productCode+".pending"), data)
-		}
-	}
-	if err != nil {
-		return cleanupResult("cleanup_authorization_failed", true, false)
-	}
-	return cleanupResult("cleanup_authorized", true, true)
-}
-
-func CleanupRemovedMSI(ctx context.Context, productCode, stamp string) (result CleanupResult) {
-	directory, receiptRoot, err := msiCleanupContext(productCode, stamp)
-	if err != nil {
-		return cleanupResult("cleanup_identity_failed", false, false)
-	}
-	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
-	if err != nil {
-		return cleanupResult("cleanup_authorization_failed", true, false)
-	}
-	defer func() {
-		data, err := json.Marshal(struct {
-			CleanupResult
-			FinishedAt  time.Time `json:"finishedAt"`
-			ProductCode string    `json:"productCode"`
-			Request     string    `json:"request"`
-		}{result, time.Now().UTC(), productCode, stamp})
-		if err == nil {
-			err = store.Replace(ctx, filepath.Join(receiptRoot, productCode+".json"), data)
-		}
-		if err != nil && result.OK {
-			result = cleanupResult("cleanup_receipt_failed", true, false)
-		}
-	}()
-	release, err := acquireCleanupLease()
-	if err != nil {
-		return cleanupLeaseFailure(err)
-	}
-	defer release()
-	products, err := msi.Inventory(directory)
-	if err != nil {
-		return cleanupResult("cleanup_scope_changed", true, false)
-	}
-	if len(products) != 0 {
-		return cleanupResult("cleanup_installation_retained", true, false)
-	}
-	requestPath := filepath.Join(receiptRoot, productCode+".pending")
-	data, exists, err := store.Read(ctx, requestPath, 4096)
-	var request msiCleanupRequest
-	if err != nil || !exists || json.Unmarshal(data, &request) != nil ||
-		request.Stamp != stamp || (request.Generation != "manual" && !msi.ValidGeneration(request.Generation)) ||
-		time.Since(request.AuthorizedAt) < 0 || time.Since(request.AuthorizedAt) > time.Hour {
-		return cleanupResult("cleanup_authorization_failed", true, false)
-	}
-	if err := os.Remove(requestPath); err != nil {
-		return cleanupResult("cleanup_authorization_failed", true, false)
-	}
-	layout, err := productlayout.RemovedMSIData(directory)
-	if err != nil {
-		return cleanupResult("cleanup_scope_changed", true, false)
-	}
-	return applyCleanup(ctx, layout, "")
 }
