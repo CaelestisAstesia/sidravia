@@ -31,6 +31,7 @@ CLEANUP_AUTHORIZE = "AuthorizeUserDataCleanup"
 CLEANUP_AUTHORIZE_COMMAND = 'msi authorize-cleanup [ProductCode] "[SIDRAVIACLEANUPREQUEST]"'
 CLEANUP_AUTHORIZE_TYPE = 2 | 64 | 1024
 CLEANUP_STAMP = "StampCleanupRequest"
+CLEANUP_STAMP_VALUE = "[CLIENTPROCESSID] [Date] [Time]"
 CLEANUP_STAMP_SEQUENCE = 752
 CLEANUP_AUTHORIZE_SEQUENCE = 1502
 CLEANUP_CONDITION = (UNINSTALL_CONDITION + ' AND UILevel >= 5'
@@ -100,7 +101,7 @@ def author(payload, inputs, desktop_paths, work):
     element(sequence, "Custom", Action="SetInstallLocation", After="CostFinalize")
     element(sequence, "RemoveExistingProducts", After="InstallFinalize")
     element(product, "Binary", Id=UNINSTALL_MANAGER, SourceFile="payload/sidraviamanager.exe")
-    element(product, "CustomAction", Id=CLEANUP_STAMP, Property="SIDRAVIACLEANUPREQUEST", Value="[Date] [Time]")
+    element(product, "CustomAction", Id=CLEANUP_STAMP, Property="SIDRAVIACLEANUPREQUEST", Value=CLEANUP_STAMP_VALUE)
     element(ui_sequence, "Custom", Action=CLEANUP_STAMP, Sequence=str(CLEANUP_STAMP_SEQUENCE)).text = (
         'UILevel >= 5 AND Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE '
         'AND SidraviaCleanData="1" AND SIDRAVIACLEANUPACCEPTED="1" AND NOT RollbackDisabled')
@@ -228,6 +229,9 @@ def verify_tables(msiinfo, package, inputs, payload):
     if [CLEANUP_AUTHORIZE, CLEANUP_CONDITION, str(CLEANUP_AUTHORIZE_SEQUENCE)] not in msi_table(msiinfo, package, "InstallExecuteSequence") or not (
             execute_actions["InstallInitialize"] < CLEANUP_AUTHORIZE_SEQUENCE < execute_actions["RemoveRegistryValues"]):
         raise ValueError("MSI must authorize cleanup before removing the per-product generation marker")
+    stamp = next((row for row in msi_table(msiinfo, package, "CustomAction") if row[0] == CLEANUP_STAMP), None)
+    if stamp is None or stamp[1:4] != ["51", "SIDRAVIACLEANUPREQUEST", CLEANUP_STAMP_VALUE]:
+        raise ValueError("MSI cleanup must carry the native UI client's request stamp")
     if not ui_actions["LaunchConditions"] < ui_actions["SidraviaUninstall"] < ui_actions[CLEANUP_STAMP] < ui_actions["ExecuteAction"]:
         raise ValueError("MSI must offer cleanup before the uninstall transaction")
     properties = dict(row[:2] for row in msi_table(msiinfo, package, "Property"))

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,7 @@ type msiCleanupRequest struct {
 	AuthorizedAt  time.Time
 	ParentPID     uint32
 	ParentCreated uint64
+	ClientCreated uint64
 }
 
 type msiCleanupParent struct {
@@ -77,6 +79,32 @@ func nativeInstallerParent() (msiCleanupParent, string) {
 	return msiCleanupParent{pid: parent, created: created}, ""
 }
 
+// The service process can persist across unrelated uninstalls. Bind the UI
+// stamp to the lifetime of the client that started this installer session.
+func installerClientCreation(stamp string) (uint64, error) {
+	client, _, found := strings.Cut(stamp, " ")
+	pid, err := strconv.ParseUint(client, 10, 32)
+	if err != nil || !found || pid == 0 {
+		return 0, errCleanupScopeChanged
+	}
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseHandle(handle)
+	var token windows.Token
+	if err := windows.OpenProcessToken(handle, windows.TOKEN_QUERY, &token); err != nil {
+		return 0, err
+	}
+	defer token.Close()
+	clientUser, err := token.GetTokenUser()
+	user, userErr := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil || userErr != nil || !clientUser.User.Sid.Equals(user.User.Sid) {
+		return 0, errCleanupScopeChanged
+	}
+	return winproc.CreationTime(handle)
+}
+
 func AuthorizeMSICleanup(ctx context.Context, productCode, stamp string) CleanupResult {
 	_, receiptRoot, err := msiCleanupPaths(productCode, stamp)
 	if err != nil {
@@ -85,6 +113,10 @@ func AuthorizeMSICleanup(ctx context.Context, productCode, stamp string) Cleanup
 	parent, code := nativeInstallerParent()
 	if code != "" {
 		return cleanupResult(code, false, false)
+	}
+	clientCreated, err := installerClientCreation(stamp)
+	if err != nil {
+		return cleanupResult("cleanup_client_unavailable", false, false)
 	}
 	// Windows Installer can unpublish the product before its deferred
 	// actions run. The per-product marker is still present until it runs
@@ -96,7 +128,7 @@ func AuthorizeMSICleanup(ctx context.Context, productCode, stamp string) Cleanup
 	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
 	if err == nil {
 		var data []byte
-		data, err = json.Marshal(msiCleanupRequest{Stamp: stamp, Generation: generation, AuthorizedAt: time.Now().UTC(), ParentPID: parent.pid, ParentCreated: parent.created})
+		data, err = json.Marshal(msiCleanupRequest{Stamp: stamp, Generation: generation, AuthorizedAt: time.Now().UTC(), ParentPID: parent.pid, ParentCreated: parent.created, ClientCreated: clientCreated})
 		if err == nil {
 			err = store.Replace(ctx, filepath.Join(receiptRoot, productCode+".pending"), data)
 		}
@@ -111,6 +143,10 @@ func CleanupRemovedMSI(ctx context.Context, productCode, stamp string) (result C
 	directory, receiptRoot, err := msiCleanupPaths(productCode, stamp)
 	if err != nil {
 		return cleanupResult("cleanup_identity_failed", false, false)
+	}
+	parent, code := nativeInstallerParent()
+	if code != "" {
+		return cleanupResult(code, false, false)
 	}
 	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
 	if err != nil {
@@ -130,9 +166,9 @@ func CleanupRemovedMSI(ctx context.Context, productCode, stamp string) (result C
 			result = cleanupResult("cleanup_receipt_failed", true, false)
 		}
 	}()
-	parent, code := nativeInstallerParent()
-	if code != "" {
-		return cleanupResult(code, false, false)
+	clientCreated, err := installerClientCreation(stamp)
+	if err != nil {
+		return cleanupResult("cleanup_client_unavailable", false, false)
 	}
 	release, err := acquireCleanupLease()
 	if err != nil {
@@ -150,7 +186,8 @@ func CleanupRemovedMSI(ctx context.Context, productCode, stamp string) (result C
 	data, exists, err := store.Read(ctx, requestPath, 4096)
 	var request msiCleanupRequest
 	if err != nil || !exists || json.Unmarshal(data, &request) != nil ||
-		request.Stamp != stamp || request.ParentPID != parent.pid || request.ParentCreated != parent.created || (request.Generation != "manual" && !msi.ValidGeneration(request.Generation)) ||
+		request.Stamp != stamp || request.ParentPID != parent.pid || request.ParentCreated != parent.created ||
+		request.ClientCreated != clientCreated || (request.Generation != "manual" && !msi.ValidGeneration(request.Generation)) ||
 		time.Since(request.AuthorizedAt) < 0 || time.Since(request.AuthorizedAt) > time.Hour {
 		return cleanupResult("cleanup_authorization_failed", true, false)
 	}
