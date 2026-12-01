@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Package,
-    [Parameter(Mandatory)][string]$Evidence
+    [Parameter(Mandatory)][string]$Evidence,
+    [string]$RollbackPackage
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -17,6 +18,14 @@ $work = Join-Path $env:PUBLIC "SidraviaCleanup-$id"
 $rule = "Sidravia-Cleanup-$id"
 $null = New-Item -ItemType Directory -Path $work
 Copy-Item $packagePath (Join-Path $work 'candidate.msi')
+if ($RollbackPackage) {
+    $rollbackPath = (Resolve-Path $RollbackPackage).Path
+    $rollbackHash = (Get-Content -Raw "$rollbackPath.sha256").Trim()
+    if ((Get-FileHash $rollbackPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $rollbackHash) {
+        throw 'Rollback fixture digest does not match its supplied checksum'
+    }
+    Copy-Item $rollbackPath (Join-Path $work 'rollback-fixture.msi')
+}
 Copy-Item "$PSScriptRoot/ordinary-user.ps1" $work
 $account = New-LocalUser -Name $name -Password $password -Description 'Disposable Sidravia MSI cleanup fixture'
 try {

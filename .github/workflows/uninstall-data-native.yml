@@ -60,6 +60,12 @@ jobs:
           python3 packaging/windows/msi/build.py --wixl "$tools/wixl/wixl" --msiinfo "$tools/msiinfo" \
             --msibuild "$tools/msibuild" --msiextract "$tools/msiextract" --wixl-extensions msi-tools/source/data/ext \
             --input ../fresh/msi-input --output "$output" --receipt "$output.json" --build-id "$build_id"
+          rollback=../refit/msi/rollback-fixture.msi
+          cp "$output" "$rollback"
+          "$tools/msibuild" "$rollback" -q \
+            "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES ('FixtureAbortUninstall',1026,'SidraviaUninstallManager','fixture-abort-uninstall')" -q \
+            "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES ('FixtureAbortUninstall','Installed AND REMOVE=\"ALL\"',6500)"
+          sha256sum "$rollback" | cut -d' ' -f1 > "$rollback.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: reauthored-arm64-msi
@@ -94,7 +100,8 @@ jobs:
           if ($receipt.buildId -ne 'e0014d98b3d3131777959cd72e1705c2b383c60a') {
               throw 'The candidate does not match the development commit'
           }
-          .github/scripts/uninstall-data-native/accept.ps1 -Package $msi -Evidence msi-cleanup-evidence
+          $rollback = Join-Path (Split-Path $msi) 'rollback-fixture.msi'
+          .github/scripts/uninstall-data-native/accept.ps1 -Package $msi -RollbackPackage $rollback -Evidence msi-cleanup-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

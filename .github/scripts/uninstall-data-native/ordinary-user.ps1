@@ -129,6 +129,7 @@ try {
             } else {
                 ClickButton $dialog 'Uninstall'
                 $expectedExit = 0
+                if ($Mode -eq 'rollback') { $expectedExit = 1603 }
                 if ($Mode -eq 'clean') {
                     $completed = FindWindow 'Sidravia uninstalled' 50
                     ClickButton $completed 'Close'
@@ -174,6 +175,28 @@ try {
     if ($LASTEXITCODE -ne 1 -or (Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash -ne $before) {
         throw 'A direct invocation outside Windows Installer altered the verified receipt'
     }
+    $rolledBack = $false
+    $rollbackFixture = Join-Path $PSScriptRoot 'rollback-fixture.msi'
+    if (Test-Path -LiteralPath $rollbackFixture) {
+        $msiArguments = '"' + $rollbackFixture + '"'
+        InstallCore 'rollback-fixture-install.msi.log'
+        'synthetic-rollback-password' | & $ctl config create --id rollback-fixture --name Rollback --profile jlu --username synthetic --password-stdin --password-storage keyring --auto-login=false
+        if ($LASTEXITCODE -ne 0) { throw 'Could not seed the rollback credential' }
+        $rollbackRef = (Get-Content -Raw $config | ConvertFrom-Json).configurations[0].credentialReference
+        if (!(CredentialExists $rollbackRef)) { throw 'Rollback credential was not stored' }
+        & $ctl daemon stop
+        if ($LASTEXITCODE -ne 0) { throw 'Could not stop the rollback daemon' }
+        Set-Content -LiteralPath $settings -Value '{"schemaVersion":6}' -Encoding utf8
+        RunFullUninstall 'rollback' 'rollback-uninstall.msi.log'
+        $rollbackLog = Get-Content -Raw (Join-Path $PSScriptRoot 'rollback-uninstall.msi.log')
+        if ($rollbackLog -notmatch 'CustomAction FixtureAbortUninstall returned actual error code 2' -or
+            !(Test-Path -LiteralPath $ctl) -or !(Test-Path -LiteralPath $config) -or
+            !(Test-Path -LiteralPath $settings) -or !(CredentialExists $rollbackRef) -or
+            (Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash -ne $before) {
+            throw 'Failed full UI uninstall did not preserve the installed product, user data and prior receipt'
+        }
+        $rolledBack = $true
+    }
     [pscustomobject]@{
         passed = $true
         session = (Get-Process -Id $PID).SessionId
@@ -185,6 +208,7 @@ try {
         credentialManagerVerified = $true
         ownedPathRemoved = $true
         directReplayRejected = $true
+        failedTransactionPreservedData = $rolledBack
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'native-result.json')
     exit 0
 } catch {
