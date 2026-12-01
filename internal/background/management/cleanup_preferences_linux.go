@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func lockCleanupPreferences(path string) (func() error, error) {
+func lockCleanupPreferences(path string) (*os.File, error) {
 	fd, err := unix.Open(path, unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0600)
 	if err != nil {
 		return nil, err
@@ -25,5 +25,5 @@ func lockCleanupPreferences(path string) (func() error, error) {
 		_ = unix.Close(fd)
 		return nil, err
 	}
-	return func() error { return unix.Close(fd) }, nil
+	return os.NewFile(uintptr(fd), path), nil
 }

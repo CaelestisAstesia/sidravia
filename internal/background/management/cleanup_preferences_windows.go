@@ -4,11 +4,12 @@ package management
 
 import (
 	"errors"
+	"os"
 
 	"golang.org/x/sys/windows"
 )
 
-func lockCleanupPreferences(path string) (func() error, error) {
+func lockCleanupPreferences(path string) (*os.File, error) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
@@ -30,5 +31,5 @@ func lockCleanupPreferences(path string) (func() error, error) {
 		_ = windows.CloseHandle(handle)
 		return nil, err
 	}
-	return func() error { return windows.CloseHandle(handle) }, nil
+	return os.NewFile(uintptr(handle), path), nil
 }

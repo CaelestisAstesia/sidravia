@@ -4,6 +4,8 @@ package management
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -135,11 +137,11 @@ func applyCleanup(ctx context.Context, layout productlayout.Layout, confirmation
 	if err != nil || !checkCleanupOwner(configRoot, owner) {
 		return cleanupResult("cleanup_scope_unavailable", true, false)
 	}
-	release, err := lockCleanupPreferences(filepath.Join(configRoot, "gui-settings.json.lock"))
+	preferenceLock, err := lockCleanupPreferences(filepath.Join(configRoot, "gui-settings.json.lock"))
 	if err != nil {
 		return cleanupResult("cleanup_busy", true, false)
 	}
-	defer release()
+	defer preferenceLock.Close()
 	confirmed, err := inspectCleanup(layout)
 	if err != nil || confirmed.confirmation != snapshot.confirmation {
 		return cleanupResult("cleanup_preview_expired", true, false)
@@ -165,10 +167,27 @@ func applyCleanup(ctx context.Context, layout productlayout.Layout, confirmation
 			return cleanupResult("cleanup_catalog_unavailable", true, false)
 		}
 	}
+	if err := advanceCleanupGeneration(preferenceLock); err != nil {
+		return cleanupResult("cleanup_files_pending", true, false)
+	}
 	if err := snapshot.remove(ctx); err != nil {
 		return cleanupResult("cleanup_files_pending", true, false)
 	}
 	result := cleanupResult("cleanup_completed", true, true)
 	result.Retained = cleanupRetained(layout)
 	return result
+}
+
+func advanceCleanupGeneration(lock *os.File) error {
+	var token [16]byte
+	if _, err := rand.Read(token[:]); err != nil {
+		return err
+	}
+	if _, err := lock.WriteAt([]byte(hex.EncodeToString(token[:])), 0); err != nil {
+		return err
+	}
+	if err := lock.Truncate(32); err != nil {
+		return err
+	}
+	return lock.Sync()
 }

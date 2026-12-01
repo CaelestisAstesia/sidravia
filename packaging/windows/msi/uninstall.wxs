@@ -22,7 +22,7 @@
             </Dialog>
             <Dialog Id="SidraviaUninstallComplete" Width="320" Height="119" Title="Sidravia uninstalled">
                 <Control Id="Description" Type="Text" X="18" Y="15" Width="284" Height="52"
-                         Text="Sidravia was uninstalled. If local data cleanup ran, its result is in the Sidravia-uninstall folder under Local AppData. If cleanup remains pending, you can reinstall and retry using sidraviactl cleanup." />
+                         Text="Sidravia was uninstalled. Check the cleanup record in Local AppData\Sidravia-uninstall. It must show request [SIDRAVIACLEANUPREQUEST]. If this request has no result or is pending, reinstall and retry with sidraviactl cleanup." />
                 <Control Id="Finish" Type="PushButton" X="243" Y="86" Width="62" Height="19"
                          Default="yes" Cancel="yes" Text="Close">
                     <Publish Event="EndDialog" Value="Return">1</Publish>
@@ -32,7 +32,7 @@
                 <Show Dialog="SidraviaUninstall" Sequence="751"
                       Condition="UILevel &gt;= 5 AND Installed AND REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
                 <Show Dialog="SidraviaUninstallComplete" OnExit="success"
-                      Condition="SIDRAVIACLEANUPACCEPTED = &quot;1&quot; AND SIDRAVIACLEANDATA = &quot;1&quot;" />
+                      Condition="SIDRAVIACLEANUPREQUEST AND SIDRAVIACLEANUPACCEPTED = &quot;1&quot; AND SIDRAVIACLEANDATA = &quot;1&quot;" />
             </InstallUISequence>
         </UI>
     </Fragment>
