@@ -389,6 +389,69 @@ func TestCredentialCatalogRejectsAmbiguousPrivateFields(t *testing.T) {
 	}
 }
 
+func TestClearConfigurationsPersistsPendingReferencesBeforeWalletCleanup(t *testing.T) {
+	catalog, store, backend, path := newCredentialCatalogTest(t)
+	ctx := t.Context()
+	for _, id := range []string{"campus", "second", "third", "fourth", "fifth"} {
+		if _, err := catalog.Create(ctx, catalogTestConfiguration(connectionconfig.ID(id), id), "synthetic-password", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := catalog.CreateWithStorage(ctx, catalogTestConfiguration("plain", "Plain"), "synthetic-plaintext", false, StoragePlaintext); err != nil {
+		t.Fatal(err)
+	}
+	backend.onDelete = func(deleteRef credentialstore.Reference) {
+		records, pending, err := decodeCredentialCatalogDocument(store.data)
+		if err != nil || len(records) != 0 || len(pending) != 5 {
+			t.Fatal("wallet cleanup started before the cleared catalog and every pending reference were durable")
+		}
+		for _, entry := range pending {
+			if entry.Reference == deleteRef {
+				return
+			}
+		}
+		t.Fatal("wallet cleanup attempted an unrecorded reference")
+	}
+	backend.deleteErr = credentialstore.CodeLocked
+	if err := catalog.ClearConfigurations(ctx); !errors.Is(err, ErrCredentialCleanupPending) || !errors.Is(err, credentialstore.CodeLocked) {
+		t.Fatalf("locked wallet outcome = %v", err)
+	}
+	if len(backend.items) != 5 || bytes.Contains(store.data, []byte("synthetic-plaintext")) {
+		t.Fatal("locked cleanup changed wallet items or retained plaintext in the catalog")
+	}
+
+	firstPending := catalog.credentialCleanup[0].Reference
+	checkDurableReferences := backend.onDelete
+	interrupted, cancel := context.WithCancel(ctx)
+	defer cancel()
+	backend.onDelete = func(ref credentialstore.Reference) {
+		checkDurableReferences(ref)
+		if ref != firstPending {
+			t.Fatal("explicit retry did not start at the head of the durable queue")
+		}
+		cancel()
+	}
+	if err := catalog.ClearConfigurations(interrupted); !errors.Is(err, ErrCredentialCleanupPending) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("interrupted cleanup outcome = %v", err)
+	}
+
+	reopened, err := OpenCatalogWithCredentials(ctx, store, path, backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.credentialCleanup[0].Reference == firstPending || reopened.credentialCleanup[4].Reference != firstPending {
+		t.Fatal("interrupted attempt did not move to the back of the queue across reopen")
+	}
+	backend.onDelete = checkDurableReferences
+	backend.deleteErr = nil
+	if err := reopened.ClearConfigurations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.ClearConfigurations(ctx); err != nil || len(backend.items) != 0 || len(reopened.credentialCleanup) != 0 {
+		t.Fatalf("repeated cleanup left pending work: %v", err)
+	}
+}
+
 func TestCredentialCatalogKeepsWalletReferencesWhenProviderDisappears(t *testing.T) {
 	catalog, store, backend, _ := newCredentialCatalogTest(t)
 	ctx := t.Context()

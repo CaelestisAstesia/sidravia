@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	connectionconfig "sidravia/internal/connection/config"
 	"sidravia/internal/connection/configstore/credentialstore"
 )
 
@@ -75,7 +76,42 @@ func (catalog *Catalog) RecoverCredentials(ctx context.Context) error {
 	if err := validateCatalogContext(ctx); err != nil {
 		return err
 	}
-	err := catalog.recoverCredentials(ctx)
+	return catalog.credentialCleanupResult(catalog.recoverCredentials(ctx))
+}
+
+// ClearConfigurations empties a credential-backed catalog. Callers must hold
+// exclusive access to the catalog file for the lifetime of the opened Catalog.
+// If cleanup remains pending, keep the catalog file and retry this operation.
+func (catalog *Catalog) ClearConfigurations(ctx context.Context) error {
+	catalog.mu.Lock()
+	defer catalog.mu.Unlock()
+	if err := validateCatalogContext(ctx); err != nil {
+		return err
+	}
+	if catalog.backend == nil {
+		return credentialstore.CodeUnsupported
+	}
+	if len(catalog.records) != 0 {
+		pending := slices.Clone(catalog.credentialCleanup)
+		for _, record := range catalog.records {
+			if record.reference != "" {
+				pending = append(pending, credentialCleanup{Reference: record.reference})
+			}
+		}
+		empty := make(map[connectionconfig.ID]catalogRecord)
+		if err := catalog.commitCatalog(ctx, empty, pending, false); err != nil {
+			return err
+		}
+	}
+
+	cleanupCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	catalog.cleanupCursor = 0
+	defer func() { catalog.cleanupCursor = 0 }()
+	return catalog.credentialCleanupResult(catalog.recoverCredentialBatch(cleanupCtx, len(catalog.credentialCleanup), true))
+}
+
+func (catalog *Catalog) credentialCleanupResult(err error) error {
 	if len(catalog.credentialCleanup) != 0 {
 		return errors.Join(err, ErrCredentialCleanupPending)
 	}
@@ -91,15 +127,20 @@ func (catalog *Catalog) tryCredentialCleanup(ctx context.Context) {
 // Use a small rotating batch so uncertain reservations and slow providers
 // cannot monopolize catalog operations or starve the other pending entries.
 func (catalog *Catalog) recoverCredentials(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	return catalog.recoverCredentialBatch(ctx, 4, false)
+}
+
+func (catalog *Catalog) recoverCredentialBatch(ctx context.Context, limit int, persistProgress bool) error {
 	if catalog.backend == nil || len(catalog.credentialCleanup) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
 	current := catalog.credentialCleanup
 	done := make(map[credentialstore.Reference]bool)
 	var outcome error
-	for range min(len(current), 4) {
+	attempted := 0
+	for range min(len(current), limit) {
 		if ctx.Err() != nil {
 			outcome = errors.Join(outcome, ctx.Err())
 			break
@@ -107,6 +148,7 @@ func (catalog *Catalog) recoverCredentials(ctx context.Context) error {
 		index := catalog.cleanupCursor % len(current)
 		entry := current[index]
 		catalog.cleanupCursor = index + 1
+		attempted++
 		err := knownCredentialStatus(catalog.backend.Delete(ctx, entry.Reference))
 		switch {
 		case err == nil || !entry.WriteUncertain && errors.Is(err, credentialstore.CodeMissing):
@@ -118,8 +160,15 @@ func (catalog *Catalog) recoverCredentials(ctx context.Context) error {
 			outcome = errors.Join(outcome, err)
 		}
 	}
-	if len(done) == 0 {
+	// Explicit cleanup starts at the head of the durable queue. When its
+	// deadline interrupts the batch, give unattempted items the next turn
+	// even after another process reopens the catalog.
+	rotate := persistProgress && attempted > 0 && attempted < len(current)
+	if len(done) == 0 && !rotate {
 		return outcome
+	}
+	if rotate {
+		current = slices.Concat(current[attempted:], current[:attempted])
 	}
 	remaining := make([]credentialCleanup, 0, len(current)-len(done))
 	for _, entry := range current {
