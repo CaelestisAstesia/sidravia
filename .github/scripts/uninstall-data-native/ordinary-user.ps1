@@ -78,6 +78,15 @@ try {
         if (!(Test-Path -LiteralPath $ctl)) { throw 'MSI did not install CTL' }
     }
 
+    function ReceiptFingerprint([string]$File) {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            return [Convert]::ToBase64String($sha.ComputeHash([IO.File]::ReadAllBytes($File)))
+        } finally {
+            $sha.Dispose()
+        }
+    }
+
     function CredentialExists([string]$Reference) {
         $entries = & "$env:SystemRoot\System32\cmdkey.exe" /list
         if ($LASTEXITCODE -ne 0) { throw 'Could not read ordinary-user credential labels' }
@@ -170,9 +179,9 @@ try {
     if ((Test-Path -LiteralPath $config) -or (CredentialExists $record) -or
         (Test-Path -LiteralPath $settings) -or (Test-Path -LiteralPath $productLog) -or
         !(Test-Path -LiteralPath $external)) { throw 'MSI cleanup data scope does not match the request' }
-    $before = (Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash
+    $before = (ReceiptFingerprint $receipt)
     & $savedManager msi cleanup-data $productCode $result.request
-    if ($LASTEXITCODE -ne 1 -or (Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash -ne $before) {
+    if ($LASTEXITCODE -ne 1 -or (ReceiptFingerprint $receipt) -ne $before) {
         throw 'A direct invocation outside Windows Installer altered the verified receipt'
     }
     $rolledBack = $false
@@ -192,7 +201,7 @@ try {
         if ($rollbackLog -notmatch 'CustomAction FixtureAbortUninstall returned actual error code 2' -or
             !(Test-Path -LiteralPath $ctl) -or !(Test-Path -LiteralPath $config) -or
             !(Test-Path -LiteralPath $settings) -or !(CredentialExists $rollbackRef) -or
-            (Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash -ne $before) {
+            (ReceiptFingerprint $receipt) -ne $before) {
             throw 'Failed full UI uninstall did not preserve the installed product, user data and prior receipt'
         }
         $rolledBack = $true
