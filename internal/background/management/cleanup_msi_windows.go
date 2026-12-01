@@ -5,6 +5,7 @@ package management
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,6 +53,11 @@ func nativeInstallerParent() (msiCleanupParent, string) {
 		return msiCleanupParent{}, "cleanup_parent_unavailable"
 	}
 	image, err := winproc.ExecutablePath(parent)
+	// The service can create a process with the interactive user's token
+	// without granting that token access to query the service process.
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) && msi.IsInstallerServiceProcess(parent) {
+		return msiCleanupParent{pid: parent}, ""
+	}
 	system, systemErr := windows.GetSystemDirectory()
 	if err != nil || systemErr != nil {
 		return msiCleanupParent{}, "cleanup_parent_image_unavailable"
