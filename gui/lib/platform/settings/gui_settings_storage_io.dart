@@ -227,9 +227,16 @@ class FileGuiSettingsStore implements GuiSettingsStore {
           type != FileSystemEntityType.notFound) {
         throw const FormatException('Invalid GUI settings lock');
       }
-      _cleanupGeneration = type == FileSystemEntityType.file
-          ? await lock.readAsString()
-          : '';
+      _cleanupGeneration = '';
+      if (type == FileSystemEntityType.file) {
+        final reader = await lock.open();
+        try {
+          await reader.lock(FileLock.blockingShared, 0, 1);
+          _cleanupGeneration = ascii.decode(await reader.read(33));
+        } finally {
+          await reader.close();
+        }
+      }
     }
     _checkType();
     try {

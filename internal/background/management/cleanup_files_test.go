@@ -65,4 +65,16 @@ func TestCleanupScopeAndStalePreview(t *testing.T) {
 	if data, err := os.ReadFile(unknown); err != nil || string(data) != "synthetic" {
 		t.Fatalf("external export changed: %v", err)
 	}
+	lockPath := settings + ".lock"
+	previous, err := os.ReadFile(lockPath)
+	if err != nil || len(previous) != 32 {
+		t.Fatalf("cleanup generation missing: %v", err)
+	}
+	if repeated := applyCleanup(t.Context(), layout, ""); !repeated.OK || repeated.Code != "cleanup_no_data" {
+		t.Fatalf("empty cleanup result: %+v", repeated)
+	}
+	current, err := os.ReadFile(lockPath)
+	if err != nil || len(current) != 32 || string(previous) == string(current) {
+		t.Fatalf("empty cleanup did not advance generation: %v", err)
+	}
 }
