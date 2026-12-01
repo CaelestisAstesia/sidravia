@@ -21,7 +21,7 @@ import (
 var ProductVersion = "0.5.0-alpha.1"
 var BuildID = "dev"
 
-const usage = "sidraviamanager: status [--directory absolute-path | --layout] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported user services. Installation, upgrade, uninstall and data cleanup belong to the installer.\n"
+const usage = "sidraviamanager: status [--directory absolute-path | --layout] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported user services. Installation, upgrade and uninstall belong to the installer. Use cleanup status or cleanup apply --confirm TOKEN for installed user data.\n"
 
 func main() {
 	ctx := context.Background()
@@ -35,6 +35,17 @@ func main() {
 }
 
 func runCommand(ctx context.Context, args []string) int {
+	if len(args) > 0 && args[0] == "cleanup" {
+		return runCleanup(ctx, args[1:], os.Stdout)
+	}
+	if len(args) == 4 && args[0] == "msi" {
+		switch args[1] {
+		case "authorize-cleanup":
+			return writeCleanup(os.Stdout, management.AuthorizeMSICleanup(ctx, args[2], args[3]), 1)
+		case "cleanup-data":
+			return writeCleanup(os.Stdout, management.CleanupRemovedMSI(ctx, args[2], args[3]), 1)
+		}
+	}
 	if len(args) > 0 && args[0] != "status" && !(args[0] == "service" && len(args) > 1 && args[1] == "status") {
 		ctx = logging.OpenCommand(ctx, os.Stderr, "manager")
 	}

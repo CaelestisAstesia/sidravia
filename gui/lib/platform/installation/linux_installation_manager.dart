@@ -7,12 +7,14 @@ import '../update/package_update_checker.dart';
 import '../update/update_check_process.dart';
 import '../update/update_check_response.dart';
 import '../update/update_release_version.dart';
+import 'data_cleanup.dart';
 import 'installation_manager.dart';
 import 'manager_process.dart';
 
 /// Adapts the Linux management commands to the settings page.
 class LinuxInstallationManager
     implements
+        DataCleanupManager,
         InstallationManager,
         UserServiceManager,
         StartupMigration,
@@ -271,6 +273,20 @@ class LinuxInstallationManager
       _withManagementWork(() async {
         await _runIntegration(change.managerArguments);
       });
+
+  @override
+  Future<DataCleanupPreview?> previewCleanup() async =>
+      DataCleanupPreview.decode(await _runCleanup(const ['cleanup', 'status']));
+
+  @override
+  Future<void> applyCleanup(String confirmation) async {
+    requireCleanupSuccess(
+      await _runCleanup(['cleanup', 'apply', '--confirm', confirmation]),
+    );
+  }
+
+  Future<Map<String, dynamic>> _runCleanup(List<String> args) =>
+      _withManagementWork(() => _invokeManager(args));
 
   @override
   Future<void> close() async {

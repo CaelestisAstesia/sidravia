@@ -54,6 +54,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
   bool _startHidden = false;
   bool _disposed = false, _canSave = true;
   bool _diagnosticsExpanded = false;
+  bool _cleanupInProgress = false;
   String? _feedback;
   String? get feedback => _feedback;
   bool get persistent => _store.persistent;
@@ -250,6 +251,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     int automaticDateRevision,
     int notificationRevision,
   ) {
+    if (_cleanupInProgress) return;
     _writes = _writes.then((_) async {
       await loading;
       if (!_canSave) return;
@@ -295,6 +297,31 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
 
   GuiAppearanceMode _appearanceMode(ThemeMode mode) =>
       GuiAppearanceMode.values.firstWhere((value) => value.name == mode.name);
+
+  Future<void> clearPersistedData(Future<void> Function() cleanup) async {
+    if (_cleanupInProgress) throw StateError('Cleanup already in progress');
+    _cleanupInProgress = true;
+    try {
+      await settled;
+      await cleanup();
+      await _store.read();
+      _logLevel = 'debug';
+      _notificationMode = GuiNotificationMode.abnormal;
+      _diagnosticsExpanded = false;
+      _closeBehavior = GuiCloseBehavior.hideToTray;
+      _startHidden = false;
+      _announcementFrequency = GuiAnnouncementFrequency.dailyFirstConnection;
+      _hiddenAnnouncementBehavior = GuiHiddenAnnouncementBehavior.notify;
+      _lastAutomaticAnnouncementDate = null;
+      _feedback = null;
+      if (!_disposed) {
+        super.value = ThemeMode.system;
+        notifyListeners();
+      }
+    } finally {
+      _cleanupInProgress = false;
+    }
+  }
 
   Future<void> get settled async {
     await initialize();

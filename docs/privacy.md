@@ -223,7 +223,7 @@ sidraviactl diagnostics export --full --output diagnostics-full.json
 
 如果便携版启用了 PATH、登录自启或 systemd 用户服务，请先按[安装、更新与卸载](installation.md#撤销系统集成)中的步骤撤销对应登记，再删除程序目录。
 
-需要清除保存的账号及关联密码时，应在程序仍可用时通过配置删除功能处理。仅删除配置 JSON 文件不能保证同时清理密钥环中的凭据。
+安装版可以使用[本机数据清理入口](installation.md#清理安装版的本机数据)移除当前用户的配置及关联凭据。清理会保留仍待删除的凭据记录，以便密钥环恢复后重试。便携版需要逐项删除已保存的账号，单独删除配置 JSON 文件可能留下密钥环凭据。
 
 以下资料也需要分别检查和清理：
 
@@ -232,7 +232,7 @@ sidraviactl diagnostics export --full --output diagnostics-full.json
 - 已导出的诊断文件和日志副本。
 - 剪贴板历史。
 - 外部浏览器历史与缓存。
-- Windows WebView2 数据。
+- Windows 安装版与便携版共用的 WebView2 数据。
 - systemd 日志及系统保留的通知历史。
 
 不要将普通文件删除理解为安全擦除。卸载客户端也不会删除学校认证服务器已经保存的记录。

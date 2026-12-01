@@ -178,11 +178,13 @@ tar -xf "实际下载的文件名.tar.xz"
 
 ## 卸载
 
-Windows 安装版、RPM 和 DEB 卸载后均保留用户数据。
+Windows 安装版、RPM 和 DEB 默认保留当前用户的配置和凭据。
 
 ### Windows 安装版
 
 退出 Sidravia 后，通过 Windows 的已安装应用列表卸载。
+
+完整 MSI 卸载界面提供默认关闭的本机数据清理选项。系统入口只显示基本界面时，可用原安装包运行 `msiexec /x "Sidravia 安装包.msi" /qf`，也可在卸载前从应用内清理。勾选后，清理回执写入 `%LOCALAPPDATA%\Sidravia-uninstall`，其中包含本次执行时间及清理结果。
 
 ### Fedora
 
@@ -211,6 +213,17 @@ sudo apt remove sidravia
 ```sh
 sudo apt remove sidravia-core
 ```
+
+### 清理安装版的本机数据
+
+图形版可在设置中打开「清理本机数据」。核心版在当前账号下执行以下命令，先确认输出的类别，再将本次输出中的 `confirmation` 值传给第二条命令。
+
+```sh
+sidraviactl cleanup status
+sidraviactl cleanup apply --confirm <confirmation>
+```
+
+清理会停止当前安装的后台，移除保存的连接配置、关联凭据、界面设置、应用日志和能确认归属的更新缓存。若返回凭据待清理，请解锁系统密钥环后重新预览并重试。Linux 可在清理完成后通过包管理器卸载。Debian 的 `apt purge` 处理包级数据，个人数据使用上述入口清理。
 
 ### 便携版
 

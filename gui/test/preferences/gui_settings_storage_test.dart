@@ -22,6 +22,25 @@ void main() {
   tearDown(() => root.deleteSync(recursive: true));
 
   test(
+    'stored preferences cannot be resurrected after external cleanup',
+    () async {
+      final file = File('${root.path}/gui-settings.json');
+      const original = GuiSettings(appearanceMode: GuiAppearanceMode.dark);
+      final store = FileGuiSettingsStore(file.path, coordinateCleanup: true);
+      expect(await store.read(), isNull);
+      await store.save(original);
+      await file.delete();
+
+      await expectLater(store.save(original), throwsStateError);
+      expect(await file.exists(), isFalse);
+
+      expect(await store.read(), isNull);
+      await store.save(const GuiSettings());
+      expect(await file.exists(), isTrue);
+    },
+  );
+
+  test(
     'Windows migration backup keeps stricter original access rules',
     () async {
       final source = File('${root.path}/gui-settings.json');

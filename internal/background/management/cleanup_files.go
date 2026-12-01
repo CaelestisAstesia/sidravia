@@ -1,0 +1,185 @@
+//go:build linux || windows
+
+package management
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+
+	productlayout "sidravia/internal/installation/layout"
+	"sidravia/internal/update/usercache"
+)
+
+type cleanupSnapshot struct {
+	confirmation string
+	catalogs     []string
+	preferences  []string
+	runtimeFiles []string
+	logs         []string
+	updates      usercache.Installed
+}
+
+var cleanupLogName = regexp.MustCompile(`^(?:sidraviad(?:-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6})?|ctl|manager|updater)\.log(?:\.[0-9]+)?$|^msi-uninstall\.json$`)
+
+func inspectCleanup(layout productlayout.Layout) (cleanupSnapshot, error) {
+	configRoot := filepath.Dir(layout.ConfigurationsPath)
+	logRoot := filepath.Dir(layout.DaemonLogPath)
+	var result cleanupSnapshot
+	stamp := sha256.New()
+	for _, name := range []string{"configurations.json", "configurations-v5.json", "gui-settings.json"} {
+		path := filepath.Join(configRoot, name)
+		info, err := cleanupFileInfo(path)
+		if err != nil {
+			return result, err
+		}
+		fmt.Fprintln(stamp, path)
+		if info == nil {
+			continue
+		}
+		fmt.Fprintln(stamp, info.Size(), info.ModTime().UnixNano())
+		if name == "gui-settings.json" {
+			result.preferences = append(result.preferences, path)
+		} else {
+			result.catalogs = append(result.catalogs, path)
+		}
+	}
+	if info, err := cleanupFileInfo(layout.RuntimeInfoPath); err != nil {
+		return result, err
+	} else if info != nil {
+		result.runtimeFiles = []string{layout.RuntimeInfoPath}
+	}
+	if exists, err := cleanupDirectory(logRoot); err != nil {
+		return result, err
+	} else if exists {
+		root, err := os.OpenRoot(logRoot)
+		if err != nil {
+			return result, err
+		}
+		defer root.Close()
+		entries, err := fs.ReadDir(root.FS(), ".")
+		if err != nil {
+			return result, err
+		}
+		for _, entry := range entries {
+			if !cleanupLogName.MatchString(entry.Name()) {
+				continue
+			}
+			info, err := root.Lstat(entry.Name())
+			if err != nil || !info.Mode().IsRegular() || !checkCleanupOwner(filepath.Join(logRoot, entry.Name()), info) {
+				return result, errors.Join(err, errCleanupScopeChanged)
+			}
+			result.logs = append(result.logs, filepath.Join(logRoot, entry.Name()))
+		}
+	}
+	cacheRoot := filepath.Dir(layout.RuntimeInfoPath)
+	if exists, err := cleanupDirectory(filepath.Join(cacheRoot, "updates")); err != nil {
+		return result, err
+	} else if exists {
+		result.updates, err = usercache.InspectInstalled(cacheRoot, layout.ExecutableDirectory)
+		if err != nil {
+			return result, err
+		}
+	}
+	result.confirmation = hex.EncodeToString(stamp.Sum(nil))
+	return result, nil
+}
+
+func cleanupDirectory(path string) (bool, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return false, errCleanupScopeChanged
+	}
+	parent := filepath.Dir(path)
+	if parent != path {
+		exists, err := cleanupDirectory(parent)
+		if err != nil || !exists {
+			return false, err
+		}
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !cleanupPlainPath(path) {
+		return false, errors.Join(err, errCleanupScopeChanged)
+	}
+	return true, nil
+}
+
+func cleanupFileInfo(path string) (os.FileInfo, error) {
+	dir := filepath.Dir(path)
+	exists, err := cleanupDirectory(dir)
+	if err != nil || !exists {
+		return nil, err
+	}
+	parent, err := os.Lstat(dir)
+	if err != nil || !checkCleanupOwner(dir, parent) {
+		return nil, errors.Join(err, errCleanupScopeChanged)
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil || !info.Mode().IsRegular() || !checkCleanupOwner(path, info) {
+		return nil, errors.Join(err, errCleanupScopeChanged)
+	}
+	return info, nil
+}
+
+func (snapshot cleanupSnapshot) categories() []string {
+	var categories []string
+	if len(snapshot.catalogs) != 0 {
+		categories = append(categories, "configurations_and_credentials")
+	}
+	if len(snapshot.preferences) != 0 {
+		categories = append(categories, "gui_settings")
+	}
+	if len(snapshot.runtimeFiles) != 0 {
+		categories = append(categories, "runtime")
+	}
+	if len(snapshot.logs) != 0 {
+		categories = append(categories, "logs")
+	}
+	if snapshot.updates.Present() {
+		categories = append(categories, "update_cache")
+	}
+	return categories
+}
+
+func (snapshot cleanupSnapshot) remove(ctx context.Context) error {
+	for _, path := range slices.Concat(snapshot.catalogs, snapshot.preferences, snapshot.runtimeFiles, snapshot.logs) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		dir := filepath.Dir(path)
+		expected, err := cleanupFileInfo(path)
+		if err != nil {
+			return err
+		}
+		if expected == nil {
+			continue
+		}
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			return err
+		}
+		name := filepath.Base(path)
+		observed, err := root.Lstat(name)
+		if err == nil && os.SameFile(expected, observed) {
+			err = root.Remove(name)
+		} else if err == nil {
+			err = errCleanupScopeChanged
+		}
+		if err := errors.Join(err, root.Close()); err != nil {
+			return err
+		}
+	}
+	return snapshot.updates.Remove(ctx)
+}

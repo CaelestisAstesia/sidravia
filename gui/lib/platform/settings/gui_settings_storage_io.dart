@@ -125,6 +125,7 @@ GuiSettingsStore createPlatformGuiSettingsStore({
     );
     return FileGuiSettingsStore(
       location.path,
+      coordinateCleanup: location.mode == 'installed' && namespace.isEmpty,
       confirmWrite: () => _confirmLayout(manager, location.mode),
     );
   }
@@ -187,12 +188,15 @@ class FileGuiSettingsStore implements GuiSettingsStore {
     this.path, {
     Future<void> Function(File, String)? replace,
     this._confirmWrite,
+    this.coordinateCleanup = false,
   }) : _replace =
            replace ??
            ((source, destination) async {
              await source.rename(destination);
            });
   final String path;
+  final bool coordinateCleanup;
+  String? _expectedSettings;
   Future<void> Function()? _confirmWrite;
   final Future<void> Function(File, String) _replace;
   bool _loaded = false, _writable = false;
@@ -214,10 +218,12 @@ class FileGuiSettingsStore implements GuiSettingsStore {
     _writable = false;
     _migrationOriginal = null;
     _migrationBackupCreated = false;
+    _expectedSettings = null;
     _checkType();
     try {
       final original = await File(path).readAsBytes();
       final source = utf8.decode(original);
+      if (coordinateCleanup) _expectedSettings = source;
       final settings = decodeGuiSettings(source);
       if ((jsonDecode(source) as Map<String, dynamic>)['schemaVersion'] != 6) {
         _migrationOriginal = original;
@@ -238,8 +244,36 @@ class FileGuiSettingsStore implements GuiSettingsStore {
     }
     await _confirmWrite?.call();
     _confirmWrite = null;
-    _checkType();
     final file = File(path);
+    await file.parent.create(recursive: true);
+    RandomAccessFile? lock;
+    try {
+      if (coordinateCleanup) {
+        final lockFile = File('$path.lock');
+        final type = FileSystemEntity.typeSync(
+          lockFile.path,
+          followLinks: false,
+        );
+        if (type != FileSystemEntityType.file &&
+            type != FileSystemEntityType.notFound) {
+          throw const FormatException('Invalid GUI settings lock');
+        }
+        lock = await lockFile.open(mode: FileMode.append);
+        await lock.lock(FileLock.exclusive, 0, 1);
+        _checkType();
+        final current = await file.exists() ? await file.readAsString() : null;
+        if (current != _expectedSettings) {
+          throw StateError('GUI settings changed since they were loaded');
+        }
+      }
+      await _save(file, settings);
+    } finally {
+      await lock?.close();
+    }
+  }
+
+  Future<void> _save(File file, GuiSettings settings) async {
+    _checkType();
     final original = _migrationOriginal;
     if (original != null) {
       if (base64Encode(await file.readAsBytes()) != base64Encode(original)) {
@@ -266,13 +300,13 @@ class FileGuiSettingsStore implements GuiSettingsStore {
         _migrationBackupCreated = true;
       }
     }
-    await file.parent.create(recursive: true);
     final temporary = File(
       '$path.$pid.${Random.secure().nextInt(1 << 32)}.tmp',
     );
     await temporary.create(exclusive: true);
     try {
-      await temporary.writeAsString(encodeGuiSettings(settings), flush: true);
+      final encoded = encodeGuiSettings(settings);
+      await temporary.writeAsString(encoded, flush: true);
       _checkType();
       if (original != null &&
           base64Encode(await file.readAsBytes()) != base64Encode(original)) {
@@ -282,6 +316,7 @@ class FileGuiSettingsStore implements GuiSettingsStore {
       // Dart 3.13 Windows File.rename uses MoveFileExW REPLACE_EXISTING |
       // WRITE_THROUGH. Same-directory replacement never pre-deletes the target.
       await _replace(temporary, path);
+      if (coordinateCleanup) _expectedSettings = encoded;
       _migrationOriginal = null;
     } finally {
       if (await temporary.exists()) await temporary.delete();
