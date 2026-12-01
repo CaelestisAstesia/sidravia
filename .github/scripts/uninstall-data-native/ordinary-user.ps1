@@ -83,10 +83,9 @@ try {
     }
 
     InstallCore 'install.msi.log'
-    $productKey = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
-        Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'Sidravia' } | Select-Object -First 1
-    if (!$productKey) { throw 'Sidravia product registration is missing' }
-    $productCode = $productKey.PSChildName
+    $product = Select-String -LiteralPath (Join-Path $PSScriptRoot 'install.msi.log') -Pattern '^Property\(S\): ProductCode = (\{[A-Fa-f0-9-]{36}\})$' | Select-Object -First 1
+    if (!$product) { throw 'Windows Installer did not record the installed ProductCode' }
+    $productCode = $product.Matches[0].Groups[1].Value
     'synthetic-keyring-password' | & $ctl config create --id cleanup-fixture --name Cleanup --profile jlu --username synthetic --password-stdin --password-storage keyring --auto-login=false
     if ($LASTEXITCODE -ne 0) { throw 'Could not seed a synthetic credential through CTL' }
     $record = (Get-Content -Raw $config | ConvertFrom-Json).configurations[0].credentialReference

@@ -15,8 +15,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: windows-latest
-            target: windows-amd64
           - runner: windows-11-arm
             target: windows-arm64
     runs-on: ${{ matrix.runner }}
