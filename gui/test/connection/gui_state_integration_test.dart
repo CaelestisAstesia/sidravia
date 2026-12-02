@@ -41,8 +41,9 @@ void main() {
         );
       });
     });
+    final bootstrap = _Bootstrap(server.port);
     final c = GuiController(
-      bootstrapper: _Bootstrap(server.port),
+      bootstrapper: bootstrap,
       reconnectDelay: const Duration(milliseconds: 20),
     );
     addTearDown(() async {
@@ -107,6 +108,10 @@ void main() {
     await c.retry();
     expect(c.connectionPresentation.actionError, isNot(conflict));
     issues = '{"revision":3,"issues":[{"code":"configuration_auto_login_conflict","configurationIds":["one","two"]}]}';
+    await c.retry();
+    expect(c.connectionPresentation.actionError, conflict);
+    c.dismissNotice(conflict);
+    bootstrap.token = 'next-instance';
     await c.retry();
     expect(c.connectionPresentation.actionError, conflict);
   });
@@ -617,12 +622,13 @@ class _LiveClient extends OfflineDemoClient implements SidraviaStateClient {
 
 class _Bootstrap implements GuiBootstrapper {
   _Bootstrap(this.port);
+  String token = 'fixture';
   final int port;
   @override
   Future<GuiBootstrapResult> bootstrap() async => GuiBootstrapResult.success(
     GuiBootstrap(
       endpoint: Uri.parse('ws://127.0.0.1:$port/ipc'),
-      token: 'fixture',
+      token: token,
       productVersion: 'v',
       buildId: 'b',
       daemonPid: 1,

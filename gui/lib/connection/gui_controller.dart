@@ -421,11 +421,7 @@ class GuiController extends ChangeNotifier {
         return;
       }
       _backendMode = boot.value!.mode;
-      if (_daemonToken != boot.value!.token) {
-        _dismissedAutoLoginRevision = null;
-        _daemonToken = boot.value!.token;
-      }
-      _client = client;
+      _attach(client, boot.value!);
       await _refresh(generation, client);
       if (!_canContinue(generation) || _state != GuiConnectionState.ready) {
         return;
@@ -823,6 +819,14 @@ class GuiController extends ChangeNotifier {
     }
   }
 
+  void _attach(SidraviaIpcClient client, GuiBootstrap bootstrap) {
+    if (_daemonToken != bootstrap.token) {
+      _dismissedAutoLoginRevision = null;
+      _daemonToken = bootstrap.token;
+    }
+    _client = client;
+  }
+
   Future<void> _start() async {
     final firstOpen = _firstOpen;
     _firstOpen = false;
@@ -868,7 +872,7 @@ class GuiController extends ChangeNotifier {
         await _closeQuietly(client);
         return;
       }
-      _client = client;
+      _attach(client, boot.value!);
       await _refresh(generation, client);
     } on Object catch (error) {
       if (_current(generation)) _setFailure(_ipcFailure(error));
