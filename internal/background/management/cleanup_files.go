@@ -27,6 +27,8 @@ type cleanupSnapshot struct {
 	updates             usercache.Installed
 }
 
+const legacyCleanupCatalog = "configurations.json"
+
 var cleanupLogName = regexp.MustCompile(`^(?:sidraviad(?:-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6})?|ctl|manager|updater)\.log(?:\.[0-9]+)?$|^msi-uninstall\.json$`)
 
 func inspectCleanup(layout productlayout.Layout) (cleanupSnapshot, error) {
@@ -34,7 +36,7 @@ func inspectCleanup(layout productlayout.Layout) (cleanupSnapshot, error) {
 	logRoot := filepath.Dir(layout.DaemonLogPath)
 	var result cleanupSnapshot
 	stamp := sha256.New()
-	for _, name := range []string{"configurations.json", "configurations-v5.json", "gui-settings.json"} {
+	for _, name := range []string{legacyCleanupCatalog, productlayout.ConfigurationsFileName, "gui-settings.json"} {
 		path := filepath.Join(configRoot, name)
 		info, err := cleanupFileInfo(path)
 		if err != nil {

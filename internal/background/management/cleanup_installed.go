@@ -16,6 +16,7 @@ import (
 	"sidravia/internal/background/management/servicecommand"
 	"sidravia/internal/connection/configstore"
 	"sidravia/internal/connection/configstore/credentialstore"
+	"sidravia/internal/document"
 	"sidravia/internal/document/securefile"
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/installation/startgate"
@@ -151,6 +152,16 @@ func applyCleanup(ctx context.Context, layout productlayout.Layout, authorized *
 	for _, file := range snapshot.catalogs {
 		catalog, err := configstore.OpenCatalogWithCredentials(ctx, store, file, credentialstore.New(layout))
 		if err != nil {
+			var failure *document.Failure
+			if filepath.Base(file) == legacyCleanupCatalog &&
+				errors.As(err, &failure) && failure.Code() == document.FailureUnsupportedSchemaVersion {
+				// The old document has no system credential references.
+				// Validate it under the same lease and remove it as a file
+				// after the current credential queue is drained.
+				if _, legacyErr := configstore.OpenCatalog(ctx, store, file); legacyErr == nil {
+					continue
+				}
+			}
 			return cleanupResult("cleanup_catalog_unavailable", true, false)
 		}
 		catalogs = append(catalogs, catalog)

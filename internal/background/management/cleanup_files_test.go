@@ -156,3 +156,41 @@ func TestCleanupRejectsNewCategoriesAfterPreview(t *testing.T) {
 		})
 	}
 }
+
+func TestCleanupRecognizesOnlySupportedLegacyCatalogsAtOldName(t *testing.T) {
+	for _, tc := range []struct {
+		name, file, document string
+		want                 string
+	}{
+		{"valid legacy", legacyCleanupCatalog, `{"schemaVersion":4,"configurations":[]}`, "cleanup_completed"},
+		{"invalid legacy", legacyCleanupCatalog, `{"schemaVersion":4,"configurations":null}`, "cleanup_catalog_unavailable"},
+		{"old schema at active name", productlayout.ConfigurationsFileName, `{"schemaVersion":4,"configurations":[]}`, "cleanup_catalog_unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			layout := productlayout.Layout{
+				ExecutableDirectory: filepath.Join(root, "installed"),
+				ConfigurationsPath:  filepath.Join(root, productlayout.ConfigurationsFileName),
+				RuntimeInfoPath:     filepath.Join(root, "cache", "runtime.json"),
+				DaemonLogPath:       filepath.Join(root, "cache", "logs", "sidraviad.log"),
+			}
+			path := filepath.Join(root, tc.file)
+			if err := os.WriteFile(path, []byte(tc.document), 0600); err != nil {
+				t.Fatal(err)
+			}
+			preview, err := inspectCleanup(layout)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result := applyCleanup(t.Context(), layout, &preview); result.Code != tc.want {
+				t.Fatalf("cleanup result: %+v, want %s", result, tc.want)
+			}
+			if _, err := os.Stat(path); os.IsNotExist(err) != (tc.want == "cleanup_completed") {
+				t.Fatalf("unexpected catalog state: %v", err)
+			}
+		})
+	}
+}
