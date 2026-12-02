@@ -282,7 +282,7 @@ func TestRunAuthWatchRetainsOutputUntilNewBootstrap(t *testing.T) {
 			return nil, nil
 		}
 	}}
-	if err := watchAuth(ctx, deps, &output, &status, time.Millisecond); err != nil {
+	if err := watchAuth(ctx, deps, &output, &status, time.Millisecond, nil); err != nil {
 		t.Fatal(err)
 	}
 	if attempts != 3 || newConnection.closed != 1 || newStream.closed != 1 {
@@ -313,7 +313,7 @@ func TestRunAuthWatchCancellationStopsRetryWait(t *testing.T) {
 		return acquire(ctx)
 	}
 	status := authWatchStatusWriter{cancel: cancel}
-	if err := watchAuth(ctx, deps, io.Discard, status, time.Hour); err != nil {
+	if err := watchAuth(ctx, deps, io.Discard, status, time.Hour, nil); err != nil {
 		t.Fatal(err)
 	}
 	if attempts != 1 || connection.closed != 1 || stream.closed != 1 {
@@ -339,7 +339,7 @@ func TestRunAuthWatchStopsRetryingIncompatibleReplacement(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	err := watchAuth(ctx, deps, io.Discard, io.Discard, time.Millisecond)
+	err := watchAuth(ctx, deps, io.Discard, io.Discard, time.Millisecond, nil)
 	if !errors.Is(err, daemonctl.ErrIncompatibleGeneration) || !strings.Contains(err.Error(), "请使用同版本") || attempts != 2 {
 		t.Fatalf("attempts=%d err=%v", attempts, err)
 	}
@@ -523,5 +523,5 @@ type readOnlyDependencies struct {
 }
 
 func runAuthWatch(ctx context.Context, deps readOnlyDependencies) error {
-	return Watch(ctx, deps.connection, deps.stdout, io.Discard)
+	return Watch(ctx, deps.connection, deps.stdout, io.Discard, nil)
 }

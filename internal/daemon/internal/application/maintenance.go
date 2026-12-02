@@ -136,7 +136,7 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 	}
 	if dispatcher.state.Status().Phase != "idle" {
 		switch method {
-		case contract.MethodDaemonStatus, contract.MethodProfileList, contract.MethodConfigurationList, contract.MethodConfigurationGet, contract.MethodConfigurationGetOverride, contract.MethodConfigurationValidateOverride, contract.MethodSessionList, contract.MethodSessionGet, contract.MethodSessionBusinessGet, contract.MethodNetworkInterfaces:
+		case contract.MethodDaemonIssues, contract.MethodDaemonStatus, contract.MethodProfileList, contract.MethodConfigurationList, contract.MethodConfigurationGet, contract.MethodConfigurationGetOverride, contract.MethodConfigurationValidateOverride, contract.MethodSessionList, contract.MethodSessionGet, contract.MethodSessionBusinessGet, contract.MethodNetworkInterfaces:
 		case contract.MethodDaemonStop:
 			if dispatcher.state.Status().Phase != "committed" {
 				return maintenanceFailure(contract.ErrorCodeMaintenance)
@@ -146,7 +146,7 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 		}
 	}
 	switch method {
-	case contract.MethodDaemonStatus, contract.MethodProfileList, contract.MethodConfigurationList, contract.MethodConfigurationGet, contract.MethodConfigurationGetOverride, contract.MethodConfigurationValidateOverride, contract.MethodSessionList, contract.MethodSessionGet, contract.MethodSessionBusinessGet, contract.MethodNetworkInterfaces, contract.MethodDiagnosticsExport:
+	case contract.MethodDaemonIssues, contract.MethodDaemonStatus, contract.MethodProfileList, contract.MethodConfigurationList, contract.MethodConfigurationGet, contract.MethodConfigurationGetOverride, contract.MethodConfigurationValidateOverride, contract.MethodSessionList, contract.MethodSessionGet, contract.MethodSessionBusinessGet, contract.MethodNetworkInterfaces, contract.MethodDiagnosticsExport:
 	default:
 		dispatcher.restoreAvailable = false
 	}

@@ -8,7 +8,6 @@ import (
 	connectionconfig "sidravia/internal/connection/config"
 	"sidravia/internal/connection/configstore"
 	"sidravia/internal/connection/configstore/credentialstore"
-	"sidravia/internal/ipc/contract"
 )
 
 // automaticLoginFailure keeps internal error identity without echoing its text.
@@ -30,18 +29,17 @@ func (application *Application) attemptAutomaticLogin(ctx context.Context, expec
 	if application.maintenanceActive.Load() {
 		return nil, "", nil
 	}
-	configurations, err := application.catalog.List(ctx)
+	ids, err := application.automaticLoginIDs(ctx)
 	if err != nil {
 		return nil, "", &automaticLoginFailure{cause: err}
 	}
+	// The daemon issues snapshot reports the conflict once per change.
+	if len(ids) > 1 {
+		return nil, "", nil
+	}
 	var id connectionconfig.ID
-	for _, configuration := range configurations {
-		if configuration.AutoLogin {
-			if id != "" {
-				return nil, "", &automaticLoginFailure{cause: configstore.AutoLoginConflict{}}
-			}
-			id = configuration.ConfigurationID
-		}
+	if len(ids) == 1 {
+		id = connectionconfig.ID(ids[0])
 	}
 	if id == "" || expected != nil && expected.id != id {
 		return nil, "", nil
@@ -80,7 +78,7 @@ type AutomaticLoginCredentialEvent struct {
 }
 
 func (runtime *Runtime) PerformAutomaticLogin(ctx context.Context, observe func(AutomaticLoginCredentialEvent)) error {
-	if runtime.application.multiSession {
+	if runtime.application.multiSession || runtime.ambiguousAtStartup {
 		return nil
 	}
 	intent, _, err := runtime.application.attemptAutomaticLogin(ctx, nil)
@@ -151,10 +149,6 @@ func credentialWaitReason(err error) credentialstore.Code {
 // AutomaticLoginFailureCode returns only the stable credential code for daemon
 // diagnostics; raw provider errors never reach the log.
 func AutomaticLoginFailureCode(err error) string {
-	var conflict configstore.AutoLoginConflict
-	if errors.As(err, &conflict) {
-		return contract.ErrorCodeConfigurationAutoLoginConflict
-	}
 	if failure := credentialRequestError(err); failure != nil {
 		return failure.Code
 	}

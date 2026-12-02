@@ -121,7 +121,7 @@ func TestIPCErrorMappings(t *testing.T) {
 		"configuration_not_found":                "找不到指定的认证配置；请运行 sidraviactl config list 查看可用配置",
 		"configuration_conflict":                 "认证配置已存在；请运行 sidraviactl config list 查看现有配置，再运行 sidraviactl help config update 查看更新方法",
 		"configuration_operation_failed":         "认证配置操作失败",
-		"configuration_auto_login_conflict":      "已有其他配置启用了自动登录",
+		"configuration_auto_login_conflict":      "已有其他配置启用了自动登录。请用 sidraviactl config list 查看，再取消多余配置的自动登录。",
 		"insecure_storage_confirmation_required": "需要确认不安全存储",
 	}
 	for code, want := range cases {

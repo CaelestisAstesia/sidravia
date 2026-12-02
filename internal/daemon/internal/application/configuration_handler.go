@@ -138,7 +138,13 @@ func encodeConfiguration(value ConfigurationResult, err error) (json.RawMessage,
 func configurationInvalid() *contract.Error {
 	return &contract.Error{Code: contract.ErrorCodeInvalidArgument, Message: "malformed configuration payload"}
 }
+
+var errStopBeforeBindingChange = errors.New("stop session before changing its binding")
+
 func configurationError(err error) *contract.Error {
+	if errors.Is(err, errStopBeforeBindingChange) {
+		return &contract.Error{Code: contract.ErrorCodeStopBeforeBindingChange, Message: "stop the target session before changing its binding"}
+	}
 	if result := credentialRequestError(err); result != nil {
 		return result
 	}

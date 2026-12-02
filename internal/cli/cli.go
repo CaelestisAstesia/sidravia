@@ -56,9 +56,10 @@ func RunWithIdentity(args []string, productVersion, buildID string) error {
 		} else {
 			logger.Info("客户端操作已返回", "event", "client_operation_finished")
 		}
-		return err
+		return commandIssues(ctx, identity, args, err, os.Stderr)
 	}
-	return runCommand(args, defaultCommandDependencies(ctx, identity))
+	err = runCommand(args, defaultCommandDependencies(ctx, identity))
+	return commandIssues(ctx, identity, args, err, os.Stderr)
 }
 
 // WriteError writes a safe Chinese error line for err to w through the
@@ -141,7 +142,8 @@ func defaultCommandDependencies(ctx context.Context, identity daemonctl.Identity
 		authRemove:  func(sessionID string) error { return authcmd.Remove(identity, sessionID) },
 		authList:    func() error { return authcmd.List(daemonconn.ForObservation(identity), os.Stdout) },
 		authWatch: func(ctx context.Context) error {
-			return authcmd.Watch(ctx, daemonconn.ForObservation(identity), os.Stdout, os.Stderr)
+			var notices watchNotices
+			return authcmd.Watch(ctx, daemonconn.ForObservation(identity), os.Stdout, os.Stderr, func(ctx context.Context) { notices.observe(ctx, identity, os.Stderr) })
 		},
 		profileList:       func() error { return profileList(identity) },
 		networkInterfaces: func() error { return networkInterfaces(identity) },

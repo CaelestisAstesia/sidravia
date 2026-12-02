@@ -234,6 +234,8 @@ func sessionError(err error) *contract.Error {
 		return configurationVersionConflict()
 	}
 	switch {
+	case errors.Is(err, supervisor.ErrExplicitBindingRequired):
+		return &contract.Error{Code: contract.ErrorCodeExplicitBindingRequired, Message: "explicit interface and local IPv4 required"}
 	case errors.Is(err, supervisor.ErrSessionNotFound):
 		return &contract.Error{Code: contract.ErrorCodeSessionNotFound, Message: "session not found"}
 	case errors.Is(err, supervisor.ErrActiveSessionConflict):

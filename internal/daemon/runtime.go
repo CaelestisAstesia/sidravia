@@ -340,7 +340,7 @@ func composeObjectGraphWithLaunchOptions(
 		RetryScheduler:             session.NewTimerRetryScheduler(),
 		Diagnostics:                newSessionDiagnostics(logger),
 		ProtocolDiagnosticsFactory: protocolDiagnosticsFactoryWithTrace(logger, networkTrace),
-	}, productVersion, buildID, launchOptions)
+	}, productVersion, buildID, launchOptions, logger)
 	if err != nil {
 		return nil, err
 	}

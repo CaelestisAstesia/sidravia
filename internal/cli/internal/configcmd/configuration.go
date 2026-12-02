@@ -97,7 +97,7 @@ func callConfiguration(connection daemonconn.Client, method string, payload any)
 		if code == contract.ErrorCodeInsecureStorageConfirmationRequired {
 			return nil, errors.New("存储未受保护；请确认警告后使用 --allow-insecure-storage")
 		}
-		return nil, errors.New(terminal.IPCErrorText(code))
+		return nil, terminal.IPCFailure(code)
 	}
 	return response.Result, nil
 }

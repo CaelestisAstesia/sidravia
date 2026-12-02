@@ -39,8 +39,17 @@ func (application *Application) StartConfigurationAuthentication(ctx context.Con
 	return application.startConfigurationAuthentication(ctx, configurationID)
 }
 
-// startConfigurationAuthentication requires operationMu through selection and start.
+// Caller holds the target gate through validation and start (operationMu in single mode).
 func (application *Application) startConfigurationAuthentication(ctx context.Context, configurationID connectionconfig.ID) (SessionStartResult, error) {
+	if application.multiSession {
+		cfg, err := application.catalog.Get(ctx, configurationID)
+		if err != nil {
+			return SessionStartResult{}, NewResolutionFailure(ConfigurationNotFound, err)
+		}
+		if err := application.supervisor.CheckBinding(cfg.NetworkBindingPolicy); err != nil {
+			return SessionStartResult{}, err
+		}
+	}
 	application.sessionIndexMu.Lock()
 	existing := application.sessionsByConfig[configurationID]
 	application.sessionIndexMu.Unlock()

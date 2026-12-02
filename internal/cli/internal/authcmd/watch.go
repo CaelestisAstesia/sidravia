@@ -33,17 +33,17 @@ func safeAuthWatchFailure(message string, cause error) error {
 	return &authWatchFailure{message: message, cause: cause}
 }
 
-func Watch(ctx context.Context, connectionDeps daemonconn.Connection, output, status io.Writer) error {
+func Watch(ctx context.Context, connectionDeps daemonconn.Connection, output, status io.Writer, observeIssues func(context.Context)) error {
 	if output == nil {
 		output = io.Discard
 	}
 	if status == nil {
 		status = io.Discard
 	}
-	return watchAuth(ctx, connectionDeps, output, status, time.Second)
+	return watchAuth(ctx, connectionDeps, output, status, time.Second, observeIssues)
 }
 
-func watchAuth(ctx context.Context, deps daemonconn.Connection, output, status io.Writer, retryDelay time.Duration) error {
+func watchAuth(ctx context.Context, deps daemonconn.Connection, output, status io.Writer, retryDelay time.Duration, observeIssues func(context.Context)) error {
 	delay := retryDelay
 	recovering := false
 	for {
@@ -68,7 +68,7 @@ func watchAuth(ctx context.Context, deps daemonconn.Connection, output, status i
 			return err
 		}
 
-		disconnected, err := sub.observe(ctx, output, status, recovering)
+		disconnected, err := sub.observe(ctx, output, status, recovering, observeIssues)
 		if !disconnected || err != nil {
 			return err
 		}
@@ -146,7 +146,7 @@ func subscribeAuthWatch(ctx context.Context, connectionDeps daemonconn.Connectio
 	return authWatchSubscription{connection: connection, stream: stream, bootstrap: bootstrap}, false, nil
 }
 
-func (sub authWatchSubscription) observe(ctx context.Context, output, status io.Writer, recovering bool) (disconnected bool, err error) {
+func (sub authWatchSubscription) observe(ctx context.Context, output, status io.Writer, recovering bool, observeIssues func(context.Context)) (disconnected bool, err error) {
 	var readErr error
 	defer func() {
 		cleanupErr := errors.Join(closeAuthWatchStream(sub.stream), closeAuthWatchConnection(sub.connection))
@@ -164,6 +164,12 @@ func (sub authWatchSubscription) observe(ctx context.Context, output, status io.
 		if err := writeAuthWatchBlock(status, "daemon 状态连接已恢复，已显示当前状态。\n"); err != nil {
 			return false, safeAuthWatchFailure("写入 daemon 重连提示失败", err)
 		}
+	}
+	if observeIssues != nil {
+		issueCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); observeIssues(issueCtx) }()
+		defer func() { cancel(); <-done }()
 	}
 	for {
 		event, err := sub.stream.Next(ctx)

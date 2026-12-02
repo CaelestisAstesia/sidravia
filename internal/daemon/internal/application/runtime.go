@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	launchcontract "sidravia/internal/background/launch"
@@ -29,8 +30,9 @@ type Paths struct {
 // Runtime is the application surface for the daemon composition. Configuration
 // storage, credential resolution and typed mutations stay inside application.
 type Runtime struct {
-	application *Application
-	ipc         *ipcDispatcher
+	application        *Application
+	ipc                *ipcDispatcher
+	ambiguousAtStartup bool
 }
 
 func Open(
@@ -41,7 +43,7 @@ func Open(
 	host environment.SystemHostInformation,
 	dependencies supervisor.Dependencies,
 	version, buildID string,
-	options launchcontract.Options,
+	options launchcontract.Options, logger *slog.Logger,
 ) (*Runtime, error) {
 	// Secure configuration-root preparation must precede profile traversal.
 	var configurations *configstore.Catalog
@@ -70,7 +72,13 @@ func Open(
 		return nil, closeOnOpenFailure(sessions, fmt.Errorf("sidraviad: create application: %w", err))
 	}
 	application.multiSession = dependencies.MultiSession
-	return &Runtime{application: application, ipc: newIPCDispatcher(application, version, buildID, options, openMaintenanceCoordinator)}, nil
+	application.loginConflict.logger = logger
+	if !application.multiSession && !options.SkipAutoLogin {
+		if err := application.refreshLoginConflict(ctx); err != nil {
+			return nil, closeOnOpenFailure(sessions, err)
+		}
+	}
+	return &Runtime{application: application, ambiguousAtStartup: len(application.loginConflict.ids) > 1, ipc: newIPCDispatcher(application, version, buildID, options, openMaintenanceCoordinator)}, nil
 }
 
 func (runtime *Runtime) HandleIPC(ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {

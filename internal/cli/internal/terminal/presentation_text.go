@@ -148,6 +148,10 @@ func IPCErrorText(code string) string {
 		return "daemon 状态快照过大；请更新 Sidravia 后重试"
 	case contract.ErrorCodeStateSnapshotUnavailable:
 		return "daemon 当前无法提供状态快照；请稍后重试"
+	case contract.ErrorCodeExplicitBindingRequired:
+		return "多会话认证需要明确指定网卡 ID 和本地 IPv4 地址"
+	case contract.ErrorCodeStopBeforeBindingChange:
+		return "请先停止该配置的会话，再修改网卡绑定"
 	case "unknown_method":
 		return "daemon 不支持该操作"
 	case "malformed_request":
@@ -177,7 +181,7 @@ func IPCErrorText(code string) string {
 	case "configuration_operation_failed":
 		return "认证配置操作失败"
 	case "configuration_auto_login_conflict":
-		return "已有其他配置启用了自动登录"
+		return "已有其他配置启用了自动登录。请用 sidraviactl config list 查看，再取消多余配置的自动登录。"
 	case "credential_missing":
 		return "找不到已保存的密码，请重新输入"
 	case "credential_locked":
@@ -202,3 +206,7 @@ func IPCErrorText(code string) string {
 		return "daemon 返回了无法识别的错误"
 	}
 }
+
+type IPCFailure string
+
+func (failure IPCFailure) Error() string { return IPCErrorText(string(failure)) }

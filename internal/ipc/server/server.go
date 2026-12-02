@@ -56,6 +56,7 @@ var allowedMethods = map[string]struct{}{
 	contract.MethodStateUnsubscribe:              {},
 	contract.MethodDiagnosticsExport:             {},
 	contract.MethodNetworkInterfaces:             {},
+	contract.MethodDaemonIssues:                  {},
 	contract.MethodDaemonStatus:                  {},
 	contract.MethodDaemonStop:                    {},
 	contract.MethodSessionStartOneShot:           {},
@@ -104,6 +105,8 @@ var allowedErrorCodes = map[string]struct{}{
 	contract.ErrorCodeConfigurationOperationFailed:           {},
 	contract.ErrorCodeConfigurationSessionInvalidationFailed: {},
 	contract.ErrorCodeInsecureStorageConfirmationRequired:    {},
+	contract.ErrorCodeExplicitBindingRequired:                {},
+	contract.ErrorCodeStopBeforeBindingChange:                {},
 	contract.ErrorCodeConfigurationAutoLoginConflict:         {},
 }
 

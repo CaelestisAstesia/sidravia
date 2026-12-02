@@ -103,6 +103,10 @@ func (s *Supervisor) StartResolved(
 		return "", Snapshot{}, fmt.Errorf("supervisor is closed")
 	}
 
+	if err := s.CheckBinding(definition.Configuration.NetworkBindingPolicy); err != nil {
+		s.mu.Unlock()
+		return "", Snapshot{}, err
+	}
 	if !s.multiSession && intent == session.MaintainAuthentication {
 		for _, ms := range s.sessions {
 			if (ms.state != stateStopped || ms.reserved) && ms.intent == session.MaintainAuthentication {
@@ -545,4 +549,13 @@ func (s *Supervisor) Close() error {
 // Wait blocks until all internal goroutines have exited.
 func (s *Supervisor) Wait() {
 	s.revisionForwarders.Wait()
+}
+
+var ErrExplicitBindingRequired = errors.New("explicit interface and local IPv4 required")
+
+func (s *Supervisor) CheckBinding(policy session.NetworkBindingPolicy) error {
+	if s.multiSession && policy.Mode != session.ExplicitInterfaceAndLocalIPv4 {
+		return ErrExplicitBindingRequired
+	}
+	return nil
 }
