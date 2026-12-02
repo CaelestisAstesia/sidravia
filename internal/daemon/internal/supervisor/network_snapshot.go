@@ -107,7 +107,7 @@ func (s *Supervisor) deliverNetworkSnapshot(
 				s.mu.Lock()
 				current := s.sessions[target.id]
 				retiring := s.closed.Load() || current == nil ||
-					current.actor != target.actor || current.retiring
+					current.actor != target.actor || current.retirementDone != nil
 				s.mu.Unlock()
 				if retiring {
 					continue

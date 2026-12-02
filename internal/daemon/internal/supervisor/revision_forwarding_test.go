@@ -364,7 +364,41 @@ func TestSupervisorRemovalDrainsQueuedFinalRevisionBeforeTerminal(t *testing.T) 
 				t.Fatal("normal removal stopped forwarder before drain")
 			default:
 			}
+			// The actor is already closed but its terminal event is still pending.
+			// A caller may abandon the wait; another List must survive the drain.
+			listWhileDraining := func(parent context.Context) <-chan error {
+				t.Helper()
+				gate := &retirementWaitContext{Context: parent, waiting: make(chan struct{})}
+				result := make(chan error, 1)
+				go func() {
+					rows, err := sup.List(gate)
+					if err == nil && len(rows) != 0 {
+						err = errors.New("listed retired session")
+					}
+					result <- err
+				}()
+				select {
+				case <-gate.waiting:
+				case err := <-result:
+					t.Fatalf("List returned before removal committed: %v", err)
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				return result
+			}
+			cancelCtx, stopWaiting := context.WithCancel(ctx)
+			canceledList := listWhileDraining(cancelCtx)
+			stopWaiting()
+			if err := <-canceledList; !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceling pending List: %v", err)
+			}
+			pendingList := listWhileDraining(ctx)
+
 			startForwarder()
+			if err := <-pendingList; err != nil {
+				t.Fatal(err)
+			}
+
 			select {
 			case err := <-result:
 				if operation == "rollback" {

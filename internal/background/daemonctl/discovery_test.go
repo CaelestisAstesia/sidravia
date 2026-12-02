@@ -2,6 +2,7 @@ package daemonctl
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"os"
@@ -164,9 +165,9 @@ func TestConnectExistingUsesExactProbedGeneration(t *testing.T) {
 		}
 		return operation, nil
 	})
-	got, err := connectExistingApplication(context.Background(), testIdentity(t), deps, nil)
-	if err != nil || got != operation || reads != 1 || connects != 2 {
-		t.Fatalf("got=%v err=%v reads=%d connects=%d", got, err, reads, connects)
+	got, err := connectExistingApplicationPolicy(context.Background(), testIdentity(t), deps, nil, true)
+	if err != nil || got.Client != operation || got.Generation != sha256.Sum256([]byte(runtime(1).Token)) || reads != 1 || connects != 2 {
+		t.Fatalf("exact verified generation not returned: err=%v reads=%d connects=%d", err, reads, connects)
 	}
 }
 

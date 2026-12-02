@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -62,7 +63,7 @@ type managedSession struct {
 	state                 sessionState
 	operationMu           sync.Mutex
 	reserved              bool
-	retiring              bool // shutdown started; network delivery no longer needs this actor
+	retirementDone        chan struct{} // non-nil while shutdown and removal are in progress; protected by mu
 	stateChange           chan struct{}
 	stopForwarding        chan struct{}
 	stopForwardingOnce    sync.Once
@@ -184,6 +185,8 @@ func (s *Supervisor) StartResolved(
 // rollbackNewSession preserves the start cause and retains the resource when
 // shutdown fails. A successful shutdown drains publications before removal.
 func (s *Supervisor) rollbackNewSession(id ID, ms *managedSession, cause error) error {
+	ms.operationMu.Lock()
+	defer ms.operationMu.Unlock()
 	if shutdownErr := s.shutdownAndRemove(id, ms); shutdownErr != nil {
 		return errors.Join(cause, fmt.Errorf("shutdown after failed start: %w", shutdownErr))
 	}
@@ -192,8 +195,14 @@ func (s *Supervisor) rollbackNewSession(id ID, ms *managedSession, cause error) 
 
 func (s *Supervisor) shutdownAndRemove(id ID, ms *managedSession) error {
 	s.mu.Lock()
-	ms.retiring = true
+	ms.retirementDone = make(chan struct{})
 	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		close(ms.retirementDone)
+		ms.retirementDone = nil
+		s.mu.Unlock()
+	}()
 	if err := ms.actor.Shutdown(context.Background()); err != nil {
 		return err
 	}
@@ -501,17 +510,23 @@ func (s *Supervisor) GetBusiness(ctx context.Context, id ID) (session.BusinessSn
 // List returns snapshots for all known sessions.
 func (s *Supervisor) List(ctx context.Context) ([]Snapshot, error) {
 	s.mu.Lock()
-	actors := make([]*session.AuthenticationSession, 0, len(s.sessions))
-	for _, ms := range s.sessions {
-		actors = append(actors, ms.actor)
-	}
+	targets := maps.Clone(s.sessions)
 	s.mu.Unlock()
 
-	snapshots := make([]Snapshot, 0, len(actors))
-	for _, actor := range actors {
-		snapshot, err := actor.Snapshot(ctx)
+	snapshots := make([]Snapshot, 0, len(targets))
+	for id, target := range targets {
+		snapshot, err := target.actor.Snapshot(ctx)
+		if errors.Is(err, session.ErrAuthenticationSessionClosed) {
+			removed, waitErr := s.removedAfterClose(ctx, id, target)
+			if waitErr != nil {
+				return nil, waitErr
+			}
+			if removed {
+				continue
+			}
+		}
 		if err != nil {
-			return nil, fmt.Errorf("snapshot session: %w", err)
+			return nil, fmt.Errorf("snapshot session %q: %w", id, err)
 		}
 		snapshots = append(snapshots, snapshot)
 	}
@@ -519,6 +534,27 @@ func (s *Supervisor) List(ctx context.Context) ([]Snapshot, error) {
 		return snapshots[left].AuthenticationSessionID < snapshots[right].AuthenticationSessionID
 	})
 	return snapshots, nil
+}
+
+// A closed actor can precede its terminal removal event. Only omit it after
+// the registry confirms removal; failed shutdowns remain observable errors.
+func (s *Supervisor) removedAfterClose(ctx context.Context, id ID, target *managedSession) (bool, error) {
+	s.mu.Lock()
+	done := target.retirementDone
+	s.mu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessions[id] != target, nil
 }
 
 // Close ends all subscriptions with connection-wide discontinuity before

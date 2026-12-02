@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -85,41 +86,35 @@ func commandIssues(ctx context.Context, identity daemonctl.Identity, args []stri
 // The session subscription owns its transport; use a separate read-only stream
 // for issues and close it before the foreground watch returns.
 type watchNotices struct {
-	last     string
-	revision uint64
+	generation [sha256.Size]byte
+	last       string
+	revision   uint64
 }
 
 func (notices *watchNotices) observe(ctx context.Context, identity daemonctl.Identity, out io.Writer) {
-	var conn daemonctl.Client
+	var conn daemonctl.GenerationConnection
 	defer func() {
-		if conn != nil {
+		if conn.Client != nil {
 			conn.Close()
 		}
 	}()
 	for ctx.Err() == nil {
 		call, cancel := context.WithTimeout(ctx, time.Second)
 		var err error
-		if conn == nil {
-			conn, err = daemonctl.ConnectExistingForMutation(call, identity)
+		if conn.Client == nil {
+			conn, err = daemonctl.ConnectExistingForIssueWatch(call, identity)
 		}
 		if err == nil {
 			var result contract.DaemonIssuesResult
 			result, err = queryIssues(call, conn)
 			if err == nil {
-				message := issueText(result)
-				if message != "" && (message != notices.last || result.Revision != notices.revision) {
-					fmt.Fprintln(out, message)
-				}
-				if message == "" && notices.last != "" {
-					fmt.Fprintln(out, "自动登录配置冲突已解除。")
-				}
-				notices.last, notices.revision = message, result.Revision
+				notices.display(conn.Generation, result, out)
 			}
 		}
 		cancel()
-		if err != nil && conn != nil {
+		if err != nil && conn.Client != nil {
 			conn.Close()
-			conn = nil
+			conn = daemonctl.GenerationConnection{}
 		}
 		if errors.Is(err, errIssuesUnsupported) {
 			return
@@ -130,4 +125,18 @@ func (notices *watchNotices) observe(ctx context.Context, identity daemonctl.Ide
 		case <-time.After(3 * time.Second):
 		}
 	}
+}
+
+func (notices *watchNotices) display(generation [sha256.Size]byte, result contract.DaemonIssuesResult, out io.Writer) {
+	if generation != notices.generation {
+		*notices = watchNotices{generation: generation}
+	}
+	message := issueText(result)
+	if message != "" && (message != notices.last || result.Revision != notices.revision) {
+		fmt.Fprintln(out, message)
+	}
+	if message == "" && notices.last != "" {
+		fmt.Fprintln(out, "自动登录配置冲突已解除。")
+	}
+	notices.last, notices.revision = message, result.Revision
 }

@@ -2,6 +2,7 @@ package daemonctl
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"os"
@@ -141,73 +142,93 @@ func ConnectExistingForDiagnostics(ctx context.Context, identity Identity) (Clie
 // ConnectExistingForMutation verifies the installation of both desktop and
 // headless application daemons without starting a missing generation.
 func ConnectExistingForMutation(ctx context.Context, identity Identity) (Client, error) {
+	conn, err := connectExistingPolicy(ctx, identity, verifyApplicationInstallation, true)
+	return conn.Client, err
+}
+
+// GenerationConnection identifies the daemon that accepted this connection.
+// The digest is for in-memory equality only and is never sent to the user.
+type GenerationConnection struct {
+	Client
+	Generation [sha256.Size]byte
+}
+
+func connectionForGeneration(conn Client, info contract.RuntimeInfo) GenerationConnection {
+	return GenerationConnection{Client: conn, Generation: sha256.Sum256([]byte(info.Token))}
+}
+
+// ConnectExistingForIssueWatch uses the same installation checks as a mutation
+// and supplies a key for comparing snapshots across transport reconnects.
+func ConnectExistingForIssueWatch(ctx context.Context, identity Identity) (GenerationConnection, error) {
 	return connectExistingPolicy(ctx, identity, verifyApplicationInstallation, true)
 }
 
 func connectExisting(ctx context.Context, identity Identity, verifyDesktop func(int) error) (Client, error) {
-	return connectExistingPolicy(ctx, identity, verifyDesktop, false)
+	conn, err := connectExistingPolicy(ctx, identity, verifyDesktop, false)
+	return conn.Client, err
 }
-func connectExistingPolicy(ctx context.Context, identity Identity, verifyDesktop func(int) error, verifyHeadless bool) (Client, error) {
+func connectExistingPolicy(ctx context.Context, identity Identity, verifyDesktop func(int) error, verifyHeadless bool) (GenerationConnection, error) {
 	deps := defaultDependencies()
 	ns, err := deps.namespace()
 	if err != nil {
-		return nil, err
+		return GenerationConnection{}, err
 	}
 	if layout, registered, err := serviceLayout(ns); registered || err != nil {
 		if err != nil {
-			return nil, err
+			return GenerationConnection{}, err
 		}
-		return connectService(ctx, identity, layout)
+		return connectServiceGeneration(ctx, identity, layout)
 	}
 	return connectExistingApplicationPolicy(ctx, identity, deps, verifyDesktop, verifyHeadless)
 }
 
 func connectExistingApplication(ctx context.Context, identity Identity, deps dependencies, verifyDesktop func(int) error) (Client, error) {
-	return connectExistingApplicationPolicy(ctx, identity, deps, verifyDesktop, false)
+	conn, err := connectExistingApplicationPolicy(ctx, identity, deps, verifyDesktop, false)
+	return conn.Client, err
 }
-func connectExistingApplicationPolicy(ctx context.Context, identity Identity, deps dependencies, verifyDesktop func(int) error, verifyHeadless bool) (Client, error) {
+func connectExistingApplicationPolicy(ctx context.Context, identity Identity, deps dependencies, verifyDesktop func(int) error, verifyHeadless bool) (GenerationConnection, error) {
 	ns, err := deps.namespace()
 	if err != nil {
-		return nil, wrapSafeOperation("运行命名空间", err)
+		return GenerationConnection{}, wrapSafeOperation("运行命名空间", err)
 	}
 	result, err := probeInContext(ctx, identity, ns, deps)
 	if err != nil {
-		return nil, err
+		return GenerationConnection{}, err
 	}
 	switch result.State {
 	case ProbeStopped:
-		return nil, ErrDaemonStopped
+		return GenerationConnection{}, ErrDaemonStopped
 	case ProbeIncompatible:
-		return nil, ErrIncompatibleGeneration
+		return GenerationConnection{}, ErrIncompatibleGeneration
 	case ProbeReachable:
 		if result.Status == nil ||
 			(result.Status.Mode != string(launchcontract.ModeHeadless) &&
 				result.Status.Mode != string(launchcontract.ModeDesktop)) {
-			return nil, ErrModeConflict
+			return GenerationConnection{}, ErrModeConflict
 		}
 		if (verifyHeadless || result.Status.Mode == string(launchcontract.ModeDesktop)) && verifyDesktop != nil {
 			if err := verifyDesktop(result.Info.PID); err != nil {
-				return nil, err
+				return GenerationConnection{}, err
 			}
 		}
 	case ProbeUnreachable:
 		if result.Status != nil && (result.Status.ProductVersion != identity.ProductVersion || result.Status.BuildID != identity.BuildID) {
-			return nil, ErrIncompatibleGeneration
+			return GenerationConnection{}, ErrIncompatibleGeneration
 		}
-		return nil, ErrConnectionUnavailable
+		return GenerationConnection{}, ErrConnectionUnavailable
 	default:
-		return nil, ErrConnectionUnavailable
+		return GenerationConnection{}, ErrConnectionUnavailable
 	}
 	connectCtx, cancel := context.WithTimeout(ctx, deps.callTimeout)
 	defer cancel()
 	connection, err := deps.connect(connectCtx, result.Info, identity)
 	if err != nil {
 		if canceled := ctx.Err(); canceled != nil {
-			return nil, canceled
+			return GenerationConnection{}, canceled
 		}
-		return nil, ErrConnectionUnavailable
+		return GenerationConnection{}, ErrConnectionUnavailable
 	}
-	return connection, nil
+	return connectionForGeneration(connection, result.Info), nil
 }
 
 // Application-only platforms retain their existing headless discovery policy.

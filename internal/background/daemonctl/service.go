@@ -2,6 +2,7 @@ package daemonctl
 
 import (
 	"context"
+
 	"os"
 	"path/filepath"
 
@@ -48,17 +49,26 @@ func ProbeRegisteredService(ctx context.Context, identity Identity, layout produ
 }
 
 func connectService(ctx context.Context, identity Identity, layout productlayout.Layout) (Client, error) {
+	conn, err := connectServiceGeneration(ctx, identity, layout)
+	return conn.Client, err
+}
+
+func connectServiceGeneration(ctx context.Context, identity Identity, layout productlayout.Layout) (GenerationConnection, error) {
 	result, err := ProbeRegisteredService(ctx, identity, layout)
 	if err != nil {
-		return nil, err
+		return GenerationConnection{}, err
 	}
 	if result.State == ProbeIncompatible {
-		return nil, ErrIncompatibleGeneration
+		return GenerationConnection{}, ErrIncompatibleGeneration
 	}
 	if result.State != ProbeReachable {
-		return nil, ErrDaemonStopped
+		return GenerationConnection{}, ErrDaemonStopped
 	}
-	return Connect(ctx, identity, result.Info)
+	conn, err := Connect(ctx, identity, result.Info)
+	if err != nil {
+		return GenerationConnection{}, err
+	}
+	return connectionForGeneration(conn, result.Info), nil
 }
 
 // WaitForService confirms the registered unit's IPC, not merely systemd ActiveState.
