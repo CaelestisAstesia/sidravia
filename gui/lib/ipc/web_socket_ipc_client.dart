@@ -432,6 +432,7 @@ class WebSocketIpcClient
       final method = _pending?.method;
       final responseLimit =
           const {
+            'daemon.issues',
             'configuration.list',
             'configuration.get',
             'configuration.create',

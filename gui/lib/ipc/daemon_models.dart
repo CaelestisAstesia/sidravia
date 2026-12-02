@@ -97,6 +97,8 @@ DaemonIssues decodeDaemonIssues(String source) => decodeDaemonIssuesValue(
   decodeBindingCheckedJson(source, preserveUnsignedRevision: true),
 );
 
+final _configurationIdPattern = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$');
+
 DaemonIssues decodeDaemonIssuesValue(Object? raw) {
   final value = decodeObjectValue(raw, {'revision', 'issues'});
   final revision = value['revision'];
@@ -108,6 +110,7 @@ DaemonIssues decodeDaemonIssuesValue(Object? raw) {
     final members = _list(issue['configurationIds']).map(_text).toList();
     if (ids.isNotEmpty ||
         members.length < 2 ||
+        members.any((id) => !_configurationIdPattern.hasMatch(id)) ||
         members.toSet().length != members.length) {
       throw const IpcProtocolException();
     }
