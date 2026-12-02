@@ -335,6 +335,35 @@ func TestContendedReadinessEnsureDelayedPublication(t *testing.T) {
 	}
 }
 
+func TestExplicitStartupWaitsForLeaseAfterOldIPCDisappears(t *testing.T) {
+	reads := 0
+	launches := 0
+	deps := testDependencies(func(string) (contract.RuntimeInfo, error) {
+		reads++
+		if launches == 0 {
+			return contract.RuntimeInfo{}, os.ErrNotExist
+		}
+		return runtime(1), nil
+	}, func(context.Context, contract.RuntimeInfo, Identity) (Client, error) {
+		return statusClient(t, "desktop", intPtr(42)), nil
+	})
+	deps.singletonBusy = func(productlayout.Namespace, string) (bool, error) {
+		return reads <= 2, nil
+	}
+	deps.launch = func(launchcontract.Options, string) (daemonLaunch, error) {
+		if reads <= 2 {
+			t.Fatal("launched while the old generation still held the lease")
+		}
+		launches++
+		return daemonLaunch{exited: make(chan error)}, nil
+	}
+	options := mustDesktop(t, 42)
+	options.SkipAutoLogin = true
+	if outcome, err := ensure(testIdentity(t), options, "", deps); err != nil || outcome != Started || launches != 1 {
+		t.Fatalf("outcome=%s err=%v launches=%d", outcome, err, launches)
+	}
+}
+
 // A restart's first replacement can lose to a shutting-down singleton after
 // its IPC endpoint has gone. The reserved child result, not error text, is the
 // only permission to retry; all attempts share the original deadline/budget.

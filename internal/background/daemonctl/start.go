@@ -136,6 +136,21 @@ func ensureInContext(ctx context.Context, identity Identity, options launchcontr
 	if err != nil {
 		return "", err
 	}
+	readinessWait := deps.totalWait
+	if result.leaseBusy {
+		// A stopped IPC endpoint can precede release of the daemon's lease.
+		// Explicit startup waits for that lease or for a reachable winner.
+		deadline := time.Now().Add(readinessWait)
+		err := waitForReadinessInContext(ctx, readinessWait, deps.pollInterval, nil, func() (bool, error) {
+			current, err := probeInContext(ctx, identity, ns, deps)
+			result = current
+			return !current.leaseBusy, err
+		}, nil)
+		if err != nil {
+			return "", err
+		}
+		readinessWait = max(time.Until(deadline), time.Nanosecond)
+	}
 	if result.State == ProbeReachable {
 		if !matchesOptions(result.Status, options) {
 			return "", ErrModeConflict
@@ -173,7 +188,7 @@ func ensureInContext(ctx context.Context, identity Identity, options launchcontr
 		}
 		return deps.launch(options, logLevel)
 	}
-	if err := waitForReadinessInContext(ctx, deps.totalWait, deps.pollInterval, launched.exited, func() (bool, error) {
+	if err := waitForReadinessInContext(ctx, readinessWait, deps.pollInterval, launched.exited, func() (bool, error) {
 		result, err := probeInContext(ctx, identity, ns, deps)
 		if err != nil {
 			return false, err

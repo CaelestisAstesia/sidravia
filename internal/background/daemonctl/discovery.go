@@ -64,9 +64,10 @@ const (
 )
 
 type ProbeResult struct {
-	Info   contract.RuntimeInfo
-	State  ProbeState
-	Status *contract.StatusResult
+	Info      contract.RuntimeInfo
+	State     ProbeState
+	Status    *contract.StatusResult
+	leaseBusy bool
 }
 
 // Probe is read-only and never starts, stops, removes or rewrites runtime state.
@@ -101,10 +102,11 @@ func probeInContext(ctx context.Context, identity Identity, ns productlayout.Nam
 	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			if !singletonUnavailable(ns, path, deps) {
-				return ProbeResult{State: ProbeStopped}, nil
+			busy, lockErr := inspectSingleton(ns, path, deps)
+			if busy || lockErr != nil {
+				return ProbeResult{State: ProbeUnreachable, leaseBusy: busy}, nil
 			}
-			return ProbeResult{State: ProbeUnreachable}, nil
+			return ProbeResult{State: ProbeStopped}, nil
 		}
 		return ProbeResult{State: ProbeMalformed}, nil
 	}
@@ -119,22 +121,24 @@ func probeInContext(ctx context.Context, identity Identity, ns productlayout.Nam
 		return ProbeResult{Info: info, State: ProbeIncompatible}, nil
 	}
 	if statusErr != nil || !validStatusFor(identity, info, status) {
-		if status == nil && deps.singletonBusy != nil && !singletonUnavailable(ns, path, deps) {
-			// A dead generation can leave its runtime record behind. The lock
-			// establishes absence without removing or trusting that record.
-			return ProbeResult{State: ProbeStopped}, nil
+		if status == nil && deps.singletonBusy != nil {
+			busy, lockErr := inspectSingleton(ns, path, deps)
+			if !busy && lockErr == nil {
+				// A dead generation can leave its runtime record behind.
+				return ProbeResult{State: ProbeStopped}, nil
+			}
+			return ProbeResult{Info: info, State: ProbeUnreachable, leaseBusy: busy}, nil
 		}
 		return ProbeResult{Info: info, State: ProbeUnreachable, Status: status}, nil
 	}
 	return ProbeResult{Info: info, State: ProbeReachable, Status: status}, nil
 }
 
-func singletonUnavailable(ns productlayout.Namespace, path string, deps dependencies) bool {
+func inspectSingleton(ns productlayout.Namespace, path string, deps dependencies) (bool, error) {
 	if deps.singletonBusy == nil {
-		return false
+		return false, nil
 	}
-	busy, err := deps.singletonBusy(ns, path)
-	return busy || err != nil
+	return deps.singletonBusy(ns, path)
 }
 
 // Connect opens a direct connection to exactly the supplied runtime generation.
