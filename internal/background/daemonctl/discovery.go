@@ -101,7 +101,10 @@ func probeInContext(ctx context.Context, identity Identity, ns productlayout.Nam
 	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return ProbeResult{State: ProbeStopped}, nil
+			if !singletonUnavailable(ns, path, deps) {
+				return ProbeResult{State: ProbeStopped}, nil
+			}
+			return ProbeResult{State: ProbeUnreachable}, nil
 		}
 		return ProbeResult{State: ProbeMalformed}, nil
 	}
@@ -116,9 +119,22 @@ func probeInContext(ctx context.Context, identity Identity, ns productlayout.Nam
 		return ProbeResult{Info: info, State: ProbeIncompatible}, nil
 	}
 	if statusErr != nil || !validStatusFor(identity, info, status) {
+		if status == nil && deps.singletonBusy != nil && !singletonUnavailable(ns, path, deps) {
+			// A dead generation can leave its runtime record behind. The lock
+			// establishes absence without removing or trusting that record.
+			return ProbeResult{State: ProbeStopped}, nil
+		}
 		return ProbeResult{Info: info, State: ProbeUnreachable, Status: status}, nil
 	}
 	return ProbeResult{Info: info, State: ProbeReachable, Status: status}, nil
+}
+
+func singletonUnavailable(ns productlayout.Namespace, path string, deps dependencies) bool {
+	if deps.singletonBusy == nil {
+		return false
+	}
+	busy, err := deps.singletonBusy(ns, path)
+	return busy || err != nil
 }
 
 // Connect opens a direct connection to exactly the supplied runtime generation.

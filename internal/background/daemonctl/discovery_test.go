@@ -79,6 +79,43 @@ func TestIdentityRejectsEmptyValues(t *testing.T) {
 	}
 }
 
+func TestProbeConfirmsStoppedOnlyWithoutDaemonLease(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		withRecord bool
+		busy       bool
+		leaseErr   error
+		want       ProbeState
+	}{
+		{name: "clean stop", want: ProbeStopped},
+		{name: "launch has not published", busy: true, want: ProbeUnreachable},
+		{name: "dead generation left record", withRecord: true, want: ProbeStopped},
+		{name: "live generation with inaccessible IPC", withRecord: true, busy: true, want: ProbeUnreachable},
+		{name: "lease cannot be verified", withRecord: true, leaseErr: os.ErrPermission, want: ProbeUnreachable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deps := testDependencies(func(string) (contract.RuntimeInfo, error) {
+				if tc.withRecord {
+					return runtime(1), nil
+				}
+				return contract.RuntimeInfo{}, os.ErrNotExist
+			}, func(context.Context, contract.RuntimeInfo, Identity) (Client, error) {
+				return nil, errors.New("IPC unavailable")
+			})
+			deps.singletonBusy = func(_ productlayout.Namespace, path string) (bool, error) {
+				if path != "runtime" {
+					t.Fatalf("wrong runtime path: %q", path)
+				}
+				return tc.busy, tc.leaseErr
+			}
+			got, err := probe(testIdentity(t), deps)
+			if err != nil || got.State != tc.want {
+				t.Fatalf("probe=%+v err=%v want state %v", got, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestIncompatibleGenerationDoesNotConnectOrLaunch(t *testing.T) {
 	info := runtime(7)
 	info.BuildID = "other"

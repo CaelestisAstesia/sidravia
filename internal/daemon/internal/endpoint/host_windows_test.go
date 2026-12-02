@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"sidravia/internal/background/instancelock"
 	productlayout "sidravia/internal/installation/layout"
 )
 
@@ -26,7 +27,7 @@ func TestWindowsSingletonContentionIsTyped(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	name, e := windows.UTF16PtrFromString(daemonMutexName(user.User.Sid.String(), ns))
+	name, e := windows.UTF16PtrFromString(instancelock.RuntimeMutexName(user.User.Sid.String(), ns))
 	if e != nil {
 		t.Fatal(e)
 	}

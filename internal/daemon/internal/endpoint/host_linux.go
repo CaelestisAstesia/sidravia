@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"sidravia/internal/background/instancelock"
 	"sidravia/internal/document/securefile"
 )
 
@@ -142,7 +143,7 @@ func validateLinuxConfig(ctx context.Context, cfg Config) error {
 // owner-only coordination inode after exit; it is never unlinked, so no inode
 // replacement race is introduced.
 func acquireLinuxLock(runtimeInfoPath string) (int, error) {
-	lockPath := runtimeInfoPath + ".lock"
+	lockPath := instancelock.RuntimeLockPath(runtimeInfoPath)
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
 		return -1, fmt.Errorf("host: create runtime directory: %w", err)
 	}
@@ -157,7 +158,7 @@ func acquireLinuxLock(runtimeInfoPath string) (int, error) {
 	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		_ = unix.Close(fd)
 		if errors.Is(err, unix.EWOULDBLOCK) || errors.Is(err, unix.EAGAIN) {
-			return -1, errors.New("sidraviad is already running in this user session")
+			return -1, ErrAlreadyRunning
 		}
 		return -1, fmt.Errorf("host: acquire lock: %w", err)
 	}

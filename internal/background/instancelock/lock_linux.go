@@ -6,6 +6,7 @@ package instancelock
 import (
 	"errors"
 	"os"
+	"path/filepath"
 
 	"golang.org/x/sys/unix"
 
@@ -15,6 +16,45 @@ import (
 const LeaseName = ".sidravia-daemon.lock"
 
 var ErrBusy = errors.New("user daemon lease already held")
+
+func RuntimeLockPath(runtimeInfoPath string) string { return runtimeInfoPath + ".lock" }
+
+// Busy observes the existing account and runtime locks without creating files.
+func Busy(ns productlayout.Namespace, runtimeInfoPath string) (bool, error) {
+	if ns.IsProduction() {
+		home, err := productlayout.AccountHome(os.Geteuid())
+		if err != nil {
+			return false, err
+		}
+		if busy, err := fileBusy(filepath.Join(home, LeaseName)); busy || err != nil {
+			return busy, err
+		}
+	}
+	return fileBusy(RuntimeLockPath(runtimeInfoPath))
+}
+
+func fileBusy(path string) (bool, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if errors.Is(err, unix.ENOENT) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer unix.Close(fd)
+	var info unix.Stat_t
+	if err := unix.Fstat(fd, &info); err != nil {
+		return false, err
+	}
+	if info.Uid != uint32(os.Geteuid()) || info.Mode != unix.S_IFREG|0600 || info.Size != 0 || info.Nlink != 1 {
+		return false, errors.New("invalid daemon instance lock")
+	}
+	err = unix.Flock(fd, unix.LOCK_SH|unix.LOCK_NB)
+	if errors.Is(err, unix.EWOULDBLOCK) {
+		return true, nil
+	}
+	return false, err
+}
 
 func Acquire() (func() error, error) {
 	uid := os.Geteuid()

@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"sidravia/internal/background/instancelock"
 	launchcontract "sidravia/internal/background/launch"
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/ipc/client"
@@ -50,6 +51,7 @@ const (
 
 type dependencies struct {
 	verifyInstallation func(int) error
+	singletonBusy      func(productlayout.Namespace, string) (bool, error)
 	runtimeInfoPath    func(productlayout.Namespace) (string, error)
 	readRuntimeInfo    func(string) (contract.RuntimeInfo, error)
 	connect            func(context.Context, contract.RuntimeInfo, Identity) (Client, error)
@@ -63,6 +65,7 @@ type dependencies struct {
 func defaultDependencies() dependencies {
 	return dependencies{
 		verifyInstallation: verifyApplicationInstallation,
+		singletonBusy:      instancelock.Busy,
 		runtimeInfoPath: func(ns productlayout.Namespace) (string, error) {
 			layout, err := productlayout.ResolveNamespace(ns)
 			if err != nil {
@@ -161,12 +164,14 @@ func ensureInContext(ctx context.Context, identity Identity, options launchcontr
 	if err != nil {
 		return "", wrapSafeOperation("启动 sidraviad", err)
 	}
-	// A GUI restart can see the old IPC endpoint disappear before its host
-	// releases the singleton. Only that policy may relaunch an observed
-	// contended child, at most twice inside the original readiness deadline.
-	var relaunch func() (daemonLaunch, error)
-	if options.Mode == launchcontract.ModeDesktop && options.SkipAutoLogin {
-		relaunch = func() (daemonLaunch, error) { return deps.launch(options, logLevel) }
+	// A contender, a stopping generation, or a brief lease observation
+	// can race the first child. Retry only when discovery confirms absence.
+	relaunch := func() (daemonLaunch, error) {
+		current, err := probeInContext(ctx, identity, ns, deps)
+		if err != nil || current.State != ProbeStopped {
+			return daemonLaunch{}, err
+		}
+		return deps.launch(options, logLevel)
 	}
 	if err := waitForReadinessInContext(ctx, deps.totalWait, deps.pollInterval, launched.exited, func() (bool, error) {
 		result, err := probeInContext(ctx, identity, ns, deps)

@@ -126,8 +126,10 @@ func waitForReadinessInContext(parent context.Context, total, interval time.Dura
 				if err != nil {
 					return wrapSafeOperation("启动 sidraviad", err)
 				}
-				relaunches++
-				exited = child.exited
+				if child.exited != nil {
+					relaunches++
+					exited = child.exited
+				}
 			}
 		}
 	}

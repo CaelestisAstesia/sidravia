@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"sidravia/internal/background/instancelock"
 	productlayout "sidravia/internal/installation/layout"
 )
 
@@ -32,7 +33,7 @@ func TestDaemonMutexNamePreservesProductionCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := daemonMutexName("S-1-5-21", production); got != "Local\\Sidravia-S-1-5-21" {
+	if got := instancelock.RuntimeMutexName("S-1-5-21", production); got != "Local\\Sidravia-S-1-5-21" {
 		t.Fatalf("production mutex name = %q", got)
 	}
 }
@@ -50,14 +51,14 @@ func TestDaemonMutexNameIsNamespaceOwnedAndCaseFolded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := daemonMutexName("S-1-5-21", alpha)
-	if got := daemonMutexName("S-1-5-21", alpha); got != a {
+	a := instancelock.RuntimeMutexName("S-1-5-21", alpha)
+	if got := instancelock.RuntimeMutexName("S-1-5-21", alpha); got != a {
 		t.Fatalf("same namespace is not deterministic: %q vs %q", got, a)
 	}
-	if got := daemonMutexName("S-1-5-21", alias); got != a {
+	if got := instancelock.RuntimeMutexName("S-1-5-21", alias); got != a {
 		t.Fatalf("case alias mutex = %q, want %q", got, a)
 	}
-	if got := daemonMutexName("S-1-5-21", beta); got == a {
+	if got := instancelock.RuntimeMutexName("S-1-5-21", beta); got == a {
 		t.Fatalf("different namespace shares mutex %q", got)
 	}
 }
