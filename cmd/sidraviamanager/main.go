@@ -15,6 +15,7 @@ import (
 
 	"sidravia/internal/background/logging"
 	"sidravia/internal/background/management"
+	"sidravia/internal/installation/layout"
 	"sidravia/internal/installation/shellintegration"
 	"sidravia/internal/installation/startgate"
 	"sidravia/internal/update/query"
@@ -40,9 +41,13 @@ func runCommand(ctx context.Context, args []string) int {
 	if len(args) == 2 && args[0] == "update" && args[1] == "check" {
 		release, err := startgate.AcquireRun()
 		if err != nil {
+			code, message := layout.Diagnostic(err), "无法确认当前程序布局。请检查安装是否完整。"
+			if code == "" {
+				code, message = "maintenance_active", "安装或更新正在进行，请稍后重试。"
+			}
 			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
-				"schemaVersion": 1, "ok": false, "code": "maintenance_active",
-				"message": "安装或更新正在进行，请稍后重试。",
+				"schemaVersion": 1, "ok": false, "code": code,
+				"message": message,
 			})
 			return 1
 		}

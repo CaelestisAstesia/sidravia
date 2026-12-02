@@ -15,6 +15,7 @@ PackageUpdate decodeUpdateCheckResponse(int exitCode, String output) {
     throw IntegrationFailure(switch (code) {
       'rate_limited' => 'GitHub 请求受限，请稍后重试。',
       'update_busy' => '正在执行另一项更新操作，请稍后重试。',
+      'maintenance_active' => '安装或更新正在进行，请稍后重试。',
       'timeout' => '检查更新超时，请重试。',
       'source_unavailable' || 'incomplete_query' => '更新来源暂时不可用，请检查网络后重试。',
       'no_compatible_release' => '未找到适用于此安装的发行包',
