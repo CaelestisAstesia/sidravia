@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -413,7 +414,7 @@ func TestClearConfigurationsPersistsPendingReferencesBeforeWalletCleanup(t *test
 		t.Fatal("wallet cleanup attempted an unrecorded reference")
 	}
 	backend.deleteErr = credentialstore.CodeLocked
-	if err := catalog.ClearConfigurations(ctx); !errors.Is(err, ErrCredentialCleanupPending) || !errors.Is(err, credentialstore.CodeLocked) {
+	if err := ClearConfigurations(ctx, catalog); !errors.Is(err, ErrCredentialCleanupPending) || !errors.Is(err, credentialstore.CodeLocked) {
 		t.Fatalf("locked wallet outcome = %v", err)
 	}
 	if len(backend.items) != 5 || bytes.Contains(store.data, []byte("synthetic-plaintext")) {
@@ -431,7 +432,7 @@ func TestClearConfigurationsPersistsPendingReferencesBeforeWalletCleanup(t *test
 		}
 		cancel()
 	}
-	if err := catalog.ClearConfigurations(interrupted); !errors.Is(err, ErrCredentialCleanupPending) || !errors.Is(err, context.Canceled) {
+	if err := ClearConfigurations(interrupted, catalog); !errors.Is(err, ErrCredentialCleanupPending) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("interrupted cleanup outcome = %v", err)
 	}
 
@@ -444,10 +445,10 @@ func TestClearConfigurationsPersistsPendingReferencesBeforeWalletCleanup(t *test
 	}
 	backend.onDelete = checkDurableReferences
 	backend.deleteErr = nil
-	if err := reopened.ClearConfigurations(ctx); err != nil {
+	if err := ClearConfigurations(ctx, reopened); err != nil {
 		t.Fatal(err)
 	}
-	if err := reopened.ClearConfigurations(ctx); err != nil || len(backend.items) != 0 || len(reopened.credentialCleanup) != 0 {
+	if err := ClearConfigurations(ctx, reopened); err != nil || len(backend.items) != 0 || len(reopened.credentialCleanup) != 0 {
 		t.Fatalf("repeated cleanup left pending work: %v", err)
 	}
 }
@@ -600,5 +601,142 @@ func TestCredentialCleanupPersistsSuccessBeforeAnotherDeleteTimesOut(t *testing.
 	}
 	if len(reopened.credentialCleanup) != 1 || reopened.credentialCleanup[0].Reference != second {
 		t.Fatal("successful deletion was forgotten when another deletion timed out")
+	}
+}
+
+type failingCleanupStore struct {
+	securefile.SensitiveStore
+	path string
+	err  error
+}
+
+func (store *failingCleanupStore) ReplaceSensitive(ctx context.Context, path string, data []byte, maximum int64, allowUnprotected bool) error {
+	if path == store.path && store.err != nil {
+		return store.err
+	}
+	return store.SensitiveStore.ReplaceSensitive(ctx, path, data, maximum, allowUnprotected)
+}
+
+func TestClearConfigurationsKeepsSharedCredentialAfterLaterCommitFailure(t *testing.T) {
+	for _, scenario := range []struct {
+		name  string
+		stage func(context.Context, *testing.T, *Catalog, *credentialMemoryBackend)
+	}{
+		{name: "shared active in both catalogs"},
+		{
+			name: "shared already pending in first catalog",
+			stage: func(ctx context.Context, t *testing.T, first *Catalog, backend *credentialMemoryBackend) {
+				t.Helper()
+				version, err := first.Version(ctx, "campus")
+				if err != nil {
+					t.Fatal(err)
+				}
+				backend.deleteErr = credentialstore.CodeLocked
+				defer func() { backend.deleteErr = nil }()
+				if err := first.Delete(ctx, "campus", version); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			ctx := t.Context()
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			firstPath := filepath.Join(dir, "configurations.json")
+			lastPath := filepath.Join(dir, "configurations-v5.json")
+			protected, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			store := &failingCleanupStore{SensitiveStore: protected, path: lastPath}
+			backend := &credentialMemoryBackend{items: make(map[credentialstore.Reference][]byte)}
+			open := func(path string) *Catalog {
+				t.Helper()
+				catalog, err := OpenCatalogWithCredentials(ctx, store, path, backend)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return catalog
+			}
+			first := open(firstPath)
+			const sharedPassword = "synthetic-shared"
+			if _, err := first.Create(ctx, credentialConfig(), sharedPassword, false); err != nil {
+				t.Fatal(err)
+			}
+			shared := backend.lastWritten
+			original, err := os.ReadFile(firstPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(lastPath, original, 0600); err != nil {
+				t.Fatal(err)
+			}
+			last := open(lastPath)
+			if _, err := first.Create(ctx, catalogTestConfiguration("unique", "Unique"), "synthetic-unique", false); err != nil {
+				t.Fatal(err)
+			}
+			unique := backend.lastWritten
+			if scenario.stage != nil {
+				scenario.stage(ctx, t, first, backend)
+			}
+
+			commitFailure := errors.New("second catalog could not be replaced")
+			store.err = commitFailure
+			backend.onDelete = func(credentialstore.Reference) {
+				t.Fatal("wallet cleanup began before all catalog commits succeeded")
+			}
+			if err := ClearConfigurations(ctx, first, last); !errors.Is(err, commitFailure) {
+				t.Fatalf("cleanup = %v, want second catalog commit failure", err)
+			}
+			if after, err := os.ReadFile(lastPath); err != nil || !bytes.Equal(original, after) {
+				t.Fatalf("failed commit did not preserve the second catalog: %v", err)
+			}
+
+			// A daemon can run normal queue recovery on just the first file.
+			// Let it drain an unrelated entry to exercise wallet deletion.
+			first = open(firstPath)
+			recovered := 0
+			backend.onDelete = func(ref credentialstore.Reference) {
+				if ref != unique {
+					t.Fatal("first catalog tried to delete the shared credential")
+				}
+				recovered++
+			}
+			if err := first.RecoverCredentials(ctx); err != nil || recovered != 1 {
+				t.Fatalf("first catalog recovery = %v, deletes = %d", err, recovered)
+			}
+			last = open(lastPath)
+			_, credential, err := last.Resolve(ctx, "campus")
+			if err != nil || credential.Password != sharedPassword {
+				t.Fatalf("second catalog lost its credential: %v", err)
+			}
+
+			store.err = nil
+			deleted := 0
+			backend.onDelete = func(ref credentialstore.Reference) {
+				if ref != shared {
+					t.Fatal("explicit retry tried to delete a settled reference")
+				}
+				deleted++
+			}
+			if err := ClearConfigurations(ctx, first, last); err != nil {
+				t.Fatal(err)
+			}
+			if err := ClearConfigurations(ctx, open(firstPath), open(lastPath)); err != nil {
+				t.Fatal(err)
+			}
+			if deleted != 1 || len(backend.items) != 0 {
+				t.Fatalf("shared credential was not cleaned exactly once, deletes = %d", deleted)
+			}
+			for _, path := range []string{firstPath, lastPath} {
+				reopened := open(path)
+				if len(reopened.records) != 0 || len(reopened.credentialCleanup) != 0 {
+					t.Fatal("explicit retry did not drain both catalogs")
+				}
+			}
+		})
 	}
 }

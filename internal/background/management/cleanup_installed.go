@@ -154,13 +154,11 @@ func applyCleanup(ctx context.Context, layout productlayout.Layout, confirmation
 		}
 		catalogs = append(catalogs, catalog)
 	}
-	for _, catalog := range catalogs {
-		if err := catalog.ClearConfigurations(ctx); err != nil {
-			if errors.Is(err, configstore.ErrCredentialCleanupPending) {
-				return cleanupResult("cleanup_credentials_pending", true, false)
-			}
-			return cleanupResult("cleanup_catalog_unavailable", true, false)
+	if err := configstore.ClearConfigurations(ctx, catalogs...); err != nil {
+		if errors.Is(err, configstore.ErrCredentialCleanupPending) {
+			return cleanupResult("cleanup_credentials_pending", true, false)
 		}
+		return cleanupResult("cleanup_catalog_unavailable", true, false)
 	}
 	if err := advanceCleanupGeneration(preferenceLock); err != nil {
 		return cleanupResult("cleanup_files_pending", true, false)
