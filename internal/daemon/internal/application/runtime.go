@@ -132,7 +132,10 @@ func (runtime *Runtime) RecoverCredentials(ctx context.Context) error {
 	}
 }
 
-func (runtime *Runtime) Close() error { return runtime.application.supervisor.Close() }
+func (runtime *Runtime) Close() error {
+	runtime.ipc.cancelMemberOperations()
+	return runtime.application.supervisor.Close()
+}
 func (runtime *Runtime) Wait() {
 	runtime.application.supervisor.Wait()
 	runtime.ipc.close()

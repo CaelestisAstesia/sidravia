@@ -23,6 +23,7 @@ func (dispatcher *ipcDispatcher) resetOwner() {
 }
 
 func (dispatcher *ipcDispatcher) close() {
+	dispatcher.cancelMemberOperations()
 	dispatcher.mu.Lock()
 	defer dispatcher.mu.Unlock()
 	dispatcher.closed = true
@@ -56,6 +57,15 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 		}
 		if strings.HasPrefix(method, "update.") {
 			return nil, &contract.Error{Code: contract.ErrorCodeMaintenance, Message: "请先停止多会话后台，再执行维护。"}
+		}
+		switch method {
+		case contract.MethodSessionStartConfiguration, contract.MethodSessionStopConfiguration:
+			if err := ctx.Err(); err != nil {
+				return nil, sessionError(err)
+			}
+			operation, cancel := dispatcher.memberOperation()
+			defer cancel()
+			return dispatcher.dispatch(operation, method, payload)
 		}
 		return dispatcher.dispatch(ctx, method, payload)
 	}

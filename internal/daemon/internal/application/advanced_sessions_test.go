@@ -6,8 +6,75 @@ import (
 	"testing"
 	"time"
 
+	launchcontract "sidravia/internal/background/launch"
 	"sidravia/internal/daemon/internal/supervisor"
+	"sidravia/internal/ipc/contract"
 )
+
+func TestAdvancedConfigurationIPCContinuesAfterDisconnectUntilDaemonStops(t *testing.T) {
+	for _, daemonStops := range []bool{false, true} {
+		name := "disconnect"
+		if daemonStops {
+			name = "daemon stops"
+		}
+		t.Run(name, func(t *testing.T) {
+			setup := newApplicationTestSetup(t)
+			defer setup.cleanup()
+			app := setup.application
+			app.multiSession = true
+			options := launchcontract.Headless()
+			options.SessionMode = contract.SessionMulti
+			dispatcher := newIPCDispatcher(app, "test", "build", options, nil)
+			defer dispatcher.close()
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			_, release, err := app.lockTarget(ctx, "configuration-1", "", manageTarget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if release != nil {
+					release()
+				}
+			}()
+			clientCtx, disconnect := context.WithCancel(ctx)
+			defer disconnect()
+			result := make(chan *contract.Error, 1)
+			go func() {
+				_, failure := dispatcher.handle(clientCtx, contract.MethodSessionStartConfiguration, []byte(`{"configurationId":"configuration-1"}`))
+				result <- failure
+			}()
+			for {
+				app.targetMu.Lock()
+				queued := len(app.operations["configuration-1"]) == 2
+				app.targetMu.Unlock()
+				if queued {
+					break
+				}
+				select {
+				case <-ctx.Done():
+					t.Fatal("start did not enter the target queue")
+				case <-time.After(time.Millisecond):
+				}
+			}
+			disconnect()
+			if daemonStops {
+				dispatcher.cancelMemberOperations()
+			} else {
+				release()
+				release = nil
+			}
+			select {
+			case failure := <-result:
+				if (failure != nil) != daemonStops {
+					t.Fatalf("start error = %+v, daemon stops = %v", failure, daemonStops)
+				}
+			case <-ctx.Done():
+				t.Fatal("start did not complete")
+			}
+		})
+	}
+}
 
 // Hold the credential-access gate for A and queue another A before down.
 // B must start while A is held, and neither old start may survive down.

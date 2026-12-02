@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	connectionconfig "sidravia/internal/connection/config"
 	"sync"
+	"time"
 
 	launchcontract "sidravia/internal/background/launch"
 	"sidravia/internal/ipc/contract"
@@ -18,6 +19,8 @@ type ipcDispatcher struct {
 	open           openCoordinator
 	productVersion string
 	buildID        string
+	memberContext  context.Context
+	cancelMembers  context.CancelFunc
 
 	mu               sync.RWMutex // held through admission and execution; precedes application.operationMu
 	state            maintenanceState
@@ -28,12 +31,29 @@ type ipcDispatcher struct {
 }
 
 func newIPCDispatcher(application *Application, productVersion, buildID string, options launchcontract.Options, open openCoordinator) *ipcDispatcher {
-	return &ipcDispatcher{
+	dispatcher := &ipcDispatcher{
 		application:      application,
 		options:          options,
 		open:             open,
 		restoreAvailable: options.SkipAutoLogin,
 		productVersion:   productVersion, buildID: buildID,
+	}
+	if options.SessionMode == contract.SessionMulti {
+		dispatcher.memberContext, dispatcher.cancelMembers = context.WithCancel(context.Background())
+	}
+	return dispatcher
+}
+
+// memberOperation transfers an advanced configuration request to the daemon
+// after dispatch. Disconnect can lose its receipt, but explicit down and daemon
+// shutdown still cancel work through their existing ownership boundaries.
+func (dispatcher *ipcDispatcher) memberOperation() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(dispatcher.memberContext, 30*time.Second)
+}
+
+func (dispatcher *ipcDispatcher) cancelMemberOperations() {
+	if dispatcher.cancelMembers != nil {
+		dispatcher.cancelMembers()
 	}
 }
 

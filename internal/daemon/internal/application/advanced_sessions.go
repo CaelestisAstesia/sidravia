@@ -49,6 +49,11 @@ func (app *Application) lockTarget(ctx context.Context, id connectionconfig.ID, 
 		entry.cancelStart = cancel
 	}
 	app.targetMu.Lock()
+	if err := lane.Err(); err != nil {
+		app.targetMu.Unlock()
+		cancel()
+		return ctx, nil, err
+	}
 	if app.operations == nil {
 		app.operations = make(map[string][]*targetOperation)
 	}
