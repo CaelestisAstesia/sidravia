@@ -42,6 +42,7 @@ class SidraviaShell extends StatefulWidget {
 
 class SidraviaShellState extends State<SidraviaShell> {
   AppPage _page = AppPage.home;
+  bool _createConfiguration = false;
   final _configurationKey = GlobalKey<ConfigurationPageState>();
   final _history = <AppPage>[];
 
@@ -69,11 +70,12 @@ class SidraviaShellState extends State<SidraviaShell> {
     return true;
   }
 
-  void _go(AppPage page) {
+  void _go(AppPage page, {bool createConfiguration = false}) {
     if (_page == page) return;
     setState(() {
       _history.add(_page);
       _page = page;
+      _createConfiguration = createConfiguration;
     });
     _syncBusinessVisibility();
   }
@@ -144,10 +146,13 @@ class SidraviaShellState extends State<SidraviaShell> {
                   desktopPresence: widget.desktopPresence,
                   controller: widget.controller,
                   onNavigate: _go,
+                  onAddConfiguration: () =>
+                      _go(AppPage.configuration, createConfiguration: true),
                   onBack: _back,
                 ),
                 AppPage.configuration => ConfigurationPage(
                   key: _configurationKey,
+                  createNew: _createConfiguration,
                   onSaved: _saved,
                   controller: widget.controller,
                   onBack: _back,

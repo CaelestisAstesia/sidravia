@@ -29,7 +29,7 @@ void main() {
   test('one Configuration with no Session is manageable without reset', () {
     final capabilities = _caps(snapshot: _snapshot());
     expect(capabilities.capability, GuiCapabilityState.manageable);
-    expect(capabilities.canCreate, isFalse);
+    expect(capabilities.canCreate, isTrue);
     expect(capabilities.canManage, isTrue);
     expect(capabilities.canEditAutoLogin, isTrue);
     expect(capabilities.canDeleteConfiguration, isTrue);
@@ -46,33 +46,65 @@ void main() {
     expect(capabilities.retainedSession?.id, 's-a');
   });
 
-  test('multiple Configurations stay read-only', () {
+  test('idle with multiple Configurations allows choosing without inferring a target', () {
     final capabilities = _caps(
       snapshot: _snapshot(configurations: const [_configuration, _other]),
     );
     expect(capabilities.capability, GuiCapabilityState.multipleConfigurations);
-    expect(capabilities.canCreate, isFalse);
+    expect(capabilities.canCreate, isTrue);
+    expect(capabilities.canChooseConfiguration, isTrue);
     expect(capabilities.canManage, isFalse);
     expect(capabilities.configuration, isNull);
   });
 
-  test('multiple or foreign Sessions stay read-only', () {
+  test('multiple active or foreign active Sessions stay read-only', () {
+    SessionSummary active({
+      required String id,
+      required String? configurationId,
+    }) => _session(
+      id: id,
+      configurationId: configurationId,
+      state: SessionState.authenticated,
+    );
     for (final sessions in <List<SessionSummary>>[
       [
-        _session(id: 's-a', configurationId: 'cfg-a'),
-        _session(id: 's-b', configurationId: 'cfg-a'),
+        active(id: 's-a', configurationId: 'cfg-a'),
+        active(id: 's-b', configurationId: 'cfg-a'),
       ],
       [
-        _session(id: 's-a', configurationId: 'cfg-a'),
-        _session(id: 's-foreign', configurationId: 'cfg-foreign'),
+        active(id: 's-a', configurationId: 'cfg-a'),
+        active(id: 's-foreign', configurationId: 'cfg-foreign'),
       ],
-      [_session(id: 's-one-shot', configurationId: null)],
+      [active(id: 's-one-shot', configurationId: null)],
     ]) {
       final capabilities = _caps(snapshot: _snapshot(sessions: sessions));
       expect(capabilities.capability, GuiCapabilityState.ambiguousSessions);
       expect(capabilities.canManage, isFalse);
       expect(capabilities.retainedSession, isNull, reason: sessions.toString());
     }
+  });
+
+  test('a stopped configuration and one-shot history do not mask the active target', () {
+    final capabilities = _caps(
+      snapshot: _snapshot(
+        configurations: const [_configuration, _other],
+        sessions: [
+          _session(id: 'one-shot-history'),
+          _session(id: 's-a', configurationId: 'cfg-a'),
+          _session(
+            id: 's-b',
+            configurationId: 'cfg-b',
+            state: SessionState.authenticated,
+          ),
+        ],
+      ),
+    );
+    expect(capabilities.configuration?.id, 'cfg-b');
+    expect(capabilities.retainedSession?.id, 's-b');
+    expect(capabilities.canStop, isTrue);
+    expect(capabilities.canChooseConfiguration, isFalse);
+    expect(capabilities.canSaveAndConnect('cfg-a'), isFalse);
+    expect(capabilities.canSaveAndConnect('cfg-b'), isTrue);
   });
 
   test('non-running daemon is read-only', () {
@@ -200,15 +232,20 @@ GuiSnapshot _snapshot({
   sessions: sessions,
 );
 
-SessionSummary _session({required String id, String? configurationId}) =>
-    SessionSummary(
-      id: id,
-      displayName: '',
-      accountName: 'fixture-user',
-      state: SessionState.suspended,
-      intent: SessionIntent.suspendAuthentication,
-      configurationId: configurationId,
-    );
+SessionSummary _session({
+  required String id,
+  String? configurationId,
+  SessionState state = SessionState.suspended,
+}) => SessionSummary(
+  id: id,
+  displayName: '',
+  accountName: 'fixture-user',
+  state: state,
+  intent: state == SessionState.suspended
+      ? SessionIntent.suspendAuthentication
+      : SessionIntent.maintainAuthentication,
+  configurationId: configurationId,
+);
 
 const _daemon = DaemonStatus(
   productVersion: 'fixture',

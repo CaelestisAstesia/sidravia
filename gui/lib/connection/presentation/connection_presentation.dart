@@ -9,6 +9,7 @@ enum HomeButtonKind { primary, secondary }
 enum GuiConnectionActionKind {
   addConfiguration,
   editConfiguration,
+  chooseConfiguration,
   start,
   reconnect,
   stop,
@@ -21,9 +22,22 @@ enum GuiConnectionActionKind {
 /// Target identity travels with the rendered intent; a later snapshot must not
 /// silently redirect a click to another Configuration or Session.
 class GuiConnectionAction {
-  const GuiConnectionAction(this.kind, [this.targetId]);
+  const GuiConnectionAction(
+    this.kind, [
+    this.targetId,
+    this.generation,
+    this.configurationVersion,
+  ]);
   final GuiConnectionActionKind kind;
   final String? targetId;
+  final int? generation;
+  final String? configurationVersion;
+
+  bool matches(GuiConnectionAction other) =>
+      kind == other.kind &&
+      targetId == other.targetId &&
+      generation == other.generation &&
+      configurationVersion == other.configurationVersion;
 }
 
 class ConnectionPresentation {
@@ -67,6 +81,8 @@ class ConnectionPresentation {
   static ConnectionPresentation project(
     GuiCapabilities caps, {
     bool sessionNeedsReset = false,
+    bool supportsVersionedStart = true,
+    int? generation,
     bool managedBackendStopped = false,
     bool headlessBackendStopped = false,
     String? notice,
@@ -82,10 +98,16 @@ class ConnectionPresentation {
             ? previous!.single
             : null);
     final topology = caps.capability;
+    final multiple = topology == GuiCapabilityState.multipleConfigurations;
     var title = '未连接', detail = '准备就绪 · 可以开始连接', context = '', glyph = '—';
     var tone = HomeTone.idle;
     var primaryLabel = '开始连接', secondaryLabel = '更改配置';
-    var primary = GuiConnectionAction(GuiConnectionActionKind.start, c?.id);
+    var primary = GuiConnectionAction(
+      GuiConnectionActionKind.start,
+      c?.id,
+      generation,
+      c?.version,
+    );
     var secondary = GuiConnectionAction(
       GuiConnectionActionKind.editConfiguration,
       c?.id,
@@ -136,24 +158,12 @@ class ConnectionPresentation {
           GuiConnectionActionKind.showSettings,
         );
         enabled = caps.canCreate;
-      case GuiCapabilityState.multipleConfigurations:
-        title = '检测到多个连接配置';
-        detail = '可在设置中选择并编辑配置';
-        context = '请使用 sidraviactl 启动指定配置';
-        glyph = '!';
-        tone = HomeTone.warning;
-        enabled = false;
-        primaryLabel = '开始连接';
-        secondaryLabel = '连接与诊断';
-        secondary = const GuiConnectionAction(
-          GuiConnectionActionKind.showDetails,
-        );
       case GuiCapabilityState.pendingSessionCleanup ||
           GuiCapabilityState.ambiguousSessions:
         final cleanup = topology == GuiCapabilityState.pendingSessionCleanup;
         title = cleanup ? '旧会话待清理' : '会话关系不明确';
         detail = cleanup ? '移除旧会话后可添加配置' : '检测到当前 GUI 无法管理的会话';
-        context = cleanup ? '请前往连接与诊断' : '请使用 sidraviactl 管理';
+        context = '请前往连接与诊断';
         glyph = '!';
         tone = HomeTone.warning;
         enabled = false;
@@ -161,8 +171,26 @@ class ConnectionPresentation {
         secondary = const GuiConnectionAction(
           GuiConnectionActionKind.showDetails,
         );
+      case GuiCapabilityState.multipleConfigurations:
       case GuiCapabilityState.manageable:
+        if (c == null) {
+          detail = '请选择本次要连接的配置';
+          primaryLabel = '选择配置';
+          primary = const GuiConnectionAction(
+            GuiConnectionActionKind.chooseConfiguration,
+          );
+          enabled =
+              supportsVersionedStart &&
+              caps.canChooseConfiguration &&
+              !sessionNeedsReset;
+          secondaryLabel = '设置';
+          secondary = const GuiConnectionAction(
+            GuiConnectionActionKind.showSettings,
+          );
+        }
         if (s != null) {
+          GuiConnectionAction sessionAction(GuiConnectionActionKind kind) =>
+              GuiConnectionAction(kind, s.id, generation);
           switch (s.state) {
             case SessionState.suspended:
               break;
@@ -191,11 +219,11 @@ class ConnectionPresentation {
               glyph = '!';
               tone = HomeTone.warning;
               primaryLabel = '取消等待';
-              secondaryLabel =
-                  s.stateReason?.code == 'network_binding_unavailable'
-                  ? '检查网卡设置'
-                  : '连接与诊断';
-              secondary = s.stateReason?.code == 'network_binding_unavailable'
+              final editBinding =
+                  !multiple &&
+                  s.stateReason?.code == 'network_binding_unavailable';
+              secondaryLabel = editBinding ? '检查网卡设置' : '连接与诊断';
+              secondary = editBinding
                   ? GuiConnectionAction(
                       GuiConnectionActionKind.editConfiguration,
                       s.configurationId,
@@ -245,24 +273,20 @@ class ConnectionPresentation {
             case SessionState.suspended:
               break;
             case SessionState.waitingBeforeRetry:
-              primary = GuiConnectionAction(
-                GuiConnectionActionKind.reconnect,
-                s.id,
-              );
-              secondary = GuiConnectionAction(
-                GuiConnectionActionKind.stop,
-                s.id,
-              );
+              primary = sessionAction(GuiConnectionActionKind.reconnect);
+              secondary = sessionAction(GuiConnectionActionKind.stop);
               secondaryEnabled = caps.canStop;
             case SessionState.blockedByError:
-              primary = GuiConnectionAction(
-                GuiConnectionActionKind.reconnect,
-                s.id,
-              );
+              primary = sessionAction(GuiConnectionActionKind.reconnect);
+              if (multiple) {
+                secondaryLabel = '停止会话';
+                secondary = sessionAction(GuiConnectionActionKind.stop);
+                secondaryEnabled = caps.canStop;
+              }
             case SessionState.authenticated ||
                 SessionState.authenticating ||
                 SessionState.waitingForNetwork:
-              primary = GuiConnectionAction(GuiConnectionActionKind.stop, s.id);
+              primary = sessionAction(GuiConnectionActionKind.stop);
               enabled = caps.canStop;
               kind = HomeButtonKind.secondary;
               secondaryLabel = '连接与诊断';
@@ -270,7 +294,7 @@ class ConnectionPresentation {
                 GuiConnectionActionKind.showDetails,
               );
             case SessionState.stopping:
-              primary = GuiConnectionAction(GuiConnectionActionKind.stop, s.id);
+              primary = sessionAction(GuiConnectionActionKind.stop);
               kind = HomeButtonKind.secondary;
               secondaryLabel = '连接与诊断';
               secondary = const GuiConnectionAction(
@@ -323,11 +347,28 @@ class ConnectionPresentation {
       GuiCapabilityState.createOnly => '尚未配置',
       _ => '连接服务',
     };
+    final displayName = multiple ? displayed?.displayName : null;
+    if (multiple &&
+        c != null &&
+        caps.snapshot!.configurations.any(
+          (other) =>
+              other.id != c.id &&
+              other.institutionDisplayName == c.institutionDisplayName &&
+              other.username == c.username,
+        )) {
+      context = ['正在使用配置 ${c.id}', if (context.isNotEmpty) context].join('\n');
+    }
     return ConnectionPresentation(
       institution: displayed?.institutionDisplayName ?? unavailableIdentity,
       username:
-          displayed?.username ??
-          (topology == GuiCapabilityState.createOnly ? '点击添加连接配置' : '配置状态暂不可用'),
+          (displayName?.isNotEmpty == true && displayName != displayed?.username
+              ? '$displayName · ${displayed!.username}'
+              : displayed?.username) ??
+          switch (topology) {
+            GuiCapabilityState.createOnly => '点击添加连接配置',
+            GuiCapabilityState.multipleConfigurations => '选择本次使用的账号',
+            _ => '配置状态暂不可用',
+          },
       statusTitle: title,
       statusDetail: detail,
       statusContext: context,

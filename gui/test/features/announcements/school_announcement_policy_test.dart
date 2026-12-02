@@ -330,7 +330,7 @@ void main() {
     );
   });
 
-  test('ambiguous sessions and configurations consume all observations without later replay', () async {
+  test('ambiguous sessions do not replay and a unique active account drives announcements', () async {
     final preferences = await owner();
     final policy = SchoolAnnouncementPolicy(startedAt: started);
     expect(
@@ -368,7 +368,7 @@ void main() {
         preferences,
         now,
       ),
-      isNull,
+      school,
     );
     expect(
       policy.consider(
@@ -382,7 +382,7 @@ void main() {
       ),
       isNull,
     );
-    expect(preferences.lastAutomaticAnnouncementDate, isNull);
+    expect(preferences.lastAutomaticAnnouncementDate, isNotNull);
   });
 
   test('optional retained school must match, but busy does not suppress real success', () async {

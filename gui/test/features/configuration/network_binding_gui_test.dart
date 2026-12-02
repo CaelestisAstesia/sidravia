@@ -191,7 +191,13 @@ void main() {
       );
       client.owner.stream.add(NetworkChanged(_network(4)));
       client.owner.stream.add(
-        SessionChanged(_session('unrelated', configurationId: 'other')),
+        SessionChanged(
+          _session(
+            'unrelated',
+            configurationId: 'other',
+            state: SessionState.authenticated,
+          ),
+        ),
       );
       expect(
         await c.setNetworkBinding(
@@ -325,13 +331,16 @@ SessionSummary _session(
   String id, {
   String configurationId = 'demo-config',
   bool cleanup = false,
+  SessionState state = SessionState.suspended,
 }) => SessionSummary(
   id: id,
   configurationId: configurationId,
   displayName: '',
   accountName: 'u',
-  state: SessionState.suspended,
-  intent: SessionIntent.suspendAuthentication,
+  state: state,
+  intent: state == SessionState.suspended
+      ? SessionIntent.suspendAuthentication
+      : SessionIntent.maintainAuthentication,
   revision: BigInt.one,
   cleanupRequired: cleanup,
   selectedNetworkBinding: const SessionNetworkBinding(

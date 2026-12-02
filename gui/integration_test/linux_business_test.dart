@@ -16,6 +16,7 @@ import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
 const _account = 'fictional-business';
 const _password = 'fictional-only';
+const _otherAccount = 'fictional-secondary';
 const _notice = 'Synthetic server notice';
 const _amount = '123.45\u00a0元';
 const _connect = '开始连接';
@@ -80,10 +81,24 @@ void main() {
         const GuiSettings(closeBehavior: GuiCloseBehavior.exit),
       ),
     );
-    await production.main(['--skip-auto-login', '--start-visible']);
-    await tester.pump();
-    final app = tester.widget<SidraviaApp>(find.byType(SidraviaApp));
-    final c = app.controller;
+    final missingCtl = File(ctl);
+    final parkedCtl = '${root.path}/sidraviactl-parked';
+    expect(File(parkedCtl).existsSync(), isFalse);
+    missingCtl.renameSync(parkedCtl);
+    late final GuiController c;
+    try {
+      await production.main(['--skip-auto-login', '--start-visible']);
+      await tester.pump();
+      c = tester.widget<SidraviaApp>(find.byType(SidraviaApp)).controller;
+      await waitNative(
+        tester,
+        'bootstrap without sibling CTL',
+        () => c.state == GuiConnectionState.ready,
+      );
+      expect(missingCtl.existsSync(), isFalse);
+    } finally {
+      File(parkedCtl).renameSync(ctl);
+    }
     final peer = File('${root.path}/business-packets.json');
     Map<String, int> packets() =>
         (jsonDecode(peer.readAsStringSync()) as Map<String, dynamic>).cast();
@@ -346,6 +361,113 @@ void main() {
       expect(c.snapshot!.daemon.pid, daemonPid);
       expect(jsonDecode(runtime.readAsStringSync())['pid'], daemonPid);
       expect((await c.readConfigurationOverride(id))?.configuration.id, id);
+      stage('multi-config-form');
+      await tapControl(tester, find.byTooltip('设置'));
+      await tapControl(tester, find.widgetWithText(DesignRow, '添加配置'));
+      await fillCredential(tester, '账号', _otherAccount);
+      await fillCredential(tester, '密码', _password);
+      await tapControl(tester, find.widgetWithText(DesignRow, '密码保存方式'));
+      await tapControl(tester, find.text('权限保护的明文'));
+      await tapControl(tester, find.widgetWithText(FilledButton, '保存修改'));
+      await tapControl(tester, find.widgetWithText(TextButton, '保存'));
+      await waitNative(
+        tester,
+        'second configuration and selection shown',
+        () =>
+            c.snapshot!.configurations.length == 2 &&
+            homeAction('选择配置').hitTestable().evaluate().length == 1,
+      );
+      final otherId = c.snapshot!.configurations
+          .singleWhere((config) => config.username == _otherAccount)
+          .id;
+      final activeCounts = <int>[];
+      void observeAdmission() =>
+          activeCounts.add(c.capabilities.activeSessions.length);
+      c.addListener(observeAdmission);
+
+      Future<SessionSummary> connectSelected(
+        String username,
+        String targetId,
+      ) async {
+        final logins = packets()['login']!;
+        await waitNative(
+          tester,
+          'selection ready',
+          () =>
+              c.connectionPresentation.primaryEnabled &&
+              homeAction('选择配置').evaluate().length == 1,
+        );
+        await tapControl(tester, homeAction('选择配置'));
+        final confirm = find.widgetWithText(FilledButton, '连接');
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+        await tapControl(tester, find.widgetWithText(DesignRow, username));
+        expect(packets()['login'], logins);
+        await tapControl(tester, confirm);
+        await waitNative(tester, 'selected configuration authenticated', () {
+          final session = c.capabilities.activeSessions.singleOrNull;
+          return session?.configurationId == targetId &&
+              session?.state == SessionState.authenticated &&
+              packets()['login']! > logins;
+        });
+        final session = c.capabilities.activeSessions.single;
+        expect(session.accountName, username);
+        expect(find.text(username).hitTestable(), findsOneWidget);
+        expect(homeAction('选择配置'), findsNothing);
+        return session;
+      }
+
+      missingCtl.renameSync(parkedCtl);
+      late final SessionSummary otherSession;
+      try {
+        stage('multi-connect-other');
+        otherSession = await connectSelected(_otherAccount, otherId);
+        expect(
+          c.snapshot!.sessions.singleWhere((s) => s.id == sessionId).state,
+          SessionState.suspended,
+        );
+        final logouts = packets()['logout']!;
+        await tapControl(tester, homeAction(_disconnect));
+        await waitNative(
+          tester,
+          'second account stopped before switching',
+          () =>
+              c.capabilities.activeSessions.isEmpty &&
+              packets()['logout']! > logouts,
+        );
+        stage('multi-connect-original');
+        final original = await connectSelected(_account, id);
+        expect(original.id, sessionId);
+        expect(
+          c.snapshot!.sessions
+              .singleWhere((s) => s.id == otherSession.id)
+              .state,
+          SessionState.suspended,
+        );
+        expect(missingCtl.existsSync(), isFalse);
+        expect(activeCounts, containsAll([0, 1]));
+        expect(activeCounts, everyElement(inInclusiveRange(0, 1)));
+      } finally {
+        c.removeListener(observeAdmission);
+        File(parkedCtl).renameSync(ctl);
+      }
+      expect((await runCtl(['auth', 'list'])).stdout, contains('会话（2）'));
+      final originalStatus = (await runCtl(['auth', 'status', sessionId]))
+          .stdout;
+      final otherStatus = (await runCtl(['auth', 'status', otherSession.id]))
+          .stdout;
+      expect(originalStatus, contains('（authenticated）'));
+      expect(otherStatus, contains('（suspended）'));
+      final logouts = packets()['logout']!;
+      await tapControl(tester, homeAction(_disconnect));
+      await waitNative(
+        tester,
+        'all sessions stopped before window exit',
+        () =>
+            c.capabilities.activeSessions.isEmpty &&
+            !c.busy &&
+            packets()['logout']! > logouts,
+      );
+
       recordObservation();
       stage('window-exit');
       // GTK quitting here would cut off flutter test's result handshake.

@@ -74,6 +74,36 @@ void main() {
     controller.dispose();
     client.dispose();
   });
+  test(
+    'an old stop cannot affect the reused session ID on a new connection',
+    () async {
+      final first = OfflineDemoClient()..selectScenario('authenticated');
+      final second = OfflineDemoClient()..selectScenario('authenticated');
+      var connections = 0;
+      final controller = GuiController(
+        bootstrapper: OfflineDemoBootstrap(),
+        connector: (_) async => connections++ == 0 ? first : second,
+        pollDelay: const Duration(days: 1),
+      );
+      try {
+        await controller.start();
+        final old = controller.connectionPresentation.primaryAction;
+        await controller.retry();
+        final current = controller.connectionPresentation.primaryAction;
+        expect(current.targetId, old.targetId);
+        expect(current.generation, isNot(old.generation));
+        expect(await controller.performConnectionAction(old), isFalse);
+        expect(second.operations, isNot(contains('session.stop')));
+        expect(await controller.performConnectionAction(current), isTrue);
+        expect(second.operations, contains('session.stop'));
+      } finally {
+        await controller.close();
+        controller.dispose();
+        first.dispose();
+        second.dispose();
+      }
+    },
+  );
   final matrix =
       <
         SessionState,
@@ -226,12 +256,11 @@ void main() {
     expect(empty.primaryAction.kind, GuiConnectionActionKind.addConfiguration);
     expect(empty.primaryEnabled, isTrue);
     for (final pair in <(List<ConfigurationSummary>, List<SessionSummary>)>[
-      ([configuration, otherConfiguration], []),
       (
         [configuration],
         [
           session(SessionState.authenticated),
-          session(SessionState.suspended, id: 'extra'),
+          session(SessionState.authenticating, id: 'extra'),
         ],
       ),
       (
@@ -296,11 +325,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('尚未配置'), findsNothing);
-      expect(find.text('检测到多个连接配置'), findsOneWidget);
+      expect(find.text('会话关系不明确'), findsAtLeastNWidgets(1));
       await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
       expect(find.byType(SettingsPage), findsOneWidget);
-      expect(find.textContaining('存在多个连接配置'), findsAtLeastNWidgets(1));
+      expect(find.textContaining('会话关系不明确'), findsAtLeastNWidgets(1));
       await tester.ensureVisible(find.text('连接与诊断'));
       await tester.tap(find.text('连接与诊断'));
       await tester.pumpAndSettle();
@@ -372,6 +401,7 @@ GuiCapabilities caps({
     sessions: sessions,
   ),
 );
+
 class TopologyClient extends OfflineDemoClient {
   @override
   Future<List<ConfigurationSummary>> configurationList() async => [

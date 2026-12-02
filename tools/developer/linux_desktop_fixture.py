@@ -108,7 +108,8 @@ def business_peer(evidence):
 
 BUSINESS_STAGES = (
     'bootstrap', 'form', 'first-connect', 'first-disconnect',
-    'reconnect', 'ctl-observation', 'second-disconnect', 'window-exit', 'complete',
+    'reconnect', 'ctl-observation', 'second-disconnect', 'multi-config-form',
+    'multi-connect-other', 'multi-connect-original', 'window-exit', 'complete',
 )
 
 
@@ -457,7 +458,9 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             for name in ('sidravia_gui', 'sidraviad', 'sidraviactl',
                          'sidraviamanager', 'data/flutter_assets/kernel_blob.bin'):
                 receipt['artifacts'][name] = sha256_file(debug_bundle / name)
-            receipt['sessionOrdinal'] = 1
+            receipt['observedConfigurationCount'] = 2
+            receipt['maxObservedActiveSessions'] = 1
+            receipt['desktopBootstrapAndSwitchWithoutCtl'] = True
             wait_for(lambda: not runtime.exists(), "business daemon cleanup")
             source_after = source_metadata()
             unchanged = all(source_before[key] == source_after[key] for key in ("commit", "status", "source_fingerprint"))

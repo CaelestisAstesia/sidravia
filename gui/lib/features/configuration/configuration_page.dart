@@ -1,3 +1,5 @@
+import 'package:sidravia_gui/features/configuration/connection_configuration_dialog.dart';
+
 import 'dart:async';
 
 import 'package:sidravia_gui/features/configuration/override_editor.dart';
@@ -21,10 +23,12 @@ class ConfigurationPage extends StatefulWidget {
     required this.controller,
     required this.onBack,
     this.onSaved,
+    this.createNew = false,
   });
   final GuiController controller;
   final VoidCallback onBack;
   final VoidCallback? onSaved;
+  final bool createNew;
   @override
   State<ConfigurationPage> createState() => ConfigurationPageState();
 }
@@ -365,6 +369,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
     final caps = widget.controller.capabilities;
     final id = _boundConfigurationId;
     if (id != null) return caps.editableTarget(id);
+    if (widget.createNew) return null;
     final configs = caps.snapshot?.configurations;
     if (widget.controller.supportsOverrideEditing && configs?.length == 1) {
       return caps.editableTarget(configs!.single.id);
@@ -372,9 +377,11 @@ class ConfigurationPageState extends State<ConfigurationPage> {
     return caps.configuration;
   }
 
-  bool get _multiple =>
-      widget.controller.capabilities.capability ==
-      GuiCapabilityState.multipleConfigurations;
+  bool get _multiple {
+    final caps = widget.controller.capabilities;
+    return caps.catalogReady && caps.snapshot!.configurations.length > 1;
+  }
+
   bool get _editable =>
       !widget.controller.busy &&
       _target != null &&
@@ -382,11 +389,17 @@ class ConfigurationPageState extends State<ConfigurationPage> {
           widget.controller.supportsOverrideEditing);
   bool get _canDelete => _editable && _target?.version != null;
 
+  bool get _canCreateDraft {
+    final caps = widget.controller.capabilities;
+    return caps.canCreate &&
+        (widget.createNew || caps.capability == GuiCapabilityState.createOnly);
+  }
+
   bool get _canSave =>
       _hydrated &&
       !_targetChanged &&
       !_saveUnconfirmed &&
-      (_creating ? widget.controller.capabilities.canCreate : _editable);
+      (_creating ? _canCreateDraft : _editable);
   bool get _supportsPasswordStorage =>
       widget.controller.supportsOverrideEditing &&
       (_creating || _version != null);
@@ -412,18 +425,23 @@ class ConfigurationPageState extends State<ConfigurationPage> {
       final caps = widget.controller.capabilities;
       if (caps.snapshot!.daemon.status != 'running') return;
       if (_creating
-          ? !caps.canCreate && !widget.controller.busy
+          ? !_canCreateDraft && !widget.controller.busy
           : _target?.id != _boundConfigurationId ||
                 _target?.version != _version) {
         _targetChanged = true;
       }
       return;
     }
+    if (_multiple && _boundConfigurationId == null && !widget.createNew) return;
     final c = _target;
     final profiles =
         widget.controller.snapshot?.profiles ?? const <InstitutionProfile>[];
     if (c == null &&
-        (!widget.controller.capabilities.canCreate || profiles.isEmpty)) {
+        ((!widget.createNew &&
+                widget.controller.capabilities.capability !=
+                    GuiCapabilityState.createOnly) ||
+            !widget.controller.capabilities.canCreate ||
+            profiles.isEmpty)) {
       return;
     }
     _username.text = c?.username ?? '';
@@ -499,7 +517,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         capability != GuiCapabilityState.manageable &&
         !_multiple &&
         _target == null;
-    if (!_hydrated && _multiple) {
+    if (!_hydrated && _multiple && !widget.createNew) {
       return DesignPage(
         children: [
           DesignHeader(title: '连接配置', onBack: requestLeave),
@@ -515,8 +533,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
     }
     if (!_hydrated) {
       final guidance = switch (capability) {
-        GuiCapabilityState.ambiguousSessions =>
-          '配置或会话关系不明确，当前 GUI 无法安全编辑。请使用 sidraviactl 管理。',
+        GuiCapabilityState.ambiguousSessions => '配置或会话关系不明确，请查看连接与诊断。',
         GuiCapabilityState.pendingSessionCleanup =>
           widget.controller.capabilities.settingsDisabledReason!,
         GuiCapabilityState.daemonUnavailable => '核心服务未运行，暂时无法读取连接配置。',
@@ -650,16 +667,18 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         controller.supportsOverrideEditing &&
         controller.capabilities.editableTarget(item.id) != null;
     return DesignRow(
-      title: item.displayName.isEmpty ? item.username : item.displayName,
+      title: configurationLabel(item),
       subtitle: [
-        item.institutionDisplayName,
-        item.id,
+        configurationIdentity(item),
         if (!editable) '无法核对配置版本',
       ].join(' · '),
       onTap: editable && !controller.busy
           ? () => setState(() {
-              _boundConfigurationId = item.id;
-              _sync();
+              if (controller.capabilities.editableTarget(item.id)?.version ==
+                  item.version) {
+                _boundConfigurationId = item.id;
+                _sync();
+              }
             })
           : null,
     );
@@ -775,6 +794,8 @@ class ConfigurationPageState extends State<ConfigurationPage> {
             : '若确认当前环境没有系统密钥环，密码将以明文保存在权限受限的配置文件中。',
     ];
     _prompting = true;
+    final controller = widget.controller;
+    final generation = controller.connectionGeneration;
     final reconnect = await showDialog<bool>(
       context: context,
       builder: (context) => DesignConfirmationDialog(
@@ -798,7 +819,10 @@ class ConfigurationPageState extends State<ConfigurationPage> {
           FilledButton(
             onPressed:
                 cannotConnect ||
-                    (!_creating && !widget.controller.capabilities.canManage)
+                    !controller.capabilities.canSaveAndConnect(
+                      _boundConfigurationId,
+                    ) ||
+                    controller.sessionNeedsReset
                 ? null
                 : () => Navigator.pop(context, true),
             child: Text(active ? '保存并重新连接' : '保存并连接'),
@@ -807,14 +831,24 @@ class ConfigurationPageState extends State<ConfigurationPage> {
       ),
     );
     _prompting = false;
-    if (reconnect == null || !mounted || !_canSave) return;
+    if (reconnect == null ||
+        !mounted ||
+        !_canSave ||
+        generation != controller.connectionGeneration) {
+      return;
+    }
+    if (reconnect &&
+        (!controller.capabilities.canSaveAndConnect(_boundConfigurationId) ||
+            controller.sessionNeedsReset)) {
+      setState(() => _saveResult = '连接状态已变化，请核对当前连接后重新保存。');
+      return;
+    }
     setState(() {
       _saving = true;
       _usernameError = null;
       _passwordError = null;
     });
     final boundId = _boundConfigurationId;
-    final controller = widget.controller;
     final profile = _profile!;
     final username = _username.text;
     final password = _password.text;
@@ -892,8 +926,12 @@ class ConfigurationPageState extends State<ConfigurationPage> {
           if (committed != null &&
               (committed.version != null ||
                   _version != null ||
-                  _overrideDirty)) {
-            await controller.connectSavedConfiguration(committed);
+                  _overrideDirty ||
+                  (controller.snapshot?.configurations.length ?? 0) > 1)) {
+            await controller.connectSavedConfiguration(
+              committed,
+              generation: generation,
+            );
           } else {
             final id =
                 committed?.id ??

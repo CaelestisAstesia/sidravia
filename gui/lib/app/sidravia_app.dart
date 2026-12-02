@@ -1,3 +1,4 @@
+import 'package:sidravia_gui/features/configuration/connection_configuration_dialog.dart';
 import 'package:sidravia_gui/shared/localization/app_locale.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
@@ -199,11 +200,9 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     bool same(GuiConnectionAction action) {
       final presentation = controller.connectionPresentation;
       return (presentation.primaryEnabled &&
-              action.kind == presentation.primaryAction.kind &&
-              action.targetId == presentation.primaryAction.targetId) ||
+              action.matches(presentation.primaryAction)) ||
           (presentation.secondaryEnabled &&
-              action.kind == presentation.secondaryAction.kind &&
-              action.targetId == presentation.secondaryAction.targetId);
+              action.matches(presentation.secondaryAction));
     }
 
     if (intent.kind == TrayIntentKind.exit) {
@@ -217,7 +216,12 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     if (intent.kind == TrayIntentKind.connection) {
       final kind = intent.connectionAction;
       if (kind == null) return;
-      final action = GuiConnectionAction(kind, intent.targetId);
+      final action = GuiConnectionAction(
+        kind,
+        intent.targetId,
+        intent.generation,
+        intent.configurationVersion,
+      );
       if (!same(action)) {
         _publishTrayPresentation();
         return;
@@ -242,12 +246,13 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     }
     if (action.kind == GuiConnectionActionKind.editConfiguration &&
         (action.targetId == null ||
-            !controller.capabilities.matchesConfiguration(action.targetId!))) {
+            controller.capabilities.editableTarget(action.targetId!) == null)) {
       return;
     }
     final page = switch (action.kind) {
       GuiConnectionActionKind.addConfiguration ||
       GuiConnectionActionKind.editConfiguration => AppPage.configuration,
+      GuiConnectionActionKind.chooseConfiguration => AppPage.home,
       GuiConnectionActionKind.showSettings => AppPage.settings,
       GuiConnectionActionKind.showDetails => AppPage.diagnostics,
       _ => null,
@@ -260,7 +265,8 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
           controller.capabilities.canCreate,
         GuiConnectionActionKind.editConfiguration =>
           action.targetId != null &&
-              controller.capabilities.matchesConfiguration(action.targetId!),
+              controller.capabilities.editableTarget(action.targetId!) != null,
+        GuiConnectionActionKind.chooseConfiguration ||
         GuiConnectionActionKind.showSettings ||
         GuiConnectionActionKind.showDetails => true,
         _ => false,
@@ -270,7 +276,19 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     await desktop?.restoreMain();
     if (mounted && navigationStillAllowed()) {
       final moved =
-          await _shellKey.currentState?.navigateFromTray(page) ?? false;
+          await _shellKey.currentState?.navigateFromTray(
+            page,
+            isCurrent: navigationStillAllowed,
+          ) ??
+          false;
+      if (moved && action.kind == GuiConnectionActionKind.chooseConfiguration) {
+        final shellContext = _shellKey.currentContext;
+        if (shellContext != null &&
+            shellContext.mounted &&
+            navigationStillAllowed()) {
+          await chooseConfigurationToConnect(shellContext, controller);
+        }
+      }
       if (!moved) {
         _messengerKey.currentState?.showSnackBar(
           const SnackBar(content: Text('已保留未保存的连接配置。')),

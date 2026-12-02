@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
@@ -13,8 +16,10 @@ import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 import 'package:sidravia_gui/ipc/state_models.dart';
 import 'package:sidravia_gui/ipc/state_subscription.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
+import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
 import '../../support/offline_gui_controller.dart';
+import '../../support/capture_fonts.dart';
 import '../../support/connection_state_fixture.dart' as fixture;
 
 const original = '{"schemaVersion":1,"hostName":"sample"}';
@@ -25,6 +30,7 @@ class _OverrideClient extends OfflineDemoClient
   String? document = original;
   bool includeOther = false;
   String? sessionOwner;
+  SessionState sessionState = SessionState.suspended;
   bool unreadable = false, exists = true, failRefreshAfterCreate = false;
   bool legacy = false, _failNextList = false;
   bool fallbackToPlaintext = false;
@@ -36,7 +42,7 @@ class _OverrideClient extends OfflineDemoClient
   @override
   Future<List<SessionSummary>> sessionList() async => [
     if (sessionOwner != null)
-      fixture.session(SessionState.suspended, configurationId: sessionOwner),
+      fixture.session(sessionState, configurationId: sessionOwner),
   ];
   @override
   Future<List<InstitutionProfile>> profileList() async => [
@@ -177,6 +183,190 @@ Future<void> _finishAndSave(WidgetTester tester) async {
 }
 
 void main() {
+  for (final (size, dark) in [
+    (const Size(320, 560), false),
+    (const Size(320, 560), true),
+    (const Size(960, 700), false),
+    (const Size(960, 700), true),
+  ]) {
+    testWidgets('choose a versioned configuration at ${size.width} dark=$dark', (
+      tester,
+    ) async {
+      const captureDirectory = String.fromEnvironment(
+        'CONFIGURATION_CAPTURE_OUTPUT',
+      );
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      if (captureDirectory.isNotEmpty) {
+        await tester.runAsync(() => loadCaptureFonts(forCapture: true));
+      }
+      final client = _OverrideClient()..includeOther = true;
+      final controller = offlineGuiController(client);
+      await controller.start();
+      const captureKey = ValueKey('configuration-capture');
+      try {
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: captureKey,
+            child: MaterialApp(
+              theme: dark ? AppTheme.dark() : AppTheme.light(),
+              debugShowCheckedModeBanner: false,
+              home: SidraviaShell(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _tap(tester, find.text('选择配置'));
+        final connect = find.widgetWithText(FilledButton, '连接');
+        expect(tester.widget<FilledButton>(connect).onPressed, isNull);
+        await _tap(tester, find.text('student01'));
+        expect(client.startVersion, isNull);
+        expect(connect.hitTestable(), findsOneWidget);
+        if (captureDirectory.isNotEmpty) {
+          final boundary = tester.renderObject<RenderRepaintBoundary>(
+            find.byKey(captureKey),
+          );
+          await tester.runAsync(() async {
+            final image = await boundary.toImage();
+            final png = (await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            ))!;
+            await File(
+              '$captureDirectory/${size.width.toInt()}-${dark ? 'dark' : 'light'}.png',
+            ).writeAsBytes(png.buffer.asUint8List());
+            image.dispose();
+          });
+        }
+        await _tap(tester, connect);
+        expect(client.startVersion, 'initial');
+        expect(client.unversionedStartId, isNull);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await controller.close();
+        controller.dispose();
+        client.dispose();
+      }
+    });
+  }
+
+  for (final deleted in [false, true]) {
+    testWidgets(
+      'selected target cannot start after catalog refresh deleted=$deleted',
+      (tester) async {
+        final client = _OverrideClient()..includeOther = true;
+        final controller = offlineGuiController(client);
+        await controller.start();
+        try {
+          await tester.pumpWidget(
+            MaterialApp(home: SidraviaShell(controller: controller)),
+          );
+          await tester.pumpAndSettle();
+          await _tap(tester, find.text('选择配置'));
+          await _tap(tester, find.text('student01'));
+          final confirm = find.widgetWithText(FilledButton, '连接');
+          final oldConfirm = tester.widget<FilledButton>(confirm).onPressed!;
+          final generation = controller.connectionGeneration;
+          if (deleted) {
+            client.exists = false;
+          } else {
+            client._version = 'updated';
+          }
+          await tester.pump(controller.pollDelay);
+          await tester.pumpAndSettle();
+          expect(controller.connectionGeneration, generation);
+          expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+          oldConfirm();
+          await tester.pumpAndSettle();
+          expect(client.startVersion, isNull);
+          expect(client.unversionedStartId, isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await controller.close();
+          controller.dispose();
+          client.dispose();
+        }
+      },
+    );
+  }
+
+  for (final otherActive in [false, true]) {
+    testWidgets(
+      'save and connect respects the active account otherActive=$otherActive',
+      (tester) async {
+        final client = _OverrideClient()..includeOther = true;
+        if (otherActive) {
+          client.sessionOwner = 'other';
+          client.sessionState = SessionState.authenticated;
+        }
+        final controller = offlineGuiController(client);
+        await controller.start();
+        try {
+          await tester.pumpWidget(
+            MaterialApp(home: SidraviaShell(controller: controller)),
+          );
+          await tester.pumpAndSettle();
+          await _openConfiguration(tester);
+          await _tap(tester, find.text('student01'));
+          await tester.enterText(find.byType(TextField).first, 'student02');
+          await tester.pumpAndSettle();
+          await _tap(tester, find.text('保存修改'));
+          final connect = find.widgetWithText(FilledButton, '保存并连接');
+          if (otherActive) {
+            expect(tester.widget<FilledButton>(connect).onPressed, isNull);
+            await _tap(tester, find.text('保存'));
+            expect(
+              controller.capabilities.activeSessions.single.configurationId,
+              'other',
+            );
+            expect(client.startVersion, isNull);
+          } else {
+            await _tap(tester, connect);
+            expect(client.startVersion, 'saved');
+          }
+          expect(client.submission?['configurationId'], 'demo-config');
+          expect(client.unversionedStartId, isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await controller.close();
+          controller.dispose();
+          client.dispose();
+        }
+      },
+    );
+  }
+  testWidgets(
+    'multi-configuration policy saves the explicitly selected version',
+    (tester) async {
+      final client = _OverrideClient()..includeOther = true;
+      final controller = offlineGuiController(client);
+      await controller.start();
+      try {
+        await tester.pumpWidget(
+          MaterialApp(home: SidraviaShell(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+        await _tap(tester, find.byTooltip('设置'));
+        final policy = find.byKey(const ValueKey('auto-login-switch'));
+        expect(tester.widget<DesignSwitch>(policy).onChanged, isNull);
+        await _tap(tester, find.text('自动登录与重连适用配置'));
+        await _tap(tester, find.textContaining('student01 ·'));
+        await _tap(tester, policy);
+        expect(client.submission, {
+          'configurationId': 'demo-config',
+          'expectedVersion': 'initial',
+          'autoLogin': true,
+        });
+        expect(client.startVersion, isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await controller.close();
+        controller.dispose();
+        client.dispose();
+      }
+    },
+  );
+
   for (final stale in [false, true]) {
     testWidgets(
       'edit selected configuration after catalog changes stale=$stale',

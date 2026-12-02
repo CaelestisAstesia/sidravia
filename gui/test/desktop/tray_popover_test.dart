@@ -82,7 +82,12 @@ void main() {
     () {
       final cases = <(GuiConnectionAction, TrayIntentKind, String?)>[
         (
-          const GuiConnectionAction(GuiConnectionActionKind.start, 's1'),
+          const GuiConnectionAction(
+            GuiConnectionActionKind.start,
+            's1',
+            4,
+            'v2',
+          ),
           TrayIntentKind.connection,
           's1',
         ),
@@ -92,7 +97,7 @@ void main() {
           's1',
         ),
         (
-          const GuiConnectionAction(GuiConnectionActionKind.stop, 's1'),
+          const GuiConnectionAction(GuiConnectionActionKind.stop, 's1', 4),
           TrayIntentKind.connection,
           's1',
         ),
@@ -115,6 +120,13 @@ void main() {
           'config-7',
         ),
         (
+          const GuiConnectionAction(
+            GuiConnectionActionKind.chooseConfiguration,
+          ),
+          TrayIntentKind.chooseConfiguration,
+          null,
+        ),
+        (
           const GuiConnectionAction(GuiConnectionActionKind.showSettings),
           TrayIntentKind.showSettings,
           null,
@@ -130,6 +142,8 @@ void main() {
         final decoded = TrayIntent.fromMap(intent.toMap());
         expect(decoded?.kind, kind);
         expect(decoded?.targetId, targetId);
+        expect(decoded?.generation, action.generation);
+        expect(decoded?.configurationVersion, action.configurationVersion);
         final projection = data.toMap()..['primaryAction'] = intent.toMap();
         final roundTrip = TrayPopoverData.fromMap(projection);
         expect(roundTrip?.primaryAction.kind, kind);

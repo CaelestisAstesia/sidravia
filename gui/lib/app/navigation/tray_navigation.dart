@@ -10,6 +10,9 @@ GuiConnectionAction? trayNavigationAction(TrayIntent intent) =>
         GuiConnectionActionKind.editConfiguration,
         intent.targetId,
       ),
+      TrayIntentKind.chooseConfiguration => const GuiConnectionAction(
+        GuiConnectionActionKind.chooseConfiguration,
+      ),
       TrayIntentKind.showSettings => const GuiConnectionAction(
         GuiConnectionActionKind.showSettings,
       ),

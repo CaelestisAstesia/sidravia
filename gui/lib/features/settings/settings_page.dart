@@ -2,14 +2,12 @@ import 'package:sidravia_gui/shared/theme/design_metrics.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
 import 'package:sidravia_gui/features/settings/project_settings.dart';
 import 'package:sidravia_gui/shared/widgets/core_restart_dialog.dart';
-import 'package:sidravia_gui/shared/widgets/insecure_storage_confirmation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/preferences/gui_settings.dart';
 import 'package:sidravia_gui/app/navigation/app_destination.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
-import 'package:sidravia_gui/connection/state/gui_capabilities.dart';
 import 'package:sidravia_gui/preferences/gui_preferences.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
@@ -18,6 +16,7 @@ import 'package:sidravia_gui/platform/update/update_check_process.dart';
 
 import 'integration_settings.dart';
 import 'settings_dropdown.dart';
+import 'connection_settings.dart';
 
 part 'settings_controls.dart';
 
@@ -28,6 +27,7 @@ class SettingsPage extends StatelessWidget {
     required this.onNavigate,
     required this.onBack,
     this.desktopPresence,
+    this.onAddConfiguration,
     this.createIntegrationManager,
     this.integrationManager,
     this.updateCheck,
@@ -39,9 +39,10 @@ class SettingsPage extends StatelessWidget {
   final UpdateCheckProcess? updateCheck;
   final ValueChanged<AppPage> onNavigate;
   final VoidCallback onBack;
+  final VoidCallback? onAddConfiguration;
+
   @override
   Widget build(BuildContext context) {
-    final c = controller.capabilities.configuration;
     final appearance = GuiPreferencesScope.maybeOf(context);
     final mode = appearance?.value ?? ThemeMode.system;
     final desktopEnabled =
@@ -49,9 +50,6 @@ class SettingsPage extends StatelessWidget {
     final showIntegration = desktopEnabled || createIntegrationManager != null;
     final preferencesReason = appearance == null ? '设置尚未就绪' : null;
     final trayReason = preferencesReason ?? (kIsWeb ? '浏览器预览不支持托盘' : '托盘当前不可用');
-    final connectionReason = shortUiText(
-      controller.capabilities.settingsDisabledReason ?? '请先添加连接配置',
-    );
     Widget applicationGroup({
       List<Widget> startupRows = const [],
       Widget? path,
@@ -234,71 +232,10 @@ class SettingsPage extends StatelessWidget {
         horizontalPadding: 24,
         children: [
           DesignHeader(title: '设置', onBack: onBack),
-          const DesignSectionTitle('连接'),
-          DesignGroup(
-            children: [
-              DesignRow(
-                title: '连接配置',
-                subtitle:
-                    controller.capabilities.canEditAutoLogin ||
-                        controller.capabilities.capability ==
-                            GuiCapabilityState.multipleConfigurations
-                    ? controller.capabilities.configurationDescription
-                    : controller.capabilities.settingsDisabledReason ??
-                          controller.capabilities.configurationDescription,
-                onTap: () => onNavigate(AppPage.configuration),
-              ),
-              DesignRow(
-                key: const ValueKey('auto-login-row'),
-                title: '启动时自动登录',
-                subtitle: '启动Sidravia后自动开始认证',
-                trailing: Tooltip(
-                  message: c != null && controller.capabilities.canEditAutoLogin
-                      ? '启动时自动登录'
-                      : connectionReason,
-                  child: DesignSwitch(
-                    key: const ValueKey('auto-login-switch'),
-                    label: '启动时自动登录',
-                    value: c?.autoLogin ?? false,
-                    onChanged:
-                        c != null && controller.capabilities.canEditAutoLogin
-                        ? (value) => controller.setAutoLogin(
-                            configurationId: c.id,
-                            autoLogin: value,
-                            onInsecureStorageConfirmation: (operation) =>
-                                confirmInsecureStorage(context, operation),
-                          )
-                        : null,
-                  ),
-                ),
-              ),
-              DesignRow(
-                key: const ValueKey('auto-reconnect-row'),
-                title: '自动重连',
-                subtitle: '连接中断后自动尝试重新认证',
-                trailing: Tooltip(
-                  message:
-                      c != null && controller.capabilities.canEditAutoReconnect
-                      ? '自动重连'
-                      : connectionReason,
-                  child: DesignSwitch(
-                    key: const ValueKey('auto-reconnect-switch'),
-                    label: '自动重连',
-                    value: c?.autoReconnect ?? false,
-                    onChanged:
-                        c != null &&
-                            controller.capabilities.canEditAutoReconnect
-                        ? (value) => controller.setAutoReconnect(
-                            configurationId: c.id,
-                            autoReconnect: value,
-                            onInsecureStorageConfirmation: (operation) =>
-                                confirmInsecureStorage(context, operation),
-                          )
-                        : null,
-                  ),
-                ),
-              ),
-            ],
+          ConnectionSettings(
+            controller: controller,
+            onManage: () => onNavigate(AppPage.configuration),
+            onAdd: onAddConfiguration,
           ),
           const SizedBox(height: 24),
           const DesignSectionTitle('公告'),

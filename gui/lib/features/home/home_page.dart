@@ -1,3 +1,4 @@
+import 'package:sidravia_gui/features/configuration/connection_configuration_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:sidravia_gui/app/navigation/app_destination.dart';
 import 'package:sidravia_gui/connection/presentation/connection_presentation.dart';
@@ -51,7 +52,10 @@ class HomePage extends StatelessWidget {
 
   Widget _build(BuildContext context) {
     final p = controller.connectionPresentation;
-    final configurationId = controller.capabilities.configuration?.id;
+    final caps = controller.capabilities;
+    final configurationId = caps.configuration?.id;
+    final multiple =
+        caps.catalogReady && caps.snapshot!.configurations.length > 1;
     final snapshot = controller.snapshot;
     final fallback = snapshot?.configurations;
     final configuration =
@@ -94,19 +98,22 @@ class HomePage extends StatelessWidget {
         primaryLabel: p.primaryLabel,
         primaryEnabled: p.primaryEnabled,
         primaryKind: p.primaryKind,
-        onHeader: () => _perform(
-          GuiConnectionAction(
-            configurationId == null
-                ? GuiConnectionActionKind.addConfiguration
-                : GuiConnectionActionKind.editConfiguration,
-            configurationId,
-          ),
-        ),
+        onHeader: multiple || configurationId == null
+            ? () => onNavigate(AppPage.configuration)
+            : () => _perform(
+                context,
+                GuiConnectionAction(
+                  GuiConnectionActionKind.editConfiguration,
+                  configurationId,
+                ),
+              ),
         onSettings: () => onNavigate(AppPage.settings),
         onSecondary: p.secondaryEnabled
-            ? () => _perform(p.secondaryAction)
+            ? () => _perform(context, p.secondaryAction)
             : null,
-        onPrimary: p.primaryEnabled ? () => _perform(p.primaryAction) : null,
+        onPrimary: p.primaryEnabled
+            ? () => _perform(context, p.primaryAction)
+            : null,
         actionError:
             p.actionError ??
             connectionNotifications?.feedback ??
@@ -133,13 +140,17 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  void _perform(GuiConnectionAction action) {
+  void _perform(BuildContext context, GuiConnectionAction action) {
     switch (action.kind) {
       case GuiConnectionActionKind.addConfiguration:
         onNavigate(AppPage.configuration);
+      case GuiConnectionActionKind.chooseConfiguration:
+        chooseConfigurationToConnect(context, controller);
       case GuiConnectionActionKind.editConfiguration:
         final id = action.targetId;
-        if (id != null && controller.capabilities.matchesConfiguration(id)) {
+        if (id != null &&
+            !controller.busy &&
+            controller.capabilities.editableTarget(id) != null) {
           onNavigate(AppPage.configuration);
         }
       case GuiConnectionActionKind.showSettings:

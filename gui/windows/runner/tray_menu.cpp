@@ -32,6 +32,7 @@ const flutter::EncodableMap* ConnectionAction(
   if (!action) return nullptr;
   const auto* kind = Field<std::string>(*action, "kind");
   const auto* connection = Field<std::string>(*action, "connectionKind");
+  if (kind && *kind == "chooseConfiguration" && !stop_only) return action;
   if (!kind || *kind != "connection" || !connection) return nullptr;
   if (*connection == "stop" ||
       (!stop_only && (*connection == "start" || *connection == "reconnect"))) {

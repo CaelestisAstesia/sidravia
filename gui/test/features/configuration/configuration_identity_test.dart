@@ -156,7 +156,7 @@ void main() {
           client.configurations = [configuration, otherConfiguration];
         } else {
           client.sessions = [
-            session(SessionState.suspended, configurationId: 'foreign'),
+            session(SessionState.authenticated, configurationId: 'foreign'),
           ];
         }
         final controller = GuiController(

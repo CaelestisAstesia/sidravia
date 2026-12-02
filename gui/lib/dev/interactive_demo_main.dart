@@ -127,6 +127,8 @@ class _OfflineDemoAppState extends State<OfflineDemoApp> {
                     GuiConnectionAction(
                       intent.connectionAction!,
                       intent.targetId,
+                      intent.generation,
+                      intent.configurationVersion,
                     ),
                   ),
                 );
