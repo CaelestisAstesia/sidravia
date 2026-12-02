@@ -15,6 +15,7 @@ class WebSocketIpcClient
     implements
         SidraviaDesktopClient,
         SidraviaNetworkClient,
+        SidraviaIssuesClient,
         SidraviaDiagnosticClient,
         SidraviaStateClient,
         SidraviaMaintenanceClient,
@@ -116,6 +117,25 @@ class WebSocketIpcClient
     'networkBindingPolicy': policy.toJson(),
     if (allowInsecureStorage) 'allowInsecureStorage': true,
   }, decodeConfiguration);
+
+  bool _issuesSupported = true;
+
+  @override
+  Future<DaemonIssues?> daemonIssues() async {
+    if (!_issuesSupported) return null;
+    try {
+      return await _call(
+        'daemon.issues',
+        const {},
+        decodeDaemonIssues,
+        decodeValue: decodeDaemonIssuesValue,
+      );
+    } on IpcRequestFailure catch (error) {
+      if (error.code != 'unknown_method') rethrow;
+      _issuesSupported = false;
+      return null;
+    }
+  }
 
   @override
   Future<DaemonStatus> daemonStatus() async =>
@@ -412,6 +432,7 @@ class WebSocketIpcClient
       final method = _pending?.method;
       final responseLimit =
           const {
+            'daemon.issues',
             'configuration.list',
             'configuration.get',
             'configuration.create',

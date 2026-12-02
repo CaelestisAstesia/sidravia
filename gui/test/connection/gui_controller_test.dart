@@ -32,6 +32,25 @@ void main() {
         expect(controller.ownsDesktopBackend, isFalse);
         expect(client.calls, ['daemon']);
         expect(client.closed, isTrue);
+        final issue = controller.connectionPresentation.actionError!;
+        controller.dismissNotice(issue);
+        final duringRetry = <String?>[];
+        void record() => duringRetry.add(controller.connectionPresentation.actionError);
+        controller.addListener(record);
+        await controller.retry();
+        controller.removeListener(record);
+        expect(duringRetry, isNotEmpty);
+        expect(duringRetry, everyElement(isNull));
+        expect(controller.connectionPresentation.actionError, isNull);
+        expect(controller.failure?.code, 'multi_session');
+        expect(controller.capabilities.canConnect, isFalse);
+        final multi = client.daemon;
+        client.daemon = _daemon;
+        await controller.retry();
+        expect(controller.state, GuiConnectionState.ready);
+        client.daemon = multi;
+        await controller.retry();
+        expect(controller.connectionPresentation.actionError, issue);
       } finally {
         await controller.close();
         controller.dispose();

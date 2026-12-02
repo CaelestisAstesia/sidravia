@@ -10,6 +10,67 @@ import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 import 'conformance_fixture.dart';
 
 void main() {
+  test('issue member IDs follow the stored configuration ID rules', () {
+    DaemonIssues decode(String member) => decodeDaemonIssues(jsonEncode({
+      'revision': 1,
+      'issues': [
+        {'code': 'configuration_auto_login_conflict', 'configurationIds': ['other', member]}
+      ]
+    }));
+    for (final id in ['0', 'a--b', 'a' * 64]) {
+      expect(decode(id).autoLoginConflict.last, id);
+    }
+    for (final id in ['', '-a', 'a-', 'A', '测试', 'a' * 65, 'a\nb', 'a\n', 'a\x1b']) {
+      expect(() => decode(id), throwsA(isA<IpcProtocolException>()));
+    }
+  });
+
+  test('daemon issue response accepts catalog data above 64 KiB', () async {
+    final ids = List.generate(4096, (index) => 'saved-configuration-$index');
+    final server = await _server((socket, _) {
+      socket.listen((message) {
+        final request = jsonDecode(message as String);
+        final response = jsonEncode({
+          'kind': 'response', 'id': request['id'], 'ok': true,
+          'result': {'revision': 1, 'issues': [
+            {'code': 'configuration_auto_login_conflict', 'configurationIds': ids}
+          ]}
+        });
+        expect(utf8.encode(response).length, greaterThan(64 * 1024));
+        socket.add(response);
+      });
+    });
+    final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+    addTearDown(() async {
+      await client.close();
+      await server.close(force: true);
+    });
+    expect((await client.daemonIssues())!.autoLoginConflict, ids);
+  });
+
+  test('only unknown_method disables issue reads on an old connection', () async {
+    var calls = 0;
+    final server = await _server((socket, _) {
+      socket.listen((message) {
+        final request = jsonDecode(message as String);
+        expect(request['method'], 'daemon.issues');
+        final code = ++calls == 1 ? 'unavailable' : 'unknown_method';
+        socket.add(jsonEncode({
+          'kind':'response', 'id':request['id'], 'ok':false,
+          'error':{'code':code, 'message':'fixture'},
+        }));
+      });
+    });
+    final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+    addTearDown(() async {
+      await client.close();
+      await server.close(force: true);
+    });
+    await expectLater(client.daemonIssues(), throwsA(isA<IpcRequestFailure>()));
+    expect(await client.daemonIssues(), isNull);
+    expect(await client.daemonIssues(), isNull);
+    expect(calls, 2);
+  });
   test('real Session direct/list/start/ensure keep exact actor tokens and App cleanup', () async {
     const wire =
         r'{"sessionId":"s","displayName":"","institutionProfileId":"i","institutionDisplayName":"Institution","authenticationProtocolId":"p","accountName":"a","intent":"suspend_authentication","state":"suspended","revision":18446744073709551615,"updatedAt":"2026-10-07T01:02:03Z","protocolSocket":{"state":"not_observed","runGeneration":9007199254740993,"updatedAt":"2026-10-07T01:02:03Z"}}';
