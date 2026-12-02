@@ -10,13 +10,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"sidravia/internal/update/query"
 	"strings"
 	"syscall"
 
 	"sidravia/internal/background/logging"
 	"sidravia/internal/background/management"
 	"sidravia/internal/installation/shellintegration"
+	"sidravia/internal/installation/startgate"
+	"sidravia/internal/update/query"
 )
 
 var ProductVersion = "0.5.0-alpha.1"
@@ -37,6 +38,15 @@ func main() {
 
 func runCommand(ctx context.Context, args []string) int {
 	if len(args) == 2 && args[0] == "update" && args[1] == "check" {
+		release, err := startgate.AcquireRun()
+		if err != nil {
+			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
+				"schemaVersion": 1, "ok": false, "code": "maintenance_active",
+				"message": "安装或更新正在进行，请稍后重试。",
+			})
+			return 1
+		}
+		defer release()
 		return query.Run(ctx, nil, ProductVersion, os.Stdout)
 	}
 	if len(args) > 0 && args[0] == "cleanup" {
