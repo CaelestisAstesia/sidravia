@@ -115,10 +115,9 @@ def run(root, args, env, *, metadata, same_source):
     if args.integration or args.business_integration:
         # Fixture setup and real-chain ownership checks live in the dedicated
         # helper; no production start command is part of this entry point.
-        if args.business_integration:
-            env = dict(env, SIDRAVIA_GUI_BUSINESS_FIXTURE="1")
         import linux_desktop_fixture
-        return linux_desktop_fixture.run(root, flutter, env, source_before, lambda: metadata(args.go, env))
+        return linux_desktop_fixture.run(root, flutter, env, source_before,
+                                         lambda: metadata(args.go, env), business=args.business_integration)
     bundle = linux_gui_bundle(root)
     target = f"linux-{native_arch()}"
     build = ["build", "linux", "--release", "--no-pub"]

@@ -413,13 +413,37 @@ Use APT to install the selected local DEB. See [Debian installation and removal]
 
 ## Isolated account-business fixture
 
-`python3 tools/developer/dev.py linux --business-integration` uses the same pinned core/Flutter
-build entry and owned namespace/XDG fixture. It runs only the account-business
-native test, with fictional credentials and a UDP peer bound to loopback. The
-fixture verifies login statistics and checksummed plain text through the real
-Run, Session, IPC and shared GUI, reauthentication isolation and retained stopped
-data. Its result and source fingerprint remain in the owned fixture directory;
-no production configuration, user integration or campus authentication is used.
+Run this command from the worktree root in a Linux Wayland session with the
+pinned Go and Flutter SDKs, the native desktop build dependencies above,
+`libsecret-devel` (Fedora) or `libsecret-1-dev` (Debian), and `dbus-run-session`.
+
+```bash
+python3 tools/developer/dev.py linux --business-integration --flutter /path/to/flutter/bin/flutter
+```
+
+The command may briefly show a real Flutter window. The test fills the account
+and password fields, saves, then uses the home controls to connect, disconnect,
+and repeat the cycle. It checks the rendered balance and notice, the same
+Session's read-only CTL status and watch events, and login, keepalive and logout
+counts from the synthetic loopback peer. It also checks that saving alone
+starts no session and that stopped business data is retained across the stop.
+
+The fixture uses a temporary HOME, XDG directories, namespace and private
+session bus. Closing the window runs the application's shutdown path and
+checks that the daemon and its runtime file disappear. The integration binding
+acknowledges the final GTK quit request so Flutter can report the test result
+before the harness closes its window.
+
+Use the printed `result.json` path for the source and artifact hashes, phase
+timings, observed state categories, Flutter exit status and cleanup outcome.
+The final packet counts include any traffic during shutdown. The test checks
+the packet counts for each action before moving on. The fixture verifies that
+the UDP port can be rebound and removes the temporary data and logs.
+UI waits are capped at 20 seconds, each CTL query at 10 seconds, and the Flutter
+build and test command at 240 seconds. This scenario covers a native Linux
+development build and synthetic credentials. Release packages, compositor
+input delivery, system wallet prompts and campus authentication require their
+own tests.
 
 
 ## Fedora → Windows VM execution and evidence
