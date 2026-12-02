@@ -80,6 +80,25 @@ class GuiController extends ChangeNotifier {
   GuiBootstrapFailure? _failure;
   GuiSnapshot? _snapshot;
   String? _notice;
+  bool _multiNoticeDismissed = false;
+  String? _daemonToken;
+  BigInt? _dismissedAutoLoginRevision;
+  DaemonIssues? _issues;
+
+  String? get _issueNotice {
+    if (_failure?.code == 'multi_session') {
+      return _multiNoticeDismissed ? null : _failure!.message;
+    }
+    final issues = _issues;
+    if (_state != GuiConnectionState.ready ||
+        issues == null ||
+        issues.autoLoginConflict.isEmpty ||
+        _dismissedAutoLoginRevision == issues.revision) {
+      return null;
+    }
+    return '多个配置启用了自动登录（${issues.autoLoginConflict.join('、')}）。请只保留一份启用自动登录的配置。';
+  }
+
   String? _outdatedSessionId;
 
   bool get sessionNeedsReset =>
@@ -127,8 +146,18 @@ class GuiController extends ChangeNotifier {
   }
 
   void dismissNotice(String message) {
-    if (_disposed || _notice != message) return;
-    _notice = null;
+    if (_disposed) return;
+    if (_notice == message) {
+      _notice = null;
+    } else if (_issueNotice == message) {
+      if (_failure?.code == 'multi_session') {
+        _multiNoticeDismissed = true;
+      } else {
+        _dismissedAutoLoginRevision = _issues!.revision;
+      }
+    } else {
+      return;
+    }
     _notify();
   }
 
@@ -146,7 +175,9 @@ class GuiController extends ChangeNotifier {
         managedBackendStopped: _managedBackendStopped || _localStopped,
         headlessBackendStopped:
             attachedToHeadless && _failure?.code == 'daemon_stopped',
-        notice: _failure?.code == "multi_session" ? _failure?.message : notice,
+        notice: notice ?? _issueNotice,
+        suppressStatusHint:
+            _multiNoticeDismissed && (_failure == null || _failure?.code == 'multi_session'),
         now: presentationClock.now,
       );
 
@@ -390,6 +421,10 @@ class GuiController extends ChangeNotifier {
         return;
       }
       _backendMode = boot.value!.mode;
+      if (_daemonToken != boot.value!.token) {
+        _dismissedAutoLoginRevision = null;
+        _daemonToken = boot.value!.token;
+      }
       _client = client;
       await _refresh(generation, client);
       if (!_canContinue(generation) || _state != GuiConnectionState.ready) {
@@ -1093,6 +1128,7 @@ class GuiController extends ChangeNotifier {
   }
 
   void _setFailure(GuiBootstrapFailure failure) {
+    if (failure.code == 'daemon_stopped') _multiNoticeDismissed = false;
     _failure = failure;
     if (failure.code == 'installation_mismatch') _notice = failure.message;
     _state = _snapshot != null

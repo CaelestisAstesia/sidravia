@@ -15,6 +15,11 @@ extension _GuiStateSubscription on GuiController {
         );
         return;
       }
+      _multiNoticeDismissed = false;
+      final issues = client is SidraviaIssuesClient
+          ? await (client as SidraviaIssuesClient).daemonIssues()
+          : null;
+      if (!_canUseClient(generation, client)) return;
       final profiles = await client.profileList();
       if (!_canUseClient(generation, client)) return;
       final configurations = await client.configurationList();
@@ -49,6 +54,7 @@ extension _GuiStateSubscription on GuiController {
       if (_snapshot?.daemon.pid != daemon.pid) {
         _outdatedSessionId = null;
       }
+      _issues = issues;
       _snapshot = GuiSnapshot(
         daemon: daemon,
         profiles: profiles,

@@ -10,6 +10,29 @@ import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 import 'conformance_fixture.dart';
 
 void main() {
+  test('only unknown_method disables issue reads on an old connection', () async {
+    var calls = 0;
+    final server = await _server((socket, _) {
+      socket.listen((message) {
+        final request = jsonDecode(message as String);
+        expect(request['method'], 'daemon.issues');
+        final code = ++calls == 1 ? 'unavailable' : 'unknown_method';
+        socket.add(jsonEncode({
+          'kind':'response', 'id':request['id'], 'ok':false,
+          'error':{'code':code, 'message':'fixture'},
+        }));
+      });
+    });
+    final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+    addTearDown(() async {
+      await client.close();
+      await server.close(force: true);
+    });
+    await expectLater(client.daemonIssues(), throwsA(isA<IpcRequestFailure>()));
+    expect(await client.daemonIssues(), isNull);
+    expect(await client.daemonIssues(), isNull);
+    expect(calls, 2);
+  });
   test('real Session direct/list/start/ensure keep exact actor tokens and App cleanup', () async {
     const wire =
         r'{"sessionId":"s","displayName":"","institutionProfileId":"i","institutionDisplayName":"Institution","authenticationProtocolId":"p","accountName":"a","intent":"suspend_authentication","state":"suspended","revision":18446744073709551615,"updatedAt":"2026-10-07T01:02:03Z","protocolSocket":{"state":"not_observed","runGeneration":9007199254740993,"updatedAt":"2026-10-07T01:02:03Z"}}';

@@ -70,6 +70,7 @@ class ConnectionPresentation {
     bool managedBackendStopped = false,
     bool headlessBackendStopped = false,
     String? notice,
+    bool suppressStatusHint = false,
     DateTime? now,
   }) {
     final c = caps.configuration;
@@ -298,13 +299,13 @@ class ConnectionPresentation {
       enabled = !caps.busy;
     }
     String? error = notice;
-    if (error == null) {
+    if (error == null && !suppressStatusHint) {
       if (caps.state != GuiConnectionState.ready) {
         error = switch (caps.state) {
           GuiConnectionState.bootstrapping => '正在初始化连接服务…',
           GuiConnectionState.unsupported => '此平台暂不支持真实认证。',
-          GuiConnectionState.failed || GuiConnectionState.stale
-              when headlessBackendStopped => null,
+          GuiConnectionState.failed ||
+          GuiConnectionState.stale when headlessBackendStopped => null,
           GuiConnectionState.stale => '连接服务失联，当前信息可能已过期。',
           _ => managedBackendStopped ? null : '连接服务不可用，请重试。',
         };

@@ -61,6 +61,10 @@ abstract interface class SidraviaDesktopClient implements SidraviaIpcClient {
 }
 
 /// Optional discovery; preview clients and the shared UI surface stay unchanged.
+abstract interface class SidraviaIssuesClient {
+  Future<DaemonIssues?> daemonIssues();
+}
+
 abstract interface class SidraviaNetworkClient {
   Future<NetworkInterfacesSnapshot> networkInterfaces();
   Future<ConfigurationSummary> configurationSetNetworkBindingPolicy({

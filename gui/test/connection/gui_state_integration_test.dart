@@ -15,6 +15,7 @@ void main() {
   test('production bootstrap uses ordered metadata and full state, including zero-session network', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final calls = <String>[];
+    var issues = '{"revision":1,"issues":[{"code":"configuration_auto_login_conflict","configurationIds":["one","two"]}]}';
     final connected = Completer<WebSocket>();
     WebSocket? currentSocket;
     server.listen((request) async {
@@ -27,10 +28,12 @@ void main() {
         calls.add(method);
         final result = switch (method) {
           'daemon.status' => '{"productVersion":"v","buildId":"b","pid":1,"status":"running","mode":"desktop","desktopOwnerPid":2}',
+          'daemon.issues' => issues,
           'profile.list' => '{"profiles":[]}',
           'configuration.list' =>
             '{"storageProtection":"protected","configurations":[]}',
           'state.subscribe' => '{"sessions":{"sessions":[],"cleanupRequiredSessionIds":[]},"network":{"available":false,"revision":0,"interfaces":[]}}',
+          'state.unsubscribe' => '{}',
           _ => throw StateError('Unexpected RPC $method'),
         };
         socket.add(
@@ -52,12 +55,17 @@ void main() {
     expect(c.state, GuiConnectionState.ready);
     expect(calls, [
       'daemon.status',
+      'daemon.issues',
       'profile.list',
       'configuration.list',
       'state.subscribe',
     ]);
     expect(c.snapshot!.sessions, isEmpty);
     expect(c.snapshot!.network!.available, false);
+    final conflict = c.connectionPresentation.actionError!;
+    expect(conflict, contains('one、two'));
+    c.dismissNotice(conflict);
+    expect(c.connectionPresentation.actionError, isNot(conflict));
     final delivered = Completer<void>();
     c.addListener(() {
       if (c.snapshot?.network?.available == true && !delivered.isCompleted) {
@@ -69,7 +77,7 @@ void main() {
     );
     await delivered.future;
     expect(c.snapshot!.network!.revision, BigInt.parse('9007199254740993'));
-    expect(calls, hasLength(4));
+    expect(calls, hasLength(5));
     final stale = Completer<void>();
     final recovered = Completer<void>();
     c.addListener(() {
@@ -77,7 +85,7 @@ void main() {
         stale.complete();
       }
       if (c.state == GuiConnectionState.ready &&
-          calls.length == 8 &&
+          calls.length == 10 &&
           !recovered.isCompleted) {
         recovered.complete();
       }
@@ -86,13 +94,21 @@ void main() {
     await stale.future;
     expect(c.failure!.code, 'ipc_protocol_error');
     await recovered.future;
-    expect(calls.skip(4), [
+    expect(c.connectionPresentation.actionError, isNot(conflict));
+    expect(calls.skip(5), [
       'daemon.status',
+      'daemon.issues',
       'profile.list',
       'configuration.list',
       'state.subscribe',
     ]);
     expect(c.snapshot!.network!.available, false);
+    issues = '{"revision":2,"issues":[]}';
+    await c.retry();
+    expect(c.connectionPresentation.actionError, isNot(conflict));
+    issues = '{"revision":3,"issues":[{"code":"configuration_auto_login_conflict","configurationIds":["one","two"]}]}';
+    await c.retry();
+    expect(c.connectionPresentation.actionError, conflict);
   });
 
   test('complete changed, same-revision cleanup, removed and network project live without polling', () async {

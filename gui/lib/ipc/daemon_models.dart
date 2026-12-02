@@ -86,3 +86,32 @@ DaemonStopResult decodeDaemonStop(String source) {
   if (status != 'stopping') throw const IpcProtocolException();
   return DaemonStopResult(status: status);
 }
+
+class DaemonIssues {
+  const DaemonIssues(this.revision, this.autoLoginConflict);
+  final BigInt revision;
+  final List<String> autoLoginConflict;
+}
+
+DaemonIssues decodeDaemonIssues(String source) => decodeDaemonIssuesValue(
+  decodeBindingCheckedJson(source, preserveUnsignedRevision: true),
+);
+
+DaemonIssues decodeDaemonIssuesValue(Object? raw) {
+  final value = decodeObjectValue(raw, {'revision', 'issues'});
+  final revision = value['revision'];
+  if (revision is! BigInt) throw const IpcProtocolException();
+  var ids = const <String>[];
+  for (final entry in _list(value['issues'])) {
+    final issue = decodeObjectValue(entry, {'code', 'configurationIds'});
+    if (_text(issue['code']) != 'configuration_auto_login_conflict') continue;
+    final members = _list(issue['configurationIds']).map(_text).toList();
+    if (ids.isNotEmpty ||
+        members.length < 2 ||
+        members.toSet().length != members.length) {
+      throw const IpcProtocolException();
+    }
+    ids = List.unmodifiable(members);
+  }
+  return DaemonIssues(revision, ids);
+}
