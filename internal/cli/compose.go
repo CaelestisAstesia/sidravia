@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"sidravia/internal/background/daemonctl"
+	"sidravia/internal/cli/internal/terminal"
 	connectionconfig "sidravia/internal/connection/config"
 	"sidravia/internal/document/jsondoc"
 	"sidravia/internal/ipc/contract"
@@ -112,7 +113,8 @@ func operateMember(ctx context.Context, conn daemonctl.Client, action string, id
 func runCompose(ctx context.Context, identity daemonctl.Identity, action string, ids []connectionconfig.ID, out io.Writer) error {
 	connect, err := daemonctl.AdvancedConnections(ctx, identity, action == "up")
 	absent := action == "down" && errors.Is(err, daemonctl.ErrDaemonStopped)
-	if err != nil && !absent {
+	unavailable := action == "down" && errors.Is(err, daemonctl.ErrConnectionUnavailable)
+	if err != nil && !absent && !unavailable {
 		return daemonCommandError("status", err)
 	}
 	report := struct {
@@ -131,7 +133,7 @@ func runCompose(ctx context.Context, identity daemonctl.Identity, action string,
 				result := memberResult{ConfigurationID: id, Outcome: "not_dispatched"}
 				if absent {
 					result.Outcome = "already_stopped"
-				} else if ctx.Err() == nil {
+				} else if !unavailable && ctx.Err() == nil {
 					conn, err := connect(ctx)
 					if err == nil {
 						if ctx.Err() == nil {
@@ -159,6 +161,9 @@ func runCompose(ctx context.Context, identity daemonctl.Identity, action string,
 	}
 	if err := json.NewEncoder(out).Encode(report); err != nil {
 		return err
+	}
+	if unavailable {
+		return terminal.Failure("后台可能正在启动或暂不可达，尚未发送停止请求，请确认后台状态后重试。", err)
 	}
 	if report.Failed != 0 {
 		return errors.New("部分配置未完成，请核对逐项结果")

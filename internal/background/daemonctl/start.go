@@ -149,7 +149,7 @@ func ensureInContext(ctx context.Context, identity Identity, options launchcontr
 		if err != nil {
 			return "", err
 		}
-		readinessWait = max(time.Until(deadline), time.Nanosecond)
+		readinessWait = time.Until(deadline)
 	}
 	if result.State == ProbeReachable {
 		if !matchesOptions(result.Status, options) {
@@ -171,6 +171,9 @@ func ensureInContext(ctx context.Context, identity Identity, options launchcontr
 	}
 	if (options.Mode == launchcontract.ModeDesktop || options.SessionMode == contract.SessionMulti) && result.State != ProbeStopped {
 		return "", ErrConnectionUnavailable
+	}
+	if readinessWait <= 0 {
+		return "", &daemonReadinessTimeoutError{}
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
