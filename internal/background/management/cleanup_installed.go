@@ -43,12 +43,12 @@ func Cleanup(ctx context.Context, identity daemonctl.Identity, confirmation stri
 		return cleanupResult("cleanup_scope_unavailable", true, false)
 	}
 	if !apply {
-		result.Confirmation = snapshot.confirmation
+		result.Confirmation = snapshot.confirmation(len(snapshot.runtimeFiles) > 0)
 		result.Categories = snapshot.categories()
 		result.Retained = cleanupRetained(layout)
 		return result
 	}
-	if confirmation == "" || confirmation != snapshot.confirmation {
+	if !snapshot.matchesConfirmation(confirmation) {
 		return cleanupResult("cleanup_preview_expired", true, false)
 	}
 
@@ -72,7 +72,7 @@ func Cleanup(ctx context.Context, identity daemonctl.Identity, confirmation stri
 	if err != nil {
 		return cleanupResult("cleanup_scope_changed", true, false)
 	}
-	return applyCleanup(ctx, validated, confirmation)
+	return applyCleanup(ctx, validated, &snapshot)
 }
 
 func stopCleanupBackend(ctx context.Context, identity daemonctl.Identity, managed bool) bool {
@@ -110,7 +110,7 @@ func cleanupLeaseFailure(err error) CleanupResult {
 	return cleanupResult("cleanup_scope_unavailable", true, false)
 }
 
-func applyCleanup(ctx context.Context, layout productlayout.Layout, confirmation string) CleanupResult {
+func applyCleanup(ctx context.Context, layout productlayout.Layout, authorized *cleanupSnapshot) CleanupResult {
 	if !cleanupBackendStopped(layout) {
 		return cleanupResult("cleanup_busy", true, false)
 	}
@@ -118,7 +118,7 @@ func applyCleanup(ctx context.Context, layout productlayout.Layout, confirmation
 	if err != nil {
 		return cleanupResult("cleanup_scope_unavailable", true, false)
 	}
-	if confirmation != "" && snapshot.confirmation != confirmation {
+	if authorized != nil && !authorized.allows(snapshot) {
 		return cleanupResult("cleanup_preview_expired", true, false)
 	}
 	configRoot := filepath.Dir(layout.ConfigurationsPath)
@@ -138,7 +138,8 @@ func applyCleanup(ctx context.Context, layout productlayout.Layout, confirmation
 	}
 	defer preferenceLock.Close()
 	confirmed, err := inspectCleanup(layout)
-	if err != nil || confirmed.confirmation != snapshot.confirmation {
+	if err != nil || confirmed.settingsFingerprint != snapshot.settingsFingerprint ||
+		authorized != nil && !authorized.allows(confirmed) {
 		return cleanupResult("cleanup_preview_expired", true, false)
 	}
 	snapshot = confirmed
@@ -154,13 +155,11 @@ func applyCleanup(ctx context.Context, layout productlayout.Layout, confirmation
 		}
 		catalogs = append(catalogs, catalog)
 	}
-	for _, catalog := range catalogs {
-		if err := catalog.ClearConfigurations(ctx); err != nil {
-			if errors.Is(err, configstore.ErrCredentialCleanupPending) {
-				return cleanupResult("cleanup_credentials_pending", true, false)
-			}
-			return cleanupResult("cleanup_catalog_unavailable", true, false)
+	if err := configstore.ClearConfigurations(ctx, catalogs...); err != nil {
+		if errors.Is(err, configstore.ErrCredentialCleanupPending) {
+			return cleanupResult("cleanup_credentials_pending", true, false)
 		}
+		return cleanupResult("cleanup_catalog_unavailable", true, false)
 	}
 	if err := advanceCleanupGeneration(preferenceLock); err != nil {
 		return cleanupResult("cleanup_files_pending", true, false)

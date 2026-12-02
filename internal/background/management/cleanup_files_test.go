@@ -3,6 +3,8 @@
 package management
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,7 +43,7 @@ func TestCleanupScopeAndStalePreview(t *testing.T) {
 	if err := os.Chtimes(settings, changed, changed); err != nil {
 		t.Fatal(err)
 	}
-	if result := applyCleanup(t.Context(), layout, before.confirmation); result.Code != "cleanup_preview_expired" {
+	if result := applyCleanup(t.Context(), layout, &before); result.Code != "cleanup_preview_expired" {
 		t.Fatalf("stale apply result: %+v", result)
 	}
 	if err := os.Symlink(unknown, filepath.Join(filepath.Dir(layout.DaemonLogPath), "manager.log")); err != nil {
@@ -53,7 +55,7 @@ func TestCleanupScopeAndStalePreview(t *testing.T) {
 	if err := os.Remove(filepath.Join(filepath.Dir(layout.DaemonLogPath), "manager.log")); err != nil {
 		t.Fatal(err)
 	}
-	result := applyCleanup(t.Context(), layout, "")
+	result := applyCleanup(t.Context(), layout, nil)
 	if !result.OK || result.Code != "cleanup_completed" {
 		t.Fatalf("apply result: %+v", result)
 	}
@@ -70,11 +72,87 @@ func TestCleanupScopeAndStalePreview(t *testing.T) {
 	if err != nil || len(previous) != 32 {
 		t.Fatalf("cleanup generation missing: %v", err)
 	}
-	if repeated := applyCleanup(t.Context(), layout, ""); !repeated.OK || repeated.Code != "cleanup_no_data" {
+	if repeated := applyCleanup(t.Context(), layout, nil); !repeated.OK || repeated.Code != "cleanup_no_data" {
 		t.Fatalf("empty cleanup result: %+v", repeated)
 	}
 	current, err := os.ReadFile(lockPath)
 	if err != nil || len(current) != 32 || string(previous) == string(current) {
 		t.Fatalf("empty cleanup did not advance generation: %v", err)
+	}
+}
+
+func TestCleanupRejectsNewCategoriesAfterPreview(t *testing.T) {
+	for _, category := range []string{"logs", "update_cache"} {
+		t.Run(category, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			layout := productlayout.Layout{
+				ExecutableDirectory: filepath.Join(root, "installed"),
+				ConfigurationsPath:  filepath.Join(root, "settings", "configurations.json"),
+				RuntimeInfoPath:     filepath.Join(root, "cache", "runtime.json"),
+				DaemonLogPath:       filepath.Join(root, "cache", "logs", "sidraviad.log"),
+			}
+			settings := filepath.Join(filepath.Dir(layout.ConfigurationsPath), "gui-settings.json")
+			for _, path := range []string{settings, layout.RuntimeInfoPath} {
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("synthetic"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			preview, err := inspectCleanup(layout)
+			if err != nil || !slices.Equal(preview.categories(), []string{"gui_settings", "runtime"}) {
+				t.Fatalf("unexpected preview categories: %v, %v", preview.categories(), err)
+			}
+			token := preview.confirmation(true)
+			if err := os.Remove(layout.RuntimeInfoPath); err != nil {
+				t.Fatal(err)
+			}
+			stopped, err := inspectCleanup(layout)
+			if err != nil || !stopped.matchesConfirmation(token) || !preview.allows(stopped) {
+				t.Fatalf("normal runtime removal invalidated the preview: %v", err)
+			}
+
+			added := layout.DaemonLogPath
+			if category == "update_cache" {
+				// An installed stable core RPM cache is discovered by its package identity.
+				identity := sha256.Sum256([]byte(layout.ExecutableDirectory + "\x00core-rpm\x00stable"))
+				added = filepath.Join(filepath.Dir(layout.RuntimeInfoPath), "updates", hex.EncodeToString(identity[:16]))
+				if err := os.MkdirAll(added, 0700); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := os.MkdirAll(filepath.Dir(added), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(added, []byte("synthetic log"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			expanded, err := inspectCleanup(layout)
+			if err != nil || !slices.Contains(expanded.categories(), category) {
+				t.Fatalf("new category missing: %v, %v", expanded.categories(), err)
+			}
+			if expanded.matchesConfirmation(token) {
+				t.Fatal("old token accepted the new category")
+			}
+			if result := applyCleanup(t.Context(), layout, &preview); result.OK || result.Code != "cleanup_preview_expired" {
+				t.Fatalf("apply accepted new category: %+v", result)
+			}
+			for _, path := range []string{added, settings} {
+				if _, err := os.Stat(path); err != nil {
+					t.Fatalf("rejected apply changed existing data: %v", err)
+				}
+			}
+			if err := os.Remove(added); err != nil {
+				t.Fatal(err)
+			}
+			if result := applyCleanup(t.Context(), layout, &preview); !result.OK || result.Code != "cleanup_completed" {
+				t.Fatalf("apply after normal runtime removal: %+v", result)
+			}
+		})
 	}
 }

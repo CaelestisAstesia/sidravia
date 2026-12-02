@@ -79,31 +79,70 @@ func (catalog *Catalog) RecoverCredentials(ctx context.Context) error {
 	return catalog.credentialCleanupResult(catalog.recoverCredentials(ctx))
 }
 
-// ClearConfigurations empties a credential-backed catalog. Callers must hold
-// exclusive access to the catalog file for the lifetime of the opened Catalog.
-// If cleanup remains pending, keep the catalog file and retry this operation.
-func (catalog *Catalog) ClearConfigurations(ctx context.Context) error {
+// ClearConfigurations empties the catalogs before draining their cleanup queues.
+// Callers must have exclusive access to all catalog files in the cleanup scope.
+func ClearConfigurations(ctx context.Context, catalogs ...*Catalog) error {
+	if err := validateCatalogContext(ctx); err != nil {
+		return err
+	}
+	// A migration copy can share an active or pending reference with its
+	// source. The last catalog containing it owns its retirement. An earlier
+	// catalog must lose its copy of the reference in the same commit that
+	// clears its records, so its normal daemon recovery cannot delete a
+	// credential that the later catalog still needs after an interrupted clear.
+	owners := make(map[credentialstore.Reference]*Catalog)
+	for _, catalog := range catalogs {
+		catalog.mu.Lock()
+		if catalog.backend == nil {
+			catalog.mu.Unlock()
+			return credentialstore.CodeUnsupported
+		}
+		for _, record := range catalog.records {
+			if record.reference != "" {
+				owners[record.reference] = catalog
+			}
+		}
+		for _, entry := range catalog.credentialCleanup {
+			owners[entry.Reference] = catalog
+		}
+		catalog.mu.Unlock()
+	}
+	for _, catalog := range catalogs {
+		if err := catalog.commitClear(ctx, owners); err != nil {
+			return err
+		}
+	}
+	for _, catalog := range catalogs {
+		if err := catalog.drainCredentialCleanup(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (catalog *Catalog) commitClear(ctx context.Context, owners map[credentialstore.Reference]*Catalog) error {
 	catalog.mu.Lock()
 	defer catalog.mu.Unlock()
 	if err := validateCatalogContext(ctx); err != nil {
 		return err
 	}
-	if catalog.backend == nil {
-		return credentialstore.CodeUnsupported
+	pending := slices.DeleteFunc(slices.Clone(catalog.credentialCleanup), func(entry credentialCleanup) bool {
+		return owners[entry.Reference] != catalog
+	})
+	if len(catalog.records) == 0 && len(pending) == len(catalog.credentialCleanup) {
+		return nil
 	}
-	if len(catalog.records) != 0 {
-		pending := slices.Clone(catalog.credentialCleanup)
-		for _, record := range catalog.records {
-			if record.reference != "" {
-				pending = append(pending, credentialCleanup{Reference: record.reference})
-			}
-		}
-		empty := make(map[connectionconfig.ID]catalogRecord)
-		if err := catalog.commitCatalog(ctx, empty, pending, false); err != nil {
-			return err
+	for _, record := range catalog.records {
+		if record.reference != "" && owners[record.reference] == catalog {
+			pending = append(pending, credentialCleanup{Reference: record.reference})
 		}
 	}
+	return catalog.commitCatalog(ctx, make(map[connectionconfig.ID]catalogRecord), pending, false)
+}
 
+func (catalog *Catalog) drainCredentialCleanup(ctx context.Context) error {
+	catalog.mu.Lock()
+	defer catalog.mu.Unlock()
 	cleanupCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	catalog.cleanupCursor = 0
