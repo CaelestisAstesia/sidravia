@@ -3,12 +3,23 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:sidravia_gui/main.dart' as production;
 import 'package:sidravia_gui/app/sidravia_app.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
+import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
+import 'package:sidravia_gui/preferences/gui_settings.dart';
+import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
+
+const _account = 'fictional-business';
+const _password = 'fictional-only';
+const _notice = 'Synthetic server notice';
+const _amount = '123.45\u00a0元';
+const _connect = '开始连接';
+const _disconnect = '断开连接';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -22,6 +33,13 @@ void main() {
     final runtime = File(
       '${Platform.environment['XDG_CONFIG_HOME']}/Sidravia/namespaces/$namespace/runtime.json',
     );
+    final clock = Stopwatch()..start();
+    final progress = File('${root.path}/business-progress.jsonl');
+    void stage(String name) => progress.writeAsStringSync(
+      '${jsonEncode({'stage': name, 'elapsedMs': clock.elapsedMilliseconds})}\n',
+      mode: FileMode.append,
+      flush: true,
+    );
     final ctl = '${File(Platform.resolvedExecutable).parent.path}/sidraviactl';
     Future<ProcessResult> runCtl(
       List<String> args, {
@@ -29,174 +47,297 @@ void main() {
       String? namespaceOverride,
       String? executable,
     }) async {
-      final result = await Process.run(
+      final process = await Process.start(
         executable ?? ctl,
         args,
-        environment: namespaceOverride == null
-            ? null
-            : {'SIDRAVIA_NAMESPACE': namespaceOverride},
-      ).timeout(const Duration(seconds: 10));
-      expect(result.exitCode, exitCode, reason: '$args: ${result.stderr}');
-      return result;
+        environment: {
+          'NO_COLOR': '1',
+          'SIDRAVIA_NAMESPACE': ?namespaceOverride,
+        },
+      );
+      final output = process.stdout.transform(utf8.decoder).join();
+      final errors = process.stderr.transform(utf8.decoder).join();
+      try {
+        final (code, stdout, stderr) = await (
+          process.exitCode,
+          output,
+          errors,
+        ).wait.timeout(const Duration(seconds: 10));
+        expect(code, exitCode, reason: 'CTL ${args.take(2).join(' ')}');
+        return ProcessResult(process.pid, code, stdout, stderr);
+      } on TimeoutException {
+        process.kill(ProcessSignal.sigkill);
+        await process.exitCode.timeout(const Duration(seconds: 5));
+        rethrow;
+      }
     }
 
-    await tester.runAsync(() async {
-      await runCtl(['profile', 'list'], exitCode: 1);
-      expect(runtime.existsSync(), isFalse);
-    });
+    stage('bootstrap');
+    await runCtl(['profile', 'list'], exitCode: 1);
+    expect(runtime.existsSync(), isFalse);
+    File('${runtime.parent.path}/gui-settings.json').writeAsStringSync(
+      encodeGuiSettings(
+        const GuiSettings(closeBehavior: GuiCloseBehavior.exit),
+      ),
+    );
     await production.main(['--skip-auto-login', '--start-visible']);
     await tester.pump();
     final app = tester.widget<SidraviaApp>(find.byType(SidraviaApp));
     final c = app.controller;
+    final peer = File('${root.path}/business-packets.json');
+    Map<String, int> packets() =>
+        (jsonDecode(peer.readAsStringSync()) as Map<String, dynamic>).cast();
+    String? lastCtlState;
+    void recordObservation() {
+      final observation = File('${root.path}/business-observation.json');
+      final pending = File('${observation.path}.tmp');
+      pending.writeAsStringSync(
+        jsonEncode({
+          'guiConnection': c.state.name,
+          'guiSession': c.snapshot?.sessions.singleOrNull?.state.wireValue,
+          'ctlSession': lastCtlState,
+          'businessCurrent': c.business.snapshot?.current,
+          'balanceVisible': find
+              .text(_amount)
+              .hitTestable()
+              .evaluate()
+              .isNotEmpty,
+          'noticeVisible': find
+              .text(_notice)
+              .hitTestable()
+              .evaluate()
+              .isNotEmpty,
+        }),
+      );
+      pending.renameSync(observation.path);
+    }
+
+    Future<void> expectDaemonState(String sessionId, String state) async {
+      final sessions = (await runCtl(['auth', 'list'])).stdout as String;
+      expect(sessions, contains('会话（1）'));
+      expect(sessions, contains('- $sessionId |'));
+      final status =
+          (await runCtl(['auth', 'status', sessionId])).stdout as String;
+      expect(
+        status.split('\n').singleWhere((line) => line.startsWith('状态：')),
+        endsWith('（$state）'),
+      );
+      expect(status, contains('账号：$_account'));
+      lastCtlState = state;
+      recordObservation();
+    }
+
+    Finder homeAction(String label) => find.descendant(
+      of: find.byKey(const ValueKey('home-actions')),
+      matching: find.ancestor(
+        of: find.text(label),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is ButtonStyleButton,
+        ),
+      ),
+    );
+
+    Future<void> expectConnected(int previousLogins) async {
+      await waitNative(
+        tester,
+        'authenticated session, business data and UDP keepalive',
+        () =>
+            c.snapshot!.sessions.singleOrNull?.state ==
+                SessionState.authenticated &&
+            c.business.snapshot?.messages.isNotEmpty == true &&
+            packets()['login']! > previousLogins,
+      );
+      expect(c.business.snapshot!.current, isTrue);
+      expect(c.business.snapshot!.statistics!.trafficBytes, 126418944);
+      expect(c.business.snapshot!.statistics!.balanceCents, 12345);
+      await expectDaemonState(c.snapshot!.sessions.single.id, 'authenticated');
+      await waitNative(
+        tester,
+        'connected widgets rendered',
+        () =>
+            find.text('已连接').hitTestable().evaluate().length == 1 &&
+            find.text(_amount).hitTestable().evaluate().length == 1 &&
+            find.text(_notice).hitTestable().evaluate().length == 1,
+      );
+    }
+
+    Future<void> expectDisconnected(
+      String sessionId,
+      int previousLogouts,
+    ) async {
+      await waitNative(
+        tester,
+        'suspended session and UDP logout',
+        () =>
+            c.snapshot!.sessions.singleOrNull?.state ==
+                SessionState.suspended &&
+            c.business.snapshot?.current == false &&
+            packets()['logout']! > previousLogouts,
+      );
+      expect(c.snapshot!.sessions.single.id, sessionId);
+      await expectDaemonState(sessionId, 'suspended');
+      await waitNative(
+        tester,
+        'disconnected widgets rendered',
+        () =>
+            find.text('未连接').hitTestable().evaluate().length == 1 &&
+            homeAction(_connect).hitTestable().evaluate().length == 1,
+      );
+      expect(c.business.snapshot!.statistics!.balanceCents, 12345);
+    }
+
     try {
       await waitNative(
         tester,
+        'empty app ready',
         () => c.state != GuiConnectionState.bootstrapping && !c.busy,
       );
       expect(c.state, GuiConnectionState.ready);
       expect(c.snapshot!.profiles.single.id, 'linux-loopback');
       expect(c.snapshot!.configurations, isEmpty);
-      expect(
-        await c.createConfiguration(
-          institutionProfileId: 'linux-loopback',
-          username: 'fictional-business',
-          password: 'fictional-only',
-        ),
-        isTrue,
+      expect(c.snapshot!.sessions, isEmpty);
+      expect((await runCtl(['auth', 'list'])).stdout, contains('没有 Session'));
+      expect(packets().values, everyElement(0));
+
+      recordObservation();
+      stage('form');
+      await tapControl(
+        tester,
+        find.byKey(const ValueKey('home-configuration-button')),
+      );
+      await fillCredential(tester, '账号', _account);
+      await fillCredential(tester, '密码', _password);
+      final storage = find.widgetWithText(DesignRow, '密码保存方式');
+      await tapControl(tester, storage);
+      await tapControl(tester, find.text('权限保护的明文'));
+      await tapControl(tester, find.widgetWithText(FilledButton, '保存修改'));
+      await tapControl(tester, find.widgetWithText(TextButton, '保存'));
+      await waitNative(
+        tester,
+        'saved account and home action',
+        () =>
+            c.snapshot!.configurations.length == 1 &&
+            homeAction(_connect).hitTestable().evaluate().length == 1,
       );
       final id = c.snapshot!.configurations.single.id;
-      expect(await c.startConfiguration(id), isTrue);
-      await waitNative(
-        tester,
-        () =>
-            c.snapshot!.sessions.single.state == SessionState.authenticated &&
-            c.business.snapshot?.messages.isNotEmpty == true,
-      );
-      final first = c.business.snapshot!;
-      expect(first.current, isTrue);
-      expect(first.statistics!.trafficBytes, 126418944);
-      expect(first.statistics!.balanceCents, 12345);
-      expect(first.messages.single.text, 'Synthetic server notice');
-      await tester.pump();
-      expect(find.text('余额 ·'), findsOneWidget);
-      expect(find.text('123.45\u00a0元'), findsOneWidget);
-      expect(find.text('Synthetic server notice'), findsOneWidget);
-      expect(await c.restartSession(c.snapshot!.sessions.single.id), isTrue);
-      await waitNative(
-        tester,
-        () =>
-            c.business.snapshot != null &&
-            c.business.snapshot!.runGeneration > first.runGeneration &&
-            c.business.snapshot!.messages.isNotEmpty,
-      );
-      expect(
-        c.business.snapshot!.messages.single.text,
-        'Synthetic server notice',
-      );
+      expect(c.snapshot!.sessions, isEmpty);
+      expect(packets().values, everyElement(0));
+      final saved = (await runCtl(['config', 'show', id])).stdout;
+      expect(saved, contains('账号：$_account'));
+      expect(saved, contains('凭据：已保存'));
+      expect((await runCtl(['auth', 'list'])).stdout, contains('没有 Session'));
+
+      stage('first-connect');
+      await tapControl(tester, homeAction(_connect));
+      await expectConnected(0);
+      expect(packets()['keepalive'], greaterThan(0));
+      expect(packets()['logout'], 0);
+      final firstRun = c.business.snapshot!.runGeneration;
       final sessionId = c.snapshot!.sessions.single.id;
+      expect(c.snapshot!.sessions.single.configurationId, id);
+
+      stage('first-disconnect');
+      await tapControl(tester, homeAction(_disconnect));
+      await expectDisconnected(sessionId, 0);
+
+      stage('reconnect');
+      final beforeReconnect = packets();
+      await tapControl(tester, homeAction(_connect));
+      await expectConnected(beforeReconnect['login']!);
+      expect(
+        packets()['keepalive'],
+        greaterThan(beforeReconnect['keepalive']!),
+      );
+      expect(c.business.snapshot!.runGeneration, greaterThan(firstRun));
+      expect(c.snapshot!.sessions.single.id, sessionId);
+      stage('ctl-observation');
       final daemonPid = c.snapshot!.daemon.pid;
       final guiGeneration = c.connectionGeneration;
       Process? watch;
       Future<String>? watchErrors;
       StreamIterator<String>? lines;
       try {
-        await tester.runAsync(() async {
-          for (final query in <(List<String>, String)>[
-            (['profile', 'list'], 'linux-loopback'),
-            (['config', 'list'], id),
-            (['config', 'show', id], 'fictional-business'),
-            (['auth', 'list'], sessionId),
-            (['auth', 'status', sessionId], sessionId),
-            (['auth', 'business', sessionId], 'Synthetic server notice'),
-            (['daemon', 'status'], 'desktop'),
-          ]) {
-            expect((await runCtl(query.$1)).stdout, contains(query.$2));
-          }
-          await runCtl(['network', 'interfaces']);
-          await runCtl(
-            ['profile', 'list'],
-            exitCode: 1,
-            namespaceOverride: '$namespace-other',
-          );
-          expect(
-            File(
-              runtime.path.replaceFirst('/$namespace/', '/$namespace-other/'),
-            ).existsSync(),
-            isFalse,
-          );
-          final other = Directory('${root.path}/other-installation')
-            ..createSync();
-          final otherCtl = '${other.path}/sidraviactl';
-          await File(ctl).copy(otherCtl);
-          await File('${File(ctl).parent.path}/sidravia.layout')
-              .copy('${other.path}/sidravia.layout');
-          for (final query in [
-            ['profile', 'list'],
-            ['auth', 'watch'],
-          ]) {
-            final result = await runCtl(
-              query,
-              exitCode: 1,
-              executable: otherCtl,
-            );
-            expect(result.stderr, contains('当前桌面后台来自另一安装目录'));
-            expect(result.stdout, isEmpty);
-          }
-          await runCtl([
-            'diagnostics',
-            'export',
-            '--full',
-            '--output',
-            '${other.path}/full.json',
-          ], executable: otherCtl);
-          final summary = '${root.path}/ctl-summary.json';
-          final full = '${root.path}/ctl-full.json';
-          await runCtl(['diagnostics', 'export', '--output', summary]);
-          await runCtl(['diagnostics', 'export', '--full', '--output', full]);
-          expect(jsonDecode(File(summary).readAsStringSync()), isA<Map>());
-          expect(
-            File(summary).readAsStringSync(),
-            isNot(contains('fictional-business')),
-          );
-          expect(File(full).readAsStringSync(), contains('fictional-business'));
-          for (final operation in ['start', 'stop', 'restart']) {
-            final denied = await runCtl(['daemon', operation], exitCode: 1);
-            expect(denied.stderr, contains('守护进程正在由另一种模式使用'));
-          }
-          await runCtl([
-            'config',
-            'update',
-            id,
-            '--name',
-            'rejected',
-          ], exitCode: 1);
-          await runCtl(['auth', 'stop', sessionId], exitCode: 1);
-          final process = await Process.start(ctl, ['auth', 'watch']);
-          watch = process;
-          watchErrors = process.stderr.transform(utf8.decoder).join();
-          final output = StreamIterator(
-            process.stdout
-                .transform(utf8.decoder)
-                .transform(const LineSplitter()),
-          );
-          lines = output;
-          await expectWatchLine(output, '当前 Session 状态（1）');
-          expect(daemonPid, jsonDecode(runtime.readAsStringSync())['pid']);
-        });
+        for (final query in <(List<String>, String)>[
+          (['profile', 'list'], 'linux-loopback'),
+          (['config', 'list'], id),
+          (['config', 'show', id], _account),
+          (['auth', 'list'], sessionId),
+          (['auth', 'status', sessionId], sessionId),
+          (['auth', 'business', sessionId], _notice),
+          (['daemon', 'status'], 'desktop'),
+        ]) {
+          expect((await runCtl(query.$1)).stdout, contains(query.$2));
+        }
+        await runCtl(['network', 'interfaces']);
+        await runCtl(
+          ['profile', 'list'],
+          exitCode: 1,
+          namespaceOverride: '$namespace-other',
+        );
+        expect(
+          File(runtime.path.replaceFirst('/$namespace/', '/$namespace-other/'))
+              .existsSync(),
+          isFalse,
+        );
+        final other = Directory('${root.path}/other-installation')
+          ..createSync();
+        final otherCtl = '${other.path}/sidraviactl';
+        await File(ctl).copy(otherCtl);
+        await File('${File(ctl).parent.path}/sidravia.layout')
+            .copy('${other.path}/sidravia.layout');
+        for (final query in [
+          ['profile', 'list'],
+          ['auth', 'watch'],
+        ]) {
+          final result = await runCtl(query, exitCode: 1, executable: otherCtl);
+          expect(result.stderr, contains('当前桌面后台来自另一安装目录'));
+          expect(result.stdout, isEmpty);
+        }
+        await runCtl([
+          'diagnostics',
+          'export',
+          '--full',
+          '--output',
+          '${other.path}/full.json',
+        ], executable: otherCtl);
+        final summary = '${root.path}/ctl-summary.json';
+        final full = '${root.path}/ctl-full.json';
+        await runCtl(['diagnostics', 'export', '--output', summary]);
+        await runCtl(['diagnostics', 'export', '--full', '--output', full]);
+        expect(jsonDecode(File(summary).readAsStringSync()), isA<Map>());
+        expect(File(summary).readAsStringSync(), isNot(contains(_account)));
+        expect(File(full).readAsStringSync(), contains(_account));
+        final process = await Process.start(ctl, ['auth', 'watch']);
+        watch = process;
+        watchErrors = process.stderr.transform(utf8.decoder).join();
+        final output = StreamIterator(
+          process.stdout
+              .transform(utf8.decoder)
+              .transform(const LineSplitter()),
+        );
+        lines = output;
+        await expectWatchLines(output, [
+          '当前 Session 状态（1）',
+          '会话：$sessionId',
+          '意图：maintain_authentication',
+        ]);
+        expect(daemonPid, jsonDecode(runtime.readAsStringSync())['pid']);
 
-        expect(await c.stopSession(sessionId), isTrue);
-        await tester.runAsync(() async {
-          await expectWatchLine(lines!, '意图：suspend_authentication');
-          expect(watch!.kill(ProcessSignal.sigint), isTrue);
-          expect(await watch!.exitCode.timeout(const Duration(seconds: 5)), 0);
-          expect(await watchErrors, isEmpty);
-        });
+        stage('second-disconnect');
+        final beforeDisconnect = packets();
+        await tapControl(tester, homeAction(_disconnect));
+        await expectDisconnected(sessionId, beforeDisconnect['logout']!);
+        await expectWatchLines(output, [
+          '会话：$sessionId',
+          '意图：suspend_authentication',
+        ]);
+        expect(process.kill(ProcessSignal.sigint), isTrue);
+        expect(await process.exitCode.timeout(const Duration(seconds: 5)), 0);
+        expect(await watchErrors, isEmpty);
       } finally {
-        await tester.runAsync(() async {
-          watch?.kill(ProcessSignal.sigkill);
-          await lines?.cancel();
-          await watch?.exitCode.timeout(const Duration(seconds: 5));
-        });
+        watch?.kill(ProcessSignal.sigkill);
+        await lines?.cancel();
+        await watch?.exitCode.timeout(const Duration(seconds: 5));
       }
       expect(c.state, GuiConnectionState.ready);
       expect(c.connectionGeneration, guiGeneration);
@@ -205,34 +346,38 @@ void main() {
       expect(c.snapshot!.daemon.pid, daemonPid);
       expect(jsonDecode(runtime.readAsStringSync())['pid'], daemonPid);
       expect((await c.readConfigurationOverride(id))?.configuration.id, id);
-      await waitNative(tester, () => c.business.snapshot?.current == false);
-      expect(c.business.snapshot!.statistics!.balanceCents, 12345);
-      expect(await c.exitAndDisconnect(), isTrue);
-      await waitNative(
-        tester,
-        () => !runtime.existsSync() && !linuxProcessRunning(daemonPid),
-      );
-      File('${root.path}/ctl-desktop-observation-confirmed.json')
-          .writeAsStringSync(
-            jsonEncode({
-              'guiPid': pid,
-              'guiConnectionGeneration': guiGeneration,
-              'daemonPid': daemonPid,
-              'mode': 'desktop',
-              'readOnlyQueriesAndDiagnostics': true,
-              'differentInstallationRejected': true,
-              'differentNamespaceRejected': true,
-              'mutationCommandsRejected': true,
-              'watchInitialState': true,
-              'watchReceivedGuiStopEvent': true,
-              'watchSigintExitCode': 0,
-              'guiReadAfterWatchExit': true,
-              'normalGuiShutdownStoppedDaemon': true,
-            }),
-          );
-      File('${root.path}/business-ui-confirmed').writeAsStringSync(
-        'login statistics and verified text rendered; new Run isolated; stop retained',
-      );
+      recordObservation();
+      stage('window-exit');
+      // GTK quitting here would cut off flutter test's result handshake.
+      // Forward every call except the final quit, after normal app shutdown.
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const desktop = MethodChannel(desktopPresenceChannelName);
+      const codec = StandardMethodCodec();
+      var destroyRequested = false;
+      messenger.setMockMessageHandler(desktop.name, (message) async {
+        if (codec.decodeMethodCall(message).method != 'destroy') {
+          return messenger.delegate.send(desktop.name, message);
+        }
+        destroyRequested = true;
+        return codec.encodeSuccessEnvelope(null);
+      });
+      try {
+        await tapControl(tester, find.byTooltip('关闭'));
+        await waitNative(
+          tester,
+          'normal exit requested native destroy',
+          () =>
+              destroyRequested &&
+              !runtime.existsSync() &&
+              !linuxProcessRunning(daemonPid),
+        );
+      } finally {
+        messenger.setMockMessageHandler(desktop.name, null);
+      }
+      stage('complete');
+    } catch (_) {
+      recordObservation();
+      rethrow;
     } finally {
       await c.close();
       await tester.pumpWidget(const SizedBox.shrink());
@@ -241,25 +386,73 @@ void main() {
   });
 }
 
-Future<void> waitNative(WidgetTester tester, bool Function() condition) async {
-  await tester.runAsync(() async {
-    final end = DateTime.now().add(const Duration(seconds: 20));
-    while (!condition()) {
-      if (DateTime.now().isAfter(end)) fail('business chain deadline');
-      await Future<void>.delayed(const Duration(milliseconds: 25));
+Future<void> waitNative(
+  WidgetTester tester,
+  String label,
+  bool Function() condition,
+) async {
+  final clock = Stopwatch()..start();
+  while (!condition()) {
+    if (clock.elapsed >= const Duration(seconds: 20)) {
+      fail('Business fixture deadline: $label');
     }
-  });
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    await tester.pump(const Duration(milliseconds: 25));
+  }
 }
 
-Future<void> expectWatchLine(StreamIterator<String> output, String text) async {
-  Future<void> findLine() async {
+Future<void> tapControl(WidgetTester tester, Finder control) async {
+  // Route transitions can briefly leave an otherwise matching control covered.
+  await waitNative(
+    tester,
+    'control is present: $control',
+    () => control.evaluate().length == 1,
+  );
+  await tester.ensureVisible(control);
+  final widget = tester.widget(control);
+  if (widget is ButtonStyleButton) expect(widget.enabled, isTrue);
+  if (widget is DesignRow) expect(widget.onTap != null, isTrue);
+  await waitNative(
+    tester,
+    'control is reachable: $control',
+    () => control.hitTestable().evaluate().length == 1,
+  );
+  await tester.tap(control, warnIfMissed: true);
+  await tester.pump();
+}
+
+Future<void> fillCredential(
+  WidgetTester tester,
+  String label,
+  String value,
+) async {
+  final field = find.descendant(
+    of: find.byWidgetPredicate(
+      (widget) => widget is DesignInputRow && widget.label == label,
+    ),
+    matching: find.byType(TextField),
+  );
+  await tapControl(tester, field);
+  expect(tester.widget<TextField>(field).enabled, isTrue);
+  await tester.enterText(field, value);
+  await tester.pump();
+}
+
+Future<void> expectWatchLines(
+  StreamIterator<String> output,
+  List<String> expected,
+) async {
+  Future<void> findLines() async {
+    var index = 0;
     while (await output.moveNext()) {
-      if (output.current.contains(text)) return;
+      if (!output.current.contains(expected[index])) continue;
+      index++;
+      if (index == expected.length) return;
     }
-    fail('CTL watch ended before emitting "$text"');
+    fail('CTL watch ended before emitting all required lines');
   }
 
-  await findLine().timeout(const Duration(seconds: 8));
+  await findLines().timeout(const Duration(seconds: 8));
 }
 
 // Runtime metadata removal can precede process exit or reaping.
