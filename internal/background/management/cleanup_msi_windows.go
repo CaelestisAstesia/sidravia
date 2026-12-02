@@ -198,5 +198,5 @@ func CleanupRemovedMSI(ctx context.Context, productCode, stamp string) (result C
 	if err != nil {
 		return cleanupResult("cleanup_scope_changed", true, false)
 	}
-	return applyCleanup(ctx, layout, "")
+	return applyCleanup(ctx, layout, nil)
 }

@@ -19,12 +19,12 @@ import (
 )
 
 type cleanupSnapshot struct {
-	confirmation string
-	catalogs     []string
-	preferences  []string
-	runtimeFiles []string
-	logs         []string
-	updates      usercache.Installed
+	settingsFingerprint string
+	catalogs            []string
+	preferences         []string
+	runtimeFiles        []string
+	logs                []string
+	updates             usercache.Installed
 }
 
 var cleanupLogName = regexp.MustCompile(`^(?:sidraviad(?:-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6})?|ctl|manager|updater)\.log(?:\.[0-9]+)?$|^msi-uninstall\.json$`)
@@ -88,7 +88,7 @@ func inspectCleanup(layout productlayout.Layout) (cleanupSnapshot, error) {
 			return result, err
 		}
 	}
-	result.confirmation = hex.EncodeToString(stamp.Sum(nil))
+	result.settingsFingerprint = hex.EncodeToString(stamp.Sum(nil))
 	return result, nil
 }
 
@@ -131,6 +131,37 @@ func cleanupFileInfo(path string) (os.FileInfo, error) {
 		return nil, errors.Join(err, errCleanupScopeChanged)
 	}
 	return info, nil
+}
+
+func (snapshot cleanupSnapshot) confirmation(hasRuntime bool) string {
+	stamp := sha256.New()
+	fmt.Fprintln(stamp, snapshot.settingsFingerprint, hasRuntime)
+	for _, category := range snapshot.categories() {
+		if category != "runtime" {
+			fmt.Fprintln(stamp, category)
+		}
+	}
+	return hex.EncodeToString(stamp.Sum(nil))
+}
+
+func (snapshot cleanupSnapshot) matchesConfirmation(confirmation string) bool {
+	hasRuntime := len(snapshot.runtimeFiles) > 0
+	// A daemon may remove its runtime record before apply acquires the lease.
+	return confirmation == snapshot.confirmation(hasRuntime) ||
+		!hasRuntime && confirmation == snapshot.confirmation(true)
+}
+
+func (snapshot cleanupSnapshot) allows(current cleanupSnapshot) bool {
+	if snapshot.settingsFingerprint != current.settingsFingerprint {
+		return false
+	}
+	allowed := snapshot.categories()
+	for _, category := range current.categories() {
+		if !slices.Contains(allowed, category) {
+			return false
+		}
+	}
+	return true
 }
 
 func (snapshot cleanupSnapshot) categories() []string {
