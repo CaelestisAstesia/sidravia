@@ -160,6 +160,7 @@ String captureRuntimeSnapshot(
                         'binding_pair_mismatch',
                         'dhcp_required',
                         'network_io_failed',
+                        'local_endpoint_in_use',
                         'negotiation_unsupported',
                         'incompatible_version',
                         'protocol_run_creation_failed',

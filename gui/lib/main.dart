@@ -66,6 +66,7 @@ Future<void> main([List<String> args = const []]) async {
         bootstrapper: platform.supportsLocalBootstrap
             ? ProcessGuiBootstrap(
                 logLevel: () => appearance.logLevel,
+                startOnOpen: appearance.startBackend,
                 skipAutoLogin: args.contains('--skip-auto-login'),
               )
             : platform.bootstrapper,

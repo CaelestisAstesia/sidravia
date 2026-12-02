@@ -30,13 +30,13 @@ void main() {
       valid.replaceFirst('127.0.0.1', 'example.test'),
       valid.replaceFirst('0123', 'ABCD'),
       valid.replaceFirst('ws://', 'ws://name@'),
-      valid.replaceFirst('"desktop"', '"headless"'),
+      valid.replaceFirst('"desktop"', '"unknown"'),
     ]) {
       expect(decodeGuiBootstrap(source).isSuccess, isFalse);
     }
   });
 
-  test('accepts all eight ADR 0047 error mappings only', () {
+  test('recognizes stable bootstrap failures including advanced mode', () {
     const mappings = <String, int>{
       'invalid_arguments': 2,
       'invalid_client_identity': 10,
@@ -46,6 +46,7 @@ void main() {
       'startup_unconfirmed': 14,
       'bootstrap_failed': 15,
       'output_failed': 16,
+      'multi_session': 21,
     };
     for (final entry in mappings.entries) {
       final failure = guiBootstrapFailures[entry.key]!;
@@ -106,7 +107,7 @@ void main() {
 
     expect(result.isSuccess, isTrue);
     expect(File(executable!).parent.path, endsWith('fixture'));
-    expect(File(executable!).uri.pathSegments.last, 'sidraviactl.exe');
+    expect(File(executable!).uri.pathSegments.last, 'sidraviad.exe');
     expect(arguments, ['gui', 'bootstrap', '--owner-pid', '77']);
   });
 
@@ -150,7 +151,7 @@ void main() {
     ).bootstrap();
     expect(result.isSuccess, isTrue);
     expect(File(path!).parent.path, File('/fixture/sidravia_gui').parent.path);
-    expect(File(path!).uri.pathSegments.last, 'sidraviactl');
+    expect(File(path!).uri.pathSegments.last, 'sidraviad');
   });
 
   test('bounds output, kills a live child, and settles both readers', () async {

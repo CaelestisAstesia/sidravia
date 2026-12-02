@@ -142,6 +142,7 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 	if err != nil {
 		return nil, &runtimeFailure{"parse_launch", fmt.Errorf("sidraviad: parse launch options: %w", err)}
 	}
+	launchOptions.SessionMode = contract.SessionMode(os.Getenv(launchcontract.EnvSessionMode))
 	launchOptions.SkipAutoLogin = os.Getenv(launchcontract.EnvSkipAutoLogin) == "1"
 	if launchOptions.Mode == launchcontract.ModeDesktop {
 		launchOptions.DesktopOwnerStart = os.Getenv(launchcontract.EnvDesktopOwnerStart)

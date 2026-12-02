@@ -24,7 +24,7 @@ func (s *Supervisor) reserveAdmission(id ID, ms *managedSession) error {
 	if !ok || current != ms {
 		return fmt.Errorf("%w: %q", ErrSessionNotFound, id)
 	}
-	if ms.intent == session.MaintainAuthentication {
+	if !s.multiSession && ms.intent == session.MaintainAuthentication {
 		for otherID, other := range s.sessions {
 			if otherID != id && other.intent == session.MaintainAuthentication &&
 				(other.state != stateStopped || other.reserved) {

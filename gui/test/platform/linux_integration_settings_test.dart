@@ -157,7 +157,7 @@ signal.pause()
   );
 
   test(
-    'portable and RPM checks use bundled CTL and close a pending query',
+    'portable and RPM checks use bundled manager and close a pending query',
     () async {
       final f = _Fixture();
       final manager = f.manager;
@@ -175,8 +175,8 @@ print(json.dumps(dict(version=1, ok=True, code='ok',
       await manager.status();
       expect(manager.supportsUpdateCheck, isTrue);
       expect(manager.usesSystemPackageManager, isTrue);
-      final ctl = File('${f.product.path}/sidraviactl');
-      ctl.writeAsStringSync('''#!/usr/bin/python3
+      final command = File('${f.product.path}/sidraviamanager');
+      command.writeAsStringSync('''#!/usr/bin/python3
 import sys
 assert sys.argv[1:] == ['update', 'check']
 print('{"schemaVersion":1,"ok":true,"code":"ok","result":{"check":{"state":"available","candidate":{"version":"0.6.0-alpha.1"}}}}')
@@ -189,7 +189,7 @@ print('{"schemaVersion":1,"ok":true,"code":"ok","result":{"check":{"state":"avai
         throwsA(isA<IntegrationFailure>()),
       );
 
-      ctl.writeAsStringSync('''#!/usr/bin/python3
+      command.writeAsStringSync('''#!/usr/bin/python3
 import time
 time.sleep(120)
 ''');
@@ -208,11 +208,11 @@ time.sleep(120)
     skip: !Platform.isLinux,
   );
 
-  test('update checks bound CTL output', () async {
+  test('update checks bound manager output', () async {
     final f = _Fixture();
     final manager = f.manager;
     await manager.status();
-    File('${f.product.path}/sidraviactl')
+    File('${f.product.path}/sidraviamanager')
         .writeAsStringSync('''#!/usr/bin/python3
 import sys
 sys.stdout.write('x' * ((2 << 20) + 1))

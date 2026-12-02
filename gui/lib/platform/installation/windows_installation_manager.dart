@@ -28,7 +28,7 @@ class WindowsInstallationManager
   Future<PackageUpdate> checkUpdate() async {
     if (_closed) throw const IntegrationFailure('检查更新已取消。');
     final (:code, :output) = await _updateCheck.run(
-      _updateExecutable('sidraviactl.exe'),
+      _updateExecutable('sidraviamanager.exe'),
     );
     if (_closed) throw const IntegrationFailure('检查更新已取消。');
     if (output.isEmpty) {
@@ -50,7 +50,7 @@ class WindowsInstallationManager
   Future<void> installUpdate(String candidateId) {
     if (_closed) throw const IntegrationFailure('更新操作已取消。');
     return _updateCheck.install(
-      executable: _updateExecutable('sidraviactl.exe'),
+      executable: _updateExecutable('sidraviaupdater.exe'),
       downloader: _updateExecutable('sidraviaupdater.exe'),
       candidateId: candidateId,
     );

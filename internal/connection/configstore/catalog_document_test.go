@@ -164,13 +164,13 @@ func TestEncodeCatalogDocumentSchemaV3RoundTrip(t *testing.T) {
 	}
 }
 
-func TestDecodeCatalogDocumentRejectsMultipleAutoLoginTrue(t *testing.T) {
+func TestDecodeCatalogDocumentAllowsMultipleAutoLoginTrue(t *testing.T) {
 	makeEntry := func(id string) string {
 		return `{"configurationId":"` + id + `","displayName":"Campus","institutionProfileId":"profile-1","username":"user","password":"","networkBindingPolicy":{"mode":"automatically_select_latest_available"},"protocolContextOverride":null,"autoLogin":true,"autoReconnect":false}`
 	}
 	data := []byte(`{"schemaVersion":3,"configurations":[` + makeEntry("configuration-a") + `,` + makeEntry("configuration-b") + `]}`)
-	if _, err := decodeCatalogDocument(data); err == nil {
-		t.Fatal("accepted document with more than one autoLogin=true")
+	if _, err := decodeCatalogDocument(data); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -177,7 +177,7 @@ void main() {
         expect(find.byType(TextField), findsNothing);
         expect(find.text('保存修改'), findsNothing);
         expect(
-          find.textContaining(multiple ? '检测到多个连接配置' : '配置或会话关系不明确'),
+          find.textContaining(multiple ? '选择要编辑的配置' : '配置或会话关系不明确'),
           findsOneWidget,
         );
         expect(client.operations, isEmpty);

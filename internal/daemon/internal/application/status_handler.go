@@ -33,6 +33,7 @@ func dispatchStatus(productVersion string, buildID string, options launchcontrac
 	}
 
 	result, err := contract.MarshalStatusResult(contract.StatusResult{
+		SessionMode:       options.SessionMode,
 		ProductVersion:    productVersion,
 		BuildID:           buildID,
 		PID:               pid,

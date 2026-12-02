@@ -13,6 +13,8 @@ const (
 	MethodSessionRemove             = "session.remove"
 	MethodSessionGet                = "session.get"
 	MethodSessionList               = "session.list"
+	MethodSessionForConfiguration   = "session.forConfiguration"
+	MethodSessionStopConfiguration  = "session.stopConfiguration"
 	MethodSessionStartConfiguration = "session.startConfiguration"
 )
 
@@ -55,6 +57,12 @@ type SessionRemoveResult struct {
 
 // SessionStartResult describes the effect of a start/ensure request without
 // overloading the long-lived Session snapshot with operation history.
+type ConfigurationStopResult struct {
+	ConfigurationID string `json:"configurationId"`
+	SessionID       string `json:"sessionId,omitempty"`
+	Outcome         string `json:"outcome"`
+}
+
 type SessionStartResult struct {
 	Outcome string        `json:"outcome"`
 	Session SessionResult `json:"session"`

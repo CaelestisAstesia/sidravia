@@ -100,8 +100,11 @@ func (application *Application) CreateConfigurationWithStorage(ctx context.Conte
 }
 
 func (application *Application) UpdateConfiguration(ctx context.Context, id connectionconfig.ID, update config.Update) (ConfigurationResult, error) {
-	application.operationMu.Lock()
-	defer application.operationMu.Unlock()
+	ctx, unlock, err := application.lockConfigurationWrite(ctx, id)
+	if err != nil {
+		return ConfigurationResult{}, err
+	}
+	defer unlock()
 	current, err := application.catalog.Get(ctx, id)
 	if err != nil {
 		return ConfigurationResult{}, err

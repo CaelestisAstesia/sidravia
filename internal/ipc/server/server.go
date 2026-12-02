@@ -75,6 +75,8 @@ var allowedMethods = map[string]struct{}{
 	contract.MethodConfigurationUpdate:           {},
 	contract.MethodConfigurationSetPassword:      {},
 	contract.MethodConfigurationRemove:           {},
+	contract.MethodSessionForConfiguration:       {},
+	contract.MethodSessionStopConfiguration:      {},
 	contract.MethodSessionStartConfiguration:     {},
 }
 

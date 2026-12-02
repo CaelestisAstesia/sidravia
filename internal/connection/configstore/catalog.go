@@ -375,11 +375,8 @@ func (catalog *Catalog) Resolve(ctx context.Context, id connectionconfig.ID) (co
 		return connectionconfig.Configuration{}, credential.AuthenticationCredential{}, catalogInvalidArgument(nil)
 	}
 	catalog.mu.Lock()
-	defer catalog.mu.Unlock()
-	if err := validateCatalogContext(ctx); err != nil {
-		return connectionconfig.Configuration{}, credential.AuthenticationCredential{}, err
-	}
 	record, exists := catalog.records[id]
+	catalog.mu.Unlock()
 	if !exists {
 		return connectionconfig.Configuration{}, credential.AuthenticationCredential{}, document.NewFailure(document.FailureNotFound, nil)
 	}
@@ -388,6 +385,15 @@ func (catalog *Catalog) Resolve(ctx context.Context, id connectionconfig.ID) (co
 		secret, err := catalog.backend.Read(ctx, record.reference)
 		if err != nil {
 			return connectionconfig.Configuration{}, credential.AuthenticationCredential{}, knownCredentialStatus(err)
+		}
+		// Credential references are immutable. Discard a read overtaken by an edit.
+		version, versionErr := catalog.Version(ctx, id)
+		if versionErr != nil || version != record.version {
+			clear(secret)
+			if versionErr != nil {
+				return connectionconfig.Configuration{}, credential.AuthenticationCredential{}, versionErr
+			}
+			return connectionconfig.Configuration{}, credential.AuthenticationCredential{}, ErrVersionConflict
 		}
 		password = string(secret)
 		clear(secret)

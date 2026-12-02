@@ -22,8 +22,11 @@ const (
 )
 
 func (application *Application) StartConfigurationAuthentication(ctx context.Context, configurationID connectionconfig.ID, expectedVersion ...string) (SessionStartResult, error) {
-	application.operationMu.Lock()
-	defer application.operationMu.Unlock()
+	ctx, unlock, err := application.lockTarget(ctx, configurationID, "", startTarget)
+	if err != nil {
+		return SessionStartResult{}, err
+	}
+	defer unlock()
 	if len(expectedVersion) != 0 && expectedVersion[0] != "" {
 		version, err := application.catalog.Version(ctx, configurationID)
 		if err != nil {
@@ -41,7 +44,7 @@ func (application *Application) startConfigurationAuthentication(ctx context.Con
 	application.sessionIndexMu.Lock()
 	existing := application.sessionsByConfig[configurationID]
 	application.sessionIndexMu.Unlock()
-	if existing != "" && application.invalidSessions[existing] {
+	if existing != "" && application.cleanupRequired(existing) {
 		if err := application.retireConfigurationSession(ctx, configurationID); err != nil {
 			return SessionStartResult{}, err
 		}
@@ -76,6 +79,10 @@ func (application *Application) startConfigurationAuthentication(ctx context.Con
 		return SessionStartResult{}, err
 	}
 
+	return application.startResolvedConfiguration(ctx, configurationID, definition)
+}
+
+func (application *Application) startResolvedConfiguration(ctx context.Context, configurationID connectionconfig.ID, definition session.RuntimeDefinition) (SessionStartResult, error) {
 	sessionID, snapshot, err := application.supervisor.StartResolved(ctx, definition, session.MaintainAuthentication)
 	if err != nil {
 		return SessionStartResult{}, err
@@ -83,8 +90,8 @@ func (application *Application) startConfigurationAuthentication(ctx context.Con
 
 	application.sessionIndexMu.Lock()
 	application.sessionsByConfig[configurationID] = sessionID
-	application.sessionIndexMu.Unlock()
 	application.reconnectByConfig[configurationID] = definition.AutoReconnect
+	application.sessionIndexMu.Unlock()
 
 	return SessionStartResult{SessionID: sessionID, Snapshot: snapshot, Outcome: SessionStartCreated}, nil
 }
@@ -113,16 +120,22 @@ func (application *Application) StartOneShotAuthentication(ctx context.Context, 
 }
 
 func (application *Application) StopSession(ctx context.Context, sessionID session.AuthenticationSessionID) (session.Snapshot, error) {
-	application.operationMu.Lock()
-	defer application.operationMu.Unlock()
+	ctx, unlock, err := application.lockTarget(ctx, "", sessionID, stopTarget)
+	if err != nil {
+		return session.Snapshot{}, err
+	}
+	defer unlock()
 	return application.supervisor.Stop(ctx, sessionID)
 }
 
 func (application *Application) EnsureSessionRunning(ctx context.Context, sessionID session.AuthenticationSessionID) (SessionStartResult, error) {
-	application.operationMu.Lock()
-	defer application.operationMu.Unlock()
+	ctx, unlock, err := application.lockTarget(ctx, "", sessionID, startTarget)
+	if err != nil {
+		return SessionStartResult{}, err
+	}
+	defer unlock()
 
-	if application.invalidSessions[sessionID] {
+	if application.cleanupRequired(sessionID) {
 		return SessionStartResult{}, supervisor.ErrSessionStateConflict
 	}
 	before, err := application.supervisor.Get(ctx, sessionID)
@@ -152,9 +165,12 @@ func (application *Application) EnsureSessionRunning(ctx context.Context, sessio
 }
 
 func (application *Application) RestartSession(ctx context.Context, sessionID session.AuthenticationSessionID) (session.Snapshot, error) {
-	application.operationMu.Lock()
-	defer application.operationMu.Unlock()
-	if application.invalidSessions[sessionID] {
+	ctx, unlock, err := application.lockTarget(ctx, "", sessionID, startTarget)
+	if err != nil {
+		return session.Snapshot{}, err
+	}
+	defer unlock()
+	if application.cleanupRequired(sessionID) {
 		return session.Snapshot{}, supervisor.ErrSessionStateConflict
 	}
 	if configurationID, ok := application.configurationForSession(sessionID); ok {
@@ -192,8 +208,9 @@ func (application *Application) changedReconnectDefinition(ctx context.Context, 
 	}
 	application.sessionIndexMu.Lock()
 	associated := application.sessionsByConfig[configurationID]
+	reconnect := application.reconnectByConfig[configurationID]
 	application.sessionIndexMu.Unlock()
-	if associated != currentSessionID || application.reconnectByConfig[configurationID] == configuration.AutoReconnect {
+	if associated != currentSessionID || reconnect == configuration.AutoReconnect {
 		return session.RuntimeDefinition{}, false, nil
 	}
 	definition, err := application.authenticationResolver.Resolve(ctx, configurationID, "pending")
@@ -211,25 +228,20 @@ func (application *Application) replaceConfigurationSession(ctx context.Context,
 	if err := application.retireConfigurationSession(ctx, configurationID); err != nil {
 		return SessionStartResult{}, err
 	}
-	sessionID, snapshot, err := application.supervisor.StartResolved(ctx, definition, session.MaintainAuthentication)
-	if err != nil {
-		return SessionStartResult{}, err
-	}
-	application.sessionIndexMu.Lock()
-	application.sessionsByConfig[configurationID] = sessionID
-	application.sessionIndexMu.Unlock()
-	application.reconnectByConfig[configurationID] = definition.AutoReconnect
-	return SessionStartResult{SessionID: sessionID, Snapshot: snapshot, Outcome: SessionStartCreated}, nil
+	return application.startResolvedConfiguration(ctx, configurationID, definition)
 }
 
 func (application *Application) RemoveSession(ctx context.Context, sessionID session.AuthenticationSessionID) error {
-	application.operationMu.Lock()
-	defer application.operationMu.Unlock()
+	ctx, unlock, err := application.lockTarget(ctx, "", sessionID, stopTarget)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := application.supervisor.Remove(ctx, sessionID); err != nil {
 		return err
 	}
-	delete(application.invalidSessions, sessionID)
 	application.sessionIndexMu.Lock()
+	delete(application.invalidSessions, sessionID)
 	for configurationID, associated := range application.sessionsByConfig {
 		if associated == sessionID {
 			delete(application.sessionsByConfig, configurationID)

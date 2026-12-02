@@ -119,7 +119,7 @@ func runAuthRemove(sessionID string, deps dependencies) error {
 		defer cancel()
 		response, err := connection.Call(ctx, contract.MethodSessionRemove, rawPayload)
 		if err != nil {
-			return terminal.Failure("调用 Session 操作", err)
+			return terminal.Failure("会话操作结果未确认，请运行 sidraviactl auth list 查看状态", err)
 		}
 		if !response.OK {
 			code := ""
@@ -185,7 +185,10 @@ func callSession(
 	defer cancel()
 	response, err := connection.Call(ctx, method, rawPayload)
 	if err != nil {
-		return contract.SessionResult{}, terminal.Failure("调用 Session 操作", err)
+		if method == contract.MethodSessionGet {
+			return contract.SessionResult{}, terminal.Failure("调用 Session 操作", err)
+		}
+		return contract.SessionResult{}, terminal.Failure("会话操作结果未确认，请运行 sidraviactl auth list 查看状态", err)
 	}
 	if !response.OK {
 		code := ""
@@ -218,7 +221,7 @@ func callSessionStart(deps dependencies, connection daemonconn.Client, method st
 	defer cancel()
 	response, err := connection.Call(ctx, method, rawPayload)
 	if err != nil {
-		return contract.SessionStartResult{}, terminal.Failure("调用 Session 操作", err)
+		return contract.SessionStartResult{}, terminal.Failure("会话操作结果未确认，请运行 sidraviactl auth list 查看状态", err)
 	}
 	if !response.OK {
 		code := ""

@@ -49,7 +49,7 @@ func usageErrorFor(root *cobra.Command, args []string) error {
 		return errCommandUsage
 	}
 	switch args[0] {
-	case "daemon", "auth", "profile", "config", "network", "diagnostics":
+	case "daemon", "auth", "compose", "profile", "config", "network", "diagnostics":
 		// These groups have historically offered contextual usage guidance.
 	default:
 		return errCommandUsage
@@ -102,6 +102,7 @@ var helpSpecs = map[string]helpNode{
 		children: []helpChild{
 			{"daemon", "管理本地 daemon 进程"},
 			{"auth", "管理认证 Session"},
+			{"compose", "按清单启动或停止多个配置"},
 			{"profile", "查看机构 Profile"},
 			{"network", "查看网络观察"},
 			{"diagnostics", "导出安全诊断摘要"},
@@ -134,8 +135,9 @@ var helpSpecs = map[string]helpNode{
 	},
 	"sidraviactl daemon start": {
 		description: "启动本地 daemon 进程。",
-		usage:       []string{"sidraviactl daemon start [--log-level info|debug|trace]"},
+		usage:       []string{"sidraviactl daemon start [--multi-session] [--log-level info|debug|trace]"},
 		options: []string{
+			"--multi-session：启动支持多路认证的独立后台",
 			"--log-level info|debug|trace：子进程日志级别，默认 debug",
 		},
 		examples: []string{
@@ -210,7 +212,7 @@ var helpSpecs = map[string]helpNode{
 	},
 	"sidraviactl auth status": {
 		description: "显示指定 Session 的公开状态。",
-		usage:       []string{"sidraviactl auth status <session-id>"},
+		usage:       []string{"sidraviactl auth status <session-id>", "sidraviactl auth status --config <configuration-id>"},
 		args: []string{
 			"<session-id>：Session ID",
 		},
@@ -220,7 +222,7 @@ var helpSpecs = map[string]helpNode{
 	},
 	"sidraviactl auth stop": {
 		description: "停止指定 Session。",
-		usage:       []string{"sidraviactl auth stop <session-id>"},
+		usage:       []string{"sidraviactl auth stop <session-id> | --config <configuration-id>"},
 		args: []string{
 			"<session-id>：Session ID",
 		},
@@ -230,13 +232,13 @@ var helpSpecs = map[string]helpNode{
 	},
 	"sidraviactl auth restart": {
 		description: "重启指定 retained Session。",
-		usage:       []string{"sidraviactl auth restart <session-id>"},
+		usage:       []string{"sidraviactl auth restart <session-id> | --config <configuration-id>"},
 		args:        []string{"<session-id>：Session ID"},
 		examples:    []string{"sidraviactl auth restart session-1"},
 	},
 	"sidraviactl auth remove": {
 		description: "停止并删除指定 retained Session。",
-		usage:       []string{"sidraviactl auth remove <session-id>"},
+		usage:       []string{"sidraviactl auth remove <session-id> | --config <configuration-id>"},
 		args:        []string{"<session-id>：Session ID"},
 		examples:    []string{"sidraviactl auth remove session-1"},
 	},

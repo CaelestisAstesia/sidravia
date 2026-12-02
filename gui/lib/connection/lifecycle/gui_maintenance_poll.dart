@@ -34,7 +34,7 @@ extension _MaintenancePolling on GuiController {
         _maintenanceOperation = null;
         _maintenanceCommitDispatched = null;
       }
-      if (view.phase == 'requested' &&
+      if (!attachedToHeadless && view.phase == 'requested' &&
           _maintenanceOperation != view.operationId) {
         _maintenanceOperation = view.operationId;
         final consent =

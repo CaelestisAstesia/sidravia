@@ -10,12 +10,14 @@ import (
 	"strings"
 
 	productlayout "sidravia/internal/installation/layout"
+	"sidravia/internal/ipc/contract"
 )
 
 // ExitSingletonContention is reserved for an observed existing daemon host.
 const ExitSingletonContention = 2
 
 const (
+	EnvSessionMode           = "SIDRAVIA_SESSION_MODE"
 	EnvMode                  = "SIDRAVIA_DAEMON_MODE"
 	EnvDesktopOwnerStart     = "SIDRAVIA_DESKTOP_OWNER_START"
 	EnvDesktopOwnerPID       = "SIDRAVIA_DESKTOP_OWNER_PID"
@@ -44,6 +46,7 @@ var ErrInvalidOptions = errors.New("invalid daemon launch options")
 // Options is immutable launch input. DesktopOwnerPID is present only for a
 // desktop daemon and is deliberately not a command-line argument.
 type Options struct {
+	SessionMode         contract.SessionMode
 	Mode                Mode
 	DesktopOwnerPID     int
 	DesktopOwnerStart   string
@@ -88,6 +91,9 @@ func New(mode Mode, ownerPID int, namespace string) (Options, error) {
 }
 
 func (o Options) Validate() error {
+	if o.SessionMode != "" && (o.Mode != ModeHeadless || o.SessionMode != contract.SessionMulti) {
+		return ErrInvalidOptions
+	}
 	if o.DesktopOwnerStart != "" {
 		n, err := strconv.ParseUint(o.DesktopOwnerStart, 10, 64)
 		if o.Mode != ModeDesktop || err != nil || n == 0 || strconv.FormatUint(n, 10) != o.DesktopOwnerStart {
@@ -123,12 +129,15 @@ func ChildEnvironment(parent []string, options Options, logLevel string) ([]stri
 	result := make([]string, 0, len(parent)+4)
 	for _, entry := range parent {
 		name, _, _ := strings.Cut(entry, "=")
-		if strings.EqualFold(name, EnvDesktopOwnerStart) || strings.EqualFold(name, EnvManagedLog) || strings.EqualFold(name, EnvMode) || strings.EqualFold(name, EnvDesktopOwnerPID) || strings.EqualFold(name, EnvLogLevel) || strings.EqualFold(name, EnvNamespace) || strings.EqualFold(name, EnvSkipAutoLogin) || strings.EqualFold(name, EnvRecoveryOperation) || strings.EqualFold(name, EnvRecoveryToken) || strings.EqualFold(name, EnvRecoveryConfiguration) {
+		if strings.EqualFold(name, EnvSessionMode) || strings.EqualFold(name, EnvDesktopOwnerStart) || strings.EqualFold(name, EnvManagedLog) || strings.EqualFold(name, EnvMode) || strings.EqualFold(name, EnvDesktopOwnerPID) || strings.EqualFold(name, EnvLogLevel) || strings.EqualFold(name, EnvNamespace) || strings.EqualFold(name, EnvSkipAutoLogin) || strings.EqualFold(name, EnvRecoveryOperation) || strings.EqualFold(name, EnvRecoveryToken) || strings.EqualFold(name, EnvRecoveryConfiguration) {
 			continue
 		}
 		result = append(result, entry)
 	}
 	result = append(result, EnvMode+"="+string(options.Mode), EnvLogLevel+"="+logLevel, EnvManagedLog+"=1")
+	if options.SessionMode != "" {
+		result = append(result, EnvSessionMode+"="+string(options.SessionMode))
+	}
 	if options.SkipAutoLogin {
 		result = append(result, EnvSkipAutoLogin+"=1")
 	}

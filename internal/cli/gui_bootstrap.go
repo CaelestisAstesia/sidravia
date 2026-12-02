@@ -10,8 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"sidravia/internal/background/daemonctl"
-	launchcontract "sidravia/internal/background/launch"
-	"sidravia/internal/background/logging"
+
 	productlayout "sidravia/internal/installation/layout"
 )
 
@@ -63,6 +62,10 @@ func classifyGUIBootstrapFailure(cause error) error {
 		return newGUIBootstrapFailure(code, "无法确认程序布局，请检查安装是否完整。", 15, cause)
 	}
 	switch {
+	case errors.Is(cause, daemonctl.ErrDaemonStopped):
+		return newGUIBootstrapFailure("daemon_stopped", "后台已停止", 18, cause)
+	case errors.Is(cause, daemonctl.ErrInstallationMismatch):
+		return newGUIBootstrapFailure("installation_mismatch", "运行中的后台来自另一安装目录", 19, cause)
 	case errors.Is(cause, daemonctl.ErrInvalidIdentity):
 		return newGUIBootstrapFailure(guiBootstrapInvalidIdentityCode, "GUI bootstrap 客户端身份无效", 10, cause)
 	case errors.Is(cause, daemonctl.ErrDesktopUnsupported):
@@ -112,21 +115,10 @@ func writeGUIBootstrapDocument(w io.Writer, document any) error {
 	return nil
 }
 
-type guiBootstrapSuccess struct {
-	LogLevel       string `json:"logLevel,omitempty"`
-	SchemaVersion  int    `json:"schemaVersion"`
-	Endpoint       string `json:"endpoint"`
-	Token          string `json:"token"`
-	ProductVersion string `json:"productVersion"`
-	BuildID        string `json:"buildId"`
-	DaemonPID      int    `json:"daemonPid"`
-	Mode           string `json:"mode"`
-}
-
 type guiBootstrapper func(daemonctl.Identity, int) (daemonctl.DesktopBootstrapResult, error)
 
 func defaultGUIBootstrap(identity daemonctl.Identity, ownerPID int) (daemonctl.DesktopBootstrapResult, error) {
-	return daemonctl.BootstrapDesktop(identity, ownerPID)
+	return daemonctl.OpenGUI(identity, ownerPID, "", false)
 }
 
 func guiBootstrap(ctx context.Context, identity daemonctl.Identity, ownerPID int, output io.Writer, bootstrap guiBootstrapper) error {
@@ -137,17 +129,11 @@ func guiBootstrap(ctx context.Context, identity daemonctl.Identity, ownerPID int
 	if err != nil {
 		return classifyGUIBootstrapFailure(err)
 	}
-	desktop := result.Status.Mode == string(launchcontract.ModeDesktop) &&
-		result.Status.DesktopOwnerPID != nil && *result.Status.DesktopOwnerPID == ownerPID
-	service := result.Status.Mode == string(launchcontract.ModeSystemd) && result.Status.DesktopOwnerPID == nil
-	if result.Status.ProductVersion != identity.ProductVersion || result.Status.BuildID != identity.BuildID ||
-		(!desktop && !service) ||
-		result.Status.PID <= 0 || result.Info.PID <= 0 || result.Status.PID != result.Info.PID {
-		return unconfirmedGUIBootstrap(errors.New("GUI bootstrap authoritative confirmation failed"))
+	err = daemonctl.WriteDesktopReply(output, identity, ownerPID, result)
+	if errors.Is(err, daemonctl.ErrInvalidDesktopReply) {
+		return unconfirmedGUIBootstrap(err)
 	}
-	logging.Process(ctx).Debug("已确认 GUI 使用的后台", "event", "gui_daemon_confirmed", "owner_pid", ownerPID, "daemon_pid", result.Status.PID, "mode", result.Status.Mode, "log_level", result.Status.LogLevel)
-	value := guiBootstrapSuccess{LogLevel: result.Status.LogLevel, SchemaVersion: guiBootstrapSchemaVersion, Endpoint: result.Info.Endpoint, Token: result.Info.Token, ProductVersion: identity.ProductVersion, BuildID: identity.BuildID, DaemonPID: result.Status.PID, Mode: result.Status.Mode}
-	if err := writeGUIBootstrapDocument(output, value); err != nil {
+	if err != nil {
 		return outputGUIBootstrapFailure(err)
 	}
 	return nil
@@ -166,7 +152,7 @@ func newGUIBootstrapCommand(identity daemonctl.Identity, output io.Writer, boots
 	var ownerPID string
 	var logLevel string
 	var skipAutoLogin bool
-	var systemdOnly bool
+	var systemdOnly, headlessOnly bool
 	bootstrapCommand := &cobra.Command{
 		Use:    "bootstrap",
 		Hidden: true,
@@ -177,11 +163,14 @@ func newGUIBootstrapCommand(identity daemonctl.Identity, output io.Writer, boots
 				return wrapCommandOperation(invalidGUIBootstrapArguments(errCommandUsage))
 			}
 			selected := bootstrap
-			if systemdOnly {
-				if logLevel != "" || skipAutoLogin {
+			if systemdOnly || headlessOnly {
+				if logLevel != "" || skipAutoLogin || systemdOnly && headlessOnly {
 					return wrapCommandOperation(invalidGUIBootstrapArguments(errCommandUsage))
 				}
 				selected = daemonctl.BootstrapManagedDesktop
+				if headlessOnly {
+					selected = daemonctl.ConnectHeadlessForGUI
+				}
 			} else if logLevel != "" || skipAutoLogin {
 				if logLevel == "" {
 					logLevel = "debug"
@@ -190,7 +179,7 @@ func newGUIBootstrapCommand(identity daemonctl.Identity, output io.Writer, boots
 					return wrapCommandOperation(invalidGUIBootstrapArguments(errCommandUsage))
 				}
 				selected = func(id daemonctl.Identity, owner int) (daemonctl.DesktopBootstrapResult, error) {
-					return daemonctl.BootstrapDesktopWithLogLevel(id, owner, logLevel, skipAutoLogin)
+					return daemonctl.OpenGUI(id, owner, logLevel, skipAutoLogin)
 				}
 			}
 			return wrapCommandOperation(guiBootstrap(cmd.Context(), identity, pid, output, selected))
@@ -201,5 +190,6 @@ func newGUIBootstrapCommand(identity daemonctl.Identity, output io.Writer, boots
 	bootstrapCommand.Flags().StringVar(&logLevel, "log-level", "", "")
 	bootstrapCommand.Flags().BoolVar(&skipAutoLogin, "skip-auto-login", false, "")
 	bootstrapCommand.Flags().BoolVar(&systemdOnly, "systemd-only", false, "")
+	bootstrapCommand.Flags().BoolVar(&headlessOnly, "headless-only", false, "")
 	return bootstrapCommand
 }

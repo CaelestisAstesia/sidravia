@@ -68,6 +68,7 @@ class ConnectionPresentation {
     GuiCapabilities caps, {
     bool sessionNeedsReset = false,
     bool managedBackendStopped = false,
+    bool headlessBackendStopped = false,
     String? notice,
     DateTime? now,
   }) {
@@ -136,8 +137,8 @@ class ConnectionPresentation {
         enabled = caps.canCreate;
       case GuiCapabilityState.multipleConfigurations:
         title = '检测到多个连接配置';
-        detail = '当前 GUI 暂不支持选择连接配置';
-        context = '请使用 sidraviactl 管理';
+        detail = '可在设置中选择并编辑配置';
+        context = '请使用 sidraviactl 启动指定配置';
         glyph = '!';
         tone = HomeTone.warning;
         enabled = false;
@@ -285,9 +286,9 @@ class ConnectionPresentation {
             )
           : const GuiConnectionAction(GuiConnectionActionKind.retryIpc);
       primaryLabel = managedBackendStopped ? '启动后台' : '重试连接';
-      if (managedBackendStopped) {
+      if (managedBackendStopped || headlessBackendStopped) {
         title = '后台已停止';
-        detail = '启动后台后可以继续连接';
+        detail = managedBackendStopped ? '启动后台后可以继续连接' : '请先启动原后台，再重试连接';
         context = '';
         secondaryLabel = '连接与诊断';
         secondary = const GuiConnectionAction(
@@ -302,6 +303,8 @@ class ConnectionPresentation {
         error = switch (caps.state) {
           GuiConnectionState.bootstrapping => '正在初始化连接服务…',
           GuiConnectionState.unsupported => '此平台暂不支持真实认证。',
+          GuiConnectionState.failed || GuiConnectionState.stale
+              when headlessBackendStopped => null,
           GuiConnectionState.stale => '连接服务失联，当前信息可能已过期。',
           _ => managedBackendStopped ? null : '连接服务不可用，请重试。',
         };

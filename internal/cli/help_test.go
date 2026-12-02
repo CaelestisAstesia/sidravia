@@ -67,7 +67,7 @@ func TestUnifiedHelpEntrypointsAreIdenticalAndNeverDispatch(t *testing.T) {
 	dispatched := 0
 	deps := commandDependencies{
 		daemonStatus: func() error { dispatched++; return nil },
-		daemonStart:  func(string) error { dispatched++; return nil },
+		daemonStart:  func(string, bool) error { dispatched++; return nil },
 		daemonStop:   func() error { dispatched++; return nil },
 		authStart:    func(authcmd.StartOptions) error { dispatched++; return nil },
 		authList:     func() error { dispatched++; return nil },

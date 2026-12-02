@@ -16,6 +16,7 @@ type AuthenticationProtocolRunCreationInputs struct {
 	InstitutionProtocolConfiguration profilevalue.ProtocolConfiguration
 	AuthenticationCredential         credential.AuthenticationCredential
 	SelectedSystemNetworkBinding     environment.SelectedSystemNetworkBinding
+	RequireInterfaceBinding          bool
 	SystemHostInformation            environment.SystemHostInformation
 	ProtocolContextOverride          profilevalue.ProtocolOverride
 	Diagnostics                      AuthenticationProtocolDiagnostics

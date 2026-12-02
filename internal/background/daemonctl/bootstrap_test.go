@@ -473,3 +473,22 @@ func TestAcquisitionCancellationInterruptsStatusProbe(t *testing.T) {
 		})
 	}
 }
+
+func TestColdAcquisitionChecksInstallationOfPublishedPeer(t *testing.T) {
+	reads, probes, checked := 0, 0, 0
+	deps := testDependencies(func(string) (contract.RuntimeInfo, error) {
+		reads++
+		if reads == 1 {
+			return contract.RuntimeInfo{}, os.ErrNotExist
+		}
+		return runtime(1), nil
+	}, func(context.Context, contract.RuntimeInfo, Identity) (Client, error) {
+		probes++
+		return statusClient(t, "headless", nil), nil
+	})
+	deps.verifyInstallation = func(pid int) error { checked = pid; return ErrInstallationMismatch }
+	_, err := acquire(context.Background(), testIdentity(t), launchcontract.Headless(), "", deps)
+	if !errors.Is(err, ErrInstallationMismatch) || checked != 1 || probes != 1 {
+		t.Fatalf("err=%v checked=%d connections=%d", err, checked, probes)
+	}
+}

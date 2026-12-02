@@ -10,6 +10,36 @@ import 'package:sidravia_gui/platform/installation/installation_manager.dart';
 
 void main() {
   test(
+    'status refresh detaches from advanced daemon before reading business data',
+    () async {
+      final client = _Client()
+        ..daemon = const DaemonStatus(
+          productVersion: 'fixture',
+          buildId: 'fixture',
+          pid: 1,
+          status: 'running',
+          mode: 'headless',
+          sessionMode: DaemonSessionMode.multi,
+        );
+      final controller = GuiController(
+        bootstrapper: _Bootstrapper(),
+        connector: (_) async => client,
+        reconnectDelay: const Duration(days: 1),
+      );
+      try {
+        await controller.start();
+        expect(controller.failure?.code, 'multi_session');
+        expect(controller.ownsDesktopBackend, isFalse);
+        expect(client.calls, ['daemon']);
+        expect(client.closed, isTrue);
+      } finally {
+        await controller.close();
+        controller.dispose();
+      }
+    },
+  );
+
+  test(
     'homepage starts only a confirmed stopped service from this installation',
     () async {
       final service = _ManagedService();

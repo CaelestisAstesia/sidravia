@@ -272,7 +272,7 @@ func TestExperimentalModuleExchangeAndMetadata(t *testing.T) {
 				})
 				run := experimentalTestRun(t, peer, defaultTestDurations())
 				exec := newExecution(run.definition, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
-				ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
+				ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -547,7 +547,7 @@ func TestExperimentalOnlineConfirmationVectors(t *testing.T) {
 		for i := range exec.authInfo {
 			exec.authInfo[i] = byte(i)
 		}
-		ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
+		ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -676,7 +676,7 @@ func TestExperimentalModuleSerialWrapRejectsOldRandomEcho(t *testing.T) {
 	})
 	run := experimentalTestRun(t, peer, defaultTestDurations())
 	exec := newExecution(run.definition, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
-	ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
+	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -796,7 +796,7 @@ func TestExperimentalChallengePingFullVectors(t *testing.T) {
 func TestExperimentalIdleDeadlineIsNotNetworkFailure(t *testing.T) {
 	peer := newTestPeer(t, nil)
 	run := experimentalTestRun(t, peer, defaultTestDurations())
-	ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
+	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -830,7 +830,7 @@ func TestExperimentalChallengePingRejectsOtherGenerationSequence(t *testing.T) {
 	})
 	run := experimentalTestRun(t, peer, defaultTestDurations())
 	exec := newExecution(run.definition, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
-	ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
+	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
 		t.Fatal(err)
 	}

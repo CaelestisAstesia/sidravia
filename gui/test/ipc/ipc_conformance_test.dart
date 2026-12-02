@@ -7,6 +7,31 @@ import 'package:sidravia_gui/ipc/state_models.dart';
 import 'conformance_fixture.dart';
 
 void main() {
+  test('desktop distinguishes advanced mode from an invalid status', () {
+    final status = <String, Object?>{
+      'productVersion': 'v',
+      'buildId': 'b',
+      'pid': 1,
+      'status': 'running',
+      'mode': 'headless',
+    };
+    expect(decodeDaemonStatus(jsonEncode(status)).mode, 'headless');
+    status['sessionMode'] = 'single';
+    expect(decodeDaemonStatus(jsonEncode(status)).mode, 'headless');
+    status['sessionMode'] = 'multi';
+    expect(
+      decodeDaemonStatus(jsonEncode(status)).sessionMode,
+      DaemonSessionMode.multi,
+    );
+    for (final mode in [null, 'future', 1]) {
+      status['sessionMode'] = mode;
+      expect(
+        () => decodeDaemonStatus(jsonEncode(status)),
+        throwsA(isA<IpcProtocolException>()),
+      );
+    }
+  });
+
   test('shared typed state grammar agrees with Go', () {
     final seen = <String>{};
     final cases = readIpcConformanceFixture()['stateCases'] as List;

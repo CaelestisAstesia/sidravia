@@ -545,7 +545,7 @@ func waitForApplicationOperationLock(t *testing.T, name string, done <-chan erro
 			}
 			prefix := stack[:methodAt]
 			lockAt := strings.LastIndex(prefix, "sync.(*Mutex).Lock(")
-			if lockAt >= 0 && strings.Count(prefix[lockAt:], "\n") == 2 {
+			if lockAt >= 0 && strings.Contains(prefix[lockAt:], "(*Application).lockTarget(") {
 				return
 			}
 		}

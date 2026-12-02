@@ -244,7 +244,9 @@ class FileGuiSettingsStore implements GuiSettingsStore {
       final source = utf8.decode(original);
       if (coordinateCleanup) _expectedSettings = source;
       final settings = decodeGuiSettings(source);
-      if ((jsonDecode(source) as Map<String, dynamic>)['schemaVersion'] != 6) {
+      if (!const {6, 7}.contains(
+        (jsonDecode(source) as Map<String, dynamic>)['schemaVersion'],
+      )) {
         _migrationOriginal = original;
       }
       _writable = true;

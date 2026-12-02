@@ -16,20 +16,39 @@ type DesktopBootstrapResult struct {
 	Status contract.StatusResult
 }
 
-func BootstrapDesktop(identity Identity, ownerPID int) (DesktopBootstrapResult, error) {
-	deps := defaultDependencies()
-	ns, err := deps.namespace()
-	if err != nil {
-		return DesktopBootstrapResult{}, wrapSafeOperation("运行命名空间", err)
+// OpenGUI opens the user's backend. A compatible headless process retains
+// its independent lifetime; only a desktop launch receives the GUI owner.
+func OpenGUI(identity Identity, ownerPID int, level string, skipAutoLogin bool) (DesktopBootstrapResult, error) {
+	result, err := bootstrapForOwner(identity, ownerPID, level, skipAutoLogin, defaultDependencies())
+	if errors.Is(err, ErrModeConflict) {
+		return ConnectHeadlessForGUI(identity, ownerPID)
 	}
-	if layout, registered, err := serviceLayout(ns); registered || err != nil {
-		if err != nil {
+	return result, err
+}
+
+// ConnectHeadlessForGUI only inspects the current generation. Reconnecting
+// after an explicit daemon stop must not start a replacement.
+func ConnectHeadlessForGUI(identity Identity, _ int) (DesktopBootstrapResult, error) {
+	result, err := Probe(identity)
+	if err != nil {
+		return DesktopBootstrapResult{}, err
+	}
+	switch result.State {
+	case ProbeStopped:
+		return DesktopBootstrapResult{}, ErrDaemonStopped
+	case ProbeIncompatible:
+		return DesktopBootstrapResult{}, ErrIncompatibleGeneration
+	case ProbeReachable:
+		if !MatchesMode(result.Status, launchcontract.ModeHeadless, 0) {
+			return DesktopBootstrapResult{}, ErrModeConflict
+		}
+		if err := verifyDesktopInstallation(result.Info.PID); err != nil {
 			return DesktopBootstrapResult{}, err
 		}
-		return bootstrapService(identity, layout)
+		return DesktopBootstrapResult{Info: result.Info, Status: *result.Status}, nil
+	default:
+		return DesktopBootstrapResult{}, ErrConnectionUnavailable
 	}
-
-	return bootstrapDesktopWithNamespace(identity, ownerPID, ns, deps)
 }
 
 // BootstrapManagedDesktop is read-only, even if systemd registration has
@@ -47,22 +66,6 @@ func BootstrapManagedDesktop(identity Identity, _ int) (DesktopBootstrapResult, 
 		return DesktopBootstrapResult{}, ErrDaemonStopped
 	}
 	return bootstrapService(identity, layout)
-}
-
-func bootstrapDesktopWithDependencies(identity Identity, ownerPID int, deps dependencies) (DesktopBootstrapResult, error) {
-	ns, err := deps.namespace()
-	if err != nil {
-		return DesktopBootstrapResult{}, wrapSafeOperation("运行命名空间", err)
-	}
-	return bootstrapDesktopWithNamespace(identity, ownerPID, ns, deps)
-}
-
-func bootstrapDesktopWithNamespace(identity Identity, ownerPID int, ns productlayout.Namespace, deps dependencies) (DesktopBootstrapResult, error) {
-	options, err := desktopOptionsFromCaller(ownerPID, ns)
-	if err != nil {
-		return DesktopBootstrapResult{}, err
-	}
-	return bootstrapDesktop(identity, options, deps)
 }
 
 func desktopOptionsWithNamespace(ownerPID int, deps dependencies) (launchcontract.Options, error) {
@@ -132,10 +135,13 @@ func bootstrapDesktop(identity Identity, options launchcontract.Options, deps de
 // BootstrapDesktopWithLogLevel starts a desktop generation with explicit launch policy.
 // Hot generations are retained; the returned status owns the actual log level.
 func BootstrapDesktopWithLogLevel(identity Identity, ownerPID int, level string, skipAutoLogin bool) (DesktopBootstrapResult, error) {
-	if level != "info" && level != "debug" && level != "trace" {
+	return bootstrapForOwner(identity, ownerPID, level, skipAutoLogin, defaultDependencies())
+}
+
+func bootstrapForOwner(identity Identity, ownerPID int, level string, skipAutoLogin bool, deps dependencies) (DesktopBootstrapResult, error) {
+	if level != "" && level != "info" && level != "debug" && level != "trace" {
 		return DesktopBootstrapResult{}, launchcontract.ErrInvalidOptions
 	}
-	deps := defaultDependencies()
 	ns, err := deps.namespace()
 	if err != nil {
 		return DesktopBootstrapResult{}, err
@@ -169,4 +175,59 @@ func BootstrapDesktopForServiceSwitch(identity Identity, owner int, ns productla
 	options.DesktopOwnerStart = ownerStart
 	options.LogLevel = level
 	return bootstrapDesktop(identity, options, defaultDependencies())
+}
+
+// ObserveGUI confirms an existing backend without creating a new generation.
+func ObserveGUI(id Identity, owner int, generation string) (DesktopBootstrapResult, error) {
+	result, err := observeGUIOnce(id, owner, generation)
+	if !errors.Is(err, ErrConnectionUnavailable) {
+		return result, err
+	}
+	deps := defaultDependencies()
+	err = waitForReadiness(deps.totalWait, deps.pollInterval, nil, func() (bool, error) {
+		var probeErr error
+		result, probeErr = observeGUIOnce(id, owner, generation)
+		if errors.Is(probeErr, ErrConnectionUnavailable) {
+			return false, nil
+		}
+		return probeErr == nil, probeErr
+	})
+	return result, err
+}
+
+func observeGUIOnce(id Identity, owner int, generation string) (DesktopBootstrapResult, error) {
+	registered, err := HasService()
+	if err != nil {
+		return DesktopBootstrapResult{}, err
+	}
+	if registered {
+		result, err := BootstrapManagedDesktop(id, owner)
+		if err == nil && result.Status.SessionMode == contract.SessionMulti {
+			return DesktopBootstrapResult{}, ErrMultiSession
+		}
+		return result, err
+	}
+	probe, err := Probe(id)
+	if err != nil {
+		return DesktopBootstrapResult{}, err
+	}
+	switch probe.State {
+	case ProbeStopped:
+		return DesktopBootstrapResult{}, ErrDaemonStopped
+	case ProbeIncompatible:
+		return DesktopBootstrapResult{}, ErrIncompatibleGeneration
+	case ProbeReachable:
+		if err := verifyDesktopInstallation(probe.Info.PID); err != nil {
+			return DesktopBootstrapResult{}, err
+		}
+		if probe.Status.SessionMode == contract.SessionMulti {
+			return DesktopBootstrapResult{}, ErrMultiSession
+		}
+		if !MatchesMode(probe.Status, launchcontract.ModeHeadless, 0) && !MatchesDesktopOwner(probe.Status, owner, generation) {
+			return DesktopBootstrapResult{}, ErrModeConflict
+		}
+		return DesktopBootstrapResult{Info: probe.Info, Status: *probe.Status}, nil
+	default:
+		return DesktopBootstrapResult{}, ErrConnectionUnavailable
+	}
 }

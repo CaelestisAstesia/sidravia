@@ -30,6 +30,9 @@ func RenderDaemonStatus(p *Presentation, result *contract.StatusResult) string {
 	b.WriteString(" | ")
 	b.WriteString(p.Label("模式："))
 	b.WriteString(Sanitize(result.Mode))
+	if result.SessionMode == contract.SessionMulti {
+		b.WriteString(" | 会话模式：multi")
+	}
 	b.WriteString("\n")
 	if result.Mode == string(launchcontract.ModeSystemd) {
 		b.WriteString("日志：运行 journalctl --user -u sidravia.service 查看后台日志。\n")

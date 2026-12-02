@@ -54,7 +54,7 @@ func (application *Application) ExportDiagnostics(ctx context.Context, productVe
 		if err != nil {
 			return contract.DiagnosticsExportResult{}, fmt.Errorf("diagnostic export actor: %w", errors.Join(err, context.Cause(ctx)))
 		}
-		sessions.Items = append(sessions.Items, diagnosticSession(paired, application.invalidSessions[snapshot.AuthenticationSessionID]))
+		sessions.Items = append(sessions.Items, diagnosticSession(paired, application.cleanupRequired(snapshot.AuthenticationSessionID)))
 	}
 	snapshot, available, err := application.supervisor.LatestSystemNetworkSnapshot(ctx)
 	if err != nil {
@@ -207,7 +207,7 @@ func diagnosticFailureCategory(code string) string {
 		return "authentication_rejected"
 	case "binding_ip_mismatch", "binding_mac_mismatch", "binding_pair_mismatch", "dhcp_required":
 		return "binding_rejected"
-	case "network_io_failed":
+	case "network_io_failed", "local_endpoint_in_use":
 		return "network_io_failure"
 	case "negotiation_unsupported", "incompatible_version":
 		return "protocol_incompatible"

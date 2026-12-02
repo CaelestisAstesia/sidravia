@@ -83,6 +83,10 @@ func callConfiguration(connection daemonconn.Client, method string, payload any)
 	defer cancel()
 	response, err := connection.Call(ctx, method, data)
 	if err != nil {
+		switch method {
+		case contract.MethodConfigurationCreate, contract.MethodConfigurationUpdate, contract.MethodConfigurationSetPassword, contract.MethodConfigurationRemove:
+			return nil, terminal.Failure("配置操作结果未确认，请重新查看配置后再决定是否重试", err)
+		}
 		return nil, terminal.Failure("调用配置操作", err)
 	}
 	if !response.OK {
@@ -252,7 +256,8 @@ func runConfigUpdate(options UpdateOptions, deps dependencies) error {
 		}
 	}
 	return daemonconn.With(deps.connection, func(connection daemonconn.Client) error {
-		// Bare updates prompt only after the persisted record is read and validated.
+		var expectedVersion string
+		// Keep the version the user saw throughout the interactive edit.
 		if options.Name == nil && options.Profile == nil && options.Username == nil && options.AutoLogin == nil && options.AutoReconnect == nil && policy == nil && !options.ProtocolOverrideFileSet && !options.ClearProtocolOverride {
 			if deps.InputIsConsole == nil || !deps.InputIsConsole(deps.Stdin) {
 				return errors.New("非交互式更新需要至少一个更新选项")
@@ -265,6 +270,7 @@ func runConfigUpdate(options UpdateOptions, deps dependencies) error {
 			if err != nil {
 				return terminal.Failure("解码配置", err)
 			}
+			expectedVersion = current.Version
 			name, err := terminal.ReadPrompt(deps.Stdin, deps.Stderr, "显示名称（空=保留，-=清除）：")
 			if err != nil {
 				return err
@@ -280,6 +286,7 @@ func runConfigUpdate(options UpdateOptions, deps dependencies) error {
 			}
 		}
 		raw, err := callConfiguration(connection, contract.MethodConfigurationUpdate, contract.ConfigurationUpdatePayload{
+			ExpectedVersion:      expectedVersion,
 			NetworkBindingPolicy: policy, ConfigurationID: options.ID, DisplayName: options.Name, InstitutionProfileID: options.Profile, Username: options.Username, AllowInsecureStorage: options.AllowInsecure,
 			AutoLogin: options.AutoLogin, AutoReconnect: options.AutoReconnect, ProtocolContextOverride: protocolOverride,
 		})

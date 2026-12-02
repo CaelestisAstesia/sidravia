@@ -114,7 +114,8 @@ class ConfigurationPageState extends State<ConfigurationPage> {
       _overrideBusy = false;
       if (read == null) {
         _overrideError = '无法读取已保存的覆写';
-      } else if (read.configuration.version != _version) {
+      } else if (read.configuration.id != _boundConfigurationId ||
+          read.configuration.version != _version) {
         _targetChanged = true;
         _overrideError = _changedTargetGuidance;
       } else {
@@ -225,7 +226,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         return;
       }
       final config = read.configuration;
-      final current = widget.controller.capabilities.configuration;
+      final current = _target;
       if (config.id != current?.id || config.version != current?.version) {
         _saveResult = '核对期间配置已变化，草稿仍保留。';
         return;
@@ -262,7 +263,10 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         read.document,
         stored: read.configuration.overrideState != 'none',
       );
-      _saveResult = widget.controller.sessionNeedsReset
+      _saveResult =
+          widget.controller.capabilities.resettableSession?.configurationId ==
+                  id &&
+              widget.controller.sessionNeedsReset
           ? '当前保存内容已核对。请在“连接与诊断”中移除当前会话。'
           : '当前保存内容已核对。请按需手动连接。';
     });
@@ -357,15 +361,32 @@ class ConfigurationPageState extends State<ConfigurationPage> {
   bool _creating = true;
   bool _targetChanged = false;
   static const _changedTargetGuidance = '连接配置已被其他客户端更改，请重新打开后继续编辑。';
+  ConfigurationSummary? get _target {
+    final caps = widget.controller.capabilities;
+    final id = _boundConfigurationId;
+    if (id != null) return caps.editableTarget(id);
+    final configs = caps.snapshot?.configurations;
+    if (widget.controller.supportsOverrideEditing && configs?.length == 1) {
+      return caps.editableTarget(configs!.single.id);
+    }
+    return caps.configuration;
+  }
+
+  bool get _multiple =>
+      widget.controller.capabilities.capability ==
+      GuiCapabilityState.multipleConfigurations;
+  bool get _editable =>
+      !widget.controller.busy &&
+      _target != null &&
+      (widget.controller.capabilities.canManage ||
+          widget.controller.supportsOverrideEditing);
+  bool get _canDelete => _editable && _target?.version != null;
+
   bool get _canSave =>
       _hydrated &&
       !_targetChanged &&
       !_saveUnconfirmed &&
-      (_creating
-          ? widget.controller.capabilities.canCreate
-          : widget.controller.capabilities.matchesConfiguration(
-              _boundConfigurationId!,
-            ));
+      (_creating ? widget.controller.capabilities.canCreate : _editable);
   bool get _supportsPasswordStorage =>
       widget.controller.supportsOverrideEditing &&
       (_creating || _version != null);
@@ -389,19 +410,16 @@ class ConfigurationPageState extends State<ConfigurationPage> {
     if (_hydrated) {
       if (_saving) return;
       final caps = widget.controller.capabilities;
-      if (!caps.isReady ||
-          caps.capability != GuiCapabilityState.manageable && !_creating) {
-        return;
-      }
+      if (caps.snapshot!.daemon.status != 'running') return;
       if (_creating
           ? !caps.canCreate && !widget.controller.busy
-          : caps.configuration?.id != _boundConfigurationId ||
-                caps.configuration?.version != _version) {
+          : _target?.id != _boundConfigurationId ||
+                _target?.version != _version) {
         _targetChanged = true;
       }
       return;
     }
-    final c = widget.controller.capabilities.configuration;
+    final c = _target;
     final profiles =
         widget.controller.snapshot?.profiles ?? const <InstitutionProfile>[];
     if (c == null &&
@@ -478,11 +496,25 @@ class ConfigurationPageState extends State<ConfigurationPage> {
     final capability = widget.controller.capabilities.capability;
     final unavailable =
         capability != GuiCapabilityState.createOnly &&
-        capability != GuiCapabilityState.manageable;
+        capability != GuiCapabilityState.manageable &&
+        !_multiple &&
+        _target == null;
+    if (!_hydrated && _multiple) {
+      return DesignPage(
+        children: [
+          DesignHeader(title: '连接配置', onBack: requestLeave),
+          const DesignSectionTitle('选择要编辑的配置'),
+          DesignGroup(
+            children: [
+              for (final item in widget.controller.snapshot!.configurations)
+                _configurationRow(item),
+            ],
+          ),
+        ],
+      );
+    }
     if (!_hydrated) {
       final guidance = switch (capability) {
-        GuiCapabilityState.multipleConfigurations =>
-          '检测到多个连接配置，当前 GUI 暂不支持选择。请使用 sidraviactl 管理。',
         GuiCapabilityState.ambiguousSessions =>
           '配置或会话关系不明确，当前 GUI 无法安全编辑。请使用 sidraviactl 管理。',
         GuiCapabilityState.pendingSessionCleanup =>
@@ -515,9 +547,12 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         _configurationFields(profiles, setState),
         if (widget.controller.supportsOverrideEditing &&
             (_schemaVersion > 0 ||
-                const {'empty', 'enabled', 'invalid', 'unavailable'}.contains(
-                  widget.controller.capabilities.configuration?.overrideState,
-                ) ||
+                const {
+                  'empty',
+                  'enabled',
+                  'invalid',
+                  'unavailable',
+                }.contains(_target?.overrideState) ||
                 _overrideDirty)) ...[
           const SizedBox(height: 24),
           const DesignSectionTitle('高级'),
@@ -527,11 +562,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
                 title: '协议上报覆写',
                 subtitle: _overrideDirty
                     ? (_validOverrideDraft ? '未保存' : '覆写草稿未完成')
-                    : switch (widget
-                          .controller
-                          .capabilities
-                          .configuration
-                          ?.overrideState) {
+                    : switch (_target?.overrideState) {
                         'enabled' => '已设置',
                         'empty' => '已保存，无覆写字段',
                         'invalid' => '覆写无效',
@@ -583,11 +614,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
               },
             ),
           ),
-        if (_saveUnconfirmed &&
-            _boundConfigurationId != null &&
-            widget.controller.capabilities.matchesConfiguration(
-              _boundConfigurationId!,
-            ))
+        if (_saveUnconfirmed && _boundConfigurationId != null && _editable)
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
@@ -602,15 +629,11 @@ class ConfigurationPageState extends State<ConfigurationPage> {
             children: [
               DesignRow(
                 title: '删除登录配置',
-                subtitle:
-                    !_targetChanged &&
-                        widget.controller.capabilities.canDeleteConfiguration
+                subtitle: !_targetChanged && _canDelete
                     ? '删除已保存的账号与凭据'
                     : '当前状态不允许删除',
                 danger: true,
-                onTap:
-                    !_targetChanged &&
-                        widget.controller.capabilities.canDeleteConfiguration
+                onTap: !_targetChanged && _canDelete
                     ? () => _confirmDelete()
                     : null,
               ),
@@ -621,10 +644,31 @@ class ConfigurationPageState extends State<ConfigurationPage> {
     );
   }
 
+  Widget _configurationRow(ConfigurationSummary item) {
+    final controller = widget.controller;
+    final editable =
+        controller.supportsOverrideEditing &&
+        controller.capabilities.editableTarget(item.id) != null;
+    return DesignRow(
+      title: item.displayName.isEmpty ? item.username : item.displayName,
+      subtitle: [
+        item.institutionDisplayName,
+        item.id,
+        if (!editable) '无法核对配置版本',
+      ].join(' · '),
+      onTap: editable && !controller.busy
+          ? () => setState(() {
+              _boundConfigurationId = item.id;
+              _sync();
+            })
+          : null,
+    );
+  }
+
   Future<void> _confirmDelete() async {
-    final c = widget.controller.capabilities.configuration;
+    final c = _target;
     final version = c?.version;
-    if (!widget.controller.capabilities.canDeleteConfiguration ||
+    if (!_canDelete ||
         c == null ||
         version == null ||
         _targetChanged ||
@@ -694,7 +738,12 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         )) {
       return;
     }
-    final state = widget.controller.capabilities.retainedSession?.state;
+    final related = widget.controller.snapshot?.sessions.where(
+      (s) =>
+          _boundConfigurationId != null &&
+          s.configurationId == _boundConfigurationId,
+    );
+    final state = related?.length == 1 ? related!.single.state : null;
     final connected = state == SessionState.authenticated;
     final active =
         connected ||
@@ -707,8 +756,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         _username.text == _originalUsername &&
         _password.text.isEmpty &&
         _binding == _originalBinding;
-    final availability =
-        widget.controller.capabilities.configuration?.runtimeAvailability;
+    final availability = _target?.runtimeAvailability;
     final cannotConnect =
         clearOnly &&
         (availability == ConfigurationRuntimeAvailability.profileUnavailable ||
@@ -748,7 +796,9 @@ class ConfigurationPageState extends State<ConfigurationPage> {
             ),
           ),
           FilledButton(
-            onPressed: cannotConnect
+            onPressed:
+                cannotConnect ||
+                    (!_creating && !widget.controller.capabilities.canManage)
                 ? null
                 : () => Navigator.pop(context, true),
             child: Text(active ? '保存并重新连接' : '保存并连接'),

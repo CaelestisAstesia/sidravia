@@ -13,11 +13,17 @@ typedef DesktopBootstrapLauncher = Future<GuiBootstrapProcess> Function(
 );
 
 class ProcessGuiBootstrap
-    implements GuiBootstrapper, GuiManagedBootstrapper, GuiCoreRestarter {
+    implements
+        GuiBootstrapper,
+        GuiExplicitStarter,
+        GuiManagedBootstrapper,
+        GuiHeadlessBootstrapper,
+        GuiCoreRestarter {
   ProcessGuiBootstrap({
     this.logLevel,
     this.skipAutoLogin = false,
-    this.timeout = const Duration(seconds: 10),
+    this.startOnOpen = true,
+    this.timeout = const Duration(seconds: 145),
     this.maximumOutputBytes = 64 * 1024,
     bool Function()? isWindows,
     bool Function()? isLinux,
@@ -33,6 +39,12 @@ class ProcessGuiBootstrap
   final String Function()? logLevel;
   final Duration timeout;
   final bool skipAutoLogin;
+  final bool startOnOpen;
+  bool _opened = false;
+
+  @override
+  Future<GuiBootstrapResult> startExplicitly() =>
+      _run('bootstrap', logLevel?.call());
   final int maximumOutputBytes;
   final bool Function() _isWindows;
   final bool Function() _isLinux;
@@ -55,17 +67,29 @@ class ProcessGuiBootstrap
   }
 
   @override
-  Future<GuiBootstrapResult> bootstrap() => _run('bootstrap', logLevel?.call());
+  Future<GuiBootstrapResult> bootstrap() {
+    final start = !_opened && startOnOpen;
+    _opened = true;
+    return start
+        ? startExplicitly()
+        : _run('bootstrap', null, observeOnly: true);
+  }
+
   @override
   Future<GuiBootstrapResult> connectManagedBackend() =>
       _run('bootstrap', null, systemdOnly: true);
+  @override
+  Future<GuiBootstrapResult> connectHeadlessBackend() =>
+      _run('bootstrap', null, headlessOnly: true);
   @override
   Future<GuiBootstrapResult> restartCore(String level) =>
       _run('restart', level);
   Future<GuiBootstrapResult> _run(
     String operation,
     String? level, {
+    bool observeOnly = false,
     bool systemdOnly = false,
+    bool headlessOnly = false,
   }) async {
     if (!_isWindows() && !_isLinux()) {
       return const GuiBootstrapResult.failure(
@@ -78,7 +102,7 @@ class ProcessGuiBootstrap
     Future<int>? exitCode;
     var exited = false;
     try {
-      final executable = desktopCtlPath(
+      final executable = desktopDaemonPath(
         _resolvedExecutable(),
         windows: _isWindows(),
       );
@@ -86,8 +110,14 @@ class ProcessGuiBootstrap
       child = await _launch(executable, [
         'gui',
         operation,
+        if (observeOnly) '--observe-only',
         if (systemdOnly) '--systemd-only',
-        if (!systemdOnly && skipAutoLogin && operation == 'bootstrap')
+        if (headlessOnly) '--headless-only',
+        if (!observeOnly &&
+            !systemdOnly &&
+            !headlessOnly &&
+            skipAutoLogin &&
+            operation == 'bootstrap')
           '--skip-auto-login',
         if (level != null) ...['--log-level', level],
         '--owner-pid',
@@ -108,7 +138,7 @@ class ProcessGuiBootstrap
             _readBounded(err),
           ], eagerError: true).timeout(
             operation == 'restart'
-                ? Duration(seconds: _isLinux() ? 100 : 30)
+                ? Duration(seconds: _isLinux() ? 145 : 30)
                 : timeout,
           );
       final exit = result[0] as int;

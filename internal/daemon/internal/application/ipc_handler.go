@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"encoding/json"
+	connectionconfig "sidravia/internal/connection/config"
 	"sync"
 
 	launchcontract "sidravia/internal/background/launch"
@@ -18,7 +19,7 @@ type ipcDispatcher struct {
 	productVersion string
 	buildID        string
 
-	mu               sync.Mutex // held through admission and execution; precedes application.operationMu
+	mu               sync.RWMutex // held through admission and execution; precedes application.operationMu
 	state            maintenanceState
 	restoreAvailable bool
 	alive            func() bool
@@ -46,6 +47,31 @@ func (dispatcher *ipcDispatcher) dispatch(ctx context.Context, method string, pa
 		return dispatchStatus(dispatcher.productVersion, dispatcher.buildID, dispatcher.options, ctx, method, payload)
 	case contract.MethodDaemonStop:
 		return dispatchDaemon(ctx, method, payload)
+	case contract.MethodSessionForConfiguration:
+		req, err := contract.DecodeConfigurationIDPayload(payload)
+		id := connectionconfig.ID(req.ConfigurationID)
+		if err != nil || !id.Valid() {
+			return nil, invalidArgumentError()
+		}
+		snapshot, err := dispatcher.application.configurationSession(ctx, id)
+		if err != nil {
+			return nil, sessionError(err)
+		}
+		return encodeSessionResult(snapshot)
+	case contract.MethodSessionStopConfiguration:
+		request, err := contract.DecodeConfigurationIDPayload(payload)
+		if err != nil || !connectionconfig.ID(request.ConfigurationID).Valid() {
+			return nil, invalidArgumentError()
+		}
+		result, err := dispatcher.application.stopConfiguration(ctx, connectionconfig.ID(request.ConfigurationID))
+		if err != nil {
+			return nil, sessionError(err)
+		}
+		data, err := json.Marshal(result)
+		if err != nil {
+			return nil, sessionError(err)
+		}
+		return data, nil
 	case contract.MethodSessionStartOneShot,
 		contract.MethodSessionStartConfiguration,
 		contract.MethodSessionStop,

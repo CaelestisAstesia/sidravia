@@ -6,6 +6,15 @@ extension _GuiStateSubscription on GuiController {
     try {
       final daemon = await client.daemonStatus();
       if (!_canUseClient(generation, client)) return;
+      if (daemon.sessionMode == DaemonSessionMode.multi) {
+        _backendMode = null;
+        await _invalidate(
+          generation,
+          client,
+          guiBootstrapFailures['multi_session']!,
+        );
+        return;
+      }
       final profiles = await client.profileList();
       if (!_canUseClient(generation, client)) return;
       final configurations = await client.configurationList();

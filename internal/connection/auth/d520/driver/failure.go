@@ -13,6 +13,7 @@ type runErrorKind uint8
 const (
 	kindNetworkTimeout runErrorKind = iota + 1
 	kindNetworkIO
+	kindEndpointInUse
 	kindServerBusyExhausted
 	kindKnownRejection
 	kindUnknownRejection
@@ -90,6 +91,8 @@ func (e *runError) toFailure() *protocol.AuthenticationProtocolRunFailure {
 		code, description, recommendation = "negotiation_unsupported", "The server requires an unsupported protocol capability.", protocol.BlockUntilExplicitRestartOrRelevantInputChange
 	case kindNetworkTimeout:
 		code, description, recommendation = "network_timeout", "Network operation timed out.", protocol.RetryAfterStandardDelay
+	case kindEndpointInUse:
+		code, description, recommendation = "local_endpoint_in_use", "The selected local UDP endpoint is already in use.", protocol.RetryAfterStandardDelay
 	case kindNetworkIO:
 		code, description, recommendation = "network_io_failed", "Network I/O failed.", protocol.RetryAfterStandardDelay
 	case kindServerBusyExhausted:

@@ -2,11 +2,8 @@ import 'package:sidravia_gui/connection/state/gui_connection_state.dart';
 import 'package:sidravia_gui/connection/state/gui_snapshot.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 
-/// Owns the single strict actionable-target projection shared by Home and
-/// Configuration. Neither page guesses Configuration/Session relationships
-/// anymore; an actionable target exists only when the state is ready, exactly
-/// one Configuration is retained, every observed Session belongs to it and at
-/// most one related Session exists. Explicit cleanup has a separate target.
+/// Connection actions require one unambiguous Configuration/Session relationship.
+/// Versioned configuration edits resolve their own target independently.
 enum GuiCapabilityState {
   bootstrapping,
   stale,
@@ -88,6 +85,18 @@ class GuiCapabilities {
     return retainedSession;
   }
 
+  ConfigurationSummary? editableTarget(String id) {
+    if (capability == GuiCapabilityState.manageable) {
+      return configuration?.id == id ? configuration : null;
+    }
+    if (!isReady || snapshot!.daemon.status != 'running') return null;
+    final matches = snapshot!.configurations.where((item) => item.id == id);
+    if (matches.length != 1 || matches.single.version?.isNotEmpty != true) {
+      return null;
+    }
+    return matches.single;
+  }
+
   bool matchesConfiguration(String id) => canManage && configuration?.id == id;
   bool matchesSession(String id) => canManage && retainedSession?.id == id;
   bool get canConnect =>
@@ -127,8 +136,7 @@ class GuiCapabilities {
       GuiCapabilityState.failed => '通信尚未就绪，暂时无法修改连接设置。',
       GuiCapabilityState.daemonUnavailable => '核心服务未运行，暂时无法修改连接设置。',
       GuiCapabilityState.createOnly => '请先添加连接配置',
-      GuiCapabilityState.multipleConfigurations =>
-        '存在多个连接配置 · 请使用 sidraviactl 管理',
+      GuiCapabilityState.multipleConfigurations => '多个配置的自动登录与重连请使用 sidraviactl 设置',
       GuiCapabilityState.pendingSessionCleanup => '请先在连接与诊断中移除旧会话。',
       GuiCapabilityState.ambiguousSessions => '配置或会话关系不明确，暂时无法修改连接设置。',
     };
@@ -138,8 +146,7 @@ class GuiCapabilities {
     GuiCapabilityState.manageable =>
       '${configuration!.institutionDisplayName} · ${configuration!.username}',
     GuiCapabilityState.createOnly => '尚未配置 · 点击添加',
-    GuiCapabilityState.multipleConfigurations =>
-      '存在多个连接配置 · 请使用 sidraviactl 管理',
+    GuiCapabilityState.multipleConfigurations => '存在多个连接配置 · 选择要编辑的配置',
     GuiCapabilityState.pendingSessionCleanup => '旧会话待清理',
     GuiCapabilityState.ambiguousSessions => '会话关系不明确 · 请使用 sidraviactl 管理',
     _ => '配置状态暂不可用',

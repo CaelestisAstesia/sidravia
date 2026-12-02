@@ -567,6 +567,37 @@ func TestConfigCreateNonInteractiveSkipsPrompts(t *testing.T) {
 	}
 }
 
+func TestInteractiveUpdateUsesVersionShownBeforePrompt(t *testing.T) {
+	connection := &clitest.FakeDaemonClient{CallFunc: func(method string, payload json.RawMessage) (contract.Response, error) {
+		switch method {
+		case contract.MethodConfigurationGet:
+			result, err := contract.MarshalConfigurationResult(contract.ConfigurationResult{
+				ConfigurationID: "campus", Version: "before-edit", RuntimeAvailability: "available",
+				NetworkBindingPolicy:   contract.NetworkBindingPolicy{Mode: "automatically_select_latest_available"},
+				InstitutionDisplayName: "吉林大学", InstitutionProfileID: "jlu", AuthenticationProtocolID: "drcom",
+				Username: "user", CredentialStored: true, StorageProtection: "protected",
+			})
+			return contract.NewSuccessResponse("1", result), err
+		case contract.MethodConfigurationUpdate:
+			request, err := contract.DecodeConfigurationUpdatePayload(payload)
+			if err != nil || request.ExpectedVersion != "before-edit" {
+				t.Fatalf("interactive edit precondition: %q, %v", request.ExpectedVersion, err)
+			}
+			return contract.NewErrorResponse("2", contract.ErrorCodeConfigurationVersionConflict, "configuration changed"), nil
+		default:
+			t.Fatalf("unexpected method %s", method)
+			return contract.Response{}, nil
+		}
+	}}
+	deps := hotConfigDependencies(t, connection)
+	deps.Stdin = strings.NewReader("new name\n")
+	deps.InputIsConsole = func(io.Reader) bool { return true }
+	err := runConfigUpdate(UpdateOptions{ID: "campus"}, deps)
+	if err == nil || err.Error() != terminal.IPCErrorText(contract.ErrorCodeConfigurationVersionConflict) {
+		t.Fatalf("update returned %v", err)
+	}
+}
+
 func TestConfigUpdateSendsAutoLoginAutoReconnectFlags(t *testing.T) {
 	var capturedPayload json.RawMessage
 	connection := &clitest.FakeDaemonClient{CallFunc: func(method string, payload json.RawMessage) (contract.Response, error) {

@@ -179,7 +179,7 @@ def smoke_help(path: Path, root: Path, env: dict | None) -> None:
 
 
 def verify(directory: Path, repo: Path, target: str, version: str, build_id: str,
-           gui: Path | None = None, go: str = 'go', smoke: bool = False) -> dict:
+           gui: Path | None = None, go: str = 'go', smoke: bool = False, desktop_only: bool = False) -> dict:
     require(re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?', version) is not None, 'invalid_version')
     require(re.fullmatch(r'[0-9a-f]{40}', build_id) is not None, 'invalid_build_id')
     require(target in ('windows-amd64', 'linux-amd64', 'windows-arm64', 'linux-arm64'), 'invalid_target')
@@ -187,6 +187,9 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
     windows = os_name == 'windows'
     base = f'sidravia-v{version}-{target}'
     kind = 'gui-portable' if gui is not None else 'core-portable'
+    if desktop_only:
+        require(gui is not None and not windows, 'desktop_only_requires_linux_gui')
+        kind = 'desktop-portable'
     archive_name = base + '-' + kind + ('.zip' if windows else '.tar.gz')
     if not windows:
         alternatives = [base + '-' + kind + suffix for suffix in ('.tar.gz', '.tar.xz')]
@@ -214,6 +217,8 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
         expected['institution-profiles/' + profile.name] = profile.read_bytes()
     require(any(name.startswith('institution-profiles/') for name in expected), 'official_profiles_missing')
     roles = ['sidraviactl', 'sidraviad', 'sidraviamanager']
+    if desktop_only:
+        roles.remove('sidraviactl')
     if gui is not None:
         gui_files = {}
         for path in gui.rglob('*'):

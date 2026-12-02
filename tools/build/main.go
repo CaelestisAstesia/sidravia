@@ -67,6 +67,7 @@ type config struct {
 	goBin        string
 	target       string
 	guiDirectory string
+	desktopOnly  bool
 	installer    bool
 	compression  string
 	help         bool
@@ -81,6 +82,7 @@ var knownValueFlags = map[string]bool{
 	"--target":          true,
 	"--gui-directory":   true,
 	"--installer-input": true,
+	"--desktop-only":    true,
 	"--compression":     true,
 }
 
@@ -151,6 +153,11 @@ func parseFlags(args []string) (config, error) {
 				return c, errors.New("installer input must be msi")
 			}
 			c.installer = true
+		case "--desktop-only":
+			if val != "true" {
+				return c, errors.New("desktop-only expects true")
+			}
+			c.desktopOnly = true
 		case "--compression":
 			c.compression = val
 		}
@@ -172,6 +179,9 @@ func parseFlags(args []string) (config, error) {
 	}
 	if c.target != "windows-amd64" && c.target != "linux-amd64" && c.target != "windows-arm64" && c.target != "linux-arm64" {
 		return c, errors.New("distribution requires --target windows-amd64, linux-amd64, windows-arm64 or linux-arm64")
+	}
+	if c.desktopOnly && (c.guiDirectory == "" || c.installer || !strings.HasPrefix(c.target, "linux-")) {
+		return c, errors.New("desktop-only requires a Linux GUI portable payload")
 	}
 	if c.installer {
 		if !strings.HasPrefix(c.target, "windows-") || c.guiDirectory == "" {

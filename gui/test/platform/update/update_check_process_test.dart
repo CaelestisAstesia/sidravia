@@ -66,7 +66,7 @@ case "$*" in
   "download --candidate 2:22")
     printf '%s' '{"schemaVersion":1,"ok":true,"code":"ok"}'
     ;;
-  "update apply --candidate 2:22 --confirm")
+  "apply --candidate 2:22 --confirm")
     touch "$DIR/apply-started"
     while ! test -f "$DIR/finish"; do sleep 0.05; done
     printf '%s' '{"schemaVersion":1,"ok":true,"code":"handed_over"}'

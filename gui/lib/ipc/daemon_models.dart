@@ -2,6 +2,8 @@ part of 'ipc_models.dart';
 
 const daemonModes = {'headless', 'desktop', 'systemd'};
 
+enum DaemonSessionMode { single, multi }
+
 class DaemonStatus {
   const DaemonStatus({
     required this.productVersion,
@@ -9,10 +11,12 @@ class DaemonStatus {
     required this.pid,
     required this.status,
     required this.mode,
+    this.sessionMode = DaemonSessionMode.single,
     this.desktopOwnerPid,
     this.logLevel,
   });
   final String productVersion, buildId, status, mode;
+  final DaemonSessionMode sessionMode;
   final int pid;
   final int? desktopOwnerPid;
   final String? logLevel;
@@ -39,6 +43,7 @@ DaemonStatus decodeDaemonStatus(String source) {
       : const {'productVersion', 'buildId', 'pid', 'status', 'mode'};
   final value = decodeObjectValue(raw, {
     ...expected,
+    if (raw.containsKey('sessionMode')) 'sessionMode',
     if (mode == 'desktop' && raw.containsKey('desktopOwnerStart'))
       'desktopOwnerStart',
     if (raw.containsKey("logLevel")) "logLevel",
@@ -49,6 +54,12 @@ DaemonStatus decodeDaemonStatus(String source) {
       throw const IpcProtocolException();
     }
   }
+  final sessionMode = switch (raw['sessionMode']) {
+    null when !raw.containsKey('sessionMode') => DaemonSessionMode.single,
+    'single' => DaemonSessionMode.single,
+    'multi' => DaemonSessionMode.multi,
+    _ => throw const IpcProtocolException(),
+  };
   final logLevel = raw["logLevel"];
   if (logLevel != null &&
       !const {"info", "debug", "trace"}.contains(logLevel)) {
@@ -56,6 +67,7 @@ DaemonStatus decodeDaemonStatus(String source) {
   }
   if (!daemonModes.contains(mode)) throw const IpcProtocolException();
   return DaemonStatus(
+    sessionMode: sessionMode,
     logLevel: logLevel as String?,
     productVersion: _text(value['productVersion']),
     buildId: _text(value['buildId']),

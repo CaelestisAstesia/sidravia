@@ -122,8 +122,16 @@ func (factory) CreateAuthenticationProtocolRun(inputs protocol.AuthenticationPro
 	if diagnostics == nil {
 		diagnostics = protocol.NoopAuthenticationProtocolDiagnostics{}
 	}
+	var interfaceID string
+	if inputs.RequireInterfaceBinding {
+		interfaceID = string(binding.NetworkInterface().InterfaceID)
+		if interfaceID == "" {
+			return nil, errors.New("explicit binding requires an interface ID")
+		}
+	}
 	return &d520Run{
 		definition: runDefinition{
+			interfaceID:      interfaceID,
 			login:            login,
 			cfg:              cfg,
 			socketSourceIPv4: socketSourceIPv4,
@@ -139,6 +147,7 @@ func (factory) CreateAuthenticationProtocolRun(inputs protocol.AuthenticationPro
 // actual binding and is never replaced by the reported clientIPv4. No caller-owned mutable
 // slice or JSON buffer is retained.
 type runDefinition struct {
+	interfaceID      string
 	login            loginInput
 	cfg              settings.Institution
 	socketSourceIPv4 [4]byte

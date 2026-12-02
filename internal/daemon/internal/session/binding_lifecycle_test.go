@@ -171,7 +171,11 @@ func TestExplicitSessionKeepsEstablishedRunWhenNonselectedPrefixChanges(t *testi
 	}
 	run := waitForFactoryRun(t, ctx, factory, 0)
 	defer run.unblock(nil)
-	if selected := factory.creationInputs()[0].SelectedSystemNetworkBinding.LocalIPv4AddressAssignment(); selected.PrefixLength != 8 {
+	inputs := factory.creationInputs()[0]
+	if !inputs.RequireInterfaceBinding {
+		t.Fatal("explicit policy did not require socket interface binding")
+	}
+	if selected := inputs.SelectedSystemNetworkBinding.LocalIPv4AddressAssignment(); selected.PrefixLength != 8 {
 		t.Fatalf("initial run prefix = %d, want 8", selected.PrefixLength)
 	}
 	if err := run.establish(ctx); err != nil {

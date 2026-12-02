@@ -23,12 +23,15 @@ type Application struct {
 	supervisor             *supervisor.Supervisor
 	// operationMu serializes configuration/session operations and coherent reads.
 	// Acquire it before sessionIndexMu when both are needed.
-	sessionIndexMu   sync.Mutex // protects sessionsByConfig; released before Supervisor calls
+	sessionIndexMu   sync.Mutex // protects configuration/session associations and cleanup status
 	operationMu      sync.Mutex
+	multiSession     bool
+	targetMu         sync.Mutex
+	operations       map[string][]*targetOperation
 	sessionsByConfig map[connectionconfig.ID]session.AuthenticationSessionID
 	// reconnectByConfig records the immutable policy captured by the tracked Session.
-	reconnectByConfig map[connectionconfig.ID]bool             // owned by operationMu
-	invalidSessions   map[session.AuthenticationSessionID]bool // owned by operationMu; never reuse a retired runtime
+	reconnectByConfig map[connectionconfig.ID]bool             // owned by sessionIndexMu
+	invalidSessions   map[session.AuthenticationSessionID]bool // owned by sessionIndexMu; never reuse a retired runtime
 }
 
 func newApplication(

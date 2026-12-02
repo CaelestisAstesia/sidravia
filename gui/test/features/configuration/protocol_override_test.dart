@@ -15,6 +15,7 @@ import 'package:sidravia_gui/ipc/state_subscription.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
 
 import '../../support/offline_gui_controller.dart';
+import '../../support/connection_state_fixture.dart' as fixture;
 
 const original = '{"schemaVersion":1,"hostName":"sample"}';
 const changed = '{"schemaVersion":1,"hostName":"new"}';
@@ -22,6 +23,8 @@ const changed = '{"schemaVersion":1,"hostName":"new"}';
 class _OverrideClient extends OfflineDemoClient
     implements SidraviaOverrideClient {
   String? document = original;
+  bool includeOther = false;
+  String? sessionOwner;
   bool unreadable = false, exists = true, failRefreshAfterCreate = false;
   bool legacy = false, _failNextList = false;
   bool fallbackToPlaintext = false;
@@ -31,7 +34,10 @@ class _OverrideClient extends OfflineDemoClient
   String? startVersion, unversionedStartId;
   String _id = 'demo-config', _version = 'initial';
   @override
-  Future<List<SessionSummary>> sessionList() async => [];
+  Future<List<SessionSummary>> sessionList() async => [
+    if (sessionOwner != null)
+      fixture.session(SessionState.suspended, configurationId: sessionOwner),
+  ];
   @override
   Future<List<InstitutionProfile>> profileList() async => [
     InstitutionProfile(
@@ -67,7 +73,10 @@ class _OverrideClient extends OfflineDemoClient
       _failNextList = false;
       throw const IpcTransportException('ipc_disconnected');
     }
-    return [if (exists) _summary()];
+    return [
+      if (includeOther) fixture.otherConfiguration,
+      if (exists) _summary(),
+    ];
   }
 
   @override
@@ -168,6 +177,50 @@ Future<void> _finishAndSave(WidgetTester tester) async {
 }
 
 void main() {
+  for (final stale in [false, true]) {
+    testWidgets(
+      'edit selected configuration after catalog changes stale=$stale',
+      (tester) async {
+        final client = _OverrideClient()
+          ..includeOther = true
+          ..sessionOwner = 'other';
+        final controller = offlineGuiController(client);
+        await controller.start();
+        try {
+          await tester.pumpWidget(
+            MaterialApp(home: SidraviaShell(controller: controller)),
+          );
+          await tester.pumpAndSettle();
+          await _tap(tester, find.byTooltip('设置'));
+          await _tap(tester, find.text('连接配置'));
+          await _tap(tester, find.text('student01'));
+          await tester.enterText(find.byType(TextField), 'edited');
+          client.includeOther = false;
+          if (stale) client._version = 'changed-by-ctl';
+          await controller.retry();
+          await tester.pumpAndSettle();
+          if (stale) {
+            expect(find.textContaining('已被其他客户端更改'), findsOneWidget);
+            expect(client.submission, isNull);
+          } else {
+            await _tap(tester, find.text('保存修改'));
+            await _tap(tester, find.text('保存'));
+            expect(client.submission, {
+              'configurationId': 'demo-config',
+              'expectedVersion': 'initial',
+              'username': 'edited',
+            });
+            expect(client.startVersion, isNull);
+          }
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await controller.close();
+          controller.dispose();
+          client.dispose();
+        }
+      },
+    );
+  }
   testWidgets('password storage choice only accompanies a new password', (
     tester,
   ) async {

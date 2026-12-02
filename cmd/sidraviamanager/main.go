@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sidravia/internal/update/query"
 	"strings"
 	"syscall"
 
@@ -35,6 +36,9 @@ func main() {
 }
 
 func runCommand(ctx context.Context, args []string) int {
+	if len(args) == 2 && args[0] == "update" && args[1] == "check" {
+		return query.Run(ctx, nil, ProductVersion, os.Stdout)
+	}
 	if len(args) > 0 && args[0] == "cleanup" {
 		return runCleanup(ctx, args[1:], os.Stdout)
 	}

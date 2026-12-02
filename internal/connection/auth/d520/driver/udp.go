@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"syscall"
 	"time"
 
 	"sidravia/internal/connection/auth/d520/internal/settings"
@@ -50,18 +51,28 @@ type udpExchange struct {
 // system-assigned port. For localPortSystemAssigned the local port is 0 and the
 // operating system chooses a free port. The returned exchange owns the socket
 // and must be closed by the Run.
-func openUDPExchange(clientIPv4 [4]byte, port settings.LocalPort, serverAddr netip.Addr, serverPort uint16) (*udpExchange, error) {
+func openUDPExchange(ctx context.Context, interfaceID string, clientIPv4 [4]byte, port settings.LocalPort, serverAddr netip.Addr, serverPort uint16) (*udpExchange, error) {
 	localPortNum := 0
 	if port.Mode == settings.LocalPortFixed {
 		localPortNum = int(port.Value)
 	}
 	localAddr := &net.UDPAddr{IP: append(net.IP(nil), clientIPv4[:]...), Port: localPortNum}
 	remoteAddr := net.UDPAddrFromAddrPort(netip.AddrPortFrom(serverAddr, serverPort))
-	conn, err := net.DialUDP("udp4", localAddr, remoteAddr)
+	dialer := net.Dialer{LocalAddr: localAddr}
+	if interfaceID != "" {
+		dialer.Control = func(_, _ string, socket syscall.RawConn) error {
+			var bindErr error
+			if err := socket.Control(func(fd uintptr) { bindErr = bindInterface(fd, interfaceID) }); err != nil {
+				return err
+			}
+			return bindErr
+		}
+	}
+	conn, err := dialer.DialContext(ctx, "udp4", remoteAddr.String())
 	if err != nil {
 		return nil, err
 	}
-	return &udpExchange{conn: conn}, nil
+	return &udpExchange{conn: conn.(*net.UDPConn)}, nil
 }
 
 func (ex *udpExchange) close() error {

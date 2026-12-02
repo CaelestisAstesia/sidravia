@@ -117,7 +117,7 @@ class LinuxInstallationManager
     }
     try {
       final (:code, :output) = await _updateCheck.run(
-        '$_directory/sidraviactl',
+        '$_directory/sidraviamanager',
         environment: environment,
       );
       if (_closed) throw const IntegrationFailure('检查更新已取消。');

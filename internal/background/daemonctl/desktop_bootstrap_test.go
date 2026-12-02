@@ -68,7 +68,7 @@ func TestBootstrapDesktopNamespaceFailureStopsBeforeProbeOrLaunch(t *testing.T) 
 		launches++
 		return daemonLaunch{}, nil
 	}
-	if _, err := bootstrapDesktopWithDependencies(testIdentity(t), 42, deps); !errors.Is(err, productlayout.ErrInvalidNamespace) {
+	if _, err := bootstrapForOwner(testIdentity(t), 42, "", false, deps); !errors.Is(err, productlayout.ErrInvalidNamespace) {
 		t.Fatalf("err=%v, want invalid namespace", err)
 	}
 	if reads != 0 || launches != 0 {

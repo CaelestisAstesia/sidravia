@@ -83,7 +83,7 @@ func defaultDaemonOperations(ctx context.Context, identity daemonctl.Identity) d
 	return daemonOperations{
 		inspect: func() (daemonctl.ProbeResult, error) { return daemonctl.Probe(identity) },
 		stop: func(_ context.Context, info contract.RuntimeInfo) error {
-			return daemonctl.StopGeneration(ctx, identity, info)
+			return daemonctl.StopApplicationGeneration(ctx, identity, info)
 		},
 		start: func(logLevel string) (daemonctl.StartOutcome, error) {
 			return daemonctl.EnsureHeadless(identity, logLevel)
@@ -199,6 +199,9 @@ func runDaemonRestartWithOutcome(ops daemonOperations, logLevel string) (daemonR
 		return "", err
 	}
 	if result.State == daemonctl.ProbeReachable {
+		if result.Status != nil && result.Status.SessionMode == contract.SessionMulti {
+			return "", terminal.Failure("多会话后台需要显式停止，随后使用 daemon start --multi-session 重新启动", errors.New("advanced restart requires explicit stop"))
+		}
 		if !isExplicitHeadless(result.Status) {
 			return "", daemonctl.ErrModeConflict
 		}
@@ -219,7 +222,7 @@ func isExplicitHeadless(status *contract.StatusResult) bool {
 	return status != nil && status.Mode == "headless" && status.DesktopOwnerPID == nil
 }
 
-func daemonStart(identity daemonctl.Identity, logLevel string) error {
+func daemonStart(identity daemonctl.Identity, logLevel string, multi bool) error {
 	if registered, err := daemonctl.HasService(); registered || err != nil {
 		if err != nil {
 			return err
@@ -228,7 +231,11 @@ func daemonStart(identity daemonctl.Identity, logLevel string) error {
 		// automatic login entry from overriding systemd enablement.
 		return terminal.Failure("托管后台请使用 sidraviactl integration service start", daemonctl.ErrModeConflict)
 	}
-	outcome, err := daemonctl.EnsureHeadless(identity, logLevel)
+	var mode contract.SessionMode
+	if multi {
+		mode = contract.SessionMulti
+	}
+	outcome, err := daemonctl.EnsureHeadlessMode(identity, logLevel, mode)
 	if err != nil {
 		return err
 	}

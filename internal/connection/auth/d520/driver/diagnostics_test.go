@@ -107,7 +107,7 @@ func TestExchangeOutcomesDistinguishStaleInvalidAndTimeout(t *testing.T) {
 				}
 				return nil
 			})
-			ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, netip.MustParseAddr("127.0.0.1"), uint16(peer.addr.Port))
+			ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, netip.MustParseAddr("127.0.0.1"), uint16(peer.addr.Port))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -194,7 +194,7 @@ func TestRoundTripRecordsTxRxAndPhaseBoundaries(t *testing.T) {
 	if !ok {
 		t.Fatalf("cannot parse server IP %v", serverAddr.IP)
 	}
-	ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, serverIP, uint16(serverAddr.Port))
+	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, serverIP, uint16(serverAddr.Port))
 	if err != nil {
 		t.Fatalf("openUDPExchange: %v", err)
 	}
@@ -250,7 +250,7 @@ func TestRoundTripEndsPhaseOnReadTimeout(t *testing.T) {
 	if !ok {
 		t.Fatalf("cannot parse server IP %v", serverAddr.IP)
 	}
-	ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, serverIP, uint16(serverAddr.Port))
+	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, serverIP, uint16(serverAddr.Port))
 	if err != nil {
 		t.Fatalf("openUDPExchange: %v", err)
 	}

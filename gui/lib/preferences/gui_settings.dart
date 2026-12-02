@@ -20,6 +20,7 @@ class GuiSettings {
     this.diagnosticsExpanded = false,
     this.closeBehavior = GuiCloseBehavior.hideToTray,
     this.startHidden = false,
+    this.startBackend = true,
     this.announcementFrequency = GuiAnnouncementFrequency.dailyFirstConnection,
     this.hiddenAnnouncementBehavior = GuiHiddenAnnouncementBehavior.notify,
     this.lastAutomaticAnnouncementDate,
@@ -31,6 +32,7 @@ class GuiSettings {
   final bool diagnosticsExpanded;
   final GuiCloseBehavior closeBehavior;
   final bool startHidden;
+  final bool startBackend;
   final GuiAnnouncementFrequency announcementFrequency;
   final GuiHiddenAnnouncementBehavior hiddenAnnouncementBehavior;
   final String? lastAutomaticAnnouncementDate;
@@ -84,9 +86,11 @@ GuiSettings decodeGuiSettings(String source) {
     );
   }
   if ((version == 3 && value.length == 5 ||
-          (version == 4 || version == 5 || version == 6) &&
+          (version == 4 || version == 5 || version == 6 || version == 7) &&
               value.length ==
-                  (version == 6
+                  (version == 7
+                      ? 11
+                      : version == 6
                       ? 10
                       : version == 5
                       ? 9
@@ -94,12 +98,13 @@ GuiSettings decodeGuiSettings(String source) {
               value.containsKey('lastAutomaticAnnouncementDate')) &&
       value['diagnosticsExpanded'] is bool &&
       value['closeBehavior'] is String &&
-      value['startHidden'] is bool) {
+      value['startHidden'] is bool &&
+      (version != 7 || value['startBackend'] is bool)) {
     return GuiSettings(
       appearanceMode: mode,
       diagnosticsExpanded: value['diagnosticsExpanded'] as bool,
       logLevel: version >= 5 ? _logLevel(value['logLevel']) : 'debug',
-      notificationMode: version == 6
+      notificationMode: version >= 6
           ? GuiNotificationMode.values.firstWhere(
               (mode) => mode.name == value['notificationMode'],
               orElse: () =>
@@ -111,6 +116,7 @@ GuiSettings decodeGuiSettings(String source) {
         orElse: () => throw const FormatException('Invalid close behavior'),
       ),
       startHidden: value['startHidden'] as bool,
+      startBackend: version < 7 || value['startBackend'] == true,
       announcementFrequency: version == 3
           ? GuiAnnouncementFrequency.dailyFirstConnection
           : GuiAnnouncementFrequency.values.firstWhere(
@@ -157,7 +163,7 @@ String? _announcementDate(Object? date) {
 }
 
 String encodeGuiSettings(GuiSettings settings) =>
-    '${jsonEncode({'schemaVersion': 6, 'notificationMode': settings.notificationMode.name, 'logLevel': _logLevel(settings.logLevel), 'appearanceMode': settings.appearanceMode.name, 'diagnosticsExpanded': settings.diagnosticsExpanded, 'closeBehavior': settings.closeBehavior.name, 'startHidden': settings.startHidden, 'announcementFrequency': settings.announcementFrequency.name, 'hiddenAnnouncementBehavior': settings.hiddenAnnouncementBehavior.name, 'lastAutomaticAnnouncementDate': _announcementDate(settings.lastAutomaticAnnouncementDate)})}\n';
+    '${jsonEncode({'schemaVersion': settings.startBackend ? 6 : 7, if (!settings.startBackend) 'startBackend': false, 'notificationMode': settings.notificationMode.name, 'logLevel': _logLevel(settings.logLevel), 'appearanceMode': settings.appearanceMode.name, 'diagnosticsExpanded': settings.diagnosticsExpanded, 'closeBehavior': settings.closeBehavior.name, 'startHidden': settings.startHidden, 'announcementFrequency': settings.announcementFrequency.name, 'hiddenAnnouncementBehavior': settings.hiddenAnnouncementBehavior.name, 'lastAutomaticAnnouncementDate': _announcementDate(settings.lastAutomaticAnnouncementDate)})}\n';
 
 String _logLevel(Object? value) {
   if (!const {'info', 'debug', 'trace'}.contains(value)) {

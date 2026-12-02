@@ -23,7 +23,7 @@ type Connection struct {
 func MayStart(identity daemonctl.Identity) Connection {
 	return Connection{
 		Acquire: func(ctx context.Context) (Client, error) {
-			return daemonctl.AcquireHeadless(ctx, identity, "")
+			return daemonctl.AcquireForOperation(ctx, identity)
 		},
 		Timeout: 2 * time.Second,
 	}

@@ -200,7 +200,7 @@ func TestRunSocketOpenFailureHasNoObservations(t *testing.T) {
 	}
 	observer := &socketRecordingObserver{recordingObserver: newRecordingObserver(peer)}
 	failure := run.Execute(context.Background(), observer)
-	if failure == nil || failure.Code != "network_io_failed" {
+	if failure == nil || failure.Code != "local_endpoint_in_use" {
 		t.Fatalf("failure = %#v", failure)
 	}
 	if len(diagnostics.networkFailures) != 1 || diagnostics.networkFailures[0].Operation != "open_socket" || diagnostics.networkFailures[0].SystemCode == 0 {

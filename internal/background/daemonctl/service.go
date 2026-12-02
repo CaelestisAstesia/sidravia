@@ -89,10 +89,16 @@ func bootstrapService(identity Identity, layout productlayout.Layout) (DesktopBo
 	if err != nil {
 		return DesktopBootstrapResult{}, err
 	}
-	if result.State != ProbeReachable {
+	switch result.State {
+	case ProbeStopped:
 		return DesktopBootstrapResult{}, ErrDaemonStopped
+	case ProbeIncompatible:
+		return DesktopBootstrapResult{}, ErrIncompatibleGeneration
+	case ProbeReachable:
+		return DesktopBootstrapResult{Info: result.Info, Status: *result.Status}, nil
+	default:
+		return DesktopBootstrapResult{}, ErrConnectionUnavailable
 	}
-	return DesktopBootstrapResult{Info: result.Info, Status: *result.Status}, nil
 }
 
 func probeDefault(identity Identity) (ProbeResult, error) {

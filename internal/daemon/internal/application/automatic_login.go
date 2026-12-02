@@ -8,6 +8,7 @@ import (
 	connectionconfig "sidravia/internal/connection/config"
 	"sidravia/internal/connection/configstore"
 	"sidravia/internal/connection/configstore/credentialstore"
+	"sidravia/internal/ipc/contract"
 )
 
 // automaticLoginFailure keeps internal error identity without echoing its text.
@@ -36,8 +37,10 @@ func (application *Application) attemptAutomaticLogin(ctx context.Context, expec
 	var id connectionconfig.ID
 	for _, configuration := range configurations {
 		if configuration.AutoLogin {
+			if id != "" {
+				return nil, "", &automaticLoginFailure{cause: configstore.AutoLoginConflict{}}
+			}
 			id = configuration.ConfigurationID
-			break
 		}
 	}
 	if id == "" || expected != nil && expected.id != id {
@@ -77,6 +80,9 @@ type AutomaticLoginCredentialEvent struct {
 }
 
 func (runtime *Runtime) PerformAutomaticLogin(ctx context.Context, observe func(AutomaticLoginCredentialEvent)) error {
+	if runtime.application.multiSession {
+		return nil
+	}
 	intent, _, err := runtime.application.attemptAutomaticLogin(ctx, nil)
 	if intent == nil {
 		return err
@@ -145,6 +151,10 @@ func credentialWaitReason(err error) credentialstore.Code {
 // AutomaticLoginFailureCode returns only the stable credential code for daemon
 // diagnostics; raw provider errors never reach the log.
 func AutomaticLoginFailureCode(err error) string {
+	var conflict configstore.AutoLoginConflict
+	if errors.As(err, &conflict) {
+		return contract.ErrorCodeConfigurationAutoLoginConflict
+	}
 	if failure := credentialRequestError(err); failure != nil {
 		return failure.Code
 	}

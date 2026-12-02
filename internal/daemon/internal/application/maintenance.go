@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	launchcontract "sidravia/internal/background/launch"
@@ -42,6 +43,22 @@ func (dispatcher *ipcDispatcher) maintenanceStatus() (json.RawMessage, *contract
 
 // Maintenance admission and typed dispatch share one serialized scope.
 func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
+	// Maintenance recovery currently records one ordinary session. Advanced
+	// generations reject live maintenance before freezing or stopping anything.
+	if dispatcher.options.SessionMode == contract.SessionMulti {
+		dispatcher.mu.RLock()
+		defer dispatcher.mu.RUnlock()
+		if dispatcher.closed {
+			return maintenanceFailure(contract.ErrorCodeMaintenance)
+		}
+		if method == contract.MethodUpdateStatus {
+			return dispatcher.maintenanceStatus()
+		}
+		if strings.HasPrefix(method, "update.") {
+			return nil, &contract.Error{Code: contract.ErrorCodeMaintenance, Message: "请先停止多会话后台，再执行维护。"}
+		}
+		return dispatcher.dispatch(ctx, method, payload)
+	}
 	if dispatcher.options.Mode == launchcontract.ModeSystemd {
 		switch method {
 		case contract.MethodDaemonStop:

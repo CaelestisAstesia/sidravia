@@ -292,6 +292,7 @@ def parse_args(argv=None):
             sub.add_argument("--require-clean", action="store_true")
         if command == "linux":
             mode = sub.add_mutually_exclusive_group()
+            sub.add_argument("--desktop-only", action="store_true", help="produce Linux desktop portable without CTL")
             mode.add_argument("--package", action="store_true")
             mode.add_argument("--verify-package", help="owned native acceptance of a verified portable tar.gz")
             mode.add_argument("--deb", metavar="PORTABLE", help="build a Debian GUI package from a verified portable archive")

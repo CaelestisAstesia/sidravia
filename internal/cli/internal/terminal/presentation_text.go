@@ -71,6 +71,8 @@ func FailureText(code string) string {
 		return "服务器要求的协议能力尚不支持"
 	case "network_timeout":
 		return "网络操作超时"
+	case "local_endpoint_in_use":
+		return "本地 UDP 端口已被占用"
 	case "network_io_failed":
 		return "网络读写失败"
 	case "server_busy":

@@ -99,7 +99,7 @@ func diagnosticSnapshot(capturedAt time.Time, daemon contract.StatusResult, conf
 					"server_session_reset", "server_session_ended", "credential_invalid", "session_in_use",
 					"insufficient_funds", "account_frozen", "too_many_sessions", "authentication_rejected",
 					"binding_ip_mismatch", "binding_mac_mismatch", "binding_pair_mismatch", "dhcp_required",
-					"network_io_failed", "negotiation_unsupported", "incompatible_version",
+					"network_io_failed", "local_endpoint_in_use", "negotiation_unsupported", "incompatible_version",
 					"protocol_run_creation_failed", "run_creation_failed", "runtime_definition_unavailable",
 					"network_timeout", "server_busy", "protocol_response_invalid", "protocol_contract_violated", "logout_cleanup_failed"),
 				"handlingRecommendation": diagnosticCode(source.HandlingRecommendation,

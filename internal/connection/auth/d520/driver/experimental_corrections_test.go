@@ -165,7 +165,7 @@ func TestExperimentalLateReplyDoesNotCompleteDifferentRequest(t *testing.T) {
 	durations.keepalive = 15 * time.Millisecond
 	run := experimentalTestRun(t, peer, durations)
 	exec := newExecution(run.definition, nil, protocol.NoopAuthenticationProtocolDiagnostics{})
-	ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
+	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestExperimentalLatePingChallengeResumesWithoutBecomingOnlineEvidence(t *te
 	peer := newTestPeer(t, experimentalResponder())
 	run := experimentalTestRun(t, peer, defaultTestDurations())
 	exec.definition = run.definition
-	ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
+	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestExperimentalLateMetadataIsBoundedAndNotOnlineEvidence(t *testing.T) {
 	peer := newTestPeer(t, experimentalResponder())
 	run := experimentalTestRun(t, peer, defaultTestDurations())
 	exec.definition = run.definition
-	ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
+	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,6 +17,9 @@ func IsReadinessUnconfirmed(err error) bool {
 }
 
 func matchesOptions(status *contract.StatusResult, options launchcontract.Options) bool {
+	if status == nil || (status.SessionMode == contract.SessionMulti) != (options.SessionMode == contract.SessionMulti) {
+		return false
+	}
 	if options.Mode == launchcontract.ModeDesktop && options.DesktopOwnerStart != "" {
 		return MatchesDesktopOwner(status, options.DesktopOwnerPID, options.DesktopOwnerStart)
 	}

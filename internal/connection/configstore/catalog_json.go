@@ -244,13 +244,6 @@ func decodeCatalogConfigurations(rawConfigurations []json.RawMessage, schemaVers
 		if _, exists := result[value.ConfigurationID]; exists {
 			return nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
 		}
-		if autoLogin {
-			for _, existing := range result {
-				if existing.configuration.AutoLogin {
-					return nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
-				}
-			}
-		}
 		record := catalogRecord{configuration: value}
 		switch {
 		case len(in.Password) != 0 && len(in.CredentialReference) == 0:

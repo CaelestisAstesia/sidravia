@@ -123,6 +123,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
     env['PATH'] = str(home / '.local/bin') + os.pathsep + env.get('PATH', '')
     env['PUB_CACHE'] = environment.get('PUB_CACHE', str(Path(environment['HOME']) / '.pub-cache'))
     state = Path(env["XDG_CONFIG_HOME"]) / "Sidravia" / "namespaces" / namespace
+    desktop_only = portable_archive is not None and portable_archive.name.endswith(("-desktop-portable.tar.gz", "-desktop-portable.tar.xz"))
     package_root = None
     archive_sha256 = None
     if portable_archive is not None:
@@ -157,7 +158,20 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
     (profiles / "linux-loopback.json").write_text(json.dumps(profile))
     runtime = state / "runtime.json"
     events = []
-    if portable_archive is not None:
+    if desktop_only:
+        if any(p.name.lower() in ('sidraviactl','sidraviactl.exe') for p in package_root.rglob('*')):
+            raise RuntimeError("unexpected CTL in desktop package")
+        # Use the binaries required by the host only, with no fallback to its installed CTL.
+        path = owned / 'bin'
+        path.mkdir()
+        for name in ('xdg-open', 'uname', 'sh', 'env', 'gio', 'bwrap', 'dbus-proxy', 'xdg-dbus-proxy'):
+            target = shutil.which(name)
+            if target: (path / name).symlink_to(target)
+        env['PATH'] = str(path)
+        if shutil.which('sidraviactl', path=env['PATH']):
+            raise RuntimeError("unexpected CTL in fixture PATH")
+        events.append('package-and-PATH-without-ctl')
+    if portable_archive is not None and not desktop_only:
         # The normal CLI must refuse deployment even with valid arguments.
         retired = subprocess.run([str(package_root / 'sidraviactl'), 'update', 'download', '--candidate', '1:2'],
                                  env=env, capture_output=True, text=True, timeout=15)
@@ -208,7 +222,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
     def call(service, path, interface, method, parameters=None):
         return bus.call_sync(service, path, interface, method, parameters, None, Gio.DBusCallFlags.NONE, 3000, None).unpack()
 
-    def menu_action(label):
+    def menu_action(label, ready_label=None):
         owner = [None, None]
         def registered():
             items = call("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", ("org.kde.StatusNotifierWatcher", "RegisteredStatusNotifierItems")))[0]
@@ -232,6 +246,8 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
         def get_layout():
             return call(service, menu, "com.canonical.dbusmenu", "GetLayout", GLib.Variant("(iias)", (0, -1, [])))[1]
         def ready():
+            if ready_label is not None:
+                return any(ready_label in node[1].get("label", "") for node in get_layout()[2])
             return any(node[1].get("label", "").startswith("尚未配置") or (portable_archive is not None and "未连接" in node[1].get("label", "")) for node in get_layout()[2])
         # runtime.json precedes completion of GUI bootstrap. Wait for the actual
         # shared read model, otherwise exit correctly asks to cancel startup.
@@ -293,7 +309,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             binary = linux_gui_bundle(root) / "sidravia_gui"
         else:
             binary = package_root / 'sidravia_gui'
-            dart = str(Path(flutter).resolve().with_name('dart'))
+            dart = str(Path(flutter).resolve().parent / 'cache/dart-sdk/bin/dart')
             def driver(operation):
                 command([dart,'run','tool/linux_desktop_contract_driver.dart',operation,str(runtime)],'portable-'+operation)
             # The Runner can load libraries before refusing to start the GUI and daemon.
@@ -305,16 +321,16 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
                 raise RuntimeError('portable Runner startup seal was bypassed')
             seal.unlink()
             events.append('portable-runner-refused-sealed-directory')
-            driver('path-enable')
-            command(['/bin/bash','--noprofile','--norc','-c','command -v sidraviactl && sidraviactl --help'],'owned-path-commands',cwd=owned)
-            events.append('owned-HOME-command-links-executed-in-new-shell')
+            if not desktop_only: driver('path-enable')
+            if not desktop_only: command(['/bin/bash','--noprofile','--norc','-c','command -v sidraviactl && sidraviactl --help'],'owned-path-commands',cwd=owned)
+            if not desktop_only: events.append('owned-HOME-command-links-executed-in-new-shell')
         def gui_generation(pid):
             stat = Path(f'/proc/{pid}/stat').read_text()
             return stat[stat.rfind(')') + 2:].split()[19]
 
         def assert_identity_rejected(owner_pid, owner_start, operation):
             result = subprocess.run(
-                [str(binary.parent / 'sidraviactl'), 'gui', operation, '--owner-pid', str(owner_pid)],
+                [str(binary.parent / 'sidraviad'), 'gui', operation, '--owner-pid', str(owner_pid)],
                 env=dict(env, SIDRAVIA_DESKTOP_OWNER_START=owner_start),
                 capture_output=True, text=True, timeout=12)
             if result.returncode != 10 or result.stdout:
@@ -324,7 +340,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
 
         def start_gui():
             log = (owned / f"gui-{len(events)}.log").open("w")
-            process = subprocess.Popen([str(home / ".local/bin/sidravia_gui") if portable_archive else str(binary), "--skip-auto-login", "--start-visible"], env=dict(env, WAYLAND_DEBUG="client"), stdout=log, stderr=subprocess.STDOUT)
+            process = subprocess.Popen([str(home / ".local/bin/sidravia_gui") if portable_archive and not desktop_only else str(binary), "--skip-auto-login", "--start-visible"], env=dict(env, WAYLAND_DEBUG="client"), stdout=log, stderr=subprocess.STDOUT)
             log.close()
             return process
         normal_trace = owned / f"gui-{len(events)}.log"
@@ -342,7 +358,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
                 raise RuntimeError('public command did not start the bundled Runner')
             if (Path(env['XDG_CACHE_HOME']) / 'Sidravia/updates/operations').exists():
                 raise RuntimeError('portable startup reopened the retired update operation store')
-            events.append('public-command-runs-bundled-Runner-without-update-lease')
+            events.append('verified-bundled-runner-without-update-lease')
         command([str(binary), "--start-visible"], "single-instance-activation", timeout=15)
         if json.loads(runtime.read_text())["pid"] != daemon:
             raise RuntimeError("second instance changed daemon generation")
@@ -350,16 +366,22 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             driver('prepare')
             for index in range(3):
                 with (owned / f'core-restart-{index}.log').open('w') as log:
-                    subprocess.run([str(binary.parent / 'sidraviactl'), 'gui', 'restart', '--owner-pid', str(gui.pid)], env=dict(env, SIDRAVIA_DESKTOP_OWNER_START=owner_start), stdout=log, stderr=subprocess.STDOUT, check=True, timeout=35)
+                    subprocess.run([str(binary.parent / 'sidraviad'), 'gui', 'restart', '--owner-pid', str(gui.pid)], env=dict(env, SIDRAVIA_DESKTOP_OWNER_START=owner_start), stdout=subprocess.DEVNULL, stderr=log, check=True, timeout=35)
                 driver('verify')
             events.append('packaged-config-and-three-core-restarts')
         # Real shell menu -> Dart exit coordinator -> daemon.stop -> process exit.
         menu_action("打开主界面")
+        if desktop_only:
+            def window_presented():
+                trace = normal_trace.read_text()
+                return (re.search(r"org_kde_kwin_server_decoration[#@]\d+\.mode\(1\)", trace)
+                        and re.search(r"xdg_toplevel_icon_manager_v1[#@]\d+\.set_icon", trace))
+            wait_for(window_presented, "real window decoration and icon submission", timeout=15)
         menu_action("退出")
         gui.wait(timeout=20)
         wait_for(lambda: not runtime.exists(), "normal exit daemon cleanup")
         events.append("release-tray-normal-exit")
-        if portable_archive is not None:
+        if portable_archive is not None and not desktop_only:
             driver('autostart-enable')
             driver('autostart-disable')
             driver('path-disable')
@@ -370,7 +392,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             state = moved / 'namespaces' / namespace
             runtime = state / 'runtime.json'
             events.append('whole-portable-directory-relocated')
-        if portable_archive is not None:
+        if portable_archive is not None and not desktop_only:
             driver('autostart-enable')
             driver('path-enable')
             gui = launch_entry()
@@ -378,7 +400,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
         else:
             gui = start_gui()
         wait_for(runtime.exists, "crash GUI daemon ready")
-        if portable_archive is not None:
+        if portable_archive is not None and not desktop_only:
             driver('verify')
             menu_action('打开主界面')
             events.append('relocated-autostart-owned-tray-ready-and-restored')
@@ -400,8 +422,8 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             capture_output=True, text=True, timeout=12)
         if stopped_owner.returncode != 1 or runtime.exists():
             raise RuntimeError('desktop daemon started after the original GUI exited')
-        events.append('exited-owner-rejected-by-ctl-and-daemon')
-        if portable_archive is not None:
+        events.append('exited-owner-rejected-by-helper-and-daemon')
+        if portable_archive is not None and not desktop_only:
             driver('autostart-daemon')
             headless_attempted = True
             starter = launch_entry()
@@ -423,6 +445,37 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             driver('path-disable')
             events.append('actual-XDG-headless-start-repeat-status-stop-and-mode-switch')
             events.append('owned-path-and-autostart-removed-without-live-owner-takeover')
+        if desktop_only:
+            # Exercise the actual persisted opt-out and independent owner on the same archive.
+            prefs = state / "gui-settings.json"
+            prefs.write_text(json.dumps({
+                "schemaVersion": 7, "startBackend": False, "notificationMode": "abnormal",
+                "logLevel": "debug", "appearanceMode": "system", "diagnosticsExpanded": False,
+                "closeBehavior": "hideToTray", "startHidden": False, "announcementFrequency": "manualOnly",
+                "hiddenAnnouncementBehavior": "notify", "lastAutomaticAnnouncementDate": None,
+            }))
+            gui = start_gui()
+            menu_action("退出", ready_label="后台已停止")
+            gui.wait(timeout=15)
+            if runtime.exists(): raise RuntimeError("opt-out created daemon")
+            events.append("offline-GUI-with-start-disabled")
+            with (owned / "external-daemon.log").open("w") as log:
+                external = subprocess.Popen([str(binary.parent / "sidraviad")], env=env, stdout=log, stderr=log)
+            try:
+                wait_for(runtime.exists, "independent daemon ready")
+                external_pid = json.loads(runtime.read_text())["pid"]
+                gui = start_gui()
+                menu_action("退出")
+                gui.wait(timeout=15)
+                if external.poll() is not None or json.loads(runtime.read_text())["pid"] != external_pid:
+                    raise RuntimeError("closing GUI stopped external daemon")
+                events.append("disabled-autostart-attached-and-preserved-independent-daemon")
+            finally:
+                external.terminate()
+                try: external.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    external.kill()
+                    external.wait(timeout=5)
         # These are real compositor responses/requests from only the owned
         # release GUI, not Gtk's decoration property or a client-area screenshot.
         protocol_evidence = []
@@ -477,7 +530,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
                 cleanup.callback(server.shutdown)
                 cleanup.callback(close_business)
                 cleanup.callback(wait_for, lambda: not runtime.exists(), "fixture owner cleanup", timeout=10)
-                if portable_archive is not None and 'driver' in locals():
+                if portable_archive is not None and not desktop_only and 'driver' in locals():
                     cleanup.callback(clear_registration, 'path-disable')
                     cleanup.callback(clear_registration, 'autostart-disable')
                 cleanup.callback(stop_headless)

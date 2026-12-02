@@ -60,7 +60,7 @@ PackageUpdate decodeUpdateCheckResponse(int exitCode, String output) {
 final _candidateId = RegExp(r'^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$');
 
 const _unknownInstall = IntegrationFailure(
-  '更新结果尚未确认，请运行 sidraviactl update status 查看。',
+  '更新结果尚未确认，请重新打开应用，核对已安装版本。',
 );
 
 void requireUpdateOperationResponse(
@@ -94,9 +94,9 @@ void requireUpdateOperationResponse(
     'rate_limited' => 'GitHub 请求受限，请稍后重试。',
     'source_proof_unavailable' => '无法验证当前安装，请从发行页手动更新。',
     'update_busy' ||
-    'maintenance_active' => '正在执行另一项更新操作，请稍后运行 sidraviactl update status 查看。',
+    'maintenance_active' => '正在执行另一项更新操作，请等待当前操作完成后再检查更新。',
     'preparation_rejected' => '请先保存或取消未完成的编辑，再重试更新。',
     _ =>
-      installing ? '安装更新未完成，请运行 sidraviactl update status 查看。' : '下载更新未完成，请重试。',
+      installing ? '安装更新未完成，请重新打开应用，核对已安装版本。' : '下载更新未完成，请重试。',
   });
 }

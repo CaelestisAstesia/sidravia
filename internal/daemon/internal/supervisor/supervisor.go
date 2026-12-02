@@ -22,6 +22,7 @@ type Snapshot = session.Snapshot
 // Dependencies provides session-level dependencies that the Supervisor
 // passes to each created session.
 type Dependencies struct {
+	MultiSession               bool
 	Now                        func() time.Time
 	RetryPolicy                session.RetryPolicy
 	RetryScheduler             session.RetryScheduler
@@ -42,6 +43,7 @@ const (
 // Supervisor manages authentication sessions with single-active admission.
 // At most one non-stopped MaintainAuthentication session may exist at a time.
 type Supervisor struct {
+	multiSession        bool
 	mu                  sync.Mutex // protects the session registry, admission state, subscriptions and latest network
 	sessions            map[ID]*managedSession
 	sessionSequence     uint64
@@ -71,7 +73,8 @@ type managedSession struct {
 // New creates a Supervisor with the given session-level dependencies.
 func New(deps Dependencies) *Supervisor {
 	return &Supervisor{
-		sessions: make(map[ID]*managedSession),
+		multiSession: deps.MultiSession,
+		sessions:     make(map[ID]*managedSession),
 		sessionDependencies: session.Dependencies{
 			Now:                        deps.Now,
 			RetryPolicy:                deps.RetryPolicy,
@@ -100,7 +103,7 @@ func (s *Supervisor) StartResolved(
 		return "", Snapshot{}, fmt.Errorf("supervisor is closed")
 	}
 
-	if intent == session.MaintainAuthentication {
+	if !s.multiSession && intent == session.MaintainAuthentication {
 		for _, ms := range s.sessions {
 			if (ms.state != stateStopped || ms.reserved) && ms.intent == session.MaintainAuthentication {
 				s.mu.Unlock()
@@ -218,6 +221,28 @@ func (s *Supervisor) Stop(ctx context.Context, id ID) (Snapshot, error) {
 	ms.operationMu.Lock()
 	defer ms.operationMu.Unlock()
 	return s.stopManaged(ctx, id, ms)
+}
+
+// EnsureStopped waits for this actor to release its Run before acknowledging
+// a configuration-scoped down. It returns whether it requested a transition.
+func (s *Supervisor) EnsureStopped(ctx context.Context, id ID) (bool, error) {
+	ms, err := s.managed(id)
+	if err != nil {
+		return false, err
+	}
+	ms.operationMu.Lock()
+	defer ms.operationMu.Unlock()
+	before, err := ms.actor.Snapshot(ctx)
+	if err != nil {
+		return false, err
+	}
+	if before.State == session.Suspended {
+		return false, nil
+	}
+	if _, err := s.stopManaged(ctx, id, ms); err != nil {
+		return false, err
+	}
+	return true, s.waitStopped(ctx, id, ms)
 }
 
 func (s *Supervisor) stopManaged(ctx context.Context, id ID, ms *managedSession) (Snapshot, error) {

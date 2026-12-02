@@ -41,6 +41,16 @@ class GuiBootstrapFailure {
 }
 
 const guiBootstrapFailures = <String, GuiBootstrapFailure>{
+  'maintenance_active': GuiBootstrapFailure('maintenance_active', '安装维护正在进行'),
+  'multi_session': GuiBootstrapFailure(
+    'multi_session',
+    '多 Session 后台正在运行，请通过 CTL 管理',
+  ),
+  'daemon_stopped': GuiBootstrapFailure('daemon_stopped', '后台已停止'),
+  'installation_mismatch': GuiBootstrapFailure(
+    'installation_mismatch',
+    '运行中的后台来自另一安装目录',
+  ),
   'invalid_arguments': GuiBootstrapFailure(
     'invalid_arguments',
     'GUI bootstrap 参数无效',
@@ -104,8 +114,16 @@ abstract interface class GuiBootstrapper {
   Future<GuiBootstrapResult> bootstrap();
 }
 
+abstract interface class GuiExplicitStarter {
+  Future<GuiBootstrapResult> startExplicitly();
+}
+
 abstract interface class GuiManagedBootstrapper {
   Future<GuiBootstrapResult> connectManagedBackend();
+}
+
+abstract interface class GuiHeadlessBootstrapper {
+  Future<GuiBootstrapResult> connectHeadlessBackend();
 }
 
 abstract interface class GuiCoreRestarter {
@@ -162,7 +180,7 @@ GuiBootstrapResult decodeGuiBootstrap(String source) {
         productVersion.isEmpty ||
         buildId.isEmpty ||
         daemonPid <= 0 ||
-        !const {'desktop', 'systemd'}.contains(mode) ||
+        !const {'desktop', 'headless', 'systemd'}.contains(mode) ||
         !RegExp(r'^[0-9a-f]{64}$').hasMatch(token)) {
       return const GuiBootstrapResult.failure(GuiBootstrapFailure.failed);
     }
@@ -244,6 +262,10 @@ GuiBootstrapFailure decodeGuiBootstrapFailure(String source, int exitCode) {
 
 int _exitFor(String code) =>
     const {
+      'maintenance_active': 20,
+      'multi_session': 21,
+      'daemon_stopped': 18,
+      'installation_mismatch': 19,
       'invalid_arguments': 2,
       'invalid_client_identity': 10,
       'unsupported_platform': 11,

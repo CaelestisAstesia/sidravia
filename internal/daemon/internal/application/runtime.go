@@ -59,6 +59,7 @@ func Open(
 		return nil, fmt.Errorf("sidraviad: load profiles: %w", err)
 	}
 
+	dependencies.MultiSession = options.SessionMode == contract.SessionMulti
 	sessions := supervisor.New(dependencies)
 	resolver, err := newAuthenticationResolver(configurations, profiles, protocols, host)
 	if err != nil {
@@ -68,6 +69,7 @@ func Open(
 	if err != nil {
 		return nil, closeOnOpenFailure(sessions, fmt.Errorf("sidraviad: create application: %w", err))
 	}
+	application.multiSession = dependencies.MultiSession
 	return &Runtime{application: application, ipc: newIPCDispatcher(application, version, buildID, options, openMaintenanceCoordinator)}, nil
 }
 

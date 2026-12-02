@@ -30,7 +30,11 @@ func LinuxCommandLinks(layout productlayout.Layout, operation Operation) (enable
 	programs := append(slices.Clone(coreLinuxCommands), "sidravia_gui", "sidraviaupdater")
 	active := coreLinuxCommands
 	if executableFile(filepath.Join(layout.ExecutableDirectory, "sidravia_gui")) {
-		active = append(slices.Clone(active), "sidravia_gui")
+		active = slices.Clone(active)
+		if _, err := os.Lstat(filepath.Join(layout.ExecutableDirectory, "sidraviactl")); errors.Is(err, os.ErrNotExist) {
+			active = slices.DeleteFunc(active, func(name string) bool { return name == "sidraviactl" })
+		}
+		active = append(active, "sidravia_gui")
 	}
 	linkState := func(name string) (owned, conflict bool, err error) {
 		link := filepath.Join(bin, name)

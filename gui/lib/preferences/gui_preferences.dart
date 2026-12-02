@@ -41,7 +41,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     _queueCurrent(loading, revision);
   }
 
-  int _closeRevision = 0, _startHiddenRevision = 0;
+  int _closeRevision = 0, _startHiddenRevision = 0, _startBackendRevision = 0;
   int _frequencyRevision = 0,
       _hiddenBehaviorRevision = 0,
       _automaticDateRevision = 0;
@@ -52,6 +52,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
   String? _lastAutomaticAnnouncementDate;
   GuiCloseBehavior _closeBehavior = GuiCloseBehavior.hideToTray;
   bool _startHidden = false;
+  bool _startBackend = true;
   bool _disposed = false, _canSave = true;
   bool _diagnosticsExpanded = false;
   bool _cleanupInProgress = false;
@@ -87,6 +88,17 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     final revision = ++_revision;
     final changed = _startHidden != next;
     _startHidden = next;
+    if (!_disposed && changed) notifyListeners();
+    _queueCurrent(loading, revision);
+  }
+
+  bool get startBackend => _startBackend;
+  set startBackend(bool next) {
+    final loading = initialize();
+    _startBackendRevision++;
+    final revision = ++_revision;
+    final changed = _startBackend != next;
+    _startBackend = next;
     if (!_disposed && changed) notifyListeners();
     _queueCurrent(loading, revision);
   }
@@ -139,6 +151,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     diagnosticsExpanded: _diagnosticsExpanded,
     closeBehavior: _closeBehavior,
     startHidden: _startHidden,
+    startBackend: _startBackend,
     announcementFrequency: _announcementFrequency,
     hiddenAnnouncementBehavior: _hiddenAnnouncementBehavior,
     lastAutomaticAnnouncementDate: _lastAutomaticAnnouncementDate,
@@ -152,6 +165,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     _diagnosticsRevision,
     _closeRevision,
     _startHiddenRevision,
+    _startBackendRevision,
     _frequencyRevision,
     _hiddenBehaviorRevision,
     _automaticDateRevision,
@@ -166,6 +180,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     final diagnosticsRevision = _diagnosticsRevision;
     final closeRevision = _closeRevision;
     final startHiddenRevision = _startHiddenRevision;
+    final startBackendRevision = _startBackendRevision;
     final frequencyRevision = _frequencyRevision;
     final hiddenBehaviorRevision = _hiddenBehaviorRevision;
     final automaticDateRevision = _automaticDateRevision;
@@ -201,6 +216,11 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
         diagnosticsChanged =
             diagnosticsChanged || _startHidden != stored.startHidden;
         _startHidden = stored.startHidden;
+      }
+      if (startBackendRevision == _startBackendRevision) {
+        diagnosticsChanged =
+            diagnosticsChanged || _startBackend != stored.startBackend;
+        _startBackend = stored.startBackend;
       }
       if (frequencyRevision == _frequencyRevision) {
         diagnosticsChanged =
@@ -246,6 +266,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     int diagnosticsRevision,
     int closeRevision,
     int startHiddenRevision,
+    int startBackendRevision,
     int frequencyRevision,
     int hiddenBehaviorRevision,
     int automaticDateRevision,
@@ -274,6 +295,9 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
             startHidden: startHiddenRevision == 0
                 ? _startHidden
                 : queued.startHidden,
+            startBackend: startBackendRevision == 0
+                ? _startBackend
+                : queued.startBackend,
             announcementFrequency: frequencyRevision == 0
                 ? _announcementFrequency
                 : queued.announcementFrequency,
@@ -310,6 +334,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
       _diagnosticsExpanded = false;
       _closeBehavior = GuiCloseBehavior.hideToTray;
       _startHidden = false;
+      _startBackend = true;
       _announcementFrequency = GuiAnnouncementFrequency.dailyFirstConnection;
       _hiddenAnnouncementBehavior = GuiHiddenAnnouncementBehavior.notify;
       _lastAutomaticAnnouncementDate = null;

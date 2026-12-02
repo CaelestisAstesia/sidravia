@@ -59,9 +59,15 @@ func newExecution(definition runDefinition, observer protocol.AuthenticationProt
 // stable public failure on any protocol failure.
 func (r *d520Run) Execute(ctx context.Context, observer protocol.AuthenticationProtocolRunObserver) (result *protocol.AuthenticationProtocolRunFailure) {
 	exec := newExecution(r.definition, observer, r.diagnostics)
-	ex, err := openUDPExchange(r.definition.socketSourceIPv4, r.definition.cfg.LocalPort, r.definition.cfg.ServerAddress, r.definition.cfg.ServerPort)
+	ex, err := openUDPExchange(ctx, r.definition.interfaceID, r.definition.socketSourceIPv4, r.definition.cfg.LocalPort, r.definition.cfg.ServerAddress, r.definition.cfg.ServerPort)
 	if err != nil {
+		if ctx.Err() != nil {
+			return exec.finalize(ctx, nil)
+		}
 		recordNetworkFailure(r.diagnostics, "open_socket", err)
+		if errors.Is(err, addressInUse) {
+			return (&runError{operation: "open socket", kind: kindEndpointInUse, cause: err}).toFailure()
+		}
 		return networkIOError("open socket", err).toFailure()
 	}
 	networkObserver, observesNetwork := observer.(protocol.AuthenticationProtocolRunNetworkObserver)
@@ -116,7 +122,7 @@ func (r *d520Run) Execute(ctx context.Context, observer protocol.AuthenticationP
 
 // challenge requests the initial salt used by Login.
 func (exec *execution) challenge(ctx context.Context) *runError {
-	salt, failure := exec.requestChallenge(ctx, exec.definition.cfg.ChallengeTimeout)
+	salt, failure := exec.requestChallenge(ctx, exec.definition.cfg.ChallengeTimeout, false)
 	if failure != nil {
 		return failure
 	}
@@ -127,7 +133,7 @@ func (exec *execution) challenge(ctx context.Context) *runError {
 // requestChallenge sends one Challenge request and returns the response salt.
 // The classifier accepts only a valid Challenge response; any other datagram
 // fails the exchange.
-func (exec *execution) requestChallenge(ctx context.Context, timeout time.Duration) ([4]byte, *runError) {
+func (exec *execution) requestChallenge(ctx context.Context, timeout time.Duration, duringLogout bool) ([4]byte, *runError) {
 	seed := randomChallengeSeed()
 	req := buildChallengeRequest(seed, exec.definition.cfg.ChallengePadding)
 	if exec.definition.cfg.JluExperimental {
@@ -140,6 +146,11 @@ func (exec *execution) requestChallenge(ctx context.Context, timeout time.Durati
 		binary.LittleEndian.PutUint16(req[2:4], seed)
 	}
 	classify := func(datagram []byte) (exchangeResponse, error) {
+		// Cancellation can leave a heartbeat reply queued on this Run's socket.
+		if duringLogout && isCompleteKA1Response(datagram) {
+			return responseIgnore, nil
+		}
+
 		if exec.definition.cfg.JluExperimental {
 			if len(datagram) == 0 || datagram[0] != 2 {
 				return responseIgnore, nil
@@ -318,7 +329,7 @@ func (exec *execution) bestEffortLogout() *runError {
 		logoutCtx, cancel = context.WithTimeout(logoutCtx, 2*exec.definition.cfg.LogoutTimeout)
 		defer cancel()
 	}
-	salt, challengeFailure := exec.requestChallenge(logoutCtx, exec.definition.cfg.LogoutTimeout)
+	salt, challengeFailure := exec.requestChallenge(logoutCtx, exec.definition.cfg.LogoutTimeout, true)
 	if challengeFailure != nil {
 		salt = exec.salt
 	}
@@ -327,6 +338,15 @@ func (exec *execution) bestEffortLogout() *runError {
 		return contractViolationError("logout build", err)
 	}
 	classify := func(datagram []byte) (exchangeResponse, error) {
+		if isCompleteKA1Response(datagram) {
+			return responseIgnore, nil
+		}
+		if len(datagram) > 0 && datagram[0] == 2 {
+			if _, err := parseChallengeResponse(datagram); err == nil {
+				return responseIgnore, nil
+			}
+		}
+
 		if exec.definition.cfg.JluExperimental && (len(datagram) == 0 || datagram[0] != 4) {
 			return responseIgnore, nil
 		}

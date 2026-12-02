@@ -195,3 +195,39 @@ func TestRunPostLoginHeartbeatFailureAttemptsLogout(t *testing.T) {
 
 // 10. all test peer goroutines and sockets are explicitly cancelled, closed
 // and awaited.
+
+func TestLogoutAcceptsACKAfterLateReplies(t *testing.T) {
+	normal := defaultPeerResponder()
+	challenges := 0
+	peer := newTestPeer(t, func(req []byte) [][]byte {
+		if isChallengeReq(req) {
+			challenges++
+			if challenges == 2 {
+				return append([][]byte{peerKA1Response()}, normal(req)...)
+			}
+		}
+		if isLogoutReq(req) {
+			return append([][]byte{peerChallengeResponse([4]byte{})}, normal(req)...)
+		}
+		return normal(req)
+	})
+	observer := newRecordingObserver(peer)
+	_, cancel, done := startRun(t, buildTestRun(t, peer, defaultTestDurations(), testCredential()), observer)
+	defer cancel(context.Canceled)
+	observer.waitForEstablished(t, time.Second)
+	cancel(protocol.AuthenticationProtocolRunCancellationCause{CleanupRequirement: protocol.TerminateWithBestEffortLogout})
+	assertRunReturns(t, done, true, time.Second)
+}
+
+func TestCancelledBeforeOpenEndsNormally(t *testing.T) {
+	peer := newTestPeer(t, func([]byte) [][]byte { return nil })
+	run := buildTestRun(t, peer, defaultTestDurations(), testCredential())
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if failure := run.Execute(ctx, newRecordingObserver(peer)); failure != nil {
+		t.Fatalf("cancelled run reported %v", failure)
+	}
+	if len(peer.requests()) != 0 {
+		t.Fatal("cancelled run sent a request")
+	}
+}

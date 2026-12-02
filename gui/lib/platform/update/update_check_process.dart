@@ -59,7 +59,7 @@ class UpdateCheckProcess {
     _cancellation = null;
     final applied = await _run(
       executable,
-      ['update', 'apply', '--candidate', candidateId, '--confirm'],
+      ['apply', '--candidate', candidateId, '--confirm'],
       environment,
       null,
       const Duration(minutes: 12),
@@ -140,7 +140,7 @@ class UpdateCheckProcess {
         timeout,
         onTimeout: () => throw IntegrationFailure(
           cancellation == null
-              ? '更新结果尚未确认，请运行 sidraviactl update status 查看。'
+              ? '更新结果尚未确认，请重新打开应用，核对已安装版本。'
               : '$action超时，请重试。',
         ),
       );
@@ -153,7 +153,7 @@ class UpdateCheckProcess {
     } on Object {
       throw IntegrationFailure(
         cancellation == null && child != null
-            ? '更新结果尚未确认，请运行 sidraviactl update status 查看。'
+            ? '更新结果尚未确认，请重新打开应用，核对已安装版本。'
             : '无法运行$action，请检查安装是否完整。',
       );
     } finally {
@@ -180,7 +180,7 @@ class UpdateCheckProcess {
       if (bytes.length + chunk.length > _outputLimit) {
         throw IntegrationFailure(
           installing
-              ? '更新结果尚未确认，请运行 sidraviactl update status 查看。'
+              ? '更新结果尚未确认，请重新打开应用，核对已安装版本。'
               : '更新检查返回了过大的结果。',
         );
       }

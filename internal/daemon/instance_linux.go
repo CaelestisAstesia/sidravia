@@ -14,6 +14,7 @@ import (
 	host "sidravia/internal/daemon/internal/endpoint"
 	"sidravia/internal/installation/userservice"
 	"sidravia/internal/installation/userservice/registration"
+	"sidravia/internal/ipc/contract"
 	"sidravia/internal/process/linuxproc"
 )
 
@@ -68,6 +69,9 @@ func configureServiceSwitch(options *launchcontract.Options, paths defaultPaths)
 	state, pending, err := userservice.PendingServiceSwitch()
 	if err != nil || !pending {
 		return err
+	}
+	if options.SessionMode == contract.SessionMulti {
+		return userservice.ErrServiceRecovery
 	}
 	if state.Mode == "replacement" {
 		return nil

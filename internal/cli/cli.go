@@ -99,7 +99,7 @@ func ExitCode(err error) int {
 type commandDependencies struct {
 	identity          daemonctl.Identity
 	daemonStatus      func() error
-	daemonStart       func(logLevel string) error
+	daemonStart       func(logLevel string, multi bool) error
 	daemonStop        func() error
 	daemonRestart     func(logLevel string) error
 	authStart         func(authcmd.StartOptions) error
@@ -128,7 +128,7 @@ func defaultCommandDependencies(ctx context.Context, identity daemonctl.Identity
 	return commandDependencies{
 		identity:      identity,
 		daemonStatus:  func() error { return daemonStatus(identity) },
-		daemonStart:   func(logLevel string) error { return daemonStart(identity, logLevel) },
+		daemonStart:   func(logLevel string, multi bool) error { return daemonStart(identity, logLevel, multi) },
 		daemonStop:    func() error { return daemonStop(ctx, identity) },
 		daemonRestart: func(logLevel string) error { return daemonRestart(ctx, identity, logLevel) },
 		authStart:     func(options authcmd.StartOptions) error { return authcmd.Start(identity, options) },
@@ -246,6 +246,7 @@ func newRootCommand(deps commandDependencies, output io.Writer, helpErr *error) 
 	root.AddCommand(
 		newDaemonCommand(deps),
 		newAuthCommand(deps),
+		newComposeCommand(deps.identity),
 		newProfileCommand(deps.profileList),
 		newNetworkCommand(deps.networkInterfaces),
 		newDiagnosticsCommand(deps.diagnosticsExport),

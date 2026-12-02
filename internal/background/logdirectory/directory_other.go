@@ -1,5 +1,5 @@
 //go:build !windows && !linux
 
-package cli
+package logdirectory
 
 func openLogDirectoryNative(string) error { return errLogDirectoryUnsupported }

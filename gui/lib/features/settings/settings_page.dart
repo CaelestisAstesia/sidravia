@@ -9,6 +9,7 @@ import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/preferences/gui_settings.dart';
 import 'package:sidravia_gui/app/navigation/app_destination.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
+import 'package:sidravia_gui/connection/state/gui_capabilities.dart';
 import 'package:sidravia_gui/preferences/gui_preferences.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
@@ -99,6 +100,15 @@ class SettingsPage extends StatelessWidget {
         DesignGroup(
           children: [
             ...startupRows,
+            if (desktopEnabled)
+              DesignRow(
+                title: '打开图形界面时自动启动后台',
+                trailing: DesignSwitch(
+                  label: '打开图形界面时自动启动后台',
+                  value: appearance.startBackend,
+                  onChanged: (value) => appearance.startBackend = value,
+                ),
+              ),
             DesignRow(
               key: const ValueKey('start-hidden-row'),
               title: '图形界面启动时隐藏到托盘',
@@ -229,7 +239,10 @@ class SettingsPage extends StatelessWidget {
             children: [
               DesignRow(
                 title: '连接配置',
-                subtitle: controller.capabilities.canEditAutoLogin
+                subtitle:
+                    controller.capabilities.canEditAutoLogin ||
+                        controller.capabilities.capability ==
+                            GuiCapabilityState.multipleConfigurations
                     ? controller.capabilities.configurationDescription
                     : controller.capabilities.settingsDisabledReason ??
                           controller.capabilities.configurationDescription,

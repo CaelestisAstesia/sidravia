@@ -41,6 +41,9 @@ def run(root, args, env, *, metadata, same_source):
     """Build/run only the explicit development target; never installs a product."""
     if platform.system() != "Linux":
         raise ValueError("linux desktop development requires native Linux")
+    desktop_only = getattr(args, "desktop_only", False)
+    if desktop_only and not args.package:
+        raise ValueError("--desktop-only requires --package")
     if args.check_gui and (args.verify_package or args.announcement_integration or args.rpm or args.rpm_core or args.verify_rpm_upgrade):
         raise ValueError("--check-gui must run separately from package or announcement native acceptance")
     source_before = metadata(args.go, env)
@@ -153,11 +156,13 @@ def run(root, args, env, *, metadata, same_source):
         if not same_source(source_before, metadata(args.go, env)):
             raise ValueError("source changed during GUI build")
         producer = [args.go, "run", "-mod=readonly", "./tools/build", "--artifact", "distribution", "--target", target, "--version", args.version, "--build-id", source_before["commit"], "--go", args.go, "--gui-directory", str(stage), "--output", str(output)]
+        if desktop_only:
+            producer += ["--desktop-only", "true"]
         if getattr(args, "compression", "gzip") == "xz":
             producer += ["--compression", "xz"]
         subprocess.run(producer, cwd=root, env=env, check=True)
         import verify_distribution
-        receipt = verify_distribution.verify(output, root, target, args.version, source_before["commit"], stage, args.go, smoke=True)
+        receipt = verify_distribution.verify(output, root, target, args.version, source_before["commit"], stage, args.go, smoke=True, desktop_only=desktop_only)
         if not same_source(source_before, metadata(args.go, env)):
             raise ValueError("source changed during packaging; candidate not accepted")
         receipt.update(source=source_before, source_unchanged=True, flutter=sdk["frameworkVersion"],

@@ -66,7 +66,14 @@ class GuiController extends ChangeNotifier {
   UserServiceStatus? _userServiceStatus;
   Future<bool>? _userServiceAction;
   int _userServiceRevision = 0;
+  bool _firstOpen = true;
   bool _managedReconnect = false;
+  bool _explicitStart = false;
+  bool get _localStopped =>
+      _failure?.code == 'daemon_stopped' &&
+      !attachedToHeadless &&
+      !_managedBackendStopped &&
+      bootstrapper is GuiExplicitStarter;
   bool _disposed = false;
   int _generation = 0;
   GuiConnectionState _state = GuiConnectionState.bootstrapping;
@@ -136,14 +143,20 @@ class GuiController extends ChangeNotifier {
       ConnectionPresentation.project(
         capabilities,
         sessionNeedsReset: sessionNeedsReset,
-        managedBackendStopped: _managedBackendStopped,
-        notice: notice,
+        managedBackendStopped: _managedBackendStopped || _localStopped,
+        headlessBackendStopped:
+            attachedToHeadless && _failure?.code == 'daemon_stopped',
+        notice: _failure?.code == "multi_session" ? _failure?.message : notice,
         now: presentationClock.now,
       );
 
   Future<bool> performConnectionAction(GuiConnectionAction action) {
     if (action.kind == GuiConnectionActionKind.retryIpc) return _retryAction();
     if (action.kind == GuiConnectionActionKind.startManagedBackend) {
+      if (_localStopped && !busy && !_disposed && !_exitRequested) {
+        _explicitStart = true;
+        return _retryAction();
+      }
       if (!_managedBackendStopped ||
           (state != GuiConnectionState.failed &&
               state != GuiConnectionState.stale)) {
@@ -294,13 +307,17 @@ class GuiController extends ChangeNotifier {
   String _restartLevel = "debug";
   String? _restoreConfiguration;
   String? get runningLogLevel => snapshot?.daemon.logLevel;
-  bool _serviceManaged = false;
+  String? _backendMode;
+  bool get _serviceManaged => _backendMode == 'systemd';
+  bool get attachedToHeadless => _backendMode == 'headless';
+  bool get ownsDesktopBackend => _backendMode == 'desktop';
   bool get usesSystemdLogs =>
       _serviceManaged || _userServiceStatus?.canControl == true;
 
   bool get supportsCoreRestart => bootstrapper is GuiCoreRestarter;
   bool get canRestartCore =>
       supportsCoreRestart &&
+      !attachedToHeadless &&
       !busy &&
       !_disposed &&
       !_exitRequested &&
@@ -372,7 +389,7 @@ class GuiController extends ChangeNotifier {
         await _closeQuietly(client);
         return;
       }
-      _serviceManaged = boot.value!.mode == 'systemd';
+      _backendMode = boot.value!.mode;
       _client = client;
       await _refresh(generation, client);
       if (!_canContinue(generation) || _state != GuiConnectionState.ready) {
@@ -428,7 +445,7 @@ class GuiController extends ChangeNotifier {
   }) => _readOverride(
     (client) =>
         client.configurationOverride(id, expectedDocument: expectedDocument),
-    allowed: (caps) => caps.matchesConfiguration(id),
+    allowed: (caps) => !caps.busy && caps.editableTarget(id) != null,
   );
 
   Future<OverrideValidation?> validateConfigurationOverride(
@@ -472,7 +489,12 @@ class GuiController extends ChangeNotifier {
         supportsOverrideEditing &&
         (creating
             ? caps.canCreate
-            : caps.matchesConfiguration(fields['configurationId']! as String)),
+            : !caps.busy &&
+                  fields['expectedVersion'] != null &&
+                  caps
+                          .editableTarget(fields['configurationId']! as String)
+                          ?.version ==
+                      fields['expectedVersion']),
   );
 
   void reportPasswordStorageFallback() {
@@ -618,8 +640,9 @@ class GuiController extends ChangeNotifier {
     onInsecureStorageConfirmation: onInsecureStorageConfirmation,
     fallback: '删除配置失败，请重试。',
     allowed: (capabilities) =>
-        capabilities.canDeleteConfiguration &&
-        capabilities.configuration?.id == configurationId,
+        !capabilities.busy &&
+        capabilities.editableTarget(configurationId)?.version ==
+            expectedVersion,
   );
 
   String? _networkBindingErrorCode;
@@ -740,7 +763,7 @@ class GuiController extends ChangeNotifier {
       _timer?.cancel();
       _timer = null;
       if (_disposed) return false;
-      if (_serviceManaged) return true;
+      if (!ownsDesktopBackend) return true;
       final generation = _generation;
       final client = _client;
       if (client is! SidraviaDesktopClient) return false;
@@ -766,6 +789,8 @@ class GuiController extends ChangeNotifier {
   }
 
   Future<void> _start() async {
+    final firstOpen = _firstOpen;
+    _firstOpen = false;
     final generation = ++_generation;
     try {
       _timer?.cancel();
@@ -779,10 +804,21 @@ class GuiController extends ChangeNotifier {
       _notice = null;
       _notify();
       final source = bootstrapper;
-      final boot = _managedReconnect
+      final explicitStart = _explicitStart;
+      _explicitStart = false;
+      final boot = firstOpen && source is GuiExplicitStarter
+          ? await source.bootstrap()
+          : explicitStart && source is GuiExplicitStarter
+          ? await (source as GuiExplicitStarter).startExplicitly()
+          : _managedReconnect
           ? (source is GuiManagedBootstrapper
                 ? await (source as GuiManagedBootstrapper)
                       .connectManagedBackend()
+                : const GuiBootstrapResult.failure(GuiBootstrapFailure.failed))
+          : attachedToHeadless
+          ? (source is GuiHeadlessBootstrapper
+                ? await (source as GuiHeadlessBootstrapper)
+                      .connectHeadlessBackend()
                 : const GuiBootstrapResult.failure(GuiBootstrapFailure.failed))
           : await source.bootstrap();
       if (!_canContinue(generation)) return;
@@ -790,7 +826,7 @@ class GuiController extends ChangeNotifier {
         _setFailure(boot.failure!);
         return;
       }
-      _serviceManaged = boot.value!.mode == 'systemd';
+      _backendMode = boot.value!.mode;
       if (_serviceManaged) _managedReconnect = true;
       final client = await connector(boot.value!);
       if (!_canContinue(generation)) {
@@ -906,6 +942,10 @@ class GuiController extends ChangeNotifier {
     } on Object catch (error) {
       if (_ownsClient(generation, client)) {
         await _invalidate(generation, client, error);
+        if (_current(generation)) {
+          _notice = '操作结果未确认，请在通信恢复后查看状态。';
+          _notify();
+        }
       }
       completer.complete(const GuiMutationResult(false, null, false, true));
     } finally {
@@ -928,7 +968,7 @@ class GuiController extends ChangeNotifier {
     _state = _snapshot == null
         ? GuiConnectionState.failed
         : GuiConnectionState.stale;
-    _failure = _ipcFailure(error);
+    _failure = error is GuiBootstrapFailure ? error : _ipcFailure(error);
     _notice = null;
     // Detach synchronously before awaiting cancellation: duplicate terminal
     // callbacks and any completion of an old RPC are now inert.
@@ -968,6 +1008,10 @@ class GuiController extends ChangeNotifier {
   Future<void> _releaseResources() {
     _maintenanceTimer?.cancel();
     _maintenanceTimer = null;
+    if (attachedToHeadless) {
+      // This client observes maintenance without participating in the handoff.
+      _maintenanceFrozen = false;
+    }
     final client = _client;
     final events = _events;
     final subscription = _subscription;
@@ -1020,6 +1064,7 @@ class GuiController extends ChangeNotifier {
         'credential_store_failure' => '无法访问密码存储，请查看诊断后重试。',
         'insecure_storage_confirmation_required' =>
           operation.insecureStorageGuidance,
+        'maintenance_active' => '后台正在维护，请等待维护完成后重试。',
         'session_state_conflict' => '当前状态无法执行此操作。',
         'session_active_conflict' => '已有认证会话，请刷新。',
         'session_not_found' => '会话已不存在，请刷新。',
@@ -1049,6 +1094,7 @@ class GuiController extends ChangeNotifier {
 
   void _setFailure(GuiBootstrapFailure failure) {
     _failure = failure;
+    if (failure.code == 'installation_mismatch') _notice = failure.message;
     _state = _snapshot != null
         ? GuiConnectionState.stale
         : failure.code == 'unsupported_platform'

@@ -107,11 +107,14 @@ func probeInContext(ctx context.Context, identity Identity, ns productlayout.Nam
 	if !matchesIdentity(identity, info) {
 		return ProbeResult{Info: info, State: ProbeIncompatible}, nil
 	}
-	status, ok := statusFor(ctx, identity, deps, info)
+	status, statusErr := statusFor(ctx, identity, deps, info)
 	if err := ctx.Err(); err != nil {
 		return ProbeResult{}, err
 	}
-	if !ok {
+	if errors.Is(statusErr, contract.ErrUnsupportedSessionMode) {
+		return ProbeResult{Info: info, State: ProbeIncompatible}, nil
+	}
+	if statusErr != nil || !validStatusFor(identity, info, status) {
 		return ProbeResult{Info: info, State: ProbeUnreachable, Status: status}, nil
 	}
 	return ProbeResult{Info: info, State: ProbeReachable, Status: status}, nil
@@ -135,7 +138,16 @@ func ConnectExistingForDiagnostics(ctx context.Context, identity Identity) (Clie
 	return connectExisting(ctx, identity, nil)
 }
 
+// ConnectExistingForMutation verifies the installation of both desktop and
+// headless application daemons without starting a missing generation.
+func ConnectExistingForMutation(ctx context.Context, identity Identity) (Client, error) {
+	return connectExistingPolicy(ctx, identity, verifyApplicationInstallation, true)
+}
+
 func connectExisting(ctx context.Context, identity Identity, verifyDesktop func(int) error) (Client, error) {
+	return connectExistingPolicy(ctx, identity, verifyDesktop, false)
+}
+func connectExistingPolicy(ctx context.Context, identity Identity, verifyDesktop func(int) error, verifyHeadless bool) (Client, error) {
 	deps := defaultDependencies()
 	ns, err := deps.namespace()
 	if err != nil {
@@ -147,10 +159,13 @@ func connectExisting(ctx context.Context, identity Identity, verifyDesktop func(
 		}
 		return connectService(ctx, identity, layout)
 	}
-	return connectExistingApplication(ctx, identity, deps, verifyDesktop)
+	return connectExistingApplicationPolicy(ctx, identity, deps, verifyDesktop, verifyHeadless)
 }
 
 func connectExistingApplication(ctx context.Context, identity Identity, deps dependencies, verifyDesktop func(int) error) (Client, error) {
+	return connectExistingApplicationPolicy(ctx, identity, deps, verifyDesktop, false)
+}
+func connectExistingApplicationPolicy(ctx context.Context, identity Identity, deps dependencies, verifyDesktop func(int) error, verifyHeadless bool) (Client, error) {
 	ns, err := deps.namespace()
 	if err != nil {
 		return nil, wrapSafeOperation("运行命名空间", err)
@@ -170,7 +185,7 @@ func connectExistingApplication(ctx context.Context, identity Identity, deps dep
 				result.Status.Mode != string(launchcontract.ModeDesktop)) {
 			return nil, ErrModeConflict
 		}
-		if result.Status.Mode == string(launchcontract.ModeDesktop) && verifyDesktop != nil {
+		if (verifyHeadless || result.Status.Mode == string(launchcontract.ModeDesktop)) && verifyDesktop != nil {
 			if err := verifyDesktop(result.Info.PID); err != nil {
 				return nil, err
 			}
@@ -193,6 +208,14 @@ func connectExistingApplication(ctx context.Context, identity Identity, deps dep
 		return nil, ErrConnectionUnavailable
 	}
 	return connection, nil
+}
+
+// Application-only platforms retain their existing headless discovery policy.
+func verifyApplicationInstallation(pid int) error {
+	if !desktopBootstrapSupported() {
+		return nil
+	}
+	return verifyDesktopInstallation(pid)
 }
 
 func verifyDesktopInstallation(pid int) error {
@@ -232,23 +255,23 @@ func matchesIdentity(identity Identity, info contract.RuntimeInfo) bool {
 	return identity.ProductVersion == info.ProductVersion && identity.BuildID == info.BuildID
 }
 
-func statusFor(parent context.Context, identity Identity, deps dependencies, info contract.RuntimeInfo) (*contract.StatusResult, bool) {
+func statusFor(parent context.Context, identity Identity, deps dependencies, info contract.RuntimeInfo) (*contract.StatusResult, error) {
 	ctx, cancel := context.WithTimeout(parent, deps.callTimeout)
 	defer cancel()
 	conn, err := deps.connect(ctx, info, identity)
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 	defer conn.Close()
 	response, err := conn.Call(ctx, contract.MethodDaemonStatus, json.RawMessage("{}"))
 	if err != nil || !response.OK {
-		return nil, false
+		return nil, ErrConnectionUnavailable
 	}
 	var status contract.StatusResult
 	if err := json.Unmarshal(response.Result, &status); err != nil {
-		return nil, false
+		return nil, err
 	}
-	return &status, validStatusFor(identity, info, &status)
+	return &status, nil
 }
 
 func validStatusFor(identity Identity, info contract.RuntimeInfo, status *contract.StatusResult) bool {

@@ -82,7 +82,7 @@ func TestUDPFixedLocalPortIsObservedByServer(t *testing.T) {
 	defer serverConn.Close()
 	portNum := freeUDPPort(t, net.IPv4(127, 0, 0, 1))
 
-	ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortFixed, Value: uint16(portNum)}, netip.MustParseAddr("127.0.0.1"), uint16(serverAddr.Port))
+	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortFixed, Value: uint16(portNum)}, netip.MustParseAddr("127.0.0.1"), uint16(serverAddr.Port))
 	if err != nil {
 		t.Fatalf("openUDPExchange fixed: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestUDPSystemAssignedBindsNonzeroPort(t *testing.T) {
 	serverConn, serverAddr := listenUDP(t, net.IPv4(127, 0, 0, 1))
 	defer serverConn.Close()
 
-	ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, netip.MustParseAddr("127.0.0.1"), uint16(serverAddr.Port))
+	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, netip.MustParseAddr("127.0.0.1"), uint16(serverAddr.Port))
 	if err != nil {
 		t.Fatalf("openUDPExchange system_assigned: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestUDPOccupiedFixedLocalPortFailsWithoutFallback(t *testing.T) {
 	serverConn, serverAddr := listenUDP(t, net.IPv4(127, 0, 0, 1))
 	defer serverConn.Close()
 
-	ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortFixed, Value: uint16(occupiedPort)}, netip.MustParseAddr("127.0.0.1"), uint16(serverAddr.Port))
+	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortFixed, Value: uint16(occupiedPort)}, netip.MustParseAddr("127.0.0.1"), uint16(serverAddr.Port))
 	if err == nil {
 		if ex != nil {
 			ex.close()
@@ -166,7 +166,7 @@ func TestUDPLocalIPv4AndRemoteEndpointAreIndependent(t *testing.T) {
 	serverB, _ := listenUDP(t, net.IPv4(127, 0, 0, 1))
 	defer serverB.Close()
 
-	ex, err := openUDPExchange([4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, netip.MustParseAddr("127.0.0.1"), uint16(addrA.Port))
+	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, netip.MustParseAddr("127.0.0.1"), uint16(addrA.Port))
 	if err != nil {
 		t.Fatalf("openUDPExchange: %v", err)
 	}
@@ -190,5 +190,15 @@ func TestUDPLocalIPv4AndRemoteEndpointAreIndependent(t *testing.T) {
 	buf := make([]byte, 1500)
 	if _, _, err := serverB.ReadFromUDP(buf); err == nil {
 		t.Fatal("server B received a datagram destined for server A; remote endpoint is not independent of the local source IPv4")
+	}
+}
+
+func TestExplicitBindingCannotFallBackToDefaultRoute(t *testing.T) {
+	server, remote := listenUDP(t, net.IPv4(127, 0, 0, 1))
+	defer server.Close()
+	ex, err := openUDPExchange(t.Context(), "no/such/device", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, remote.AddrPort().Addr().Unmap(), uint16(remote.Port))
+	if err == nil {
+		ex.close()
+		t.Fatal("dial succeeded after explicit interface binding failed")
 	}
 }

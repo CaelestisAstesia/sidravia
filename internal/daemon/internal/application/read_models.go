@@ -120,7 +120,7 @@ func (application *Application) listSessionViewLocked(ctx context.Context) (Sess
 	result := SessionListView{Sessions: make([]session.Snapshot, 0, len(snapshots)), CleanupRequiredSessionIDs: []session.AuthenticationSessionID{}}
 	for _, snapshot := range snapshots {
 		result.Sessions = append(result.Sessions, snapshot.Clone())
-		if application.invalidSessions[snapshot.AuthenticationSessionID] {
+		if application.cleanupRequired(snapshot.AuthenticationSessionID) {
 			result.CleanupRequiredSessionIDs = append(result.CleanupRequiredSessionIDs, snapshot.AuthenticationSessionID)
 		}
 	}
