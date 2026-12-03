@@ -475,6 +475,14 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('演示场景'));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('无可用网络').last);
+        await tester.pumpAndSettle();
+        expect(find.text('无可用网络'), findsOneWidget);
+        expect(find.text('暂无可用于认证的网络'), findsOneWidget);
+        expect(find.text('网络可用后自动继续认证'), findsOneWidget);
+        expect(find.text('取消等待'), findsOneWidget);
+        await tester.tap(find.byTooltip('演示场景'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('等待重试').last);
         await tester.pumpAndSettle();
         expect(find.text('停止重试'), findsOneWidget);

@@ -467,7 +467,7 @@ class _StatusLabel extends StatelessWidget {
     '未连接',
     '已连接',
     '正在认证',
-    '等待网络',
+    '无可用网络',
     '等待重试',
     '认证失败',
     '正在断开',

@@ -372,7 +372,7 @@ class _OfflineDemoAppState extends State<OfflineDemoApp> {
                                                   '旧版自动登录冲突',
                                               'multi_session': '多会话后台',
                                               'authenticating': '正在认证',
-                                              'waiting_for_network': '等待网络',
+                                              'waiting_for_network': '无可用网络',
                                               'waiting_before_retry': '等待重试',
                                               'blocked_by_error': '认证失败',
                                               'empty': '尚未配置',

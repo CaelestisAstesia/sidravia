@@ -209,12 +209,12 @@ class ConnectionPresentation {
               tone = HomeTone.warning;
               primaryLabel = '取消连接';
             case SessionState.waitingForNetwork:
-              title = '等待网络';
+              title = '无可用网络';
               detail = s.stateReason?.code == 'network_binding_unavailable'
                   ? '指定网卡或 IPv4 地址不可用'
-                  : '暂无可用校园网络';
+                  : '暂无可用于认证的网络';
               context = s.stateReason?.code == 'network_binding_unavailable'
-                  ? '请检查指定网卡和 IPv4；恢复后继续认证'
+                  ? '请检查网卡和 IPv4，恢复后自动继续认证'
                   : '网络可用后自动继续认证';
               glyph = '!';
               tone = HomeTone.warning;
