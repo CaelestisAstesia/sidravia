@@ -65,6 +65,28 @@ void main() {
             final field = find.byType(TextField);
             expect(tester.widget<TextField>(field).obscureText, isTrue);
             expect(find.text('系统密钥环'), findsOneWidget);
+            final show = find.byTooltip('显示密码');
+            final inputSemantics = tester.getSemantics(field);
+            final showSemantics = tester.getSemantics(show);
+            expect(showSemantics.id, isNot(inputSemantics.id));
+            expect(
+              showSemantics.getSemanticsData().flagsCollection.isButton,
+              isTrue,
+            );
+            final reveal = Focus.of(
+              tester.element(find.byIcon(Icons.visibility_outlined)),
+            );
+            await tester.tap(field);
+            await tester.pumpAndSettle();
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pumpAndSettle();
+            expect(reveal.hasPrimaryFocus, isTrue);
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+            await tester.pumpAndSettle();
+            expect(tester.widget<TextField>(field).obscureText, isFalse);
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+            await tester.pumpAndSettle();
+            expect(tester.widget<TextField>(field).obscureText, isTrue);
             final toggle = find.byKey(
               const ValueKey('password-storage-switch'),
             );

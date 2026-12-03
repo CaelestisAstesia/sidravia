@@ -152,91 +152,100 @@ class DesignInputRow extends StatelessWidget {
         ],
       ],
     );
-    final field = MergeSemantics(
-      child: Semantics(
-        onPaste: enabled ? () => _pasteCredential(context) : null,
-        onSetText: enabled
-            ? (text) {
-                if (_rejectMultiline(context, text)) return;
-                controller.value = TextEditingValue(
-                  text: text,
-                  selection: TextSelection.collapsed(offset: text.length),
-                );
-              }
-            : null,
-        child: Actions(
-          actions: {
-            PasteTextIntent: CallbackAction<PasteTextIntent>(
-              onInvoke: (_) {
-                _pasteCredential(context);
-                return null;
-              },
+    final field = Semantics(
+      onPaste: enabled ? () => _pasteCredential(context) : null,
+      onSetText: enabled
+          ? (text) {
+              if (_rejectMultiline(context, text)) return;
+              controller.value = TextEditingValue(
+                text: text,
+                selection: TextSelection.collapsed(offset: text.length),
+              );
+            }
+          : null,
+      child: Actions(
+        actions: {
+          PasteTextIntent: CallbackAction<PasteTextIntent>(
+            onInvoke: (_) {
+              _pasteCredential(context);
+              return null;
+            },
+          ),
+        },
+        child: TextField(
+          controller: controller,
+          enabled: enabled,
+          obscureText: obscureText,
+          autocorrect: false,
+          enableSuggestions: false,
+          smartDashesType: SmartDashesType.disabled,
+          smartQuotesType: SmartQuotesType.disabled,
+          contextMenuBuilder: (context, state) =>
+              AdaptiveTextSelectionToolbar.buttonItems(
+                anchors: state.contextMenuAnchors,
+                buttonItems: [
+                  for (final item in state.contextMenuButtonItems)
+                    if (item.type == ContextMenuButtonType.paste)
+                      ContextMenuButtonItem(
+                        type: ContextMenuButtonType.paste,
+                        onPressed: () {
+                          ContextMenuController.removeAny();
+                          _pasteCredential(context);
+                        },
+                      )
+                    else
+                      item,
+                ],
+              ),
+          textAlign: TextAlign.right,
+          style: const TextStyle(fontSize: DesignMetrics.valueFont),
+          textAlignVertical: TextAlignVertical.center,
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: TextStyle(
+              fontSize: DesignMetrics.valueFont,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
-          },
-          child: TextField(
-            controller: controller,
-            enabled: enabled,
-            obscureText: obscureText,
-            autocorrect: false,
-            enableSuggestions: false,
-            smartDashesType: SmartDashesType.disabled,
-            smartQuotesType: SmartQuotesType.disabled,
-            contextMenuBuilder: (context, state) =>
-                AdaptiveTextSelectionToolbar.buttonItems(
-                  anchors: state.contextMenuAnchors,
-                  buttonItems: [
-                    for (final item in state.contextMenuButtonItems)
-                      if (item.type == ContextMenuButtonType.paste)
-                        ContextMenuButtonItem(
-                          type: ContextMenuButtonType.paste,
-                          onPressed: () {
-                            ContextMenuController.removeAny();
-                            _pasteCredential(context);
-                          },
-                        )
-                      else
-                        item,
-                  ],
-                ),
-            textAlign: TextAlign.right,
-            style: const TextStyle(fontSize: DesignMetrics.valueFont),
-            textAlignVertical: TextAlignVertical.center,
-            decoration: InputDecoration(
-              hintText: hint,
-              hintStyle: TextStyle(
-                fontSize: DesignMetrics.valueFont,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              isDense: true,
-              filled: outlinedInput,
-              fillColor: outlinedInput ? scheme.surfaceContainerLow : null,
-              border: outlinedInput ? restingBorder : InputBorder.none,
-              enabledBorder: outlinedInput ? restingBorder : InputBorder.none,
-              focusedBorder: outlinedInput
-                  ? restingBorder.copyWith(
-                      borderSide: BorderSide(color: scheme.primary, width: 2),
-                    )
-                  : InputBorder.none,
-              disabledBorder: outlinedInput ? restingBorder : InputBorder.none,
-              suffixIcon: outlinedInput ? trailing : null,
-              suffixIconConstraints: BoxConstraints(
-                minWidth: accessorySize,
-                minHeight: accessorySize,
-              ),
-              contentPadding: EdgeInsets.symmetric(
-                horizontal: outlinedInput ? 8 : 0,
-                vertical: 12,
-              ),
-            ),
+            isDense: true,
+            filled: outlinedInput,
+            fillColor: outlinedInput ? scheme.surfaceContainerLow : null,
+            border: outlinedInput ? restingBorder : InputBorder.none,
+            enabledBorder: outlinedInput ? restingBorder : InputBorder.none,
+            focusedBorder: outlinedInput
+                ? restingBorder.copyWith(
+                    borderSide: BorderSide(color: scheme.primary, width: 2),
+                  )
+                : InputBorder.none,
+            disabledBorder: outlinedInput ? restingBorder : InputBorder.none,
+            contentPadding: outlinedInput
+                ? EdgeInsetsDirectional.fromSTEB(
+                    8,
+                    12,
+                    trailing == null ? 8 : accessorySize,
+                    12,
+                  )
+                : const EdgeInsets.symmetric(vertical: 12),
           ),
         ),
       ),
     );
+    final textField = MergeSemantics(child: field);
     final input = outlinedInput
-        ? field
+        ? Stack(
+            alignment: AlignmentDirectional.centerEnd,
+            children: [
+              textField,
+              if (trailing != null)
+                SizedBox(
+                  width: accessorySize,
+                  height: accessorySize,
+                  child: trailing,
+                ),
+            ],
+          )
         : Row(
             children: [
-              Expanded(child: field),
+              Expanded(child: textField),
               ?trailing,
             ],
           );
