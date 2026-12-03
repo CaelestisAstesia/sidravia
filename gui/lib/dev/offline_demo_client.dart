@@ -9,10 +9,13 @@ class OfflineDemoClient extends ChangeNotifier
     implements
         SidraviaIpcClient,
         SidraviaNetworkClient,
-        SidraviaBusinessClient {
+        SidraviaBusinessClient,
+        SidraviaOrdinaryAutomationClient {
   OfflineDemoClient({DateTime? now}) : _fixedNow = now {
-    _sessionAutoReconnect = _configuration?.autoReconnect ?? false;
+    _sessionAutoReconnect =
+        _configurations[_demoConfiguration.id]!.autoReconnect;
     _session = _newSession(
+      _demoConfiguration,
       'authenticated',
       establishedAt: _now.subtract(const Duration(hours: 2, minutes: 18)),
     );
@@ -55,8 +58,9 @@ class OfflineDemoClient extends ChangeNotifier
     bool allowInsecureStorage = false,
   }) => configurationUpdate(
     configurationId: configurationId,
-    institutionProfileId: _configuration!.institutionProfileId,
-    username: _configuration!.username,
+    institutionProfileId: _requireConfiguration(configurationId)
+        .institutionProfileId,
+    username: _requireConfiguration(configurationId).username,
     networkBindingPolicy: policy,
     allowInsecureStorage: allowInsecureStorage,
   );
@@ -72,7 +76,7 @@ class OfflineDemoClient extends ChangeNotifier
     ),
   );
   int _configurationRevision = 0;
-  ConfigurationSummary? _configuration = const ConfigurationSummary(
+  static const _demoConfiguration = ConfigurationSummary(
     id: 'demo-config',
     version: '0',
     displayName: '吉林大学',
@@ -83,6 +87,48 @@ class OfflineDemoClient extends ChangeNotifier
     credentialStored: true,
     storageProtection: 'protected',
   );
+  static const _secondConfiguration = ConfigurationSummary(
+    id: 'demo-lab',
+    version: '0',
+    displayName: '实验室有线',
+    institutionProfileId: 'jlu',
+    institutionDisplayName: '吉林大学',
+    authenticationProtocolId: 'drcom-5.2.0-d',
+    username: 'student02',
+    credentialStored: true,
+    storageProtection: 'protected',
+  );
+  final _configurations = {_demoConfiguration.id: _demoConfiguration};
+  String? _selectedConfigurationId = _demoConfiguration.id;
+  bool _autoLogin = false;
+  bool _autoReconnect = true;
+
+  @override
+  Future<OrdinaryAutomation> ordinaryAutomation() async => OrdinaryAutomation(
+    selectedConfigurationId: _selectedConfigurationId,
+    autoLogin: _autoLogin,
+    autoReconnect: _autoReconnect,
+  );
+
+  @override
+  Future<OrdinaryAutomation> updateOrdinaryAutomation({
+    ConfigurationSummary? target,
+    bool? autoLogin,
+    bool? autoReconnect,
+    bool allowInsecureStorage = false,
+  }) async {
+    if (target != null) {
+      if (_requireConfiguration(target.id).version != target.version) {
+        throw const IpcRequestFailure('configuration_version_conflict');
+      }
+      _selectedConfigurationId = target.id;
+    }
+    _autoLogin = autoLogin ?? _autoLogin;
+    _autoReconnect = autoReconnect ?? _autoReconnect;
+    _record('configuration.set_ordinary_automation', '已保存模拟连接设置；仅保留在本次演示内存中');
+    return ordinaryAutomation();
+  }
+
   SessionSummary? _session;
   bool? _sessionAutoReconnect;
   BigInt _revision = BigInt.zero;
@@ -99,28 +145,31 @@ class OfflineDemoClient extends ChangeNotifier
   void selectScenario(String scenario) {
     _businessEnabled = scenario == 'authenticated_business';
     final state = _businessEnabled ? 'authenticated' : scenario;
+    _configurations.remove(_secondConfiguration.id);
     if (scenario == 'empty') {
-      _configuration = null;
+      _configurations.clear();
       _session = null;
     } else {
-      _configuration ??= ConfigurationSummary(
-        id: 'demo-config',
-        version: '${++_configurationRevision}',
-        displayName: '吉林大学',
-        institutionProfileId: 'jlu',
-        institutionDisplayName: '吉林大学',
-        authenticationProtocolId: 'drcom-5.2.0-d',
-        username: 'student01',
-        credentialStored: true,
-        storageProtection: 'protected',
+      final configuration = _configurations.putIfAbsent(
+        _demoConfiguration.id,
+        () => _demoConfiguration,
       );
-      _session = _newSession(
-        state,
-        establishedAt: state == 'authenticated'
-            ? _now.subtract(const Duration(hours: 2, minutes: 18))
-            : null,
-      );
-      _sessionAutoReconnect = _configuration!.autoReconnect;
+      if (scenario == 'multiple_configurations') {
+        _configurations[_secondConfiguration.id] = _secondConfiguration;
+        _session = null;
+      } else {
+        _session = _newSession(
+          configuration,
+          state,
+          establishedAt: state == 'authenticated'
+              ? _now.subtract(const Duration(hours: 2, minutes: 18))
+              : null,
+        );
+        _sessionAutoReconnect = configuration.autoReconnect;
+      }
+    }
+    if (!_configurations.containsKey(_selectedConfigurationId)) {
+      _selectedConfigurationId = _configurations.keys.firstOrNull;
     }
     _record('demo.scenario', '已切换模拟场景：$scenario；无真实网络操作');
   }
@@ -165,9 +214,9 @@ class OfflineDemoClient extends ChangeNotifier
     notifyListeners();
   }
 
-  ConfigurationSummary _requireConfiguration(String id) {
-    final c = _configuration;
-    if (c == null || c.id != id) {
+  ConfigurationSummary _requireConfiguration(String? id) {
+    final c = _configurations[id];
+    if (c == null) {
       throw const IpcRequestFailure('configuration_not_found');
     }
     return c;
@@ -181,8 +230,11 @@ class OfflineDemoClient extends ChangeNotifier
     return s;
   }
 
-  SessionSummary _newSession(String state, {DateTime? establishedAt}) {
-    final c = _configuration!;
+  SessionSummary _newSession(
+    ConfigurationSummary c,
+    String state, {
+    DateTime? establishedAt,
+  }) {
     return SessionSummary(
       id: _sessionSerial == 0 ? 'demo-session' : 'demo-session-$_sessionSerial',
       configurationId: c.id,
@@ -209,19 +261,20 @@ class OfflineDemoClient extends ChangeNotifier
     );
   }
 
-  ConfigurationSummary _replaceConfiguration({
+  ConfigurationSummary _replaceConfiguration(
+    ConfigurationSummary c, {
     String? username,
+    String? displayName,
     String? institutionProfileId,
     bool? credentialStored,
     bool? autoLogin,
     bool? autoReconnect,
     NetworkBindingPolicy? networkBindingPolicy,
   }) {
-    final c = _configuration!;
-    return _configuration = ConfigurationSummary(
+    return _configurations[c.id] = ConfigurationSummary(
       id: c.id,
       version: '${++_configurationRevision}',
-      displayName: c.displayName,
+      displayName: displayName ?? c.displayName,
       institutionProfileId: institutionProfileId ?? c.institutionProfileId,
       institutionDisplayName: c.institutionDisplayName,
       authenticationProtocolId: c.authenticationProtocolId,
@@ -248,9 +301,8 @@ class OfflineDemoClient extends ChangeNotifier
   @override
   Future<List<InstitutionProfile>> profileList() async => const [profile];
   @override
-  Future<List<ConfigurationSummary>> configurationList() async => [
-    ?_configuration,
-  ];
+  Future<List<ConfigurationSummary>> configurationList() async =>
+      _configurations.values.toList();
   @override
   Future<List<SessionSummary>> sessionList() async => [?_session];
 
@@ -264,14 +316,13 @@ class OfflineDemoClient extends ChangeNotifier
     required bool autoReconnect,
     required bool allowInsecureStorage,
   }) async {
-    if (_configuration != null) {
-      throw const IpcRequestFailure('configuration_conflict');
-    }
     if (institutionProfileId != profile.id) {
       throw const IpcRequestFailure('profile_not_found');
     }
-    _configuration = ConfigurationSummary(
-      id: 'demo-config',
+    final configuration = ConfigurationSummary(
+      id: _configurations.containsKey(_demoConfiguration.id)
+          ? 'demo-config-${_configurationRevision + 1}'
+          : _demoConfiguration.id,
       version: '${++_configurationRevision}',
       displayName: profile.displayName,
       institutionProfileId: profile.id,
@@ -284,8 +335,10 @@ class OfflineDemoClient extends ChangeNotifier
       autoLogin: autoLogin,
       autoReconnect: autoReconnect,
     );
+    _configurations[configuration.id] = configuration;
+    _selectedConfigurationId ??= configuration.id;
     _record('configuration.create', '已模拟创建配置；密码内容未保存');
-    return _configuration!;
+    return configuration;
   }
 
   @override
@@ -302,6 +355,7 @@ class OfflineDemoClient extends ChangeNotifier
       throw const IpcRequestFailure('profile_not_found');
     }
     final c = _replaceConfiguration(
+      previous,
       username: username,
       institutionProfileId: institutionProfileId,
       networkBindingPolicy: networkBindingPolicy,
@@ -312,7 +366,7 @@ class OfflineDemoClient extends ChangeNotifier
         password != null ||
         (networkBindingPolicy != null &&
             networkBindingPolicy != previous.networkBindingPolicy)) {
-      _session = null;
+      _clearSessionFor(configurationId);
     }
     _record('configuration.update', '已模拟保存配置；仅保留在本次演示内存中');
     return c;
@@ -324,9 +378,11 @@ class OfflineDemoClient extends ChangeNotifier
     required String password,
     bool allowInsecureStorage = false,
   }) async {
-    _requireConfiguration(configurationId);
-    final c = _replaceConfiguration(credentialStored: password.isNotEmpty);
-    _session = null;
+    final c = _replaceConfiguration(
+      _requireConfiguration(configurationId),
+      credentialStored: password.isNotEmpty,
+    );
+    _clearSessionFor(configurationId);
     _record('configuration.set_password', '已模拟设置密码；密码内容未保存');
     return c;
   }
@@ -337,8 +393,10 @@ class OfflineDemoClient extends ChangeNotifier
     required bool autoLogin,
     bool allowInsecureStorage = false,
   }) async {
-    _requireConfiguration(configurationId);
-    final c = _replaceConfiguration(autoLogin: autoLogin);
+    final c = _replaceConfiguration(
+      _requireConfiguration(configurationId),
+      autoLogin: autoLogin,
+    );
     _record(
       'configuration.set_auto_login',
       '已模拟${autoLogin ? '启用' : '关闭'}自动登录；不会执行真实认证',
@@ -352,8 +410,10 @@ class OfflineDemoClient extends ChangeNotifier
     required bool autoReconnect,
     bool allowInsecureStorage = false,
   }) async {
-    _requireConfiguration(configurationId);
-    final c = _replaceConfiguration(autoReconnect: autoReconnect);
+    final c = _replaceConfiguration(
+      _requireConfiguration(configurationId),
+      autoReconnect: autoReconnect,
+    );
     _record('configuration.set_auto_reconnect', '已模拟保存自动重连设置；当前模拟会话保持不变');
     return c;
   }
@@ -367,8 +427,11 @@ class OfflineDemoClient extends ChangeNotifier
     if (_requireConfiguration(configurationId).version != expectedVersion) {
       throw const IpcRequestFailure('configuration_version_conflict');
     }
-    _configuration = null;
-    _session = null;
+    _configurations.remove(configurationId);
+    if (_selectedConfigurationId == configurationId) {
+      _selectedConfigurationId = null;
+    }
+    _clearSessionFor(configurationId);
     _record('configuration.remove', '已模拟删除配置');
     return ConfigurationRemoveResult(
       configurationId: configurationId,
@@ -376,53 +439,133 @@ class OfflineDemoClient extends ChangeNotifier
     );
   }
 
+  Future<ConfigurationOverride> configurationOverride(
+    String id, {
+    String? expectedDocument,
+  }) async => (
+    configuration: _requireConfiguration(id),
+    document: null,
+    matchesDocument: expectedDocument == null ? null : false,
+  );
+
+  Future<OverrideValidation> validateOverride(
+    String profile,
+    String document,
+  ) async => (valid: false, field: null);
+
+  Future<ConfigurationSummary> saveConfigurationEdit(
+    Map<String, Object?> fields, {
+    required bool creating,
+    required bool allowInsecureStorage,
+  }) async {
+    if (fields.containsKey('overrideDocument')) {
+      throw const IpcRequestFailure('unsupported');
+    }
+    final policy = fields.containsKey('networkBindingPolicy')
+        ? NetworkBindingPolicy.decode(fields['networkBindingPolicy'])
+        : null;
+    if (creating) {
+      final configuration = await configurationCreate(
+        networkBindingPolicy: policy ?? const NetworkBindingPolicy.automatic(),
+        institutionProfileId: fields['institutionProfileId'] as String,
+        username: fields['username'] as String,
+        password: fields['password'] as String,
+        autoLogin: fields['autoLogin'] as bool,
+        autoReconnect: fields['autoReconnect'] as bool,
+        allowInsecureStorage: allowInsecureStorage,
+      );
+      final name = fields['displayName'] as String?;
+      return name == null
+          ? configuration
+          : _replaceConfiguration(configuration, displayName: name);
+    }
+    final configuration = _requireConfiguration(
+      fields['configurationId'] as String,
+    );
+    if (configuration.version != fields['expectedVersion']) {
+      throw const IpcRequestFailure('configuration_version_conflict');
+    }
+    final name = fields['displayName'] as String?;
+    final updated = await configurationUpdate(
+      configurationId: configuration.id,
+      institutionProfileId:
+          fields['institutionProfileId'] as String? ??
+          configuration.institutionProfileId,
+      username: fields['username'] as String? ?? configuration.username,
+      password: fields['password'] as String?,
+      networkBindingPolicy: policy,
+      allowInsecureStorage: allowInsecureStorage,
+    );
+    return name == null
+        ? updated
+        : _replaceConfiguration(updated, displayName: name);
+  }
+
+  Future<SessionSummary> startConfigurationVersion(
+    String id,
+    String version,
+  ) async {
+    if (_requireConfiguration(id).version != version) {
+      throw const IpcRequestFailure('configuration_version_conflict');
+    }
+    return sessionStartConfiguration(id);
+  }
+
   @override
   Future<SessionSummary> sessionStartConfiguration(
     String configurationId,
   ) async {
-    _requireConfiguration(configurationId);
-    if (_session == null) {
+    final configuration = _requireConfiguration(configurationId);
+    if (_session == null ||
+        (_session!.configurationId != configurationId &&
+            _session!.state == SessionState.suspended)) {
       _sessionSerial++;
-      _sessionAutoReconnect = _configuration!.autoReconnect;
+      _sessionAutoReconnect = configuration.autoReconnect;
     } else if (_session!.state == SessionState.suspended ||
         _session!.state == SessionState.stopping) {
-      _applyPendingReconnectPolicy();
+      _applyPendingReconnectPolicy(configuration);
     } else {
       _record('session.start_configuration', '已保留当前模拟连接；没有进行真实认证');
       return _session!;
     }
-    _session = _newSession('authenticated', establishedAt: _now);
+    _session = _newSession(configuration, 'authenticated', establishedAt: _now);
     _record('session.start_configuration', '已模拟连接成功；没有进行真实认证');
     return _session!;
   }
 
   @override
   Future<SessionSummary> sessionStop(String sessionId) async {
-    _requireSession(sessionId);
-    _session = _newSession('suspended');
+    final configuration = _requireConfiguration(
+      _requireSession(sessionId).configurationId,
+    );
+    _session = _newSession(configuration, 'suspended');
     _record('session.stop', '已模拟断开连接；没有影响真实网络');
     return _session!;
   }
 
   @override
   Future<SessionSummary> sessionEnsureRunning(String sessionId) async {
-    _requireSession(sessionId);
+    final configuration = _requireConfiguration(
+      _requireSession(sessionId).configurationId,
+    );
     if (_session!.state != SessionState.suspended &&
         _session!.state != SessionState.stopping) {
       _record('session.ensure_running', '已保留当前模拟连接；没有进行真实认证');
       return _session!;
     }
-    _applyPendingReconnectPolicy();
-    _session = _newSession('authenticated', establishedAt: _now);
+    _applyPendingReconnectPolicy(configuration);
+    _session = _newSession(configuration, 'authenticated', establishedAt: _now);
     _record('session.ensure_running', '已模拟恢复连接；没有进行真实认证');
     return _session!;
   }
 
   @override
   Future<SessionSummary> sessionRestart(String sessionId) async {
-    _requireSession(sessionId);
-    _applyPendingReconnectPolicy();
-    _session = _newSession('authenticated', establishedAt: _now);
+    final configuration = _requireConfiguration(
+      _requireSession(sessionId).configurationId,
+    );
+    _applyPendingReconnectPolicy(configuration);
+    _session = _newSession(configuration, 'authenticated', establishedAt: _now);
     _record('session.restart', '已模拟重新连接；没有进行真实认证');
     return _session!;
   }
@@ -440,13 +583,23 @@ class OfflineDemoClient extends ChangeNotifier
     _closed = true;
   }
 
-  void _applyPendingReconnectPolicy() {
-    final latest = _configuration!.autoReconnect;
+  void _clearSessionFor(String configurationId) {
+    if (_session?.configurationId == configurationId) _session = null;
+  }
+
+  void _applyPendingReconnectPolicy(ConfigurationSummary configuration) {
+    final latest = configuration.autoReconnect;
     if (_sessionAutoReconnect != latest) {
       _sessionSerial++;
       _sessionAutoReconnect = latest;
     }
   }
+}
+
+/// The production catalog preview exercises versioned requests as well.
+class OfflineCatalogDemoClient extends OfflineDemoClient
+    implements SidraviaOverrideClient {
+  OfflineCatalogDemoClient({super.now});
 }
 
 /// Already-completed memory query: there is no transport or work to cancel.

@@ -266,7 +266,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('auto-reconnect-row')),
-          matching: find.text('连接中断后自动尝试重新认证'),
+          matching: find.text('普通连接意外断开时自动重试'),
         ),
         findsOneWidget,
       );

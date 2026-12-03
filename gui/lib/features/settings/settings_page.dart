@@ -27,7 +27,6 @@ class SettingsPage extends StatelessWidget {
     required this.onNavigate,
     required this.onBack,
     this.desktopPresence,
-    this.onAddConfiguration,
     this.createIntegrationManager,
     this.integrationManager,
     this.updateCheck,
@@ -39,7 +38,6 @@ class SettingsPage extends StatelessWidget {
   final UpdateCheckProcess? updateCheck;
   final ValueChanged<AppPage> onNavigate;
   final VoidCallback onBack;
-  final VoidCallback? onAddConfiguration;
 
   @override
   Widget build(BuildContext context) {
@@ -235,7 +233,6 @@ class SettingsPage extends StatelessWidget {
           ConnectionSettings(
             controller: controller,
             onManage: () => onNavigate(AppPage.configuration),
-            onAdd: onAddConfiguration,
           ),
           const SizedBox(height: 24),
           const DesignSectionTitle('公告'),

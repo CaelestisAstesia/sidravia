@@ -14,6 +14,7 @@ import 'package:sidravia_gui/desktop/tray_popover.dart';
 import 'package:sidravia_gui/dev/offline_demo_client.dart';
 import 'package:sidravia_gui/features/diagnostics/connection_diagnostics_page.dart';
 import 'package:sidravia_gui/features/configuration/configuration_page.dart';
+import 'package:sidravia_gui/features/configuration/configuration_catalog_page.dart';
 import 'package:sidravia_gui/features/home/home_page.dart';
 import 'package:sidravia_gui/features/settings/settings_page.dart';
 import 'package:sidravia_gui/app/sidravia_shell.dart';
@@ -278,7 +279,7 @@ void main() {
         await tapVisible(find.byTooltip('设置'));
         expect(find.byType(SettingsPage), findsOneWidget);
         await tapVisible(find.text('连接配置'));
-        expect(find.byType(ConfigurationPage), findsOneWidget);
+        expect(find.byType(ConfigurationCatalogPage), findsOneWidget);
         await tapVisible(find.byTooltip('返回'));
         expect(find.byType(SettingsPage), findsOneWidget);
         await tapVisible(find.text('连接与诊断'));

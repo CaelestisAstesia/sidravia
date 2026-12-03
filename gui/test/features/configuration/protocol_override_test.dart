@@ -307,7 +307,7 @@ void main() {
           );
           await tester.pumpAndSettle();
           await _openConfiguration(tester);
-          await _tap(tester, find.text('student01'));
+          await _tap(tester, find.byTooltip('编辑 student01'));
           await tester.enterText(find.byType(TextField).first, 'student02');
           await tester.pumpAndSettle();
           await _tap(tester, find.text('保存修改'));
@@ -336,7 +336,7 @@ void main() {
     );
   }
   testWidgets(
-    'multi-configuration policy saves the explicitly selected version',
+    'global automatic login leaves both configuration records intact',
     (tester) async {
       final client = _OverrideClient()..includeOther = true;
       final controller = offlineGuiController(client);
@@ -348,15 +348,10 @@ void main() {
         await tester.pumpAndSettle();
         await _tap(tester, find.byTooltip('设置'));
         final policy = find.byKey(const ValueKey('auto-login-switch'));
-        expect(tester.widget<DesignSwitch>(policy).onChanged, isNull);
-        await _tap(tester, find.text('自动登录与重连适用配置'));
-        await _tap(tester, find.textContaining('student01 ·'));
+        expect(tester.widget<DesignSwitch>(policy).onChanged, isNotNull);
         await _tap(tester, policy);
-        expect(client.submission, {
-          'configurationId': 'demo-config',
-          'expectedVersion': 'initial',
-          'autoLogin': true,
-        });
+        expect(controller.capabilities.ordinaryAutomation?.autoLogin, isTrue);
+        expect(client.submission, isNull);
         expect(client.startVersion, isNull);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
@@ -383,8 +378,8 @@ void main() {
           await tester.pumpAndSettle();
           await _tap(tester, find.byTooltip('设置'));
           await _tap(tester, find.text('连接配置'));
-          await _tap(tester, find.text('student01'));
-          await tester.enterText(find.byType(TextField), 'edited');
+          await _tap(tester, find.byTooltip('编辑 student01'));
+          await tester.enterText(find.byType(TextField).first, 'edited');
           client.includeOther = false;
           if (stale) client._version = 'changed-by-ctl';
           await controller.retry();

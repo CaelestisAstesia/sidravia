@@ -363,7 +363,8 @@ void main() {
       expect((await c.readConfigurationOverride(id))?.configuration.id, id);
       stage('multi-config-form');
       await tapControl(tester, find.byTooltip('设置'));
-      await tapControl(tester, find.widgetWithText(DesignRow, '添加配置'));
+      await tapControl(tester, find.widgetWithText(DesignRow, '连接配置'));
+      await tapControl(tester, find.byTooltip('添加配置'));
       await fillCredential(tester, '账号', _otherAccount);
       await fillCredential(tester, '密码', _password);
       await tapControl(tester, find.widgetWithText(DesignRow, '密码保存方式'));
@@ -372,14 +373,28 @@ void main() {
       await tapControl(tester, find.widgetWithText(TextButton, '保存'));
       await waitNative(
         tester,
-        'second configuration and selection shown',
-        () =>
-            c.snapshot!.configurations.length == 2 &&
-            homeAction('选择配置').hitTestable().evaluate().length == 1,
+        'second configuration saved',
+        () => c.snapshot!.configurations.length == 2,
       );
+      expect(c.capabilities.selectedConfiguration?.id, id);
       final otherId = c.snapshot!.configurations
           .singleWhere((config) => config.username == _otherAccount)
           .id;
+      await tapControl(
+        tester,
+        find.descendant(
+          of: find.byKey(ValueKey('configuration-$otherId')),
+          matching: find.byType(DesignRow),
+        ),
+      );
+      await waitNative(
+        tester,
+        'second configuration selected without starting',
+        () => c.capabilities.selectedConfiguration?.id == otherId,
+      );
+      expect(c.capabilities.activeSessions, isEmpty);
+      await tapControl(tester, find.byTooltip('返回'));
+      await tapControl(tester, find.byTooltip('返回'));
       final activeCounts = <int>[];
       void observeAdmission() =>
           activeCounts.add(c.capabilities.activeSessions.length);
@@ -425,6 +440,56 @@ void main() {
           c.snapshot!.sessions.singleWhere((s) => s.id == sessionId).state,
           SessionState.suspended,
         );
+        stage('ordinary-automation-controls');
+        final loginsBeforeSelection = packets()['login']!;
+        final logoutsBeforeSelection = packets()['logout']!;
+        await tapControl(tester, find.byTooltip('设置'));
+        final loginSwitch = find.byKey(const ValueKey('auto-login-switch'));
+        final reconnectSwitch = find.byKey(
+          const ValueKey('auto-reconnect-switch'),
+        );
+        await tapControl(tester, loginSwitch);
+        await waitNative(
+          tester,
+          'global login enabled',
+          () => c.capabilities.ordinaryAutomation?.autoLogin == true,
+        );
+        await tapControl(tester, reconnectSwitch);
+        await waitNative(
+          tester,
+          'global reconnect disabled',
+          () => c.capabilities.ordinaryAutomation?.autoReconnect == false,
+        );
+        await tapControl(tester, find.widgetWithText(DesignRow, '连接配置'));
+        await tapControl(
+          tester,
+          find.descendant(
+            of: find.byKey(ValueKey('configuration-$id')),
+            matching: find.byType(DesignRow),
+          ),
+        );
+        await waitNative(
+          tester,
+          'ordinary target switched',
+          () => c.capabilities.selectedConfiguration?.id == id,
+        );
+        expect(c.capabilities.activeSessions.single.id, otherSession.id);
+        expect(packets()['login'], loginsBeforeSelection);
+        expect(packets()['logout'], logoutsBeforeSelection);
+        await tapControl(tester, find.byTooltip('返回'));
+        await tapControl(tester, loginSwitch);
+        await waitNative(
+          tester,
+          'global login disabled',
+          () => c.capabilities.ordinaryAutomation?.autoLogin == false,
+        );
+        await tapControl(tester, reconnectSwitch);
+        await waitNative(
+          tester,
+          'global reconnect enabled',
+          () => c.capabilities.ordinaryAutomation?.autoReconnect == true,
+        );
+        await tapControl(tester, find.byTooltip('返回'));
         final logouts = packets()['logout']!;
         await tapControl(tester, homeAction(_disconnect));
         await waitNative(

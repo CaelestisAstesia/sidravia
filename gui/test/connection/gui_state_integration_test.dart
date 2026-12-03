@@ -15,7 +15,8 @@ void main() {
   test('production bootstrap uses ordered metadata and full state, including zero-session network', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final calls = <String>[];
-    var issues = '{"revision":1,"issues":[{"code":"configuration_auto_login_conflict","configurationIds":["one","two"]}]}';
+    var issues =
+        '{"revision":1,"issues":[{"code":"configuration_auto_login_conflict","configurationIds":["one","two"]}]}';
     final connected = Completer<WebSocket>();
     WebSocket? currentSocket;
     server.listen((request) async {
@@ -32,6 +33,7 @@ void main() {
           'profile.list' => '{"profiles":[]}',
           'configuration.list' =>
             '{"storageProtection":"protected","configurations":[]}',
+          'configuration.ordinary_automation' => '{"selectedConfigurationId":"","autoLogin":false,"autoReconnect":true}',
           'state.subscribe' => '{"sessions":{"sessions":[],"cleanupRequiredSessionIds":[]},"network":{"available":false,"revision":0,"interfaces":[]}}',
           'state.unsubscribe' => '{}',
           _ => throw StateError('Unexpected RPC $method'),
@@ -59,6 +61,7 @@ void main() {
       'daemon.issues',
       'profile.list',
       'configuration.list',
+      'configuration.ordinary_automation',
       'state.subscribe',
     ]);
     expect(c.snapshot!.sessions, isEmpty);
@@ -78,7 +81,7 @@ void main() {
     );
     await delivered.future;
     expect(c.snapshot!.network!.revision, BigInt.parse('9007199254740993'));
-    expect(calls, hasLength(5));
+    expect(calls, hasLength(6));
     final stale = Completer<void>();
     final recovered = Completer<void>();
     c.addListener(() {
@@ -86,7 +89,7 @@ void main() {
         stale.complete();
       }
       if (c.state == GuiConnectionState.ready &&
-          calls.length == 10 &&
+          calls.length == 12 &&
           !recovered.isCompleted) {
         recovered.complete();
       }
@@ -96,11 +99,12 @@ void main() {
     expect(c.failure!.code, 'ipc_protocol_error');
     await recovered.future;
     expect(c.connectionPresentation.actionError, isNot(conflict));
-    expect(calls.skip(5), [
+    expect(calls.skip(6), [
       'daemon.status',
       'daemon.issues',
       'profile.list',
       'configuration.list',
+      'configuration.ordinary_automation',
       'state.subscribe',
     ]);
     expect(c.snapshot!.network!.available, false);

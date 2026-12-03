@@ -96,7 +96,7 @@ class GuiController extends ChangeNotifier {
         _dismissedAutoLoginRevision == issues.revision) {
       return null;
     }
-    return '多个配置启用了自动登录（${issues.autoLoginConflict.join('、')}）。请只保留一份启用自动登录的配置。';
+    return '多个配置启用了自动登录（${issues.autoLoginConflict.join('、')}）。请在设置中确认普通模式的自动登录目标，或通过 CTL 关闭多余配置的旧开关。';
   }
 
   String? _outdatedSessionId;
@@ -528,7 +528,11 @@ class GuiController extends ChangeNotifier {
       return result;
     },
     changedConfigurationId: fields['configurationId'] as String?,
-    operation: GuiOperation.updateConfiguration,
+    operation: creating
+        ? GuiOperation.createConfiguration
+        : fields['password'] != null
+        ? GuiOperation.updatePassword
+        : GuiOperation.updateConfiguration,
     onResult: onResult,
     onInsecureStorageConfirmation: onInsecureStorageConfirmation,
     allowed: (caps) =>
@@ -808,6 +812,37 @@ class GuiController extends ChangeNotifier {
               caps.editableTarget(configurationId)?.version == expectedVersion
         : caps.canEditAutoLogin && caps.configuration?.id == configurationId,
   );
+
+  Future<bool> setOrdinaryAutomation({
+    ConfigurationSummary? target,
+    bool? autoLogin,
+    bool? autoReconnect,
+    InsecureStorageConfirmation? onInsecureStorageConfirmation,
+  }) {
+    final generation = _generation;
+    return _mutate(
+      (client, allow) =>
+          (client as SidraviaOrdinaryAutomationClient).updateOrdinaryAutomation(
+            target: target,
+            autoLogin: autoLogin,
+            autoReconnect: autoReconnect,
+            allowInsecureStorage: allow,
+          ),
+      operation: target != null
+          ? GuiOperation.selectConfiguration
+          : autoLogin != null
+          ? GuiOperation.autoLogin
+          : GuiOperation.autoReconnect,
+      onInsecureStorageConfirmation: onInsecureStorageConfirmation,
+      fallback: '连接设置保存失败，请重试。',
+      allowed: (caps) =>
+          generation == _generation &&
+          caps.canSetOrdinaryAutomation &&
+          (target == null ||
+              target.version?.isNotEmpty == true &&
+                  caps.editableTarget(target.id)?.version == target.version),
+    );
+  }
 
   Future<bool> setAutoReconnect({
     required String configurationId,

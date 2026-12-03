@@ -2,6 +2,9 @@ import '../support/announcement_shell_fixture.dart' as school_dispatch;
 
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:sidravia_gui/features/configuration/configuration_catalog_page.dart';
 import 'package:sidravia_gui/window/sidravia_window_frame.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
@@ -13,10 +16,146 @@ import 'package:sidravia_gui/features/home/home_page.dart';
 import 'package:sidravia_gui/features/settings/settings_page.dart';
 import 'package:sidravia_gui/app/sidravia_shell.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
+import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
 import '../support/offline_gui_controller.dart';
 
 void main() {
+  testWidgets('offline preview connects a selected configuration', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const OfflineDemoApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('演示场景'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('多配置 · 未连接'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('选择配置'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择配置'), findsWidgets);
+    await tester.tap(find.text('实验室有线'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('连接').last);
+    await tester.pumpAndSettle();
+    expect(find.text('断开连接'), findsOneWidget);
+    expect(find.textContaining('student02'), findsWidgets);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('catalog actions and global switches keep the active session', (
+    tester,
+  ) async {
+    final client = OfflineCatalogDemoClient()
+      ..selectScenario('multiple_configurations');
+    final controller = offlineGuiController(client);
+    await controller.start();
+    expect(
+      await controller.connectSelectedConfiguration(
+        controller.snapshot!.configurations.first,
+        generation: controller.connectionGeneration,
+      ),
+      isTrue,
+    );
+    final session = controller.snapshot!.sessions.single.id;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: SidraviaShell(controller: controller),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('auto-login-switch')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('连接配置'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('添加配置'), findsOneWidget);
+    expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+
+    await tester.tap(find.text('实验室有线'));
+    await tester.pumpAndSettle();
+    expect(controller.capabilities.selectedConfiguration?.id, 'demo-lab');
+    expect(controller.snapshot!.sessions.single.id, session);
+    expect(controller.snapshot!.sessions.single.configurationId, 'demo-config');
+
+    await tester.tap(find.byTooltip('编辑 实验室有线'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ConfigurationPage), findsOneWidget);
+    expect(find.text('student02'), findsOneWidget);
+    await tester.enterText(
+      find.descendant(
+        of: find.widgetWithText(DesignInputRow, '配置名称'),
+        matching: find.byType(TextField),
+      ),
+      '实验室备用',
+    );
+    await tester.pumpAndSettle();
+    final save = find.text('保存修改');
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ConfigurationCatalogPage), findsOneWidget);
+    expect(find.text('实验室备用'), findsOneWidget);
+    expect(controller.snapshot!.sessions.single.id, session);
+
+    final lab = find.byKey(const ValueKey('configuration-demo-lab'));
+    await tester.drag(lab, const Offset(-90, 0));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('删除 实验室备用'), findsOneWidget);
+    await tester.drag(lab, const Offset(90, 0));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('删除 实验室备用'), findsNothing);
+
+    final mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+      buttons: kSecondaryMouseButton,
+    );
+    await mouse.down(tester.getCenter(lab));
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('删除 实验室备用'), findsOneWidget);
+    await tester.drag(lab, const Offset(90, 0));
+    await tester.pumpAndSettle();
+
+    // Focus the edit button without opening it, then reveal and activate
+    // the deletion control with the keyboard.
+    final edit = find.byTooltip('编辑 实验室备用');
+    final editFocus = Focus.of(
+      tester.element(
+        find.descendant(of: edit, matching: find.byIcon(Icons.edit_outlined)),
+      ),
+    );
+    editFocus.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('删除 实验室备用'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('删除登录配置？'), findsOneWidget);
+    expect(controller.capabilities.selectedConfiguration?.id, 'demo-lab');
+    await tester.tap(find.text('确认'));
+    await tester.pumpAndSettle();
+    expect(controller.capabilities.selectedConfiguration, isNull);
+    expect(controller.snapshot!.sessions.single.id, session);
+    expect(find.text('实验室备用'), findsNothing);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.text('等待选中配置'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('auto-reconnect-switch')));
+    await tester.pumpAndSettle();
+    expect(controller.capabilities.ordinaryAutomation!.autoReconnect, isFalse);
+    expect(controller.snapshot!.sessions.single.id, session);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await controller.close();
+  });
+
   testWidgets('native demo modal blocks window controls until dismissed', (
     tester,
   ) async {
@@ -304,14 +443,17 @@ void main() {
       expect(find.byType(SettingsPage), findsOneWidget);
       await tester.tap(find.text('连接配置'));
       await tester.pumpAndSettle();
-      expect(find.byType(ConfigurationPage), findsOneWidget);
+      expect(find.byType(ConfigurationCatalogPage), findsOneWidget);
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
       expect(find.byType(SettingsPage), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('auto-login-switch')));
       await tester.pumpAndSettle();
-      expect(controller.capabilities.configuration!.autoLogin, isTrue);
-      expect(client.operations, contains('configuration.set_auto_login'));
+      expect(controller.capabilities.ordinaryAutomation!.autoLogin, isTrue);
+      expect(
+        client.operations,
+        contains('configuration.set_ordinary_automation'),
+      );
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
       expect(find.byType(HomePage), findsOneWidget);

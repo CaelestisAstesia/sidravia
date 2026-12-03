@@ -118,7 +118,7 @@ func TestCatalogUpdateDeleteConsentAndProtectionFailureAreAtomic(t *testing.T) {
 				t.Fatal("rejection changed memory")
 			}
 			if remove {
-				err = catalog.Delete(ctx, "a", currentCatalogVersion(t, catalog, "a"), true)
+				err = catalog.Delete(ctx, "a", currentCatalogVersion(t, catalog, "a"), RemoveOptions{AllowInsecureStorage: true})
 			} else {
 				_, err = catalog.Update(ctx, "a", Update{Patch: connectionconfig.Patch{DisplayName: &name}, Password: &password, AllowInsecureStorage: true})
 			}
@@ -190,7 +190,7 @@ func TestDeleteRequiresCurrentConsent(t *testing.T) {
 		t.Fatal(e)
 	}
 	before := append([]byte(nil), store.data...)
-	for _, allow := range [][]bool{nil, {false}} {
+	for _, allow := range [][]RemoveOptions{nil, {{AllowInsecureStorage: false}}} {
 		if e := catalog.Delete(ctx, "a", currentCatalogVersion(t, catalog, "a"), allow...); !errors.Is(e, securefile.ErrInsecureStorageConfirmationRequired) {
 			t.Errorf("missing current consent: %v", e)
 		}
@@ -201,7 +201,7 @@ func TestDeleteRequiresCurrentConsent(t *testing.T) {
 			t.Error("rejected delete changed record/credential")
 		}
 	}
-	if e := catalog.Delete(ctx, "a", currentCatalogVersion(t, catalog, "a"), true); e != nil {
+	if e := catalog.Delete(ctx, "a", currentCatalogVersion(t, catalog, "a"), RemoveOptions{AllowInsecureStorage: true}); e != nil {
 		t.Fatal(e)
 	}
 	if _, e := catalog.Get(ctx, "a"); e == nil {

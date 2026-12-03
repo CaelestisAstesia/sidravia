@@ -92,6 +92,7 @@ func (application *Application) startConfigurationAuthentication(ctx context.Con
 }
 
 func (application *Application) startResolvedConfiguration(ctx context.Context, configurationID connectionconfig.ID, definition session.RuntimeDefinition) (SessionStartResult, error) {
+	application.setOrdinaryReconnectPolicy(&definition)
 	sessionID, snapshot, err := application.supervisor.StartResolved(ctx, definition, session.MaintainAuthentication)
 	if err != nil {
 		return SessionStartResult{}, err
@@ -118,6 +119,7 @@ func (application *Application) StartOneShotAuthentication(ctx context.Context, 
 		return SessionStartResult{}, err
 	}
 
+	application.setOrdinaryReconnectPolicy(&definition)
 	sessionID, snapshot, err := application.supervisor.StartResolved(ctx, definition, session.MaintainAuthentication)
 	if err != nil {
 		return SessionStartResult{}, err
@@ -211,15 +213,24 @@ func (application *Application) configurationForSession(sessionID session.Authen
 // catalog or resolver failure leaves the existing Session intact.
 // operationMu must be held by the caller.
 func (application *Application) changedReconnectDefinition(ctx context.Context, configurationID connectionconfig.ID, currentSessionID session.AuthenticationSessionID) (session.RuntimeDefinition, bool, error) {
-	configuration, err := application.catalog.Get(ctx, configurationID)
-	if err != nil {
-		return session.RuntimeDefinition{}, false, err
+	var next bool
+	if application.multiSession {
+		configuration, err := application.catalog.Get(ctx, configurationID)
+		if err != nil {
+			return session.RuntimeDefinition{}, false, err
+		}
+		next = configuration.AutoReconnect
+	} else {
+		if application.catalog.HasOrdinaryAutomation() {
+			return session.RuntimeDefinition{}, false, nil
+		}
+		next = application.catalog.OrdinaryAutomation().AutoReconnect
 	}
 	application.sessionIndexMu.Lock()
 	associated := application.sessionsByConfig[configurationID]
 	reconnect := application.reconnectByConfig[configurationID]
 	application.sessionIndexMu.Unlock()
-	if associated != currentSessionID || reconnect == configuration.AutoReconnect {
+	if associated != currentSessionID || reconnect == next {
 		return session.RuntimeDefinition{}, false, nil
 	}
 	definition, err := application.authenticationResolver.Resolve(ctx, configurationID, "pending")

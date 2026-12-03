@@ -15,6 +15,11 @@ import (
 	"sidravia/internal/document"
 )
 
+func decodeCatalogDocument(data []byte) (map[connectionconfig.ID]catalogRecord, error) {
+	records, _, _, err := decodeCatalog(data, false)
+	return records, err
+}
+
 func TestCatalogDocumentRoundTripIsDeterministic(t *testing.T) {
 	records := map[connectionconfig.ID]catalogRecord{
 		"configuration-b": {
@@ -39,7 +44,7 @@ func TestCatalogDocumentRoundTripIsDeterministic(t *testing.T) {
 			password: "",
 		},
 	}
-	data, err := encodeCatalogDocument(records)
+	data, err := encodeCatalogDocument(records, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +155,7 @@ func TestEncodeCatalogDocumentSchemaV3RoundTrip(t *testing.T) {
 			password: "secret",
 		},
 	}
-	data, err := encodeCatalogDocument(records)
+	data, err := encodeCatalogDocument(records, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

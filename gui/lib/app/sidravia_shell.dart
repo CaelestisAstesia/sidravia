@@ -7,6 +7,7 @@ import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/features/diagnostics/connection_diagnostics_page.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_controller.dart';
 import 'package:sidravia_gui/features/configuration/configuration_page.dart';
+import 'package:sidravia_gui/features/configuration/configuration_catalog_page.dart';
 import 'package:sidravia_gui/features/home/home_page.dart';
 import 'package:sidravia_gui/features/settings/settings_page.dart';
 import 'package:sidravia_gui/features/settings/integration_settings.dart';
@@ -43,6 +44,10 @@ class SidraviaShell extends StatefulWidget {
 class SidraviaShellState extends State<SidraviaShell> {
   AppPage _page = AppPage.home;
   bool _createConfiguration = false;
+  String? _editConfigurationId;
+  bool _editorFromCatalog = false;
+  bool get _editingConfiguration =>
+      _createConfiguration || _editConfigurationId != null;
   final _configurationKey = GlobalKey<ConfigurationPageState>();
   final _history = <AppPage>[];
 
@@ -50,7 +55,7 @@ class SidraviaShellState extends State<SidraviaShell> {
       _configurationKey.currentState?.canExitWithoutPrompt ?? true;
 
   Future<bool> mayExit() async =>
-      _page != AppPage.configuration ||
+      !_editingConfiguration ||
       await (_configurationKey.currentState?.mayLeave(waitForSave: true) ??
           Future.value(false));
 
@@ -59,7 +64,7 @@ class SidraviaShellState extends State<SidraviaShell> {
     bool Function()? isCurrent,
   }) async {
     if (!mounted || isCurrent?.call() == false) return false;
-    if (_page == AppPage.configuration &&
+    if (_editingConfiguration &&
         page != AppPage.configuration &&
         !await (_configurationKey.currentState?.mayLeave() ??
             Future.value(false))) {
@@ -70,12 +75,14 @@ class SidraviaShellState extends State<SidraviaShell> {
     return true;
   }
 
-  void _go(AppPage page, {bool createConfiguration = false}) {
+  void _go(AppPage page) {
     if (_page == page) return;
     setState(() {
       _history.add(_page);
       _page = page;
-      _createConfiguration = createConfiguration;
+      _createConfiguration = false;
+      _editConfigurationId = null;
+      _editorFromCatalog = false;
     });
     _syncBusinessVisibility();
   }
@@ -84,19 +91,42 @@ class SidraviaShellState extends State<SidraviaShell> {
       widget.controller.setBusinessViewVisible(_page == AppPage.home);
 
   void _requestBack() {
-    if (_page == AppPage.configuration) {
+    if (_editingConfiguration) {
       _configurationKey.currentState?.requestLeave();
     } else {
       _back();
     }
   }
 
-  void _saved() {
+  void _openHomeConfiguration(AppPage page) {
+    _go(page);
+    if (page != AppPage.configuration) return;
+    final caps = widget.controller.capabilities;
+    final configurations = caps.snapshot?.configurations;
+    if (caps.catalogReady && configurations!.length <= 1) {
+      _openConfigurationEditor(
+        id: configurations.singleOrNull?.id,
+        fromCatalog: false,
+      );
+    }
+  }
+
+  void _openConfigurationEditor({String? id, bool fromCatalog = true}) {
     setState(() {
-      _history.clear();
-      _page = AppPage.home;
+      _editConfigurationId = id;
+      _createConfiguration = id == null;
+      _editorFromCatalog = fromCatalog;
     });
-    _syncBusinessVisibility();
+  }
+
+  void _closeConfigurationEditor() {
+    final fromCatalog = _editorFromCatalog;
+    setState(() {
+      _editConfigurationId = null;
+      _createConfiguration = false;
+      _editorFromCatalog = false;
+    });
+    if (!fromCatalog) _back();
   }
 
   void _back() {
@@ -137,7 +167,7 @@ class SidraviaShellState extends State<SidraviaShell> {
                   announcements: widget.announcements,
                   connectionNotifications: widget.connectionNotifications,
                   desktopPresence: widget.desktopPresence,
-                  onNavigate: _go,
+                  onNavigate: _openHomeConfiguration,
                 ),
                 AppPage.settings => SettingsPage(
                   createIntegrationManager: widget.createIntegrationManager,
@@ -146,17 +176,24 @@ class SidraviaShellState extends State<SidraviaShell> {
                   desktopPresence: widget.desktopPresence,
                   controller: widget.controller,
                   onNavigate: _go,
-                  onAddConfiguration: () =>
-                      _go(AppPage.configuration, createConfiguration: true),
                   onBack: _back,
                 ),
-                AppPage.configuration => ConfigurationPage(
-                  key: _configurationKey,
-                  createNew: _createConfiguration,
-                  onSaved: _saved,
-                  controller: widget.controller,
-                  onBack: _back,
-                ),
+                AppPage.configuration =>
+                  _editingConfiguration
+                      ? ConfigurationPage(
+                          key: _configurationKey,
+                          createNew: _createConfiguration,
+                          configurationId: _editConfigurationId,
+                          fromCatalog: _editorFromCatalog,
+                          controller: widget.controller,
+                          onBack: _closeConfigurationEditor,
+                        )
+                      : ConfigurationCatalogPage(
+                          controller: widget.controller,
+                          onBack: _back,
+                          onAdd: _openConfigurationEditor,
+                          onEdit: (id) => _openConfigurationEditor(id: id),
+                        ),
                 AppPage.diagnostics => ConnectionDiagnosticsPage(
                   websiteLatencyEnabled: widget.websiteLatencyEnabled,
                   onOpenLogDirectory: widget.onOpenLogDirectory,

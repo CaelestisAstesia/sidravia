@@ -151,7 +151,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      for (final entry in {'请先添加连接配置': '连接配置', '连接成功后显示公告': '自动显示公告'}.entries) {
+      for (final entry in {'尚未选中配置': '连接配置', '连接成功后显示公告': '自动显示公告'}.entries) {
         final row = find.ancestor(
           of: find.text(entry.key),
           matching: find.byType(DesignRow),

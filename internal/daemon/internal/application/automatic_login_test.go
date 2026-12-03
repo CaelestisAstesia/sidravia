@@ -202,13 +202,13 @@ func (ctx *automaticFailureContext) Err() error {
 	return nil
 }
 
-func TestAutomaticLoginRetainsListAndStartCausesWithSafeText(t *testing.T) {
+func TestAutomaticLoginRetainsContextAndStartCausesWithSafeText(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		failAt int
 		start  bool
 	}{
-		{"list", 1, false}, {"start resolution", 4, true},
+		{"canceled before reading policy", 1, false}, {"start resolution", 3, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setup := newApplicationTestSetup(t)
@@ -227,16 +227,17 @@ func TestAutomaticLoginRetainsListAndStartCausesWithSafeText(t *testing.T) {
 			}
 			var safe *automaticLoginFailure
 			var original *document.Failure
-			if !errors.As(err, &safe) || !errors.As(err, &original) || original.DiagnosticCause() != cause {
-				t.Fatal("original persistence failure/cause lost")
+			if !errors.As(err, &safe) {
+				t.Fatal("automatic login failure wrapper lost")
 			}
 			if tc.start {
 				var resolution *ResolutionFailure
-				if !errors.As(err, &resolution) || safe.Unwrap() != resolution || resolution.Unwrap() != original {
+				if !errors.As(err, &original) || original.DiagnosticCause() != cause ||
+					!errors.As(err, &resolution) || safe.Unwrap() != resolution || resolution.Unwrap() != original {
 					t.Fatal("start return object was replaced")
 				}
-			} else if safe.Unwrap() != original {
-				t.Fatal("list return object was replaced")
+			} else if safe.Unwrap() != cause {
+				t.Fatal("context cause was replaced")
 			}
 			if sessions, err := setup.application.ListSessions(context.Background()); err != nil || len(sessions) != 0 {
 				t.Fatal("failure created a Session")
@@ -309,7 +310,11 @@ func TestAutomaticLoginReportsWalletWaitAndOnlyResubmitsCurrentIntent(t *testing
 			wallet.locked.Store(true)
 			events := make(chan AutomaticLoginCredentialEvent, 2)
 			done := make(chan error, 1)
-			runtime := &Runtime{application: setup.application}
+			intent, err := setup.application.captureAutomaticLogin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runtime := &Runtime{application: setup.application, startupLogin: intent}
 			go func() {
 				done <- runtime.PerformAutomaticLogin(ctx, func(event AutomaticLoginCredentialEvent) { events <- event })
 			}()

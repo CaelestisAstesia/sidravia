@@ -36,6 +36,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // CanvasKit cannot discover desktop fonts. The developer entry supplies a
   // local host font to the web preview without adding it to native products.
+  if (kIsWeb) await BrowserContextMenu.disableContextMenu();
   const systemFont = String.fromEnvironment('SIDRAVIA_DEMO_SYSTEM_FONT');
   if (kIsWeb && systemFont.isNotEmpty) {
     final ordinary = AppTheme.light().textTheme.bodyMedium!;
@@ -80,7 +81,7 @@ class _OfflineDemoAppState extends State<OfflineDemoApp> {
   void initState() {
     super.initState();
     final fixedTime = widget.fixedTime;
-    _client = OfflineDemoClient(now: fixedTime);
+    _client = OfflineCatalogDemoClient(now: fixedTime);
     _controller = GuiController(
       bootstrapper: OfflineDemoBootstrap(),
       connector: (_) async => _client,
@@ -127,8 +128,6 @@ class _OfflineDemoAppState extends State<OfflineDemoApp> {
                     GuiConnectionAction(
                       intent.connectionAction!,
                       intent.targetId,
-                      intent.generation,
-                      intent.configurationVersion,
                     ),
                   ),
                 );
@@ -367,6 +366,8 @@ class _OfflineDemoAppState extends State<OfflineDemoApp> {
                                               'authenticated_business':
                                                   '已连接 · 账户业务',
                                               'suspended': '未连接',
+                                              'multiple_configurations':
+                                                  '多配置 · 未连接',
                                               'authenticating': '正在认证',
                                               'waiting_for_network': '等待网络',
                                               'waiting_before_retry': '等待重试',

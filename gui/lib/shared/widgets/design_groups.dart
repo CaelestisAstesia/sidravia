@@ -71,6 +71,7 @@ class DesignRow extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.value,
+    this.leading,
     this.trailing,
     this.onTap,
     this.danger = false,
@@ -78,7 +79,7 @@ class DesignRow extends StatelessWidget {
   });
   final String title;
   final String? subtitle, value;
-  final Widget? trailing;
+  final Widget? leading, trailing;
   final VoidCallback? onTap;
   final bool danger, diagnostic;
   @override
@@ -93,6 +94,7 @@ class DesignRow extends StatelessWidget {
         ),
         child: Row(
           children: [
+            if (leading != null) ...[leading!, const SizedBox(width: 12)],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

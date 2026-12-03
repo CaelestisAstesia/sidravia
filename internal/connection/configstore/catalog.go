@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"sort"
 	"sync"
+	"sync/atomic"
 
 	connectionconfig "sidravia/internal/connection/config"
 	"sidravia/internal/connection/configstore/credentialstore"
@@ -47,6 +48,7 @@ type Catalog struct {
 	store              securefile.SensitiveStore
 	path               string
 	records            map[connectionconfig.ID]catalogRecord
+	ordinary           atomic.Pointer[ordinaryAutomationState]
 	unprotectedConsent bool
 	migrationOriginal  []byte
 	migrationBackup    string
@@ -88,12 +90,9 @@ func openCatalog(ctx context.Context, store securefile.SensitiveStore, path stri
 	}
 	records := make(map[connectionconfig.ID]catalogRecord)
 	var cleanup []credentialCleanup
+	var ordinary *OrdinaryAutomation
 	if exists {
-		if backend == nil {
-			records, err = decodeCatalogDocument(data)
-		} else {
-			records, cleanup, err = decodeCredentialCatalogDocument(data)
-		}
+		records, cleanup, ordinary, err = decodeCatalog(data, backend != nil)
 		if err != nil {
 			return nil, err
 		}
@@ -107,6 +106,11 @@ func openCatalog(ctx context.Context, store securefile.SensitiveStore, path stri
 		records[id] = record
 	}
 	catalog := &Catalog{store: store, path: path, records: records, backend: backend, credentialCleanup: cleanup}
+	if ordinary == nil {
+		catalog.ordinary.Store(&ordinaryAutomationState{value: legacyOrdinaryAutomation(records)})
+	} else {
+		catalog.ordinary.Store(&ordinaryAutomationState{value: *ordinary, explicit: true})
+	}
 	if backend != nil {
 		catalog.cleanupWake = make(chan struct{}, 1)
 		catalog.signalCredentialCleanup()
@@ -117,7 +121,7 @@ func openCatalog(ctx context.Context, store securefile.SensitiveStore, path stri
 		if err := json.Unmarshal(data, &envelope); err != nil {
 			return nil, document.NewFailure(document.FailureInvalidDocument, err)
 		}
-		if *envelope.SchemaVersion != catalogSchemaVersion {
+		if *envelope.SchemaVersion < catalogSchemaVersion {
 			catalog.migrationOriginal = append([]byte(nil), data...)
 		}
 	}
@@ -205,10 +209,16 @@ func (catalog *Catalog) List(ctx context.Context) ([]connectionconfig.Configurat
 }
 
 func (catalog *Catalog) Create(ctx context.Context, value connectionconfig.Configuration, password string, allowUnprotected bool) (connectionconfig.Configuration, error) {
-	return catalog.CreateWithStorage(ctx, value, password, allowUnprotected, "")
+	return catalog.CreateWithStorage(ctx, value, password, CreateOptions{AllowInsecureStorage: allowUnprotected})
 }
 
-func (catalog *Catalog) CreateWithStorage(ctx context.Context, value connectionconfig.Configuration, password string, allowUnprotected bool, mode StorageMode) (connectionconfig.Configuration, error) {
+type CreateOptions struct {
+	AllowInsecureStorage  bool
+	StorageMode           StorageMode
+	KeepOrdinarySelection bool
+}
+
+func (catalog *Catalog) CreateWithStorage(ctx context.Context, value connectionconfig.Configuration, password string, options CreateOptions) (connectionconfig.Configuration, error) {
 	if err := validateCatalogContext(ctx); err != nil {
 		return connectionconfig.Configuration{}, err
 	}
@@ -239,7 +249,15 @@ func (catalog *Catalog) CreateWithStorage(ctx context.Context, value connectionc
 	}
 	candidate := cloneRecords(catalog.records)
 	candidate[value.ConfigurationID] = catalogRecord{configuration: value.Clone()}
-	if err := catalog.saveCredential(ctx, candidate, value.ConfigurationID, password, allowUnprotected, mode); err != nil {
+	var ordinary *OrdinaryAutomation
+	if options.KeepOrdinarySelection {
+		next := catalog.OrdinaryAutomation()
+		if next.SelectedConfigurationID == "" {
+			next.SelectedConfigurationID = value.ConfigurationID
+		}
+		ordinary = &next
+	}
+	if err := catalog.saveCredential(ctx, candidate, value.ConfigurationID, password, options.AllowInsecureStorage, options.StorageMode, ordinary); err != nil {
 		return connectionconfig.Configuration{}, err
 	}
 	return value.Clone(), nil
@@ -290,7 +308,7 @@ func (catalog *Catalog) Update(ctx context.Context, id connectionconfig.ID, upda
 	if err := record.configuration.Validate(); err != nil {
 		return connectionconfig.Configuration{}, catalogInvalidArgument(err)
 	}
-	if record.configuration.AutoLogin {
+	if update.AutoLogin != nil && *update.AutoLogin {
 		for existingID, existing := range catalog.records {
 			if existingID != id && existing.configuration.AutoLogin {
 				return connectionconfig.Configuration{}, AutoLoginConflict{}
@@ -303,7 +321,7 @@ func (catalog *Catalog) Update(ctx context.Context, id connectionconfig.ID, upda
 	if update.Password == nil {
 		err = catalog.commit(ctx, candidate, update.AllowInsecureStorage || catalog.unprotectedConsent)
 	} else {
-		err = catalog.saveCredential(ctx, candidate, id, *update.Password, update.AllowInsecureStorage, update.StorageMode)
+		err = catalog.saveCredential(ctx, candidate, id, *update.Password, update.AllowInsecureStorage, update.StorageMode, nil)
 	}
 	if err != nil {
 		return connectionconfig.Configuration{}, err
@@ -332,13 +350,18 @@ func (catalog *Catalog) SetPasswordWithStorage(ctx context.Context, id connectio
 		return connectionconfig.Configuration{}, document.NewFailure(document.FailureNotFound, nil)
 	}
 	candidate := cloneRecords(catalog.records)
-	if err := catalog.saveCredential(ctx, candidate, id, password, allowUnprotected, mode); err != nil {
+	if err := catalog.saveCredential(ctx, candidate, id, password, allowUnprotected, mode, nil); err != nil {
 		return connectionconfig.Configuration{}, err
 	}
 	return record.configuration.Clone(), nil
 }
 
-func (catalog *Catalog) Delete(ctx context.Context, id connectionconfig.ID, expectedVersion string, allow ...bool) error {
+type RemoveOptions struct {
+	AllowInsecureStorage  bool
+	KeepOrdinarySelection bool
+}
+
+func (catalog *Catalog) Delete(ctx context.Context, id connectionconfig.ID, expectedVersion string, options ...RemoveOptions) error {
 	if err := validateCatalogContext(ctx); err != nil {
 		return err
 	}
@@ -359,11 +382,21 @@ func (catalog *Catalog) Delete(ctx context.Context, id connectionconfig.ID, expe
 	}
 	candidate := cloneRecords(catalog.records)
 	delete(candidate, id)
+	option := RemoveOptions{}
+	if len(options) != 0 {
+		option = options[0]
+	}
+	var ordinary *OrdinaryAutomation
+	if option.KeepOrdinarySelection && catalog.OrdinaryAutomation().SelectedConfigurationID == id {
+		next := catalog.OrdinaryAutomation()
+		next.SelectedConfigurationID = ""
+		ordinary = &next
+	}
 	if catalog.backend == nil {
-		return catalog.commit(ctx, candidate, len(allow) > 0 && allow[0])
+		return catalog.commitCatalog(ctx, candidate, catalog.credentialCleanup, option.AllowInsecureStorage, ordinary)
 	}
 	cleanup := appendCredentialCleanup(catalog.credentialCleanup, record.reference, false)
-	if err := catalog.commitCatalog(ctx, candidate, cleanup, false); err != nil {
+	if err := catalog.commitCatalog(ctx, candidate, cleanup, false, ordinary); err != nil {
 		return err
 	}
 	catalog.tryCredentialCleanup(ctx)
@@ -414,7 +447,24 @@ func (catalog *Catalog) commit(ctx context.Context, candidate map[connectionconf
 	return catalog.commitCatalog(ctx, candidate, catalog.credentialCleanup, allow)
 }
 
-func (catalog *Catalog) commitCatalog(ctx context.Context, candidate map[connectionconfig.ID]catalogRecord, cleanup []credentialCleanup, allow bool) error {
+func (catalog *Catalog) commitCatalog(ctx context.Context, candidate map[connectionconfig.ID]catalogRecord, cleanup []credentialCleanup, allow bool, proposed ...*OrdinaryAutomation) error {
+	if len(proposed) != 0 && proposed[0] != nil {
+		return catalog.commitWithOrdinary(ctx, candidate, cleanup, proposed[0], allow)
+	}
+	var ordinary *OrdinaryAutomation
+	current := catalog.ordinary.Load()
+	next := current.value
+	if current.explicit {
+		if _, found := candidate[next.SelectedConfigurationID]; !found {
+			next.SelectedConfigurationID = ""
+		}
+
+		ordinary = &next
+	}
+	return catalog.commitWithOrdinary(ctx, candidate, cleanup, ordinary, allow)
+}
+
+func (catalog *Catalog) commitWithOrdinary(ctx context.Context, candidate map[connectionconfig.ID]catalogRecord, cleanup []credentialCleanup, ordinary *OrdinaryAutomation, allow bool) error {
 	for id, record := range candidate {
 		old, exists := catalog.records[id]
 		if !exists || !reflect.DeepEqual(old, record) {
@@ -429,12 +479,12 @@ func (catalog *Catalog) commitCatalog(ctx context.Context, candidate map[connect
 	var data []byte
 	var err error
 	if catalog.backend == nil {
-		data, err = encodeCatalogDocument(candidate)
+		data, err = encodeCatalogDocument(candidate, ordinary)
 	} else {
 		if catalog.store.ProtectionStatus() != securefile.ProtectionProtected {
 			return document.NewFailure(document.FailurePermissionDenied, nil)
 		}
-		data, err = encodeCredentialCatalogDocument(candidate, cleanup)
+		data, err = encodeCredentialCatalogDocument(candidate, cleanup, ordinary)
 		allow = false
 	}
 	if err != nil {
@@ -443,6 +493,15 @@ func (catalog *Catalog) commitCatalog(ctx context.Context, candidate map[connect
 	// Reject an oversized candidate before creating even a recovery file.
 	if int64(len(data))+1 > catalogFileSizeLimit {
 		return document.NewFailure(document.FailureSizeLimitExceeded, nil)
+	}
+	if ordinary != nil && !catalog.ordinary.Load().explicit && len(catalog.migrationOriginal) == 0 {
+		original, exists, err := catalog.store.Read(ctx, catalog.path, catalogFileSizeLimit)
+		if err != nil {
+			return err
+		}
+		if exists {
+			catalog.migrationOriginal = original
+		}
 	}
 	if len(catalog.migrationOriginal) > 0 {
 		if err := catalog.preserveBeforeMigration(ctx, allow); err != nil {
@@ -471,6 +530,18 @@ func (catalog *Catalog) commitCatalog(ctx context.Context, candidate map[connect
 	catalog.migrationOriginal = nil
 	catalog.migrationBackup = ""
 	catalog.records = candidate
+	previous := catalog.ordinary.Load()
+	next := ordinaryAutomationState{explicit: ordinary != nil, loginRevision: previous.loginRevision}
+	if ordinary == nil {
+		next.value = legacyOrdinaryAutomation(candidate)
+	} else {
+		next.value = *ordinary
+	}
+	if next.value.AutoLogin != previous.value.AutoLogin ||
+		next.value.SelectedConfigurationID != previous.value.SelectedConfigurationID {
+		next.loginRevision++
+	}
+	catalog.ordinary.Store(&next)
 	catalog.credentialCleanup = cleanup
 	catalog.signalCredentialCleanup()
 	catalog.unprotectedConsent = allow && catalog.store.ProtectionStatus() == securefile.ProtectionUnprotected

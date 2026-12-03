@@ -17,8 +17,22 @@ func (*automaticLoginFailure) Error() string         { return "automatic_login_f
 func (failure *automaticLoginFailure) Unwrap() error { return failure.cause }
 
 type automaticLoginIntent struct {
-	id      connectionconfig.ID
-	version string
+	id             connectionconfig.ID
+	version        string
+	policyRevision uint64
+}
+
+// Capture the startup target before publishing the IPC endpoint.
+func (application *Application) captureAutomaticLogin(ctx context.Context) (*automaticLoginIntent, error) {
+	id, revision := application.catalog.AutomaticLoginTarget()
+	if id == "" {
+		return nil, nil
+	}
+	version, err := application.catalog.Version(ctx, id)
+	if err != nil {
+		return nil, &automaticLoginFailure{cause: err}
+	}
+	return &automaticLoginIntent{id: id, version: version, policyRevision: revision}, nil
 }
 
 // Recheck the same still-enabled configuration under the normal start gate
@@ -26,22 +40,14 @@ type automaticLoginIntent struct {
 func (application *Application) attemptAutomaticLogin(ctx context.Context, expected *automaticLoginIntent) (*automaticLoginIntent, string, error) {
 	application.operationMu.Lock()
 	defer application.operationMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, "", &automaticLoginFailure{cause: err}
+	}
 	if application.maintenanceActive.Load() {
 		return nil, "", nil
 	}
-	ids, err := application.automaticLoginIDs(ctx)
-	if err != nil {
-		return nil, "", &automaticLoginFailure{cause: err}
-	}
-	// The daemon issues snapshot reports the conflict once per change.
-	if len(ids) > 1 {
-		return nil, "", nil
-	}
-	var id connectionconfig.ID
-	if len(ids) == 1 {
-		id = connectionconfig.ID(ids[0])
-	}
-	if id == "" || expected != nil && expected.id != id {
+	id, revision := application.catalog.AutomaticLoginTarget()
+	if id == "" || expected != nil && (expected.id != id || expected.policyRevision != revision) {
 		return nil, "", nil
 	}
 	if expected != nil {
@@ -65,7 +71,7 @@ func (application *Application) attemptAutomaticLogin(ctx context.Context, expec
 		if versionErr != nil {
 			return nil, "", &automaticLoginFailure{cause: errors.Join(err, versionErr)}
 		}
-		return &automaticLoginIntent{id: id, version: version}, "", &automaticLoginFailure{cause: err}
+		return &automaticLoginIntent{id: id, version: version, policyRevision: revision}, "", &automaticLoginFailure{cause: err}
 	}
 	return nil, result.Outcome, nil
 }
@@ -78,10 +84,10 @@ type AutomaticLoginCredentialEvent struct {
 }
 
 func (runtime *Runtime) PerformAutomaticLogin(ctx context.Context, observe func(AutomaticLoginCredentialEvent)) error {
-	if runtime.application.multiSession || runtime.ambiguousAtStartup {
+	if runtime.startupLogin == nil {
 		return nil
 	}
-	intent, _, err := runtime.application.attemptAutomaticLogin(ctx, nil)
+	intent, _, err := runtime.application.attemptAutomaticLogin(ctx, runtime.startupLogin)
 	if intent == nil {
 		return err
 	}

@@ -65,6 +65,16 @@ abstract interface class SidraviaIssuesClient {
   Future<DaemonIssues?> daemonIssues();
 }
 
+abstract interface class SidraviaOrdinaryAutomationClient {
+  Future<OrdinaryAutomation?> ordinaryAutomation();
+  Future<OrdinaryAutomation> updateOrdinaryAutomation({
+    ConfigurationSummary? target,
+    bool? autoLogin,
+    bool? autoReconnect,
+    bool allowInsecureStorage = false,
+  });
+}
+
 abstract interface class SidraviaNetworkClient {
   Future<NetworkInterfacesSnapshot> networkInterfaces();
   Future<ConfigurationSummary> configurationSetNetworkBindingPolicy({

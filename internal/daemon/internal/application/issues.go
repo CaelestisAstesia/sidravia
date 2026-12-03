@@ -31,6 +31,10 @@ func (app *Application) automaticLoginIDs(ctx context.Context) ([]string, error)
 	return ids, nil
 }
 func (app *Application) refreshLoginConflict(ctx context.Context) error {
+	if app.catalog.HasOrdinaryAutomation() {
+		app.setLoginConflict(nil)
+		return nil
+	}
 	ids, err := app.automaticLoginIDs(ctx)
 	if err != nil {
 		return err
@@ -38,9 +42,14 @@ func (app *Application) refreshLoginConflict(ctx context.Context) error {
 	if len(ids) < 2 {
 		ids = nil
 	}
+	app.setLoginConflict(ids)
+	return nil
+}
+
+func (app *Application) setLoginConflict(ids []string) {
 	c := &app.loginConflict
 	if slices.Equal(ids, c.ids) {
-		return nil
+		return
 	}
 	phase := "changed"
 	if len(ids) == 0 {
@@ -53,7 +62,6 @@ func (app *Application) refreshLoginConflict(ctx context.Context) error {
 	if c.logger != nil {
 		c.logger.Info("自动登录配置冲突状态变化", "event", "configuration_issue_changed", "reason_code", contract.ErrorCodeConfigurationAutoLoginConflict, "phase", phase, "configuration_count", len(ids), "revision", c.revision)
 	}
-	return nil
 }
 
 func (app *Application) readIssues(payload json.RawMessage) (json.RawMessage, *contract.Error) {

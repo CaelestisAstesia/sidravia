@@ -30,9 +30,9 @@ type Paths struct {
 // Runtime is the application surface for the daemon composition. Configuration
 // storage, credential resolution and typed mutations stay inside application.
 type Runtime struct {
-	application        *Application
-	ipc                *ipcDispatcher
-	ambiguousAtStartup bool
+	application  *Application
+	ipc          *ipcDispatcher
+	startupLogin *automaticLoginIntent
 }
 
 func Open(
@@ -73,12 +73,17 @@ func Open(
 	}
 	application.multiSession = dependencies.MultiSession
 	application.loginConflict.logger = logger
+	var startupLogin *automaticLoginIntent
 	if !application.multiSession && !options.SkipAutoLogin {
 		if err := application.refreshLoginConflict(ctx); err != nil {
 			return nil, closeOnOpenFailure(sessions, err)
 		}
+		startupLogin, err = application.captureAutomaticLogin(ctx)
+		if err != nil {
+			return nil, closeOnOpenFailure(sessions, err)
+		}
 	}
-	return &Runtime{application: application, ambiguousAtStartup: len(application.loginConflict.ids) > 1, ipc: newIPCDispatcher(application, version, buildID, options, openMaintenanceCoordinator)}, nil
+	return &Runtime{application: application, startupLogin: startupLogin, ipc: newIPCDispatcher(application, version, buildID, options, openMaintenanceCoordinator)}, nil
 }
 
 func (runtime *Runtime) HandleIPC(ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {

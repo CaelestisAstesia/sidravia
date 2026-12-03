@@ -109,7 +109,8 @@ def business_peer(evidence):
 BUSINESS_STAGES = (
     'bootstrap', 'form', 'first-connect', 'first-disconnect',
     'reconnect', 'ctl-observation', 'second-disconnect', 'multi-config-form',
-    'multi-connect-other', 'multi-connect-original', 'window-exit', 'complete',
+    'multi-connect-other', 'ordinary-automation-controls', 'multi-connect-original',
+    'window-exit', 'complete',
 )
 
 

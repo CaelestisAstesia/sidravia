@@ -76,10 +76,10 @@ func (application *Application) GetConfiguration(ctx context.Context, id connect
 }
 
 func (application *Application) CreateConfiguration(ctx context.Context, value connectionconfig.Configuration, password string, allow bool) (ConfigurationResult, error) {
-	return application.CreateConfigurationWithStorage(ctx, value, password, allow, "")
+	return application.CreateConfigurationWithStorage(ctx, value, password, config.CreateOptions{AllowInsecureStorage: allow})
 }
 
-func (application *Application) CreateConfigurationWithStorage(ctx context.Context, value connectionconfig.Configuration, password string, allow bool, mode config.StorageMode) (ConfigurationResult, error) {
+func (application *Application) CreateConfigurationWithStorage(ctx context.Context, value connectionconfig.Configuration, password string, options config.CreateOptions) (ConfigurationResult, error) {
 	application.operationMu.Lock()
 	defer application.operationMu.Unlock()
 	value = value.Clone()
@@ -93,9 +93,13 @@ func (application *Application) CreateConfigurationWithStorage(ctx context.Conte
 	if err != nil {
 		return ConfigurationResult{}, err
 	}
-	persisted, err := application.catalog.CreateWithStorage(ctx, value, password, allow, mode)
+	options.KeepOrdinarySelection = options.KeepOrdinarySelection && !application.multiSession
+	persisted, err := application.catalog.CreateWithStorage(ctx, value, password, options)
 	if err != nil {
 		return ConfigurationResult{}, err
+	}
+	if options.KeepOrdinarySelection {
+		application.setLoginConflict(nil)
 	}
 	return application.completeConfigurationWrite(ctx, receipt, persisted)
 }

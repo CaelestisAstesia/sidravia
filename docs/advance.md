@@ -42,7 +42,7 @@ GUI 和 CTL 编辑的是同一份持久协议上报覆写。修改或清除方�
 .\sidraviactl.exe daemon status
 ```
 
-`daemon status` 查询后台运行状态。已有保存配置开启自动登录时，启动后台可能自动发起认证。手动连接前，先查看当前会话：
+`daemon status` 查询后台运行状态。普通模式启用自动登录且已有选中配置时，启动后台可能自动发起认证。手动连接前，先查看当前会话：
 
 ```powershell
 .\sidraviactl.exe auth list
@@ -60,7 +60,7 @@ GUI 和 CTL 编辑的是同一份持久协议上报覆写。修改或清除方�
 .\sidraviactl.exe daemon restart
 ```
 
-重启会中断当前连接，使旧 Session ID 失效；开启自动登录的配置可能随后重新发起认证。停止独立后台请执行 `daemon stop`。
+重启会中断当前连接，使旧 Session ID 失效；普通模式可能随后对选中配置发起自动登录。停止独立后台请执行 `daemon stop`。
 
 ## 后台与命令副作用
 
@@ -169,7 +169,7 @@ sidraviactl auth start --session SESSION_ID
 
 - **Configuration ID**：持久保存的配置标识，程序重启后仍存在，不能通过 `config update` 修改。
 - **Session ID**：当前后台中的认证会话标识，后台结束后失效，不能替代 Configuration ID。
-- CTL 可保存多份配置，但同一后台同时最多只有一个活动认证会话，且最多只有一份配置开启自动登录。
+- CTL 可保存多份配置。普通后台同时最多维持一个活动认证会话，高级会话按其清单和网卡绑定运行。
 
 按需修改自动连接偏好或密码：
 
@@ -179,7 +179,9 @@ sidraviactl auth start --session SESSION_ID
 .\sidraviactl.exe config set-password <configuration-id>
 ```
 
-`config update` 的 `--auto-login` 和 `--auto-reconnect` 必须明确提供 `true` 或 `false`。开启自动登录不会立即认证；自动重连修改在下次连接时生效。
+`config update` 的 `--auto-login` 和 `--auto-reconnect` 必须明确提供 `true` 或 `false`。这两个旧参数继续读写单份配置的标志。普通模式在 GUI 首次保存全局开关、选择或增删选中配置前，从旧标志初始化，唯一启用自动登录的配置优先成为目标。其他情况按配置 ID 选择第一份，多个旧目标时自动登录初始关闭。全局自动重连初始沿用该配置的旧值。
+
+普通模式全局设置保存后，CTL 启动的普通后台也使用它们。可在 GUI 的「设置 → 连接」修改这两个开关，或在「连接配置」切换目标。高级会话继续读取每份配置的自动重连标志，并在下次连接时应用修改。
 
 **修改认证输入可能结束旧会话。** 账号、机构、网卡绑定或协议覆写实际变化后，旧会话会退役，需要重新连接；调用 `set-password` 即使输入相同密码，也会清理旧会话。仅修改显示名称或自动连接偏好，不会立即替换当前会话。
 
@@ -237,8 +239,8 @@ sidraviactl config remove ID [--yes] [--allow-insecure-storage]
 | `--name NAME` | 修改显示名称；`--name=` 清除名称，避免旧版 PowerShell 丢弃空字符串参数 |
 | `--profile PROFILE` | 修改机构 Profile；当前内置 `jlu`，可先用 `profile list` 查询 |
 | `--username USER` | 修改认证账号；密码通过 `set-password` 单独修改 |
-| `--auto-login true\|false` | 必须明确提供值；开启不会立即连接，且只能有一份配置开启自动登录 |
-| `--auto-reconnect true\|false` | 必须明确提供值；下次连接生效 |
+| `--auto-login true\|false` | 必须明确提供值；编辑旧自动登录标志，且只允许一份配置启用 |
+| `--auto-reconnect true\|false` | 必须明确提供值；高级会话下次连接时应用配置值 |
 | `--interface-id ID`、`--local-ipv4 IPv4` | 成对设置真实绑定，与 `--automatic-binding` 互斥 |
 | `--automatic-binding` | 恢复自动选择；创建配置和一次性认证通过省略绑定参数使用自动选择 |
 | `--protocol-override-file PATH` | 整体替换覆写，与 `--clear-protocol-override` 互斥 |
@@ -346,7 +348,7 @@ Windows 和 Linux 包包含独立的 `sidraviamanager`。CTL 的 `integration` �
 - `set daemon`：下次登录 Windows 时仅启动独立后台。
 - `disable`：关闭下次登录自启，当前程序继续运行。
 
-两种自启模式互斥，设置不会立即启动程序；需要自动认证时，还应在保存配置中开启自动登录。
+两种自启模式互斥，设置不会立即启动程序；需要自动认证时，还应为普通模式开启自动登录并选中配置。
 
 系统集成操作返回 JSON，失败时退出码非零。发生超时或结果未确认时，先重新查询状态。遇到自启任务冲突，请核实任务归属，不要覆盖或删除未知任务。
 

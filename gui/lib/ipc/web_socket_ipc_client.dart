@@ -20,7 +20,8 @@ class WebSocketIpcClient
         SidraviaStateClient,
         SidraviaMaintenanceClient,
         SidraviaBusinessClient,
-        SidraviaOverrideClient {
+        SidraviaOverrideClient,
+        SidraviaOrdinaryAutomationClient {
   WebSocketIpcClient._(
     this._socket,
     this._bootstrap, {
@@ -117,6 +118,42 @@ class WebSocketIpcClient
     'networkBindingPolicy': policy.toJson(),
     if (allowInsecureStorage) 'allowInsecureStorage': true,
   }, decodeConfiguration);
+
+  bool? _ordinaryAutomationSupported;
+
+  @override
+  Future<OrdinaryAutomation?> ordinaryAutomation() async {
+    if (_ordinaryAutomationSupported == false) return null;
+    try {
+      final automation = await _call(
+        'configuration.ordinary_automation',
+        const {},
+        decodeOrdinaryAutomation,
+      );
+      _ordinaryAutomationSupported = true;
+      return automation;
+    } on IpcRequestFailure catch (error) {
+      if (error.code != 'unknown_method') rethrow;
+      _ordinaryAutomationSupported = false;
+      return null;
+    }
+  }
+
+  @override
+  Future<OrdinaryAutomation> updateOrdinaryAutomation({
+    ConfigurationSummary? target,
+    bool? autoLogin,
+    bool? autoReconnect,
+    bool allowInsecureStorage = false,
+  }) => _call('configuration.set_ordinary_automation', {
+    if (target != null) ...{
+      'selectedConfigurationId': target.id,
+      'expectedVersion': target.version,
+    },
+    'autoLogin': ?autoLogin,
+    'autoReconnect': ?autoReconnect,
+    if (allowInsecureStorage) 'allowInsecureStorage': true,
+  }, decodeOrdinaryAutomation);
 
   bool _issuesSupported = true;
 
@@ -265,6 +302,7 @@ class WebSocketIpcClient
     {
       'configurationId': configurationId,
       'expectedVersion': expectedVersion,
+      if (_ordinaryAutomationSupported == true) 'keepOrdinarySelection': true,
       if (allowInsecureStorage) 'allowInsecureStorage': true,
     },
     (result) => decodeConfigurationRemove(
@@ -298,6 +336,8 @@ class WebSocketIpcClient
     required bool allowInsecureStorage,
   }) => _call(creating ? 'configuration.create' : 'configuration.update', {
     ...fields,
+    if (creating && _ordinaryAutomationSupported == true)
+      'keepOrdinarySelection': true,
     if (allowInsecureStorage || creating)
       'allowInsecureStorage': allowInsecureStorage,
   }, decodeConfiguration);

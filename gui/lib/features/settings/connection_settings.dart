@@ -1,50 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
+import 'package:sidravia_gui/connection/state/gui_capabilities.dart';
 import 'package:sidravia_gui/features/configuration/connection_configuration_dialog.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 import 'package:sidravia_gui/shared/widgets/insecure_storage_confirmation.dart';
 
-/// The policy target belongs to these settings controls for the current visit.
-class ConnectionSettings extends StatefulWidget {
+class ConnectionSettings extends StatelessWidget {
   const ConnectionSettings({
     super.key,
     required this.controller,
     required this.onManage,
-    this.onAdd,
   });
 
   final GuiController controller;
   final VoidCallback onManage;
-  final VoidCallback? onAdd;
-
-  @override
-  State<ConnectionSettings> createState() => _ConnectionSettingsState();
-}
-
-class _ConnectionSettingsState extends State<ConnectionSettings> {
-  ({int generation, String id})? _policyTarget;
 
   @override
   Widget build(BuildContext context) {
-    final controller = widget.controller;
     final caps = controller.capabilities;
-    final generation = controller.connectionGeneration;
-    final configurations = caps.snapshot?.configurations ?? const [];
-    final multiple = caps.catalogReady && configurations.length > 1;
-    final policyTarget = _policyTarget;
-    final c = multiple
-        ? (policyTarget?.generation == generation
-              ? caps.editableTarget(policyTarget!.id)
-              : null)
-        : caps.configuration;
-    final canEditPolicy = multiple
-        ? !caps.busy && controller.supportsOverrideEditing && c?.version != null
-        : caps.canEditAutoLogin;
-    final connectionReason = shortUiText(
-      multiple && c == null && !caps.busy
-          ? '请先选择要设置的配置'
-          : caps.settingsDisabledReason ?? '请先添加连接配置',
-    );
+    final automation = caps.ordinaryAutomation;
+    final selected = caps.selectedConfiguration;
+    final name = selected == null ? null : configurationLabel(selected);
+    final enabled = caps.canSetOrdinaryAutomation;
+    final unavailable = automation == null
+        ? caps.settingsDisabledReason ?? '当前后台不支持普通模式自动化设置'
+        : '正在处理操作，请稍后修改连接设置';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -53,76 +33,33 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
           children: [
             DesignRow(
               title: '连接配置',
-              subtitle: multiple || caps.canEditAutoLogin
-                  ? caps.configurationDescription
-                  : caps.settingsDisabledReason ??
-                        caps.configurationDescription,
-              onTap: widget.onManage,
+              subtitle: switch (caps.capability) {
+                GuiCapabilityState.ambiguousSessions ||
+                GuiCapabilityState.pendingSessionCleanup =>
+                  caps.configurationDescription,
+                _ => name ?? (caps.catalogReady ? '尚未选中配置' : unavailable),
+              },
+              onTap: onManage,
             ),
-            if (caps.catalogReady &&
-                configurations.isNotEmpty &&
-                widget.onAdd != null &&
-                controller.supportsOverrideEditing)
-              DesignRow(
-                title: '添加配置',
-                onTap: caps.canCreate ? widget.onAdd : null,
-              ),
-            if (multiple)
-              DesignRow(
-                title: '自动登录与重连适用配置',
-                subtitle: c == null
-                    ? '选择要设置的配置'
-                    : '${configurationLabel(c)} · ${configurationIdentity(c)}',
-                onTap: caps.busy || !controller.supportsOverrideEditing
-                    ? null
-                    : () async {
-                        final id = await showDesignChoice<String?>(
-                          context,
-                          title: '选择要设置的配置',
-                          value: c?.id,
-                          options: [
-                            for (final item in configurations)
-                              if (caps.editableTarget(item.id) != null)
-                                (
-                                  item.id,
-                                  '${configurationLabel(item)} · ${configurationIdentity(item)}',
-                                ),
-                          ],
-                        );
-                        if (id != null &&
-                            mounted &&
-                            controller.connectionGeneration == generation &&
-                            controller.capabilities.editableTarget(id) !=
-                                null) {
-                          setState(
-                            () => _policyTarget = (
-                              generation: generation,
-                              id: id,
-                            ),
-                          );
-                        }
-                      },
-              ),
             DesignRow(
               key: const ValueKey('auto-login-row'),
               title: '启动时自动登录',
-              subtitle: '启动Sidravia后自动开始认证',
+              subtitle: automation?.autoLogin == true
+                  ? (name == null ? '等待选中配置' : '下次启动时使用「$name」')
+                  : '普通后台启动时使用选中的配置',
               trailing: Tooltip(
-                message: c != null && canEditPolicy
-                    ? '启动时自动登录'
-                    : connectionReason,
+                message: enabled ? '启动时自动登录' : unavailable,
                 child: DesignSwitch(
                   key: const ValueKey('auto-login-switch'),
                   label: '启动时自动登录',
-                  value: c?.autoLogin ?? false,
-                  onChanged: c != null && canEditPolicy
-                      ? (value) => controller.setAutoLogin(
-                          configurationId: c.id,
+                  value: automation?.autoLogin ?? false,
+                  onChanged: enabled
+                      ? (value) => controller.setOrdinaryAutomation(
                           autoLogin: value,
-                          expectedVersion: multiple ? c.version : null,
-                          generation: generation,
                           onInsecureStorageConfirmation: (operation) =>
-                              confirmInsecureStorage(context, operation),
+                              context.mounted
+                              ? confirmInsecureStorage(context, operation)
+                              : Future.value(false),
                         )
                       : null,
                 ),
@@ -131,21 +68,20 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
             DesignRow(
               key: const ValueKey('auto-reconnect-row'),
               title: '自动重连',
-              subtitle: '连接中断后自动尝试重新认证',
+              subtitle: '普通连接意外断开时自动重试',
               trailing: Tooltip(
-                message: c != null && canEditPolicy ? '自动重连' : connectionReason,
+                message: enabled ? '自动重连' : unavailable,
                 child: DesignSwitch(
                   key: const ValueKey('auto-reconnect-switch'),
                   label: '自动重连',
-                  value: c?.autoReconnect ?? false,
-                  onChanged: c != null && canEditPolicy
-                      ? (value) => controller.setAutoReconnect(
-                          configurationId: c.id,
+                  value: automation?.autoReconnect ?? false,
+                  onChanged: enabled
+                      ? (value) => controller.setOrdinaryAutomation(
                           autoReconnect: value,
-                          expectedVersion: multiple ? c.version : null,
-                          generation: generation,
                           onInsecureStorageConfirmation: (operation) =>
-                              confirmInsecureStorage(context, operation),
+                              context.mounted
+                              ? confirmInsecureStorage(context, operation)
+                              : Future.value(false),
                         )
                       : null,
                 ),
@@ -153,7 +89,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
             ),
           ],
         ),
-        if (controller.notice case final String notice when multiple)
+        if (controller.notice case final String notice)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: DesignHelper(notice),

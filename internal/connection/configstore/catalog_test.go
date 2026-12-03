@@ -199,7 +199,7 @@ func TestCatalogCommitEnforcesReadableSizeLimit(t *testing.T) {
 	candidate := map[connectionconfig.ID]catalogRecord{
 		configuration.ConfigurationID: {configuration: configuration, password: ""},
 	}
-	emptyData, err := encodeCatalogDocument(candidate)
+	emptyData, err := encodeCatalogDocument(candidate, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestCatalogCommitEnforcesReadableSizeLimit(t *testing.T) {
 	}
 	atLimitPassword := strings.Repeat("x", atLimitLength)
 	candidate[configuration.ConfigurationID] = catalogRecord{configuration: configuration, password: atLimitPassword}
-	atLimitData, err := encodeCatalogDocument(candidate)
+	atLimitData, err := encodeCatalogDocument(candidate, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestCatalogCommitEnforcesReadableSizeLimit(t *testing.T) {
 	}
 	underPassword := strings.Repeat("x", atLimitLength-1)
 	candidate[configuration.ConfigurationID] = catalogRecord{configuration: configuration, password: underPassword}
-	underData, err := encodeCatalogDocument(candidate)
+	underData, err := encodeCatalogDocument(candidate, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
