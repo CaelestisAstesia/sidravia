@@ -124,14 +124,23 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
             ),
           ),
         if (widget.onStorageChanged != null)
-          DesignChoiceRow<ConfigurationPasswordStorage>(
+          DesignRow(
             title: '密码保存方式',
-            value: widget.storage,
-            options: const [
-              (ConfigurationPasswordStorage.keyring, '系统密钥环'),
-              (ConfigurationPasswordStorage.plaintext, '权限保护的明文'),
-            ],
-            onChanged: widget.enabled ? widget.onStorageChanged : null,
+            subtitle: widget.storage == ConfigurationPasswordStorage.keyring
+                ? '系统密钥环'
+                : '本地明文',
+            trailing: DesignSwitch(
+              key: const ValueKey('password-storage-switch'),
+              label: '使用系统密钥环',
+              value: widget.storage == ConfigurationPasswordStorage.keyring,
+              onChanged: widget.enabled
+                  ? (useKeyring) => widget.onStorageChanged!(
+                      useKeyring
+                          ? ConfigurationPasswordStorage.keyring
+                          : ConfigurationPasswordStorage.plaintext,
+                    )
+                  : null,
+            ),
           ),
       ],
     );

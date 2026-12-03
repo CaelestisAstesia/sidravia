@@ -222,9 +222,13 @@ void main() {
       );
       await fillCredential(tester, '账号', _account);
       await fillCredential(tester, '密码', _password);
-      final storage = find.widgetWithText(DesignRow, '密码保存方式');
+      final storage = find.byKey(const ValueKey('password-storage-switch'));
+      expect(tester.widget<DesignSwitch>(storage).value, isTrue);
+      expect(find.text('系统密钥环'), findsOneWidget);
       await tapControl(tester, storage);
-      await tapControl(tester, find.text('权限保护的明文'));
+      expect(tester.widget<DesignSwitch>(storage).value, isFalse);
+      expect(find.text('本地明文'), findsOneWidget);
+      expect(c.snapshot!.configurations, isEmpty);
       await tapControl(tester, find.widgetWithText(FilledButton, '保存修改'));
       await tapControl(tester, find.widgetWithText(TextButton, '保存'));
       await waitNative(
@@ -235,6 +239,10 @@ void main() {
             homeAction(_connect).hitTestable().evaluate().length == 1,
       );
       final id = c.snapshot!.configurations.single.id;
+      expect(
+        c.snapshot!.configurations.single.passwordStorage,
+        ConfigurationPasswordStorage.plaintext,
+      );
       expect(c.snapshot!.sessions, isEmpty);
       expect(packets().values, everyElement(0));
       final saved = (await runCtl(['config', 'show', id])).stdout;
@@ -367,8 +375,8 @@ void main() {
       await tapControl(tester, find.byTooltip('添加配置'));
       await fillCredential(tester, '账号', _otherAccount);
       await fillCredential(tester, '密码', _password);
-      await tapControl(tester, find.widgetWithText(DesignRow, '密码保存方式'));
-      await tapControl(tester, find.text('权限保护的明文'));
+      await tapControl(tester, storage);
+      expect(find.text('本地明文'), findsOneWidget);
       await tapControl(tester, find.widgetWithText(FilledButton, '保存修改'));
       await tapControl(tester, find.widgetWithText(TextButton, '保存'));
       await waitNative(
@@ -530,6 +538,16 @@ void main() {
       await tapControl(tester, find.widgetWithText(DesignRow, '连接配置'));
       await tapControl(tester, find.byTooltip('编辑 $_otherAccount'));
       expect(find.text(_otherAccount), findsOneWidget);
+      expect(find.text('已保存密码（明文）'), findsOneWidget);
+      await tapControl(tester, find.text('更改'));
+      expect(tester.widget<DesignSwitch>(storage).value, isTrue);
+      expect(find.text('系统密钥环'), findsOneWidget);
+      expect(
+        c.snapshot!.configurations
+            .singleWhere((row) => row.id == otherId)
+            .passwordStorage,
+        ConfigurationPasswordStorage.plaintext,
+      );
       await fillCredential(tester, '配置名称', otherLabel);
       await tapControl(tester, find.widgetWithText(FilledButton, '保存修改'));
       await tapControl(tester, find.widgetWithText(TextButton, '保存'));
@@ -540,7 +558,9 @@ void main() {
       );
       await waitNative(tester, 'named second configuration selected', () {
         final selected = c.capabilities.selectedConfiguration;
-        return selected?.id == otherId && selected?.displayName == otherLabel;
+        return selected?.id == otherId &&
+            selected?.displayName == otherLabel &&
+            selected?.passwordStorage == ConfigurationPasswordStorage.plaintext;
       });
       final versionBeforeCancel = c.capabilities.selectedConfiguration!.version;
       await tester.drag(otherRow, const Offset(-100, 0));

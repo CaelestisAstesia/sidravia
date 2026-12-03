@@ -267,6 +267,7 @@ class OfflineDemoClient extends ChangeNotifier
     String? displayName,
     String? institutionProfileId,
     bool? credentialStored,
+    ConfigurationPasswordStorage? passwordStorage,
     bool? autoLogin,
     bool? autoReconnect,
     NetworkBindingPolicy? networkBindingPolicy,
@@ -281,6 +282,7 @@ class OfflineDemoClient extends ChangeNotifier
       username: username ?? c.username,
       credentialStored: credentialStored ?? c.credentialStored,
       storageProtection: c.storageProtection,
+      passwordStorage: passwordStorage ?? c.passwordStorage,
       networkBindingPolicy: networkBindingPolicy ?? c.networkBindingPolicy,
       autoLogin: autoLogin ?? c.autoLogin,
       autoReconnect: autoReconnect ?? c.autoReconnect,
@@ -464,20 +466,28 @@ class OfflineDemoClient extends ChangeNotifier
     final policy = fields.containsKey('networkBindingPolicy')
         ? NetworkBindingPolicy.decode(fields['networkBindingPolicy'])
         : null;
+    final name = fields['displayName'] as String?;
+    final password = fields['password'] as String?;
+    final storage = password == null
+        ? null
+        : ConfigurationPasswordStorage.decode(
+            fields['passwordStorage'] ?? 'keyring',
+          );
     if (creating) {
       final configuration = await configurationCreate(
         networkBindingPolicy: policy ?? const NetworkBindingPolicy.automatic(),
         institutionProfileId: fields['institutionProfileId'] as String,
         username: fields['username'] as String,
-        password: fields['password'] as String,
+        password: password!,
         autoLogin: fields['autoLogin'] as bool,
         autoReconnect: fields['autoReconnect'] as bool,
         allowInsecureStorage: allowInsecureStorage,
       );
-      final name = fields['displayName'] as String?;
-      return name == null
-          ? configuration
-          : _replaceConfiguration(configuration, displayName: name);
+      return _replaceConfiguration(
+        configuration,
+        displayName: name,
+        passwordStorage: storage,
+      );
     }
     final configuration = _requireConfiguration(
       fields['configurationId'] as String,
@@ -485,20 +495,23 @@ class OfflineDemoClient extends ChangeNotifier
     if (configuration.version != fields['expectedVersion']) {
       throw const IpcRequestFailure('configuration_version_conflict');
     }
-    final name = fields['displayName'] as String?;
     final updated = await configurationUpdate(
       configurationId: configuration.id,
       institutionProfileId:
           fields['institutionProfileId'] as String? ??
           configuration.institutionProfileId,
       username: fields['username'] as String? ?? configuration.username,
-      password: fields['password'] as String?,
+      password: password,
       networkBindingPolicy: policy,
       allowInsecureStorage: allowInsecureStorage,
     );
-    return name == null
+    return name == null && storage == null
         ? updated
-        : _replaceConfiguration(updated, displayName: name);
+        : _replaceConfiguration(
+            updated,
+            displayName: name,
+            passwordStorage: storage,
+          );
   }
 
   Future<SessionSummary> startConfigurationVersion(

@@ -113,9 +113,11 @@ class _OverrideClient extends OfflineDemoClient
     required bool allowInsecureStorage,
   }) async {
     submission = fields;
-    if (fields.containsKey('password') &&
-        (fields['passwordStorage'] == 'plaintext' || fallbackToPlaintext)) {
-      passwordStorage = ConfigurationPasswordStorage.plaintext;
+    if (fields.containsKey('password')) {
+      passwordStorage =
+          fields['passwordStorage'] == 'plaintext' || fallbackToPlaintext
+          ? ConfigurationPasswordStorage.plaintext
+          : ConfigurationPasswordStorage.keyring;
     }
     document = fields['overrideDocument'] as String?;
     unreadable = false;
@@ -421,15 +423,17 @@ void main() {
       expect(find.text('密码保存方式'), findsNothing);
       await _tap(tester, find.text('更改'));
       expect(find.text('系统密钥环'), findsOneWidget);
-      await _tap(tester, find.text('密码保存方式'));
-      await _tap(tester, find.text('权限保护的明文'));
+      await _tap(tester, find.byKey(const ValueKey('password-storage-switch')));
+      expect(find.text('本地明文'), findsOneWidget);
+      expect(client.submission, isNull);
       await _tap(tester, find.text('取消更改'));
       expect(find.text('密码保存方式'), findsNothing);
 
       await _tap(tester, find.text('更改'));
       expect(find.text('系统密钥环'), findsOneWidget);
-      await _tap(tester, find.text('密码保存方式'));
-      await _tap(tester, find.text('权限保护的明文'));
+      await _tap(tester, find.byKey(const ValueKey('password-storage-switch')));
+      expect(find.text('本地明文'), findsOneWidget);
+      expect(client.submission, isNull);
       await tester.enterText(find.byType(TextField).last, 'synthetic-password');
       await tester.pumpAndSettle();
       await _tap(tester, find.text('保存修改'));
@@ -444,11 +448,31 @@ void main() {
       await _openConfiguration(tester);
       expect(find.text('已保存密码（明文）'), findsOneWidget);
       expect(find.text('密码保存方式'), findsNothing);
-      await tester.enterText(find.byType(TextField), 'student02');
+      await _tap(tester, find.text('更改'));
+      await _tap(tester, find.byKey(const ValueKey('password-storage-switch')));
+      expect(find.text('本地明文'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, 'student02');
       await tester.pumpAndSettle();
       await _tap(tester, find.text('保存修改'));
       await _tap(tester, find.text('保存'));
       expect(client.submission!.containsKey('passwordStorage'), isFalse);
+      expect(client.submission!.containsKey('password'), isFalse);
+      expect(client.passwordStorage, ConfigurationPasswordStorage.plaintext);
+      await _openConfiguration(tester);
+      expect(find.text('已保存密码（明文）'), findsOneWidget);
+      await _tap(tester, find.text('更改'));
+      final toggle = find.byKey(const ValueKey('password-storage-switch'));
+      await _tap(tester, toggle);
+      await _tap(tester, toggle);
+      expect(find.text('系统密钥环'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, 'synthetic-keyring');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('保存修改'));
+      await _tap(tester, find.text('保存'));
+      expect(client.submission!.containsKey('passwordStorage'), isFalse);
+      expect(client.passwordStorage, ConfigurationPasswordStorage.keyring);
+      await _openConfiguration(tester);
+      expect(find.text('已保存密码（系统密钥环）'), findsOneWidget);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       await controller.close();
