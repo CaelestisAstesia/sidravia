@@ -100,6 +100,7 @@ func (application *Application) diagnosticCatalog(ctx context.Context, values []
 		return result, err
 	}
 	result.TotalConfigurations = total
+	ordinary := application.catalog.OrdinaryAutomation()
 	for _, value := range values {
 		row, err := application.describeConfiguration(ctx, value)
 		if err != nil {
@@ -117,10 +118,15 @@ func (application *Application) diagnosticCatalog(ctx context.Context, values []
 		default:
 			return result, errors.New("unsupported diagnostic availability")
 		}
-		if value.AutoLogin {
+		autoLogin, autoReconnect := value.AutoLogin, value.AutoReconnect
+		if !application.multiSession {
+			autoLogin = ordinary.AutoLogin && ordinary.SelectedConfigurationID == value.ConfigurationID
+			autoReconnect = ordinary.AutoReconnect
+		}
+		if autoLogin {
 			result.AutoLoginConfigurations++
 		}
-		if value.AutoReconnect {
+		if autoReconnect {
 			result.AutoReconnectConfigurations++
 		}
 		switch value.NetworkBindingPolicy.Mode {
@@ -132,8 +138,10 @@ func (application *Application) diagnosticCatalog(ctx context.Context, values []
 			return result, errors.New("unsupported diagnostic binding mode")
 		}
 	}
+	// Historic catalogs may have several login flags. There is no unique
+	// target to report, and schema 1 allows at most one.
 	if result.AutoLoginConfigurations > 1 {
-		return result, errors.New("invalid diagnostic automatic login count")
+		result.AutoLoginConfigurations = 0
 	}
 	return result, nil
 }

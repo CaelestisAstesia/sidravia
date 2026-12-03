@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	launchcontract "sidravia/internal/background/launch"
 	"sidravia/internal/connection/auth/protocol"
 	"sidravia/internal/connection/binding"
 	connectionconfig "sidravia/internal/connection/config"
@@ -158,6 +159,115 @@ func TestExportDiagnosticsRealOwnersPrivateAndReadOnly(t *testing.T) {
 	}
 	if len(keys) != 9 || len(raw) > 32768 {
 		t.Fatal("artifact allowlist or byte limit changed")
+	}
+}
+
+func TestDiagnosticExportAutomationCountsUseEffectiveOrdinaryPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		multi, conflict, explicit bool
+		total, login, retry       uint32
+	}{
+		{name: "ordinary legacy", total: 2, login: 1, retry: 2},
+		{name: "ordinary legacy conflict", conflict: true, total: 2},
+		{name: "advanced legacy", multi: true, total: 2, login: 1, retry: 1},
+		{name: "advanced with ordinary settings off", multi: true, explicit: true, total: 2, login: 1, retry: 1},
+		{name: "advanced legacy conflict", multi: true, conflict: true, total: 2, retry: 1},
+		{name: "ordinary empty catalog"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			store := newControlledAppStore()
+			dir := t.TempDir()
+			paths := Paths{Configurations: filepath.Join(dir, "configurations.json"), Profiles: filepath.Join(dir, "profiles")}
+			catalog, err := config.OpenCatalog(ctx, store, paths.Configurations)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.total != 0 {
+				for _, id := range []connectionconfig.ID{"private-config-a", "private-config-b"} {
+					value := appTestConfiguration(id)
+					value.DisplayName, value.Username = "private-label", "private-account"
+					value.AutoLogin, value.AutoReconnect = id == "private-config-b", id == "private-config-b"
+					if _, err := catalog.Create(ctx, value, "private-password", false); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.conflict {
+					seedLegacyLoginConflict(t, store, paths.Configurations)
+				}
+			}
+			if tc.explicit {
+				off := false
+				if _, err := catalog.UpdateOrdinaryAutomation(ctx, config.OrdinaryAutomationUpdate{AutoLogin: &off, AutoReconnect: &off}, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			registry, err := protocol.NewAuthenticationProtocolRegistry(&appTestProtocolFactory{id: "drcom"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			options := launchcontract.Options{Mode: launchcontract.ModeHeadless, SkipAutoLogin: true}
+			if tc.multi {
+				options.SessionMode = contract.SessionMulti
+			}
+			runtime, err := Open(ctx, store, paths, registry, appTestHostInfo(), appSupervisorDeps(), "v", "b", options, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := runtime.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			assertExport := func(login, retry uint32) {
+				t.Helper()
+				raw, failure := runtime.HandleIPC(ctx, contract.MethodDiagnosticsExport, json.RawMessage(`{}`))
+				if failure != nil {
+					t.Fatal(failure)
+				}
+				result, err := contract.DecodeDiagnosticsExportResult(raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := result.Catalog
+				if result.SchemaVersion != 1 || got.TotalConfigurations != tc.total ||
+					got.AutoLoginConfigurations != login || got.AutoReconnectConfigurations != retry {
+					t.Fatalf("diagnostic catalog = %+v, want %d configurations, %d automatic login and %d automatic reconnect", got, tc.total, login, retry)
+				}
+				if strings.Contains(string(raw), "private-") {
+					t.Fatal("export contains private configuration data")
+				}
+			}
+
+			assertExport(tc.login, tc.retry)
+			if tc.multi {
+				return
+			}
+			var target uint32
+			if tc.total != 0 {
+				target = 1
+			}
+			for _, policy := range []struct {
+				login, reconnect         bool
+				wantLogin, wantReconnect uint32
+			}{
+				{true, false, target, 0},
+				{false, true, 0, tc.total},
+				{true, true, target, tc.total},
+				{false, false, 0, 0},
+			} {
+				update := contract.OrdinaryAutomationUpdatePayload{AutoLogin: &policy.login, AutoReconnect: &policy.reconnect}
+				data, err := json.Marshal(update)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, failure := runtime.HandleIPC(ctx, contract.MethodOrdinaryAutomationUpdate, data); failure != nil {
+					t.Fatal(failure)
+				}
+				assertExport(policy.wantLogin, policy.wantReconnect)
+			}
+		})
 	}
 }
 

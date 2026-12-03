@@ -41,21 +41,7 @@ func TestStartupReportsOnlyUnresolvedLegacyOrdinaryLoginConflicts(t *testing.T) 
 				}
 			}
 			if tc.conflict {
-				var legacy struct {
-					SchemaVersion  int              `json:"schemaVersion"`
-					Configurations []map[string]any `json:"configurations"`
-				}
-				if err := json.Unmarshal(store.data[paths.Configurations], &legacy); err != nil {
-					t.Fatal(err)
-				}
-				for _, configuration := range legacy.Configurations {
-					configuration["autoLogin"] = true
-				}
-				data, err := json.Marshal(legacy)
-				if err != nil {
-					t.Fatal(err)
-				}
-				store.data[paths.Configurations] = data
+				seedLegacyLoginConflict(t, store, paths.Configurations)
 			}
 			registry, err := protocol.NewAuthenticationProtocolRegistry(&appTestProtocolFactory{id: "drcom"})
 			if err != nil {
@@ -106,4 +92,23 @@ func TestStartupReportsOnlyUnresolvedLegacyOrdinaryLoginConflicts(t *testing.T) 
 			}
 		})
 	}
+}
+
+func seedLegacyLoginConflict(t *testing.T, store *controlledAppStore, path string) {
+	t.Helper()
+	var legacy struct {
+		SchemaVersion  int              `json:"schemaVersion"`
+		Configurations []map[string]any `json:"configurations"`
+	}
+	if err := json.Unmarshal(store.data[path], &legacy); err != nil {
+		t.Fatal(err)
+	}
+	for _, configuration := range legacy.Configurations {
+		configuration["autoLogin"] = true
+	}
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.data[path] = data
 }
