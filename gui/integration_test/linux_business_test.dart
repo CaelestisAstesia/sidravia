@@ -522,6 +522,54 @@ void main() {
           .stdout;
       expect(originalStatus, contains('（authenticated）'));
       expect(otherStatus, contains('（suspended）'));
+      stage('ordinary-catalog-edit-delete');
+      final loginBeforeEdit = packets()['login']!;
+      final logoutBeforeEdit = packets()['logout']!;
+      const otherLabel = '备用连接';
+      await tapControl(tester, find.byTooltip('设置'));
+      await tapControl(tester, find.widgetWithText(DesignRow, '连接配置'));
+      await tapControl(tester, find.byTooltip('编辑 $_otherAccount'));
+      expect(find.text(_otherAccount), findsOneWidget);
+      await fillCredential(tester, '配置名称', otherLabel);
+      await tapControl(tester, find.widgetWithText(FilledButton, '保存修改'));
+      await tapControl(tester, find.widgetWithText(TextButton, '保存'));
+      final otherRow = find.byKey(ValueKey('configuration-$otherId'));
+      await tapControl(
+        tester,
+        find.descendant(of: otherRow, matching: find.byType(DesignRow)),
+      );
+      await waitNative(tester, 'named second configuration selected', () {
+        final selected = c.capabilities.selectedConfiguration;
+        return selected?.id == otherId && selected?.displayName == otherLabel;
+      });
+      final versionBeforeCancel = c.capabilities.selectedConfiguration!.version;
+      await tester.drag(otherRow, const Offset(-100, 0));
+      final delete = find.byTooltip('删除 $otherLabel');
+      await tapControl(tester, delete);
+      expect(find.textContaining(_otherAccount), findsWidgets);
+      await tapControl(tester, find.widgetWithText(TextButton, '取消'));
+      expect(
+        c.capabilities.selectedConfiguration?.version,
+        versionBeforeCancel,
+      );
+      expect(c.snapshot!.configurations.length, 2);
+      await tapControl(tester, delete);
+      await tapControl(tester, find.widgetWithText(FilledButton, '确认'));
+      await waitNative(
+        tester,
+        'selected second configuration removed',
+        () =>
+            c.snapshot!.configurations.length == 1 &&
+            c.capabilities.selectedConfiguration == null &&
+            c.snapshot!.sessions.every(
+              (session) => session.configurationId != otherId,
+            ),
+      );
+      expect(c.capabilities.activeSessions.single.id, sessionId);
+      expect(packets()['login'], loginBeforeEdit);
+      expect(packets()['logout'], logoutBeforeEdit);
+      await tapControl(tester, find.byTooltip('返回'));
+      await tapControl(tester, find.byTooltip('返回'));
       final logouts = packets()['logout']!;
       await tapControl(tester, homeAction(_disconnect));
       await waitNative(

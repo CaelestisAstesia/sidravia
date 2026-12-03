@@ -110,7 +110,7 @@ BUSINESS_STAGES = (
     'bootstrap', 'form', 'first-connect', 'first-disconnect',
     'reconnect', 'ctl-observation', 'second-disconnect', 'multi-config-form',
     'multi-connect-other', 'ordinary-automation-controls', 'multi-connect-original',
-    'window-exit', 'complete',
+    'ordinary-catalog-edit-delete', 'window-exit', 'complete',
 )
 
 
