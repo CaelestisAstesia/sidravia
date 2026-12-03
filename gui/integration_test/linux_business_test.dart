@@ -535,6 +535,13 @@ void main() {
       final logoutBeforeEdit = packets()['logout']!;
       const otherLabel = '备用连接';
       await tapControl(tester, find.byTooltip('设置'));
+      final autoLogin = find.byKey(const ValueKey('auto-login-switch'));
+      await tapControl(tester, autoLogin);
+      await waitNative(
+        tester,
+        'ordinary automatic login enabled before deleting the target',
+        () => c.capabilities.ordinaryAutomation?.autoLogin == true,
+      );
       await tapControl(tester, find.widgetWithText(DesignRow, '连接配置'));
       await tapControl(tester, find.byTooltip('编辑 $_otherAccount'));
       expect(find.text(_otherAccount), findsOneWidget);
@@ -577,10 +584,11 @@ void main() {
       await tapControl(tester, find.widgetWithText(TextButton, '确认'));
       await waitNative(
         tester,
-        'selected second configuration removed',
+        'selected second configuration removed and ordinary target advanced',
         () =>
             c.snapshot!.configurations.length == 1 &&
-            c.capabilities.selectedConfiguration == null &&
+            c.capabilities.selectedConfiguration?.id == id &&
+            c.capabilities.ordinaryAutomation?.autoLogin == true &&
             c.snapshot!.sessions.every(
               (session) => session.configurationId != otherId,
             ),
@@ -589,6 +597,12 @@ void main() {
       expect(packets()['login'], loginBeforeEdit);
       expect(packets()['logout'], logoutBeforeEdit);
       await tapControl(tester, find.byTooltip('返回'));
+      await tapControl(tester, autoLogin);
+      await waitNative(
+        tester,
+        'ordinary automatic login disabled again for fixture cleanup',
+        () => c.capabilities.ordinaryAutomation?.autoLogin == false,
+      );
       await tapControl(tester, find.byTooltip('返回'));
       final logouts = packets()['logout']!;
       await tapControl(tester, homeAction(_disconnect));

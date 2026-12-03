@@ -43,12 +43,12 @@ func (application *Application) RemoveConfiguration(ctx context.Context, id conn
 		return err
 	}
 	defer unlock()
-	if application.multiSession && len(options) != 0 {
-		option := options[0]
-		option.KeepOrdinarySelection = false
-		options = []config.RemoveOptions{option}
+	option := config.RemoveOptions{}
+	if len(options) != 0 {
+		option = options[0]
 	}
-	if err := application.catalog.Delete(ctx, id, expectedVersion, options...); err != nil {
+	option.KeepOrdinarySelection = !application.multiSession
+	if err := application.catalog.Delete(ctx, id, expectedVersion, option); err != nil {
 		return err
 	}
 	if len(application.loginConflict.ids) > 0 {

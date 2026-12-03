@@ -302,9 +302,13 @@ class OfflineDemoClient extends ChangeNotifier
   );
   @override
   Future<List<InstitutionProfile>> profileList() async => const [profile];
+  List<String> get _orderedConfigurationIds =>
+      _configurations.keys.toList()..sort();
+
   @override
-  Future<List<ConfigurationSummary>> configurationList() async =>
-      _configurations.values.toList();
+  Future<List<ConfigurationSummary>> configurationList() async => [
+    for (final id in _orderedConfigurationIds) _configurations[id]!,
+  ];
   @override
   Future<List<SessionSummary>> sessionList() async => [?_session];
 
@@ -429,10 +433,16 @@ class OfflineDemoClient extends ChangeNotifier
     if (_requireConfiguration(configurationId).version != expectedVersion) {
       throw const IpcRequestFailure('configuration_version_conflict');
     }
-    _configurations.remove(configurationId);
     if (_selectedConfigurationId == configurationId) {
-      _selectedConfigurationId = null;
+      final ids = _orderedConfigurationIds;
+      final index = ids.indexOf(configurationId);
+      _selectedConfigurationId = index + 1 < ids.length
+          ? ids[index + 1]
+          : index > 0
+          ? ids[index - 1]
+          : null;
     }
+    _configurations.remove(configurationId);
     _clearSessionFor(configurationId);
     _record('configuration.remove', '已模拟删除配置');
     return ConfigurationRemoveResult(

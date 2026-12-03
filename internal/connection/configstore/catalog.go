@@ -12,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -196,16 +196,21 @@ func (catalog *Catalog) List(ctx context.Context) ([]connectionconfig.Configurat
 	if err := validateCatalogContext(ctx); err != nil {
 		return nil, err
 	}
-	ids := make([]connectionconfig.ID, 0, len(catalog.records))
-	for id := range catalog.records {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	ids := sortedConfigurationIDs(catalog.records)
 	result := make([]connectionconfig.Configuration, 0, len(ids))
 	for _, id := range ids {
 		result = append(result, catalog.records[id].configuration.Clone())
 	}
 	return result, nil
+}
+
+func sortedConfigurationIDs(records map[connectionconfig.ID]catalogRecord) []connectionconfig.ID {
+	ids := make([]connectionconfig.ID, 0, len(records))
+	for id := range records {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 func (catalog *Catalog) Create(ctx context.Context, value connectionconfig.Configuration, password string, allowUnprotected bool) (connectionconfig.Configuration, error) {
@@ -387,10 +392,17 @@ func (catalog *Catalog) Delete(ctx context.Context, id connectionconfig.ID, expe
 		option = options[0]
 	}
 	var ordinary *OrdinaryAutomation
-	if option.KeepOrdinarySelection && catalog.OrdinaryAutomation().SelectedConfigurationID == id {
-		next := catalog.OrdinaryAutomation()
-		next.SelectedConfigurationID = ""
-		ordinary = &next
+	if option.KeepOrdinarySelection {
+		current := catalog.ordinary.Load()
+		next := current.value
+		if next.SelectedConfigurationID == id {
+			next.SelectedConfigurationID = selectionAfterRemoval(sortedConfigurationIDs(catalog.records), id)
+			ordinary = &next
+		} else if !current.explicit && legacyOrdinaryAutomation(candidate) != next {
+			// Deleting another record must not change the inherited selection or
+			// switches, even when the removal resolves a legacy login conflict.
+			ordinary = &next
+		}
 	}
 	if catalog.backend == nil {
 		return catalog.commitCatalog(ctx, candidate, catalog.credentialCleanup, option.AllowInsecureStorage, ordinary)
@@ -401,6 +413,19 @@ func (catalog *Catalog) Delete(ctx context.Context, id connectionconfig.ID, expe
 	}
 	catalog.tryCredentialCleanup(ctx)
 	return nil
+}
+
+// The ID exists in the ordered list captured before deletion.
+func selectionAfterRemoval(ids []connectionconfig.ID, id connectionconfig.ID) connectionconfig.ID {
+	index, _ := slices.BinarySearch(ids, id)
+	switch {
+	case index+1 < len(ids):
+		return ids[index+1]
+	case index > 0:
+		return ids[index-1]
+	default:
+		return ""
+	}
 }
 
 func (catalog *Catalog) Resolve(ctx context.Context, id connectionconfig.ID) (connectionconfig.Configuration, credential.AuthenticationCredential, error) {

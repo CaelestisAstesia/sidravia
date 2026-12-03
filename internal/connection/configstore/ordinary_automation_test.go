@@ -73,7 +73,60 @@ func TestOrdinaryAutomationPersistsWithTheCredentialCatalog(t *testing.T) {
 	}
 }
 
-func TestDeletingInitiallySelectedConfigurationClearsOrdinaryTarget(t *testing.T) {
+func TestOrdinaryDeletionSelectsAdjacentConfigurationAndPersistsSwitches(t *testing.T) {
+	for _, tt := range []struct {
+		name                   string
+		ids                    []connectionconfig.ID
+		selected, remove, want connectionconfig.ID
+	}{
+		{"first", []connectionconfig.ID{"d", "b", "a", "c"}, "a", "a", "b"},
+		{"middle", []connectionconfig.ID{"d", "b", "a", "c"}, "b", "b", "c"},
+		{"last", []connectionconfig.ID{"d", "b", "a", "c"}, "d", "d", "c"},
+		{"only configuration", []connectionconfig.ID{"a"}, "a", "a", ""},
+		{"unselected", []connectionconfig.ID{"d", "b", "a", "c"}, "b", "c", "b"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			store := &catalogMemoryStore{}
+			path := filepath.Join(t.TempDir(), "configurations.json")
+			catalog, err := OpenCatalog(ctx, store, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range tt.ids {
+				if _, err := catalog.Create(ctx, catalogTestConfiguration(id, "Same label"), "synthetic", false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			on, off := true, false
+			if _, err := catalog.UpdateOrdinaryAutomation(ctx, OrdinaryAutomationUpdate{
+				SelectedConfigurationID: &tt.selected, ExpectedVersion: currentCatalogVersion(t, catalog, tt.selected),
+				AutoLogin: &on, AutoReconnect: &off,
+			}, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := catalog.Delete(ctx, tt.remove, currentCatalogVersion(t, catalog, tt.remove), RemoveOptions{KeepOrdinarySelection: true}); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := OpenCatalog(ctx, store, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := OrdinaryAutomation{SelectedConfigurationID: tt.want, AutoLogin: true}
+			if got := reopened.OrdinaryAutomation(); got != want {
+				t.Fatalf("automation after reopening = %+v, want %+v", got, want)
+			}
+			if target, _ := reopened.AutomaticLoginTarget(); target != tt.want {
+				t.Fatalf("startup target = %q, want %q", target, tt.want)
+			}
+			if found, err := reopened.HasRecord(ctx, tt.remove); found || err != nil {
+				t.Fatalf("deleted configuration still present: %v, %v", found, err)
+			}
+		})
+	}
+}
+
+func TestRemovingUnselectedLegacyLoginConflictPreservesOrdinaryPolicy(t *testing.T) {
 	ctx := t.Context()
 	store := &catalogMemoryStore{}
 	path := filepath.Join(t.TempDir(), "configurations.json")
@@ -82,23 +135,74 @@ func TestDeletingInitiallySelectedConfigurationClearsOrdinaryTarget(t *testing.T
 		t.Fatal(err)
 	}
 	for _, id := range []connectionconfig.ID{"a", "b"} {
-		if _, err := catalog.Create(ctx, catalogTestConfiguration(id, string(id)), "synthetic", false); err != nil {
+		value := catalogTestConfiguration(id, string(id))
+		value.AutoReconnect = id == "a"
+		if _, err := catalog.Create(ctx, value, "synthetic", false); err != nil {
 			t.Fatal(err)
 		}
 	}
-	version, err := catalog.Version(ctx, "a")
+	// Seed a legacy conflict that current write entry points reject.
+	for id, record := range catalog.records {
+		record.configuration.AutoLogin = true
+		catalog.records[id] = record
+	}
+	store.data, err = encodeCatalogDocument(catalog.records, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := catalog.Delete(ctx, "a", version, RemoveOptions{KeepOrdinarySelection: true}); err != nil {
+	catalog, err = OpenCatalog(ctx, store, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := OrdinaryAutomation{SelectedConfigurationID: "a", AutoReconnect: true}
+	if got := catalog.OrdinaryAutomation(); got != want {
+		t.Fatalf("legacy automation = %+v, want %+v", got, want)
+	}
+	if err := catalog.Delete(ctx, "b", currentCatalogVersion(t, catalog, "b"), RemoveOptions{KeepOrdinarySelection: true}); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := OpenCatalog(ctx, store, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := reopened.OrdinaryAutomation().SelectedConfigurationID; got != "" {
-		t.Fatalf("deleted configuration was replaced by unselected %q", got)
+	if got := reopened.OrdinaryAutomation(); got != want {
+		t.Fatalf("automation after removing the unselected login conflict = %+v, want %+v", got, want)
+	}
+}
+
+func TestLegacyOrdinaryDeletionKeepsCredentialAndTargetOnFailedCommit(t *testing.T) {
+	catalog, store, backend, path := newCredentialCatalogTest(t)
+	ctx := t.Context()
+	for _, id := range []connectionconfig.ID{"c", "a", "b"} {
+		value := catalogTestConfiguration(id, string(id))
+		value.AutoLogin = id == "b"
+		value.AutoReconnect = id != "b"
+		if _, err := catalog.Create(ctx, value, "synthetic-"+string(id), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	version := currentCatalogVersion(t, catalog, "b")
+	before := bytes.Clone(store.data)
+	store.failAt, store.failAfter = errors.New("write failed"), store.replaceCalls
+	if err := catalog.Delete(ctx, "b", version, RemoveOptions{KeepOrdinarySelection: true}); !errors.Is(err, store.failAt) {
+		t.Fatalf("delete error = %v", err)
+	}
+	if catalog.HasOrdinaryAutomation() ||
+		catalog.OrdinaryAutomation() != (OrdinaryAutomation{SelectedConfigurationID: "b", AutoLogin: true}) ||
+		!bytes.Equal(before, store.data) || len(backend.items) != 3 {
+		t.Fatal("failed removal changed the selection, disk or credentials")
+	}
+	store.failAt = nil
+	if err := catalog.Delete(ctx, "b", version, RemoveOptions{KeepOrdinarySelection: true}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenCatalogWithCredentials(ctx, store, path, backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.OrdinaryAutomation() != (OrdinaryAutomation{SelectedConfigurationID: "c", AutoLogin: true}) ||
+		len(backend.items) != 2 {
+		t.Fatal("retry did not advance the inherited selection and remove the credential")
 	}
 }
 

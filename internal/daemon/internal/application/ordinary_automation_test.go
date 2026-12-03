@@ -170,3 +170,53 @@ func TestAutomaticLoginIntentDoesNotReviveAfterGlobalSettingsChange(t *testing.T
 		t.Fatalf("old startup intent started a session: %d, %v", len(sessions), err)
 	}
 }
+
+func TestConfigurationRemoveUsesDaemonModeToAdvanceOrdinaryTarget(t *testing.T) {
+	for _, multi := range []bool{false, true} {
+		name := "ordinary CTL payload"
+		if multi {
+			name = "advanced caller even with GUI option"
+		}
+		t.Run(name, func(t *testing.T) {
+			setup := newApplicationTestSetup(t)
+			defer setup.cleanup()
+			ctx := t.Context()
+			app := setup.application
+			app.multiSession = multi
+			if _, err := setup.catalog.Create(ctx, appTestConfiguration("configuration-2"), "second-synthetic", false); err != nil {
+				t.Fatal(err)
+			}
+			on := true
+			if _, err := setup.catalog.UpdateOrdinaryAutomation(ctx, configstore.OrdinaryAutomationUpdate{AutoLogin: &on}, false); err != nil {
+				t.Fatal(err)
+			}
+			mode := launchcontract.Options{Mode: launchcontract.ModeHeadless}
+			if multi {
+				mode.SessionMode = contract.SessionMulti
+			}
+			dispatcher := newIPCDispatcher(app, "test", "test", mode, nil)
+			defer dispatcher.cancelMemberOperations()
+			req, err := json.Marshal(contract.ConfigurationRemovePayload{
+				ConfigurationID:       "configuration-1",
+				ExpectedVersion:       currentConfigurationVersion(t, setup.catalog, "configuration-1"),
+				KeepOrdinarySelection: multi,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, failure := dispatcher.handle(ctx, contract.MethodConfigurationRemove, req); failure != nil {
+				t.Fatal(failure)
+			}
+			want := "configuration-2"
+			if multi {
+				want = ""
+			}
+			if got := setup.catalog.OrdinaryAutomation(); string(got.SelectedConfigurationID) != want || !got.AutoLogin {
+				t.Fatalf("automation = %+v, want target %q and auto-login enabled", got, want)
+			}
+			if sessions, err := app.ListSessions(ctx); err != nil || len(sessions) != 0 {
+				t.Fatalf("deletion started an authentication session: %d, %v", len(sessions), err)
+			}
+		})
+	}
+}

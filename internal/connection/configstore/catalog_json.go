@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
-	"sort"
 
 	binding "sidravia/internal/connection/binding"
 	connectionconfig "sidravia/internal/connection/config"
@@ -308,11 +307,7 @@ func encodeCredentialCatalogDocument(records map[connectionconfig.ID]catalogReco
 }
 
 func encodeCatalogConfigurations(records map[connectionconfig.ID]catalogRecord) ([]persistentConfigurationOutput, error) {
-	ids := make([]connectionconfig.ID, 0, len(records))
-	for id := range records {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	ids := sortedConfigurationIDs(records)
 	out := make([]persistentConfigurationOutput, 0, len(ids))
 	for _, id := range ids {
 		record := records[id]

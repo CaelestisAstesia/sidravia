@@ -212,13 +212,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('确认'));
       await tester.pumpAndSettle();
-      expect(controller.capabilities.selectedConfiguration, isNull);
+      expect(controller.capabilities.selectedConfiguration?.id, 'demo-config');
+      expect(controller.capabilities.ordinaryAutomation!.autoLogin, isTrue);
+      expect(client.operations.skip(operations), ['configuration.remove']);
       expect(controller.snapshot!.sessions.single.id, session);
       expect(find.text('实验室备用'), findsNothing);
 
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
-      expect(find.text('等待选中配置'), findsOneWidget);
+      expect(find.text('下次启动时使用「吉林大学」'), findsOneWidget);
       await activateSwitch('auto-reconnect-switch');
       expect(
         controller.capabilities.ordinaryAutomation!.autoReconnect,
