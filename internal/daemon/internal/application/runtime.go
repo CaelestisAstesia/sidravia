@@ -72,7 +72,7 @@ func Open(
 		return nil, closeOnOpenFailure(sessions, fmt.Errorf("sidraviad: create application: %w", err))
 	}
 	application.multiSession = dependencies.MultiSession
-	application.loginConflict.logger = logger
+	application.issues.logger = logger
 	var startupLogin *automaticLoginIntent
 	if !application.multiSession {
 		if err := application.refreshLoginConflict(ctx); err != nil {

@@ -36,7 +36,12 @@ func (application *Application) StartConfigurationAuthentication(ctx context.Con
 			return SessionStartResult{}, config.ErrVersionConflict
 		}
 	}
-	return application.startConfigurationAuthentication(ctx, configurationID)
+	result, err := application.startConfigurationAuthentication(ctx, configurationID)
+	if err == nil && !application.multiSession && application.issues.credential.intent.id == configurationID {
+		intent := application.issues.credential.intent
+		application.setStartupCredentialIssue(startupCredentialIssue{intent: intent})
+	}
+	return result, err
 }
 
 // Caller holds the target gate through validation and start (operationMu in single mode).

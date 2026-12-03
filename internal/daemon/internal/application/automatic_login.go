@@ -8,6 +8,7 @@ import (
 	connectionconfig "sidravia/internal/connection/config"
 	"sidravia/internal/connection/configstore"
 	"sidravia/internal/connection/configstore/credentialstore"
+	"sidravia/internal/ipc/contract"
 )
 
 // automaticLoginFailure keeps internal error identity without echoing its text.
@@ -51,6 +52,10 @@ func (application *Application) attemptAutomaticLogin(ctx context.Context, expec
 		return nil, "", nil
 	}
 	if expected != nil {
+		if application.issues.credential == (startupCredentialIssue{intent: *expected}) {
+			// A successful manual start consumed the waiting startup intent.
+			return nil, "", nil
+		}
 		version, err := application.catalog.Version(ctx, id)
 		if err != nil {
 			return nil, "", &automaticLoginFailure{cause: err}
@@ -60,6 +65,14 @@ func (application *Application) attemptAutomaticLogin(ctx context.Context, expec
 		}
 	}
 	result, err := application.startConfigurationAuthentication(ctx, id)
+	if expected != nil {
+		issue := startupCredentialIssue{}
+		if failure := credentialRequestError(err); failure != nil &&
+			contract.IsStartupCredentialIssueCode(failure.Code) && ctx.Err() == nil {
+			issue = startupCredentialIssue{intent: *expected, code: credentialstore.Code(failure.Code)}
+		}
+		application.setStartupCredentialIssue(issue)
+	}
 	if err != nil {
 		if !retryableCredentialRead(err) {
 			return nil, "", &automaticLoginFailure{cause: err}

@@ -371,6 +371,8 @@ class _OfflineDemoAppState extends State<OfflineDemoApp> {
                                               'legacy_auto_login_conflict':
                                                   '旧版自动登录冲突',
                                               'multi_session': '多会话后台',
+                                              'missing_password': '已保存密码缺失',
+                                              'locked_keyring': '系统密钥环锁定',
                                               'authenticating': '正在认证',
                                               'waiting_for_network': '无可用网络',
                                               'waiting_before_retry': '等待重试',

@@ -66,6 +66,50 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('repair a missing saved password through the existing editor', (
+    tester,
+  ) async {
+    const missing = '找不到这份配置保存的密码，请编辑配置并重新输入密码';
+    const locked = '系统密钥环已锁定，请解锁后重试';
+    await tester.pumpWidget(const OfflineDemoApp());
+    await tester.pumpAndSettle();
+
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('演示场景'));
+    await tap(find.text('系统密钥环锁定'));
+    expect(find.text(locked), findsOneWidget);
+    expect(find.text(missing), findsNothing);
+    await tap(find.text('开始连接'));
+    expect(find.text(locked), findsOneWidget);
+
+    await tap(find.byTooltip('演示场景'));
+    await tap(find.text('已保存密码缺失'));
+    expect(find.text(missing), findsOneWidget);
+    await tap(find.text('开始连接'));
+    expect(find.text(missing), findsOneWidget);
+    await tap(find.text('更改配置'));
+    expect(find.text('student01'), findsOneWidget);
+    await tap(find.text('更改'));
+    final passwordField = find.descendant(
+      of: find.byWidgetPredicate(
+        (widget) => widget is DesignInputRow && widget.label == '密码',
+      ),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(passwordField, 'replacement-demo');
+    await tester.pump();
+    await tap(find.text('保存修改'));
+    await tap(find.widgetWithText(TextButton, '保存'));
+    expect(find.text(missing), findsNothing);
+    await tap(find.text('开始连接'));
+    expect(find.text('已连接'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('offline preview connects a selected configuration', (
     tester,
   ) async {

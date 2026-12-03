@@ -120,6 +120,21 @@ void main() {
     bootstrap.token = 'next-instance';
     await c.retry();
     expect(c.connectionPresentation.actionError, conflict);
+
+    for (final (revision, code, guidance) in [
+      (4, 'credential_missing', '找不到这份配置保存的密码，请编辑配置并重新输入密码'),
+      (5, 'credential_locked', '系统密钥环已锁定，请解锁后重试'),
+      (6, 'credential_store_unavailable', '系统密钥环暂不可用，请检查密码存储服务后重试'),
+    ]) {
+      issues =
+          '{"revision":$revision,"issues":[{"code":"$code","configurationIds":["one"]}]}';
+      await c.retry();
+      expect(c.connectionPresentation.actionError, guidance);
+      expect(c.legacyAutoLoginConflictIds, isEmpty);
+      c.dismissNotice(guidance);
+      await c.retry();
+      expect(c.connectionPresentation.actionError, isNull);
+    }
   });
 
   test('complete changed, same-revision cleanup, removed and network project live without polling', () async {

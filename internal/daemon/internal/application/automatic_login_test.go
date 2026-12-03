@@ -2,16 +2,20 @@ package application
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	launchcontract "sidravia/internal/background/launch"
 	connectionconfig "sidravia/internal/connection/config"
 	config "sidravia/internal/connection/configstore"
 	"sidravia/internal/connection/configstore/credentialstore"
+	"sidravia/internal/daemon/internal/session"
 	"sidravia/internal/document"
+	"sidravia/internal/ipc/contract"
 )
 
 func TestPerformAutomaticLoginNoConfigurationReturnsNil(t *testing.T) {
@@ -255,9 +259,10 @@ func TestAutomaticLoginFailureUnwrapPreservesSentinelIdentity(t *testing.T) {
 }
 
 type automaticLoginTestWallet struct {
-	locked atomic.Bool
-	change chan struct{}
-	secret []byte
+	locked          atomic.Bool
+	providerFailure credentialstore.Code
+	change          chan struct{}
+	secret          []byte
 }
 
 func (w *automaticLoginTestWallet) Put(_ context.Context, _ credentialstore.Reference, secret []byte) error {
@@ -267,6 +272,12 @@ func (w *automaticLoginTestWallet) Put(_ context.Context, _ credentialstore.Refe
 func (w *automaticLoginTestWallet) Read(context.Context, credentialstore.Reference) ([]byte, error) {
 	if w.locked.Load() {
 		return nil, errors.Join(credentialstore.Code("private provider diagnostic marker"), credentialstore.CodeLocked)
+	}
+	if w.providerFailure != "" {
+		return nil, w.providerFailure
+	}
+	if len(w.secret) == 0 {
+		return nil, credentialstore.CodeMissing
 	}
 	return append([]byte(nil), w.secret...), nil
 }
@@ -285,17 +296,118 @@ func (w *automaticLoginTestWallet) WaitForChange(ctx context.Context, _ credenti
 	}
 }
 
+func TestStartupAndManualCredentialGuidanceRetainsRepairableConfiguration(t *testing.T) {
+	for _, code := range []credentialstore.Code{
+		credentialstore.CodeMissing, credentialstore.CodeLocked, credentialstore.CodeUnavailable, credentialstore.CodeHelperFailure,
+	} {
+		t.Run(string(code), func(t *testing.T) {
+			ctx := t.Context()
+			wallet := &automaticLoginTestWallet{change: make(chan struct{})}
+			setup := newApplicationTestSetupWithWallet(t, wallet)
+			defer setup.cleanup()
+			app := setup.application
+			dispatcher := newIPCDispatcher(app, "test", "test", launchcontract.Options{Mode: launchcontract.ModeHeadless}, nil)
+			defer dispatcher.cancelMemberOperations()
+			const id = "configuration-1"
+			if _, failure := dispatcher.handle(ctx, contract.MethodOrdinaryAutomationUpdate, json.RawMessage(`{"autoLogin":true}`)); failure != nil {
+				t.Fatal(failure)
+			}
+			switch code {
+			case credentialstore.CodeMissing:
+				wallet.secret = nil
+			case credentialstore.CodeLocked:
+				wallet.locked.Store(true)
+			case credentialstore.CodeUnavailable:
+				wallet.providerFailure = credentialstore.CodeNoProvider
+			case credentialstore.CodeHelperFailure:
+				wallet.providerFailure = code
+			}
+			intent, err := app.captureAutomaticLogin(ctx)
+			if err != nil || intent == nil {
+				t.Fatalf("capture startup intent: %v, %v", intent, err)
+			}
+			for range 2 {
+				if _, _, err := app.attemptAutomaticLogin(ctx, intent); !errors.Is(err, code) {
+					t.Fatalf("startup failure = %v, want %v", err, code)
+				}
+			}
+			read := func() contract.DaemonIssuesResult {
+				t.Helper()
+				raw, failure := dispatcher.handle(ctx, contract.MethodDaemonIssues, json.RawMessage(`{}`))
+				if failure != nil {
+					t.Fatal(failure)
+				}
+				issues, err := contract.DecodeDaemonIssues(raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return issues
+			}
+			initial := read()
+			if initial.Revision != 1 || len(initial.Issues) != 1 || initial.Issues[0].Code != string(code) ||
+				initial.Issues[0].ConfigurationIDs[0] != id {
+				t.Fatalf("startup issues = %+v, want one current issue for %s", initial, code)
+			}
+			row, err := app.GetConfiguration(ctx, id)
+			if err != nil || !row.CredentialStored || row.Version != intent.version {
+				t.Fatalf("stored configuration was not retained: version %q, stored %t, error %v", row.Version, row.CredentialStored, err)
+			}
+			start := func(version string) *contract.Error {
+				t.Helper()
+				body, err := json.Marshal(contract.ConfigurationStartPayload{ConfigurationID: id, ExpectedVersion: version})
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, failure := dispatcher.handle(ctx, contract.MethodSessionStartConfiguration, body)
+				return failure
+			}
+			if failure := start(row.Version); failure == nil || failure.Code != string(code) {
+				t.Fatalf("manual start = %#v, want stable code %s", failure, code)
+			}
+			if sessions, err := app.ListSessions(ctx); err != nil || len(sessions) != 0 {
+				t.Fatalf("credential failure created a session: %d, %v", len(sessions), err)
+			}
+
+			switch code {
+			case credentialstore.CodeMissing:
+				payload := json.RawMessage(`{"configurationId":"configuration-1","password":"replacement-synthetic","passwordStorage":"keyring","allowInsecureStorage":false}`)
+				if _, failure := dispatcher.handle(ctx, contract.MethodConfigurationSetPassword, payload); failure != nil {
+					t.Fatal(failure)
+				}
+				if repaired := read(); len(repaired.Issues) != 0 || repaired.Revision <= initial.Revision {
+					t.Fatalf("password replacement did not retire the stale issue: %+v", repaired)
+				}
+			case credentialstore.CodeLocked:
+				wallet.locked.Store(false)
+			case credentialstore.CodeUnavailable, credentialstore.CodeHelperFailure:
+				wallet.providerFailure = ""
+			}
+			if failure := start(currentConfigurationVersion(t, setup.catalog, id)); failure != nil {
+				t.Fatal(failure)
+			}
+			if repaired := read(); len(repaired.Issues) != 0 || repaired.Revision <= initial.Revision {
+				t.Fatalf("successful manual start did not clear the issue: %+v", repaired)
+			}
+			if sessions, err := app.ListSessions(ctx); err != nil || len(sessions) != 1 {
+				t.Fatalf("repaired configuration did not start: %d, %v", len(sessions), err)
+			}
+		})
+	}
+}
+
 func TestAutomaticLoginReportsWalletWaitAndOnlyResubmitsCurrentIntent(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		edit          bool
 		startManually bool
+		stopManually  bool
 		want          AutomaticLoginCredentialEvent
 		wantSessions  int
 	}{
-		{"same intent", false, false, AutomaticLoginCredentialEvent{Phase: "resubmitted"}, 1},
-		{"edited intent", true, false, AutomaticLoginCredentialEvent{Phase: "abandoned", ReasonCode: "configuration_changed"}, 0},
-		{"started manually", false, true, AutomaticLoginCredentialEvent{Phase: "already_running"}, 1},
+		{"same intent", false, false, false, AutomaticLoginCredentialEvent{Phase: "resubmitted"}, 1},
+		{"edited intent", true, false, false, AutomaticLoginCredentialEvent{Phase: "abandoned", ReasonCode: "configuration_changed"}, 0},
+		{"started manually", false, true, false, AutomaticLoginCredentialEvent{Phase: "abandoned", ReasonCode: "intent_not_active"}, 1},
+		{"manually started and stopped before retry", false, true, true, AutomaticLoginCredentialEvent{Phase: "abandoned", ReasonCode: "intent_not_active"}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wallet := &automaticLoginTestWallet{change: make(chan struct{})}
@@ -346,6 +458,11 @@ func TestAutomaticLoginReportsWalletWaitAndOnlyResubmitsCurrentIntent(t *testing
 				if err != nil || result.Outcome != SessionStartCreated {
 					t.Fatalf("manual start = %q, %v", result.Outcome, err)
 				}
+				if tc.stopManually {
+					if _, err := setup.application.StopSession(ctx, result.SessionID); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
 			if err := wallet.Unlock(ctx, ""); err != nil {
 				t.Fatal(err)
@@ -361,6 +478,8 @@ func TestAutomaticLoginReportsWalletWaitAndOnlyResubmitsCurrentIntent(t *testing
 			}
 			if sessions, err := setup.application.ListSessions(ctx); err != nil || len(sessions) != tc.wantSessions {
 				t.Fatalf("sessions = %d, want %d, error = %v", len(sessions), tc.wantSessions, err)
+			} else if tc.stopManually && sessions[0].Intent != session.SuspendAuthentication {
+				t.Fatal("startup retry resumed a session after the user stopped it")
 			}
 		})
 	}

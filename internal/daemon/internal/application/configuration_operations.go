@@ -168,7 +168,7 @@ func (application *Application) UpdateConfiguration(ctx context.Context, id conn
 	if err != nil {
 		return ConfigurationResult{}, err
 	}
-	if len(application.loginConflict.ids) > 0 {
+	if len(application.issues.conflictIDs) > 0 {
 		if err := application.refreshLoginConflict(context.WithoutCancel(ctx)); err != nil {
 			return ConfigurationResult{}, err
 		}

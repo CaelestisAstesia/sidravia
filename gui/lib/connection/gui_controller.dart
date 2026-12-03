@@ -82,7 +82,7 @@ class GuiController extends ChangeNotifier {
   String? _notice;
   bool _multiNoticeDismissed = false;
   String? _daemonToken;
-  BigInt? _dismissedAutoLoginRevision;
+  BigInt? _dismissedIssueRevision;
   DaemonIssues? _issues;
 
   List<String> get legacyAutoLoginConflictIds =>
@@ -95,12 +95,18 @@ class GuiController extends ChangeNotifier {
       return _multiNoticeDismissed ? null : _failure!.message;
     }
     final issues = _issues;
-    if (issues == null ||
-        legacyAutoLoginConflictIds.isEmpty ||
-        _dismissedAutoLoginRevision == issues.revision) {
+    if (_state != GuiConnectionState.ready ||
+        issues == null ||
+        _dismissedIssueRevision == issues.revision) {
       return null;
     }
-    return '旧版有多份配置启用了自动登录，请选好连接配置后重新开启';
+    if (legacyAutoLoginConflictIds.isNotEmpty) {
+      return '旧版有多份配置启用了自动登录，请选好连接配置后重新开启';
+    }
+    final credential = issues.startupCredentialCode;
+    return credential == null
+        ? null
+        : _guidance(GuiOperation.connection, credential, '无法访问保存的密码');
   }
 
   String? _outdatedSessionId;
@@ -154,14 +160,15 @@ class GuiController extends ChangeNotifier {
     if (_disposed) return;
     if (_notice == message) {
       _notice = null;
-    } else if (_issueNotice == message) {
+    } else if (_issueNotice != message) {
+      return;
+    }
+    if (_issueNotice == message) {
       if (_failure?.code == 'multi_session') {
         _multiNoticeDismissed = true;
       } else {
-        _dismissedAutoLoginRevision = _issues!.revision;
+        _dismissedIssueRevision = _issues!.revision;
       }
-    } else {
-      return;
     }
     _notify();
   }
@@ -936,7 +943,7 @@ class GuiController extends ChangeNotifier {
 
   void _attach(SidraviaIpcClient client, GuiBootstrap bootstrap) {
     if (_daemonToken != bootstrap.token) {
-      _dismissedAutoLoginRevision = null;
+      _dismissedIssueRevision = null;
       _daemonToken = bootstrap.token;
     }
     _client = client;
@@ -1215,9 +1222,9 @@ class GuiController extends ChangeNotifier {
         'profile_not_found' => '学校配置已不存在，请刷新。',
         'configuration_version_conflict' => '配置已变化，请重新读取后再继续。',
         'configuration_conflict' => '登录配置已存在，请刷新。',
-        'credential_missing' => '已保存的密码不存在，请在连接配置中重新输入。',
-        'credential_locked' => '系统密钥环已锁定，请解锁后重试。',
-        'credential_store_unavailable' => '系统密钥环暂不可用，请登录并解锁后重试。',
+        'credential_missing' => '找不到这份配置保存的密码，请编辑配置并重新输入密码',
+        'credential_locked' => '系统密钥环已锁定，请解锁后重试',
+        'credential_store_unavailable' => '系统密钥环暂不可用，请检查密码存储服务后重试',
         'credential_store_no_provider' ||
         'credential_store_unsupported' => '当前环境没有可用的系统密钥环。',
         'credential_store_timeout' => '访问密码存储超时，请重试。',

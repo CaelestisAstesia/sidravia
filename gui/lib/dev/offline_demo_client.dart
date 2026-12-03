@@ -105,6 +105,8 @@ class OfflineDemoClient extends ChangeNotifier
   bool _autoReconnect = true;
   bool _multiSession = false;
   bool _legacyAutoLoginConflict = false;
+  String? _startupCredentialCode;
+  String? _demoCredentialFailure;
   BigInt _issuesRevision = BigInt.zero;
 
   void _setLegacyLoginConflict(bool visible) {
@@ -113,10 +115,17 @@ class OfflineDemoClient extends ChangeNotifier
     _issuesRevision += BigInt.one;
   }
 
+  void _setStartupCredentialCode(String? code) {
+    if (_startupCredentialCode == code) return;
+    _startupCredentialCode = code;
+    _issuesRevision += BigInt.one;
+  }
+
   @override
   Future<DaemonIssues> daemonIssues() async => DaemonIssues(
     _issuesRevision,
     _legacyAutoLoginConflict ? _orderedConfigurationIds : const [],
+    startupCredentialCode: _startupCredentialCode,
   );
 
   @override
@@ -141,6 +150,9 @@ class OfflineDemoClient extends ChangeNotifier
     }
     _autoLogin = autoLogin ?? _autoLogin;
     _autoReconnect = autoReconnect ?? _autoReconnect;
+    if (!_autoLogin || _selectedConfigurationId != _demoConfiguration.id) {
+      _setStartupCredentialCode(null);
+    }
     _setLegacyLoginConflict(false);
     _record('configuration.set_ordinary_automation', '已保存模拟连接设置；仅保留在本次演示内存中');
     return ordinaryAutomation();
@@ -161,12 +173,23 @@ class OfflineDemoClient extends ChangeNotifier
 
   void selectScenario(String scenario) {
     _businessEnabled = scenario == 'authenticated_business';
-    final state = _businessEnabled ? 'authenticated' : scenario;
+    final credentialCode = switch (scenario) {
+      'missing_password' => 'credential_missing',
+      'locked_keyring' => 'credential_locked',
+      _ => null,
+    };
+    _demoCredentialFailure = credentialCode;
+    _setStartupCredentialCode(credentialCode);
+    final state = _businessEnabled
+        ? 'authenticated'
+        : credentialCode != null
+        ? 'suspended'
+        : scenario;
     _multiSession = scenario == 'multi_session';
     final legacyConflict = scenario == 'legacy_auto_login_conflict';
     _setLegacyLoginConflict(legacyConflict);
-    if (legacyConflict) {
-      _autoLogin = false;
+    if (legacyConflict || credentialCode != null) {
+      _autoLogin = credentialCode != null;
       _selectedConfigurationId = _demoConfiguration.id;
     }
     _configurations.remove(_secondConfiguration.id);
@@ -181,7 +204,7 @@ class OfflineDemoClient extends ChangeNotifier
       if (scenario == 'multiple_configurations' || legacyConflict) {
         _configurations[_secondConfiguration.id] = _secondConfiguration;
         _session = null;
-      } else if (_multiSession) {
+      } else if (_multiSession || credentialCode != null) {
         _session = null;
       } else {
         _session = _newSession(
@@ -395,6 +418,12 @@ class OfflineDemoClient extends ChangeNotifier
       networkBindingPolicy: networkBindingPolicy,
       credentialStored: password == null ? previous.credentialStored : true,
     );
+    if (configurationId == _demoConfiguration.id) {
+      _setStartupCredentialCode(null);
+      if (password != null && _demoCredentialFailure == 'credential_missing') {
+        _demoCredentialFailure = null;
+      }
+    }
     if (username != previous.username ||
         institutionProfileId != previous.institutionProfileId ||
         password != null ||
@@ -416,6 +445,13 @@ class OfflineDemoClient extends ChangeNotifier
       _requireConfiguration(configurationId),
       credentialStored: password.isNotEmpty,
     );
+    if (configurationId == _demoConfiguration.id) {
+      _setStartupCredentialCode(null);
+      if (password.isNotEmpty &&
+          _demoCredentialFailure == 'credential_missing') {
+        _demoCredentialFailure = null;
+      }
+    }
     _clearSessionFor(configurationId);
     _record('configuration.set_password', '已模拟设置密码；密码内容未保存');
     return c;
@@ -472,6 +508,10 @@ class OfflineDemoClient extends ChangeNotifier
     }
     _configurations.remove(configurationId);
     _setLegacyLoginConflict(false);
+    if (configurationId == _demoConfiguration.id) {
+      _demoCredentialFailure = null;
+      _setStartupCredentialCode(null);
+    }
     _clearSessionFor(configurationId);
     _record('configuration.remove', '已模拟删除配置');
     return ConfigurationRemoveResult(
@@ -568,6 +608,10 @@ class OfflineDemoClient extends ChangeNotifier
     String configurationId,
   ) async {
     final configuration = _requireConfiguration(configurationId);
+    final credential = _demoCredentialFailure;
+    if (credential != null && configurationId == _demoConfiguration.id) {
+      throw IpcRequestFailure(credential);
+    }
     if (_session == null ||
         (_session!.configurationId != configurationId &&
             _session!.state == SessionState.suspended)) {
