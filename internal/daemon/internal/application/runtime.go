@@ -74,13 +74,15 @@ func Open(
 	application.multiSession = dependencies.MultiSession
 	application.loginConflict.logger = logger
 	var startupLogin *automaticLoginIntent
-	if !application.multiSession && !options.SkipAutoLogin {
+	if !application.multiSession {
 		if err := application.refreshLoginConflict(ctx); err != nil {
 			return nil, closeOnOpenFailure(sessions, err)
 		}
-		startupLogin, err = application.captureAutomaticLogin(ctx)
-		if err != nil {
-			return nil, closeOnOpenFailure(sessions, err)
+		if !options.SkipAutoLogin {
+			startupLogin, err = application.captureAutomaticLogin(ctx)
+			if err != nil {
+				return nil, closeOnOpenFailure(sessions, err)
+			}
 		}
 	}
 	return &Runtime{application: application, startupLogin: startupLogin, ipc: newIPCDispatcher(application, version, buildID, options, openMaintenanceCoordinator)}, nil

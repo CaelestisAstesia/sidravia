@@ -21,6 +21,51 @@ import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 import '../support/offline_gui_controller.dart';
 
 void main() {
+  testWidgets('startup notices use the real removable home pill', (
+    tester,
+  ) async {
+    const legacy = '旧版有多份配置启用了自动登录，请选好连接配置后重新开启';
+    const multi = '多会话模式正在运行，请使用命令行（sidraviactl）管理';
+    await tester.pumpWidget(const OfflineDemoApp());
+    await tester.pumpAndSettle();
+
+    Future<void> chooseScenario(String label) async {
+      await tester.tap(find.byTooltip('演示场景'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text(legacy), findsNothing);
+    await chooseScenario('旧版自动登录冲突');
+    expect(find.text(legacy), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭提示'));
+    await tester.pumpAndSettle();
+    expect(find.text(legacy), findsNothing);
+    await chooseScenario('旧版自动登录冲突');
+    expect(find.text(legacy), findsNothing);
+
+    await chooseScenario('多会话后台');
+    expect(find.text(multi), findsOneWidget);
+    expect(find.text(legacy), findsNothing);
+    await tester.tap(find.byTooltip('关闭提示'));
+    await tester.pumpAndSettle();
+    expect(find.text(multi), findsNothing);
+
+    await chooseScenario('多配置 · 未连接');
+    expect(find.text(legacy), findsNothing);
+    await chooseScenario('旧版自动登录冲突');
+    expect(find.text(legacy), findsOneWidget);
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('auto-login-switch')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.text(legacy), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('offline preview connects a selected configuration', (
     tester,
   ) async {

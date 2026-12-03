@@ -85,18 +85,22 @@ class GuiController extends ChangeNotifier {
   BigInt? _dismissedAutoLoginRevision;
   DaemonIssues? _issues;
 
+  List<String> get legacyAutoLoginConflictIds =>
+      _state == GuiConnectionState.ready
+      ? _issues?.autoLoginConflict ?? const []
+      : const [];
+
   String? get _issueNotice {
     if (_failure?.code == 'multi_session') {
       return _multiNoticeDismissed ? null : _failure!.message;
     }
     final issues = _issues;
-    if (_state != GuiConnectionState.ready ||
-        issues == null ||
-        issues.autoLoginConflict.isEmpty ||
+    if (issues == null ||
+        legacyAutoLoginConflictIds.isEmpty ||
         _dismissedAutoLoginRevision == issues.revision) {
       return null;
     }
-    return '多个配置启用了自动登录（${issues.autoLoginConflict.join('、')}）。请在设置中确认普通模式的自动登录目标，或通过 CTL 关闭多余配置的旧开关。';
+    return '旧版有多份配置启用了自动登录，请选好连接配置后重新开启';
   }
 
   String? _outdatedSessionId;

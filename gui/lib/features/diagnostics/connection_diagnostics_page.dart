@@ -151,6 +151,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
 
   Widget _build(BuildContext context) {
     final p = controller.connectionPresentation;
+    final legacyConflictIds = controller.legacyAutoLoginConflictIds;
     final scheme = Theme.of(context).colorScheme;
     final linked = controller.state == GuiConnectionState.ready;
     final snapshotNotice = switch ((_captured.hasBackend, linked)) {
@@ -172,6 +173,14 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
             child: FeedbackPill(
               message: p.actionError!,
               onDismiss: () => controller.dismissNotice(p.actionError!),
+            ),
+          ),
+        if (legacyConflictIds.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SelectableText(
+              '旧版自动登录冲突涉及的配置 ID：${legacyConflictIds.join('、')}',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
           ),
         WebsiteLatencySection(controller: _websiteLatency),

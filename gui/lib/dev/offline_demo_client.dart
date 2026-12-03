@@ -10,6 +10,7 @@ class OfflineDemoClient extends ChangeNotifier
         SidraviaIpcClient,
         SidraviaNetworkClient,
         SidraviaBusinessClient,
+        SidraviaIssuesClient,
         SidraviaOrdinaryAutomationClient {
   OfflineDemoClient({DateTime? now}) : _fixedNow = now {
     _sessionAutoReconnect =
@@ -102,6 +103,21 @@ class OfflineDemoClient extends ChangeNotifier
   String? _selectedConfigurationId = _demoConfiguration.id;
   bool _autoLogin = false;
   bool _autoReconnect = true;
+  bool _multiSession = false;
+  bool _legacyAutoLoginConflict = false;
+  BigInt _issuesRevision = BigInt.zero;
+
+  void _setLegacyLoginConflict(bool visible) {
+    if (_legacyAutoLoginConflict == visible) return;
+    _legacyAutoLoginConflict = visible;
+    _issuesRevision += BigInt.one;
+  }
+
+  @override
+  Future<DaemonIssues> daemonIssues() async => DaemonIssues(
+    _issuesRevision,
+    _legacyAutoLoginConflict ? _orderedConfigurationIds : const [],
+  );
 
   @override
   Future<OrdinaryAutomation> ordinaryAutomation() async => OrdinaryAutomation(
@@ -125,6 +141,7 @@ class OfflineDemoClient extends ChangeNotifier
     }
     _autoLogin = autoLogin ?? _autoLogin;
     _autoReconnect = autoReconnect ?? _autoReconnect;
+    _setLegacyLoginConflict(false);
     _record('configuration.set_ordinary_automation', '已保存模拟连接设置；仅保留在本次演示内存中');
     return ordinaryAutomation();
   }
@@ -145,6 +162,13 @@ class OfflineDemoClient extends ChangeNotifier
   void selectScenario(String scenario) {
     _businessEnabled = scenario == 'authenticated_business';
     final state = _businessEnabled ? 'authenticated' : scenario;
+    _multiSession = scenario == 'multi_session';
+    final legacyConflict = scenario == 'legacy_auto_login_conflict';
+    _setLegacyLoginConflict(legacyConflict);
+    if (legacyConflict) {
+      _autoLogin = false;
+      _selectedConfigurationId = _demoConfiguration.id;
+    }
     _configurations.remove(_secondConfiguration.id);
     if (scenario == 'empty') {
       _configurations.clear();
@@ -154,8 +178,10 @@ class OfflineDemoClient extends ChangeNotifier
         _demoConfiguration.id,
         () => _demoConfiguration,
       );
-      if (scenario == 'multiple_configurations') {
+      if (scenario == 'multiple_configurations' || legacyConflict) {
         _configurations[_secondConfiguration.id] = _secondConfiguration;
+        _session = null;
+      } else if (_multiSession) {
         _session = null;
       } else {
         _session = _newSession(
@@ -290,14 +316,16 @@ class OfflineDemoClient extends ChangeNotifier
   }
 
   @override
-  Future<DaemonStatus> daemonStatus() async => const DaemonStatus(
+  Future<DaemonStatus> daemonStatus() async => DaemonStatus(
     productVersion: 'offline-demo',
     buildId: 'offline-demo',
     pid: 1,
     status: 'running',
     mode: 'desktop',
     logLevel: 'info', // Mocked offline status; no real core is running.
-
+    sessionMode: _multiSession
+        ? DaemonSessionMode.multi
+        : DaemonSessionMode.single,
     desktopOwnerPid: 1,
   );
   @override
@@ -443,6 +471,7 @@ class OfflineDemoClient extends ChangeNotifier
           : null;
     }
     _configurations.remove(configurationId);
+    _setLegacyLoginConflict(false);
     _clearSessionFor(configurationId);
     _record('configuration.remove', '已模拟删除配置');
     return ConfigurationRemoveResult(

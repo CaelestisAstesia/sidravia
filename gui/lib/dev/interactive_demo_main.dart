@@ -368,6 +368,9 @@ class _OfflineDemoAppState extends State<OfflineDemoApp> {
                                               'suspended': '未连接',
                                               'multiple_configurations':
                                                   '多配置 · 未连接',
+                                              'legacy_auto_login_conflict':
+                                                  '旧版自动登录冲突',
+                                              'multi_session': '多会话后台',
                                               'authenticating': '正在认证',
                                               'waiting_for_network': '等待网络',
                                               'waiting_before_retry': '等待重试',

@@ -67,7 +67,8 @@ void main() {
     expect(c.snapshot!.sessions, isEmpty);
     expect(c.snapshot!.network!.available, false);
     final conflict = c.connectionPresentation.actionError!;
-    expect(conflict, contains('one、two'));
+    expect(conflict, '旧版有多份配置启用了自动登录，请选好连接配置后重新开启');
+    expect(c.legacyAutoLoginConflictIds, ['one', 'two']);
     c.dismissNotice(conflict);
     expect(c.connectionPresentation.actionError, isNot(conflict));
     final delivered = Completer<void>();
@@ -110,7 +111,8 @@ void main() {
     expect(c.snapshot!.network!.available, false);
     issues = '{"revision":2,"issues":[]}';
     await c.retry();
-    expect(c.connectionPresentation.actionError, isNot(conflict));
+    expect(c.connectionPresentation.actionError, isNull);
+    expect(c.legacyAutoLoginConflictIds, isEmpty);
     issues = '{"revision":3,"issues":[{"code":"configuration_auto_login_conflict","configurationIds":["one","two"]}]}';
     await c.retry();
     expect(c.connectionPresentation.actionError, conflict);
