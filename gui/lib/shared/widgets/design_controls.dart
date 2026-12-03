@@ -27,13 +27,13 @@ class DesignSwitch extends StatelessWidget {
         onTap: onChanged == null ? null : () => onChanged!(!value),
         borderRadius: BorderRadius.circular(22),
         child: SizedBox(
-          width: touch ? 48 : 38,
+          width: touch ? DesignMetrics.touchTarget : DesignMetrics.switchWidth,
           height: touch ? 48 : 22,
           child: Center(
             child: Opacity(
               opacity: onChanged == null ? .6 : 1,
               child: Container(
-                width: 38,
+                width: DesignMetrics.switchWidth,
                 height: 22,
                 decoration: BoxDecoration(
                   color: value ? scheme.primary : scheme.outline,

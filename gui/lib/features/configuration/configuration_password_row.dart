@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
+import 'package:sidravia_gui/shared/theme/design_metrics.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
 /// Owns only editing/reveal presentation; the page owns the password draft.
@@ -48,6 +49,88 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
     widget.onCancel();
   }
 
+  Widget _storageRow(Widget? cancel) {
+    const title = '密码保存方式';
+    final keyring = widget.storage == ConfigurationPasswordStorage.keyring;
+    final subtitle = keyring ? '系统密钥环' : '本地明文';
+    final toggle = DesignSwitch(
+      key: const ValueKey('password-storage-switch'),
+      label: '使用系统密钥环',
+      value: keyring,
+      onChanged: widget.enabled
+          ? (useKeyring) => widget.onStorageChanged!(
+              useKeyring
+                  ? ConfigurationPasswordStorage.keyring
+                  : ConfigurationPasswordStorage.plaintext,
+            )
+          : null,
+    );
+    if (cancel == null) {
+      return DesignRow(title: title, subtitle: subtitle, trailing: toggle);
+    }
+
+    const spacing = 8.0;
+    final actions = Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: spacing,
+      runSpacing: spacing,
+      children: [cancel, toggle],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        double measure(String text, TextStyle style) {
+          final painter = TextPainter(
+            text: TextSpan(
+              text: text,
+              style: DefaultTextStyle.of(context).style.merge(style),
+            ),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout();
+          final width = painter.width.ceilToDouble();
+          painter.dispose();
+          return width;
+        }
+
+        final touch = DesignMetrics.isTouchPlatform(Theme.of(context).platform);
+        final labelWidth = measure(
+          title,
+          const TextStyle(
+            fontSize: DesignMetrics.bodyFont,
+            fontWeight: FontWeight.w500,
+          ),
+        );
+        final cancelWidth =
+            measure('取消更改', AppButtonStyles.inlineActionText) +
+            2 * AppButtonStyles.inlineActionHorizontalPadding;
+        final switchWidth = touch
+            ? DesignMetrics.touchTarget
+            : DesignMetrics.switchWidth;
+        final rowWidth =
+            labelWidth +
+            cancelWidth +
+            switchWidth +
+            spacing +
+            2 * DesignMetrics.rowPadding +
+            16;
+        if (constraints.maxWidth >= rowWidth) {
+          return DesignRow(title: title, subtitle: subtitle, trailing: actions);
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DesignRow(title: title, subtitle: subtitle),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: actions,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.credentialStored &&
@@ -87,6 +170,13 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
         ),
       );
     }
+    final cancel = widget.credentialStored
+        ? TextButton(
+            style: AppButtonStyles.inlineAction(context),
+            onPressed: widget.enabled ? _cancel : null,
+            child: const Text('取消更改'),
+          )
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -111,35 +201,14 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
             ),
           ),
         ),
-        if (widget.credentialStored)
+        if (widget.onStorageChanged != null)
+          _storageRow(cancel)
+        else if (cancel != null)
           Align(
             alignment: AlignmentDirectional.centerEnd,
             child: Padding(
               padding: const EdgeInsets.only(right: 12, bottom: 4),
-              child: TextButton(
-                style: AppButtonStyles.inlineAction(context),
-                onPressed: widget.enabled ? _cancel : null,
-                child: const Text('取消更改'),
-              ),
-            ),
-          ),
-        if (widget.onStorageChanged != null)
-          DesignRow(
-            title: '密码保存方式',
-            subtitle: widget.storage == ConfigurationPasswordStorage.keyring
-                ? '系统密钥环'
-                : '本地明文',
-            trailing: DesignSwitch(
-              key: const ValueKey('password-storage-switch'),
-              label: '使用系统密钥环',
-              value: widget.storage == ConfigurationPasswordStorage.keyring,
-              onChanged: widget.enabled
-                  ? (useKeyring) => widget.onStorageChanged!(
-                      useKeyring
-                          ? ConfigurationPasswordStorage.keyring
-                          : ConfigurationPasswordStorage.plaintext,
-                    )
-                  : null,
+              child: cancel,
             ),
           ),
       ],
