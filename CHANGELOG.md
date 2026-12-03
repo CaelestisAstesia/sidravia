@@ -1,15 +1,26 @@
 # 变更日志
 
-## 未发布
+## 0.6.0-alpha.1
 
-- Linux RPM 和便携版支持可选的 systemd 用户服务，可单独启用 linger。
-- GUI 支持查看、编辑和清除保存配置的协议上报覆写。CTL 保留持久覆写，移除一次性认证的 `--protocol-override-file` 参数。
-- Windows 正式安装版改用原生 MSI。每个架构提供一个安装包，默认安装图形界面与核心，可只装核心。应用内更新保持当前安装形态。
-- Linux 分发保留 RPM、DEB 和便携版。移除独立 GUI launcher，由原生 Runner 检查安装维护状态。
-- Windows 和 Linux 共用独立维护程序 `sidraviamanager`。后台管理方式、自动启动和窗口隐藏分别设置。
-- 密码默认存入系统密钥环，也可选择保存在私有配置文件。Linux 在密钥环锁定时等待解锁。
-- Windows 使用原生托盘菜单，两端仅在机构提供公告时显示入口。CTL 支持导出脱敏诊断摘要或完整后台快照。
-- Linux 便携包提供 gzip 和可选 xz。便携版在应用中检查更新，通过解压新包手动替换。
+### 安装与升级
+
+- Windows 安装版改用 MSI。每个架构提供一个 MSI，默认安装图形界面与核心，可选择仅核心。日常更新保留安装形态。
+- 本版本建立新的兼容性基线。早于 0.6.0-alpha.1 的版本均不支持直接升级或数据迁移。请备份需要保留的数据，移除旧版，安装新版并重新配置连接。具体操作见[安装、更新与卸载说明](docs/installation.md#从早期版本迁移)。
+- Linux 提供 Fedora RPM、Debian DEB 和便携版。系统包由包管理器更新，便携版检查更新后可手动解压新版。Linux 便携版每种载荷均提供 tar.xz 和 tar.gz。
+- Windows 与 Linux 共用 `sidraviamanager` 管理用户集成。Linux RPM 和便携版支持可选的 systemd 用户服务，linger 按账户单独启用。
+- Windows 完整卸载在 MSI 事务提交后清理本安装拥有的 PATH 与登录自启，保留用户数据。禁用 MSI rollback 的环境可能需要手动检查遗留的用户集成。
+
+### 使用与诊断
+
+- 密码默认保存在系统密钥环，也可显式选择私有明文配置。Linux 密钥环锁定时可等待解锁。
+- 后台管理、登录自启和启动时隐藏窗口分别设置。Windows 托盘使用原生菜单，机构提供公告时才显示入口。
+- CTL 可查询和订阅 GUI 托管后台的状态。诊断支持脱敏摘要和完整后台快照。
+- 后台默认使用 Debug 日志。操作诊断补充开始、结果和安全错误码，支持按需提高日志详细程度。
+- GUI 支持编辑和清除保存配置的协议上报覆写。一次性认证的 `--protocol-override-file` 已移除。
+
+### 支持范围
+
+Fedora 45 x86_64、Linux x86_64 便携版和 Windows 11 x64 属于主要支持范围。Debian 13、所有 ARM64 包及「吉林大学（实验性）」按实验性提供。对照[发行说明](https://github.com/CaelestisAstesia/sidravia/releases)和[安装说明](docs/installation.md)。
 
 ## 0.5.0-alpha.2（2026-11-20）
 
