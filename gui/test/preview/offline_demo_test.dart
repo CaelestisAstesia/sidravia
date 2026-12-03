@@ -62,6 +62,19 @@ void main() {
         );
       }
 
+      Future<void> activateSwitch(String key) async {
+        await tabTo(
+          find
+              .descendant(
+                of: find.byKey(ValueKey(key)),
+                matching: find.byType(Opacity),
+              )
+              .first,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+      }
+
       final client = OfflineCatalogDemoClient()
         ..selectScenario('multiple_configurations');
       final controller = offlineGuiController(client);
@@ -84,8 +97,8 @@ void main() {
 
       await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('auto-login-switch')));
-      await tester.pumpAndSettle();
+      await activateSwitch('auto-login-switch');
+      expect(controller.capabilities.ordinaryAutomation!.autoLogin, isTrue);
       await tester.tap(find.text('连接配置'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('添加配置').hitTestable(), findsOneWidget);
@@ -169,7 +182,16 @@ void main() {
           matching: find.byIcon(Icons.edit_outlined),
         ),
       );
-      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      if (size.width < 400) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      } else {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        try {
+          await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+        } finally {
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        }
+      }
       await tester.pumpAndSettle();
       expect(find.byTooltip('删除 实验室备用'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -197,8 +219,7 @@ void main() {
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
       expect(find.text('等待选中配置'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('auto-reconnect-switch')));
-      await tester.pumpAndSettle();
+      await activateSwitch('auto-reconnect-switch');
       expect(
         controller.capabilities.ordinaryAutomation!.autoReconnect,
         isFalse,

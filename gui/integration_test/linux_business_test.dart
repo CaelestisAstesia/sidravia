@@ -554,7 +554,7 @@ void main() {
       );
       expect(c.snapshot!.configurations.length, 2);
       await tapControl(tester, delete);
-      await tapControl(tester, find.widgetWithText(FilledButton, '确认'));
+      await tapControl(tester, find.widgetWithText(TextButton, '确认'));
       await waitNative(
         tester,
         'selected second configuration removed',
