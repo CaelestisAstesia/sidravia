@@ -71,6 +71,7 @@ class DesignInputRow extends StatelessWidget {
     required this.controller,
     required this.enabled,
     this.obscureText = false,
+    this.outlinedInput = false,
     this.hint,
     this.error,
     this.helper,
@@ -78,7 +79,7 @@ class DesignInputRow extends StatelessWidget {
   });
   final String label;
   final TextEditingController controller;
-  final bool enabled, obscureText;
+  final bool enabled, obscureText, outlinedInput;
   final String? hint, error, helper;
   final Widget? trailing;
 
@@ -117,147 +118,173 @@ class DesignInputRow extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: DesignMetrics.rowPadding),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final accessorySize =
+        DesignMetrics.isTouchPlatform(Theme.of(context).platform)
+        ? DesignMetrics.touchTarget
+        : 38.0;
+    final restingBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(DesignMetrics.actionRadius),
+      borderSide: BorderSide(color: scheme.outline),
+    );
+    final name = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: DesignMetrics.rowMinHeight,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        fontSize: DesignMetrics.bodyFont,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    if (helper != null && error == null) ...[
-                      const SizedBox(height: DesignMetrics.subtitleGap),
-                      Text(
-                        shortUiText(helper!),
-                        style: TextStyle(
-                          fontSize: DesignMetrics.captionFont,
-                          height: 1.35,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: MergeSemantics(
-                        child: Semantics(
-                          onPaste: enabled
-                              ? () => _pasteCredential(context)
-                              : null,
-                          onSetText: enabled
-                              ? (text) {
-                                  if (_rejectMultiline(context, text)) return;
-                                  controller.value = TextEditingValue(
-                                    text: text,
-                                    selection: TextSelection.collapsed(
-                                      offset: text.length,
-                                    ),
-                                  );
-                                }
-                              : null,
-                          child: Actions(
-                            actions: {
-                              PasteTextIntent: CallbackAction<PasteTextIntent>(
-                                onInvoke: (_) {
-                                  _pasteCredential(context);
-                                  return null;
-                                },
-                              ),
-                            },
-                            child: TextField(
-                              controller: controller,
-                              enabled: enabled,
-                              obscureText: obscureText,
-                              autocorrect: false,
-                              enableSuggestions: false,
-                              smartDashesType: SmartDashesType.disabled,
-                              smartQuotesType: SmartQuotesType.disabled,
-                              contextMenuBuilder: (context, state) =>
-                                  AdaptiveTextSelectionToolbar.buttonItems(
-                                    anchors: state.contextMenuAnchors,
-                                    buttonItems: [
-                                      for (final item
-                                          in state.contextMenuButtonItems)
-                                        if (item.type ==
-                                            ContextMenuButtonType.paste)
-                                          ContextMenuButtonItem(
-                                            type: ContextMenuButtonType.paste,
-                                            onPressed: () {
-                                              ContextMenuController.removeAny();
-                                              _pasteCredential(context);
-                                            },
-                                          )
-                                        else
-                                          item,
-                                    ],
-                                  ),
-                              textAlign: TextAlign.right,
-                              style: const TextStyle(
-                                fontSize: DesignMetrics.valueFont,
-                              ),
-                              textAlignVertical: TextAlignVertical.center,
-                              decoration: InputDecoration(
-                                hintText: hint,
-                                hintStyle: TextStyle(
-                                  fontSize: DesignMetrics.valueFont,
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
-                                isDense: true,
-                                filled: false,
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                disabledBorder: InputBorder.none,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  vertical: 12,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    ?trailing,
-                  ],
-                ),
-              ),
-            ],
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: DesignMetrics.bodyFont,
+            fontWeight: FontWeight.w500,
           ),
         ),
-        if (error != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              shortUiText(error!),
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.error,
+        if (helper != null && error == null) ...[
+          const SizedBox(height: DesignMetrics.subtitleGap),
+          Text(
+            shortUiText(helper!),
+            style: TextStyle(
+              fontSize: DesignMetrics.captionFont,
+              height: 1.35,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ],
+    );
+    final field = MergeSemantics(
+      child: Semantics(
+        onPaste: enabled ? () => _pasteCredential(context) : null,
+        onSetText: enabled
+            ? (text) {
+                if (_rejectMultiline(context, text)) return;
+                controller.value = TextEditingValue(
+                  text: text,
+                  selection: TextSelection.collapsed(offset: text.length),
+                );
+              }
+            : null,
+        child: Actions(
+          actions: {
+            PasteTextIntent: CallbackAction<PasteTextIntent>(
+              onInvoke: (_) {
+                _pasteCredential(context);
+                return null;
+              },
+            ),
+          },
+          child: TextField(
+            controller: controller,
+            enabled: enabled,
+            obscureText: obscureText,
+            autocorrect: false,
+            enableSuggestions: false,
+            smartDashesType: SmartDashesType.disabled,
+            smartQuotesType: SmartQuotesType.disabled,
+            contextMenuBuilder: (context, state) =>
+                AdaptiveTextSelectionToolbar.buttonItems(
+                  anchors: state.contextMenuAnchors,
+                  buttonItems: [
+                    for (final item in state.contextMenuButtonItems)
+                      if (item.type == ContextMenuButtonType.paste)
+                        ContextMenuButtonItem(
+                          type: ContextMenuButtonType.paste,
+                          onPressed: () {
+                            ContextMenuController.removeAny();
+                            _pasteCredential(context);
+                          },
+                        )
+                      else
+                        item,
+                  ],
+                ),
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontSize: DesignMetrics.valueFont),
+            textAlignVertical: TextAlignVertical.center,
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: TextStyle(
                 fontSize: DesignMetrics.valueFont,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              isDense: true,
+              filled: outlinedInput,
+              fillColor: outlinedInput ? scheme.surfaceContainerLow : null,
+              border: outlinedInput ? restingBorder : InputBorder.none,
+              enabledBorder: outlinedInput ? restingBorder : InputBorder.none,
+              focusedBorder: outlinedInput
+                  ? restingBorder.copyWith(
+                      borderSide: BorderSide(color: scheme.primary, width: 2),
+                    )
+                  : InputBorder.none,
+              disabledBorder: outlinedInput ? restingBorder : InputBorder.none,
+              suffixIcon: outlinedInput ? trailing : null,
+              suffixIconConstraints: BoxConstraints(
+                minWidth: accessorySize,
+                minHeight: accessorySize,
+              ),
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: outlinedInput ? 8 : 0,
+                vertical: 12,
               ),
             ),
           ),
-      ],
-    ),
-  );
+        ),
+      ),
+    );
+    final input = outlinedInput
+        ? field
+        : Row(
+            children: [
+              Expanded(child: field),
+              ?trailing,
+            ],
+          );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: DesignMetrics.rowPadding),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: DesignMetrics.rowMinHeight,
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final inlineWidth =
+                    190 + MediaQuery.textScalerOf(context).scale(52);
+                if (outlinedInput && constraints.maxWidth < inlineWidth) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [name, const SizedBox(height: 8), input],
+                    ),
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: name),
+                    const SizedBox(width: 16),
+                    Expanded(child: input),
+                  ],
+                );
+              },
+            ),
+          ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                shortUiText(error!),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                  fontSize: DesignMetrics.valueFont,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

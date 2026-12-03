@@ -570,8 +570,8 @@ void main() {
             selected?.passwordStorage == ConfigurationPasswordStorage.plaintext;
       });
       final versionBeforeCancel = c.capabilities.selectedConfiguration!.version;
-      await tester.drag(otherRow, const Offset(-100, 0));
       final delete = find.byTooltip('删除 $otherLabel');
+      expect(delete.hitTestable(), findsOneWidget);
       await tapControl(tester, delete);
       expect(find.textContaining(_otherAccount), findsWidgets);
       await tapControl(tester, find.widgetWithText(TextButton, '取消'));

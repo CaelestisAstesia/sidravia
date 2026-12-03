@@ -2,7 +2,6 @@ import '../support/announcement_shell_fixture.dart' as school_dispatch;
 
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:sidravia_gui/features/configuration/configuration_catalog_page.dart';
 import 'package:sidravia_gui/window/sidravia_window_frame.dart';
@@ -119,6 +118,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('多配置 · 未连接'));
     await tester.pumpAndSettle();
+    expect(find.text('连接配置'), findsOneWidget);
+    expect(find.text('选择用于本次连接的配置'), findsOneWidget);
     await tester.tap(find.text('选择配置'));
     await tester.pumpAndSettle();
     expect(find.text('选择配置'), findsWidgets);
@@ -129,6 +130,61 @@ void main() {
     expect(find.text('断开连接'), findsOneWidget);
     expect(find.textContaining('student02'), findsWidgets);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('large text at 320 keeps each catalog action within its row', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = OfflineCatalogDemoClient()
+      ..selectScenario('multiple_configurations');
+    final controller = offlineGuiController(client);
+    await controller.start();
+    String? edited;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: ConfigurationCatalogPage(
+            controller: controller,
+            onBack: () {},
+            onAdd: () {},
+            onEdit: (id) => edited = id,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('configuration-demo-lab'));
+    final edit = find.descendant(of: row, matching: find.text('编辑'));
+    final delete = find.descendant(of: row, matching: find.text('删除'));
+    final identity = find.text('吉林大学 · student02 · demo-lab');
+    for (final node in [identity, edit, delete]) {
+      final bounds = tester.getRect(node);
+      final rowBounds = tester.getRect(row);
+      expect(bounds.left, greaterThanOrEqualTo(rowBounds.left));
+      expect(bounds.right, lessThanOrEqualTo(rowBounds.right));
+    }
+    expect(
+      tester.getRect(edit).top,
+      greaterThan(tester.getRect(identity).bottom),
+    );
+    expect(tester.getRect(edit).right, lessThan(tester.getRect(delete).left));
+    expect(edit.hitTestable(), findsOneWidget);
+    expect(delete.hitTestable(), findsOneWidget);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    expect(edited, 'demo-lab');
+    expect(controller.capabilities.selectedConfiguration?.id, 'demo-config');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await controller.close();
   });
 
   for (final size in [const Size(320, 560), const Size(960, 700)]) {
@@ -217,16 +273,22 @@ void main() {
         'demo-config',
       );
 
+      await tester.tap(find.text('吉林大学'));
+      await tester.pumpAndSettle();
+      expect(controller.capabilities.selectedConfiguration?.id, 'demo-config');
+      expect(find.text('编辑'), findsNWidgets(2));
+      expect(find.text('删除'), findsNWidgets(2));
       await tabTo(
         find.descendant(
           of: find.byTooltip('编辑 实验室有线'),
-          matching: find.byIcon(Icons.edit_outlined),
+          matching: find.text('编辑'),
         ),
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.byType(ConfigurationPage), findsOneWidget);
       expect(find.text('student02'), findsOneWidget);
+      expect(controller.capabilities.selectedConfiguration?.id, 'demo-config');
       await tester.enterText(
         find.descendant(
           of: find.widgetWithText(DesignInputRow, '配置名称'),
@@ -246,31 +308,17 @@ void main() {
       expect(find.text('实验室备用'), findsOneWidget);
       expect(controller.snapshot!.sessions.single.id, session);
 
-      final lab = find.byKey(const ValueKey('configuration-demo-lab'));
-      await tester.drag(lab, const Offset(-90, 0));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('删除 实验室备用'), findsOneWidget);
-      await tester.drag(lab, const Offset(90, 0));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('删除 实验室备用'), findsNothing);
-
-      final mouse = await tester.createGesture(
-        kind: PointerDeviceKind.mouse,
-        buttons: kSecondaryMouseButton,
+      final edit = find.descendant(
+        of: find.byTooltip('编辑 实验室备用'),
+        matching: find.text('编辑'),
       );
-      await mouse.down(tester.getCenter(lab));
-      await mouse.up();
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('删除 实验室备用'), findsOneWidget);
-      await tester.drag(lab, const Offset(90, 0));
-      await tester.pumpAndSettle();
-
-      await tabTo(
-        find.descendant(
-          of: find.byTooltip('编辑 实验室备用'),
-          matching: find.byIcon(Icons.edit_outlined),
-        ),
+      final delete = find.descendant(
+        of: find.byTooltip('删除 实验室备用'),
+        matching: find.text('删除'),
       );
+      expect(edit.hitTestable(), findsOneWidget);
+      expect(delete.hitTestable(), findsOneWidget);
+      await tabTo(edit);
       if (size.width < 400) {
         await tester.sendKeyEvent(LogicalKeyboardKey.delete);
       } else {
@@ -282,7 +330,7 @@ void main() {
         }
       }
       await tester.pumpAndSettle();
-      expect(find.byTooltip('删除 实验室备用'), findsOneWidget);
+      expect(Focus.of(tester.element(delete)).hasPrimaryFocus, isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.text('删除登录配置？'), findsOneWidget);
@@ -297,13 +345,19 @@ void main() {
       expect(client.operations, hasLength(operations));
       expect(find.text('实验室备用'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('删除 实验室备用'));
+      await tester.tap(find.text('实验室备用'));
+      await tester.pumpAndSettle();
+      expect(controller.capabilities.selectedConfiguration?.id, 'demo-lab');
+      final deleteOperations = client.operations.length;
+      await tester.tap(delete);
       await tester.pumpAndSettle();
       await tester.tap(find.text('确认'));
       await tester.pumpAndSettle();
       expect(controller.capabilities.selectedConfiguration?.id, 'demo-config');
       expect(controller.capabilities.ordinaryAutomation!.autoLogin, isTrue);
-      expect(client.operations.skip(operations), ['configuration.remove']);
+      expect(client.operations.skip(deleteOperations), [
+        'configuration.remove',
+      ]);
       expect(controller.snapshot!.sessions.single.id, session);
       expect(find.text('实验室备用'), findsNothing);
 

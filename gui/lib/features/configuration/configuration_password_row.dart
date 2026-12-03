@@ -65,10 +65,27 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
             )
           : null,
     );
-    if (cancel == null) {
-      return DesignRow(title: title, subtitle: subtitle, trailing: toggle);
-    }
-
+    final scheme = Theme.of(context).colorScheme;
+    final labelStyle = TextStyle(
+      fontSize: DesignMetrics.valueFont,
+      fontWeight: FontWeight.w500,
+      color: scheme.onSurfaceVariant,
+    );
+    final label = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: labelStyle),
+        const SizedBox(height: DesignMetrics.subtitleGap),
+        Text(
+          subtitle,
+          style: TextStyle(
+            fontSize: DesignMetrics.captionFont,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
     const spacing = 8.0;
     final actions = Wrap(
       alignment: WrapAlignment.end,
@@ -77,9 +94,10 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
       runSpacing: spacing,
       children: [
         Semantics(container: true, child: toggle),
-        Semantics(container: true, child: cancel),
+        if (cancel != null) Semantics(container: true, child: cancel),
       ],
     );
+
     return LayoutBuilder(
       builder: (context, constraints) {
         double measure(String text, TextStyle style) {
@@ -97,37 +115,31 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
         }
 
         final touch = DesignMetrics.isTouchPlatform(Theme.of(context).platform);
-        final labelWidth = measure(
-          title,
-          const TextStyle(
-            fontSize: DesignMetrics.bodyFont,
-            fontWeight: FontWeight.w500,
-          ),
-        );
-        final cancelWidth =
-            measure('取消更改', AppButtonStyles.inlineActionText) +
-            2 * AppButtonStyles.inlineActionHorizontalPadding;
+        final labelWidth = measure(title, labelStyle);
+        final cancelWidth = cancel == null
+            ? 0.0
+            : measure('取消更改', AppButtonStyles.inlineActionText) +
+                  2 * AppButtonStyles.inlineActionHorizontalPadding +
+                  spacing;
         final switchWidth = touch
             ? DesignMetrics.touchTarget
             : DesignMetrics.switchWidth;
-        final rowWidth =
-            labelWidth +
-            cancelWidth +
-            switchWidth +
-            spacing +
-            2 * DesignMetrics.rowPadding +
-            16;
-        if (constraints.maxWidth >= rowWidth) {
-          return DesignRow(title: title, subtitle: subtitle, trailing: actions);
+        final inlineWidth = labelWidth + cancelWidth + switchWidth + spacing;
+        if (constraints.maxWidth >= inlineWidth) {
+          return Row(
+            children: [
+              Expanded(child: label),
+              const SizedBox(width: spacing),
+              actions,
+            ],
+          );
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            DesignRow(title: title, subtitle: subtitle),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: actions,
-            ),
+            label,
+            const SizedBox(height: spacing),
+            actions,
           ],
         );
       },
@@ -188,6 +200,7 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
           controller: widget.controller,
           enabled: widget.enabled,
           obscureText: !_revealed,
+          outlinedInput: true,
           hint: '输入密码',
           error: widget.error,
           helper: widget.credentialStored ? null : '首次连接请填写账号和密码',
@@ -205,7 +218,21 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
           ),
         ),
         if (widget.onStorageChanged != null)
-          _storageRow(cancel)
+          Padding(
+            key: const ValueKey('password-storage-options'),
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 12, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Divider(
+                  height: 1,
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+                const SizedBox(height: 8),
+                _storageRow(cancel),
+              ],
+            ),
+          )
         else if (cancel != null)
           Align(
             alignment: AlignmentDirectional.centerEnd,

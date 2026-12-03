@@ -342,7 +342,7 @@ class ConnectionPresentation {
       }
     }
     final unavailableIdentity = switch (topology) {
-      GuiCapabilityState.multipleConfigurations => '多个连接配置',
+      GuiCapabilityState.multipleConfigurations => '连接配置',
       GuiCapabilityState.ambiguousSessions => '会话关系不明确',
       GuiCapabilityState.createOnly => '尚未配置',
       _ => '连接服务',
@@ -366,7 +366,7 @@ class ConnectionPresentation {
               : displayed?.username) ??
           switch (topology) {
             GuiCapabilityState.createOnly => '点击添加连接配置',
-            GuiCapabilityState.multipleConfigurations => '选择本次使用的账号',
+            GuiCapabilityState.multipleConfigurations => '选择用于本次连接的配置',
             _ => '配置状态暂不可用',
           },
       statusTitle: title,

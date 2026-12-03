@@ -80,25 +80,36 @@ void main() {
               tester.getCenter(cancel).dy,
               closeTo(tester.getCenter(toggle).dy, 1),
             );
-            if (width == 240 || (width == 360 && scale == 2)) {
+            if (width == 240 && scale == 2) {
               expect(
                 tester.getRect(cancel).top,
                 greaterThan(tester.getRect(title).bottom),
               );
-            } else {
-              final row = find.ancestor(
-                of: title,
-                matching: find.byType(DesignRow),
-              );
+            } else if (width == 960) {
               expect(
-                find.descendant(of: row, matching: cancel),
-                findsOneWidget,
-              );
-              expect(
-                find.descendant(of: row, matching: toggle),
-                findsOneWidget,
+                tester.getRect(cancel).top,
+                lessThan(tester.getRect(title).bottom),
               );
             }
+            expect(
+              tester
+                  .getRect(
+                    find.byKey(const ValueKey('password-storage-options')),
+                  )
+                  .top,
+              greaterThanOrEqualTo(tester.getRect(field).bottom),
+            );
+            final decoration = tester.widget<TextField>(field).decoration!;
+            expect(decoration.enabledBorder, isA<OutlineInputBorder>());
+            expect(decoration.focusedBorder!.borderSide.width, 2);
+            await tester.tap(field);
+            await tester.pumpAndSettle();
+            expect(
+              tester
+                  .widget<InputDecorator>(find.byType(InputDecorator))
+                  .isFocused,
+              isTrue,
+            );
             expect(tester.widget<DesignSwitch>(toggle).value, isTrue);
             final switchNode = find.descendant(
               of: toggle,
