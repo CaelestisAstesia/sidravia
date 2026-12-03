@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:math';
 
@@ -202,7 +203,7 @@ class FileGuiSettingsStore implements GuiSettingsStore {
   final Future<void> Function(File, String) _replace;
   bool _loaded = false, _writable = false;
   List<int>? _migrationOriginal;
-  bool _migrationBackupCreated = false;
+  File? _migrationBackup;
   @override
   bool get persistent => true;
   void _checkType() {
@@ -218,7 +219,7 @@ class FileGuiSettingsStore implements GuiSettingsStore {
     _loaded = true;
     _writable = false;
     _migrationOriginal = null;
-    _migrationBackupCreated = false;
+    _migrationBackup = null;
     _expectedSettings = null;
     if (coordinateCleanup) {
       final lock = File('$path.lock');
@@ -306,24 +307,28 @@ class FileGuiSettingsStore implements GuiSettingsStore {
         _writable = false;
         throw StateError('GUI settings changed before migration');
       }
-      if (!_migrationBackupCreated) {
+      var backup = _migrationBackup;
+      final backupType = backup == null
+          ? FileSystemEntityType.notFound
+          : await FileSystemEntity.type(backup.path, followLinks: false);
+      if (backupType == FileSystemEntityType.notFound) {
         final random = Random.secure();
         final id = List.generate(
           16,
           (_) => random.nextInt(256),
         ).map((value) => value.toRadixString(16).padLeft(2, '0')).join();
-        final backup = File(
+        backup = File(
           '${file.parent.path}${Platform.pathSeparator}.sidravia-gui-migration-$id.json',
         );
-        // The GUI owns only non-secret preferences. Keep the exact old bytes so
-        // an old GUI can restore them; never convert a failed load to defaults.
+        // Keep the exact old settings until replacement succeeds.
         await preserveGuiSettingsFile(file, backup);
-        if (base64Encode(await backup.readAsBytes()) !=
-            base64Encode(original)) {
-          _writable = false;
-          throw StateError('GUI settings changed while making backup');
-        }
-        _migrationBackupCreated = true;
+        _migrationBackup = backup;
+      } else if (backupType != FileSystemEntityType.file) {
+        throw StateError('GUI settings migration backup is not a regular file');
+      }
+      if (base64Encode(await backup!.readAsBytes()) != base64Encode(original)) {
+        _writable = false;
+        throw StateError('GUI settings changed while making backup');
       }
     }
     final temporary = File(
@@ -344,8 +349,36 @@ class FileGuiSettingsStore implements GuiSettingsStore {
       await _replace(temporary, path);
       if (coordinateCleanup) _expectedSettings = encoded;
       _migrationOriginal = null;
+      final backup = _migrationBackup;
+      _migrationBackup = null;
+      if (backup != null && original != null) {
+        await _removeMigrationBackup(file, encoded, backup, original);
+      }
     } finally {
       if (await temporary.exists()) await temporary.delete();
     }
+  }
+
+  Future<void> _removeMigrationBackup(
+    File file,
+    String encoded,
+    File backup,
+    List<int> original,
+  ) async {
+    try {
+      final type = await FileSystemEntity.type(backup.path, followLinks: false);
+      if (type == FileSystemEntityType.notFound) return;
+      if (type == FileSystemEntityType.file &&
+          await file.readAsString() == encoded &&
+          base64Encode(await backup.readAsBytes()) == base64Encode(original)) {
+        await backup.delete();
+        return;
+      }
+    } on FileSystemException {
+      // Report the retained backup without invalidating the completed save.
+    }
+    developer.log(
+      'GUI settings migration backup cleanup could not be completed',
+    );
   }
 }

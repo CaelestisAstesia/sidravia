@@ -100,16 +100,27 @@ if ($Mode -eq 'set') {
       }
 
       await permissions(source.path, 'set');
-      final store = FileGuiSettingsStore(source.path);
+      final store = FileGuiSettingsStore(
+        source.path,
+        replace: (temporary, destination) async {
+          final backup = root.listSync().whereType<File>().singleWhere(
+            (file) => file.path.contains('.sidravia-gui-migration-'),
+          );
+          expect(await backup.readAsString(), old);
+          await permissions(backup.path, 'check');
+          await temporary.rename(destination);
+        },
+      );
       await store.read();
       await store.save(
         const GuiSettings(appearanceMode: GuiAppearanceMode.light),
       );
-      final backup = root.listSync().whereType<File>().singleWhere(
-        (file) => file.path.contains('.sidravia-gui-migration-'),
+      expect(
+        root.listSync().where(
+          (file) => file.path.contains('.sidravia-gui-migration-'),
+        ),
+        isEmpty,
       );
-      expect(await backup.readAsString(), old);
-      await permissions(backup.path, 'check');
       final denied = Directory('${root.path}/denied')..createSync();
       final deniedSource = File('${denied.path}/gui-settings.json');
       await deniedSource.writeAsString(old);
@@ -130,34 +141,72 @@ if ($Mode -eq 'set') {
   );
 
   test(
-    'old preference bytes are preserved before first schema6 save',
+    'successful migration retry deletes its own copy and preserves history',
     () async {
       final path = '${root.path}/gui-settings.json';
+      final historical = File(
+        '${root.path}/.sidravia-gui-migration-historical.json',
+      );
       const original = ' {"schemaVersion":1,"appearanceMode":"dark"}\n';
       await File(path).writeAsString(original);
-      final store = FileGuiSettingsStore(path);
-      final settings = await store.read();
-      expect(settings!.appearanceMode, GuiAppearanceMode.dark);
-      expect(root.listSync().length, 1, reason: 'read must not write a backup');
-      await store.save(settings);
-      final backups = root
-          .listSync()
-          .where((entry) => entry.path.contains('.sidravia-gui-migration-'))
-          .toList();
-      expect(backups.length, 1);
-      expect(await File(backups.single.path).readAsString(), original);
-      expect(jsonDecode(await File(path).readAsString())['schemaVersion'], 6);
-      await store.save(settings);
-      expect(
-        root
-            .listSync()
-            .where((entry) => entry.path.contains('.sidravia-gui-migration-'))
-            .length,
-        1,
-        reason: 'normal saves must not create migration copies',
+      await historical.writeAsString('historical');
+      var fail = true;
+      final store = FileGuiSettingsStore(
+        path,
+        replace: (temporary, destination) async {
+          if (fail) throw const FileSystemException('synthetic commit failure');
+          await temporary.rename(destination);
+        },
       );
+      final settings = (await store.read())!;
+      expect(settings.appearanceMode, GuiAppearanceMode.dark);
+      Iterable<File> backups() => root.listSync().whereType<File>().where(
+        (entry) => entry.path.contains('.sidravia-gui-migration-'),
+      );
+      expect(backups().length, 1, reason: 'read must not write a backup');
+
+      await expectLater(
+        store.save(settings),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await File(path).readAsString(), original);
+      expect(backups().length, 2);
+      final retained = backups().singleWhere(
+        (file) => file.path != historical.path,
+      );
+      expect(await retained.readAsString(), original);
+
+      fail = false;
+      await store.save(settings);
+      expect(backups().single.path, historical.path);
+      expect(await historical.readAsString(), 'historical');
+      expect((await store.read())?.appearanceMode, GuiAppearanceMode.dark);
+      expect(jsonDecode(await File(path).readAsString())['schemaVersion'], 6);
     },
   );
+
+  test('a changed migration backup survives the completed save', () async {
+    final path = '${root.path}/gui-settings.json';
+    const original = '{"schemaVersion":1,"appearanceMode":"dark"}';
+    await File(path).writeAsString(original);
+    final store = FileGuiSettingsStore(
+      path,
+      replace: (temporary, destination) async {
+        final backup = root.listSync().whereType<File>().singleWhere(
+          (file) => file.path.contains('.sidravia-gui-migration-'),
+        );
+        await backup.writeAsString('external');
+        await temporary.rename(destination);
+      },
+    );
+    final settings = (await store.read())!;
+    await store.save(settings);
+    final retained = root.listSync().whereType<File>().singleWhere(
+      (file) => file.path.contains('.sidravia-gui-migration-'),
+    );
+    expect(await retained.readAsString(), 'external');
+    expect((await store.read())?.appearanceMode, GuiAppearanceMode.dark);
+  });
 
   test(
     'external old preference changes abort migration without overwriting',

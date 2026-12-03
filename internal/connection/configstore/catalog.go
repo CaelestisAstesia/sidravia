@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -47,6 +49,7 @@ type Catalog struct {
 	records            map[connectionconfig.ID]catalogRecord
 	unprotectedConsent bool
 	migrationOriginal  []byte
+	migrationBackup    string
 	backend            credentialstore.Backend
 	credentialCleanup  []credentialCleanup
 	cleanupCursor      int
@@ -452,7 +455,9 @@ func (catalog *Catalog) commitCatalog(ctx context.Context, candidate map[connect
 	if err := catalog.store.ReplaceSensitive(ctx, catalog.path, data, catalogFileSizeLimit, allow); err != nil {
 		return err
 	}
+	catalog.removeMigrationBackup(context.WithoutCancel(ctx), data)
 	catalog.migrationOriginal = nil
+	catalog.migrationBackup = ""
 	catalog.records = candidate
 	catalog.credentialCleanup = cleanup
 	catalog.signalCredentialCleanup()
@@ -460,10 +465,8 @@ func (catalog *Catalog) commitCatalog(ctx context.Context, candidate map[connect
 	return nil
 }
 
-// preserveBeforeMigration uses the same sensitive storage authority and ACL
-// policy as the catalog. A directly restorable recovery copy retains the exact source
-// bytes (including whitespace) rather than silently normalizing an old file.
-// The random private filename is never reused or included in diagnostics.
+// preserveBeforeMigration uses the catalog protection policy and preserves the
+// exact source bytes. A retry can reuse the copy made by this catalog instance.
 func (catalog *Catalog) preserveBeforeMigration(ctx context.Context, allow bool) error {
 	unchanged := func() error {
 		current, exists, err := catalog.store.Read(ctx, catalog.path, catalogFileSizeLimit)
@@ -478,18 +481,51 @@ func (catalog *Catalog) preserveBeforeMigration(ctx context.Context, allow bool)
 	if err := unchanged(); err != nil {
 		return err
 	}
+	if catalog.migrationBackup != "" {
+		backup, exists, err := catalog.store.Read(ctx, catalog.migrationBackup, catalogFileSizeLimit)
+		if err != nil {
+			return err
+		}
+		if exists {
+			if !bytes.Equal(backup, catalog.migrationOriginal) {
+				return document.NewFailure(document.FailureConflict, nil)
+			}
+			return unchanged()
+		}
+	}
 	var entropy [16]byte
 	if _, err := rand.Read(entropy[:]); err != nil {
 		return document.NewFailure(document.FailureAtomicWrite, err)
 	}
 	name := ".sidravia-migration-" + hex.EncodeToString(entropy[:]) + ".json"
-	if err := catalog.store.PreserveSensitive(ctx, filepath.Join(filepath.Dir(catalog.path), name), catalog.migrationOriginal, catalogFileSizeLimit, allow); err != nil {
+	backup := filepath.Join(filepath.Dir(catalog.path), name)
+	if err := catalog.store.PreserveSensitive(ctx, backup, catalog.migrationOriginal, catalogFileSizeLimit, allow); err != nil {
 		return err
 	}
-	if err := unchanged(); err != nil {
-		return err
+	catalog.migrationBackup = backup
+	return unchanged()
+}
+
+// The replacement is already committed. Report cleanup trouble without
+// returning an error that would make callers treat the migration as failed.
+func (catalog *Catalog) removeMigrationBackup(ctx context.Context, candidate []byte) {
+	if catalog.migrationBackup == "" {
+		return
 	}
-	return nil
+	actual, exists, err := catalog.store.Read(ctx, catalog.path, catalogFileSizeLimit)
+	if err == nil && exists && bytes.Equal(bytes.TrimSpace(actual), candidate) {
+		backup, exists, err := catalog.store.Read(ctx, catalog.migrationBackup, catalogFileSizeLimit)
+		if err == nil && !exists {
+			return
+		}
+		if err == nil && bytes.Equal(backup, catalog.migrationOriginal) {
+			err = os.Remove(catalog.migrationBackup)
+			if err == nil || errors.Is(err, os.ErrNotExist) {
+				return
+			}
+		}
+	}
+	slog.Warn("configuration migration backup cleanup could not be completed")
 }
 
 func cloneRecords(source map[connectionconfig.ID]catalogRecord) map[connectionconfig.ID]catalogRecord {

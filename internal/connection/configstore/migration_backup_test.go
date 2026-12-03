@@ -17,18 +17,23 @@ func legacyCatalogFixture() []byte {
 	return []byte(" \n" + `{"schemaVersion":2,"configurations":[{"configurationId":"configuration-1","displayName":"Campus","institutionProfileId":"profile-1","username":"synthetic-user","password":"synthetic-password","networkBindingPolicy":{"mode":"automatically_select_latest_available"},"protocolContextOverride":null}]}` + "\n")
 }
 
-func TestCatalogMigrationPreservesExactOldDocumentBeforeFirstWrite(t *testing.T) {
+func TestCatalogMigrationRemovesOnlyItsBackupAfterSuccessfulRetry(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "configurations.json")
+	historical := filepath.Join(root, ".sidravia-migration-historical.json")
 	original := legacyCatalogFixture()
-	if err := os.WriteFile(path, original, 0600); err != nil {
-		t.Fatal(err)
+	for _, destination := range []string{path, historical} {
+		if err := os.WriteFile(destination, original, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
+	secure, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog, err := OpenCatalog(context.Background(), store, path)
+	store := &failedMigrationStore{SecureStore: secure, fail: true}
+	ctx := context.Background()
+	catalog, err := OpenCatalog(ctx, store, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,29 +45,35 @@ func TestCatalogMigrationPreservesExactOldDocumentBeforeFirstWrite(t *testing.T)
 		}
 		return paths
 	}
-	assertBackups(0)
-	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, original) {
-		t.Fatal("read changed old bytes")
-	}
+	assertBackups(1)
 	name := "Updated"
-	if _, err := catalog.Update(context.Background(), "configuration-1", Update{Patch: connectionconfig.Patch{DisplayName: &name}}); err != nil {
+	update := Update{Patch: connectionconfig.Patch{DisplayName: &name}}
+	if _, err := catalog.Update(ctx, "configuration-1", update); err == nil {
+		t.Fatal("migration unexpectedly succeeded")
+	}
+	for _, backupPath := range assertBackups(2) {
+		backup, err := os.ReadFile(backupPath)
+		if err != nil || !bytes.Equal(backup, original) {
+			t.Fatal("recovery copy is not directly restorable")
+		}
+	}
+	store.fail = false
+	if _, err := catalog.Update(ctx, "configuration-1", update); err != nil {
 		t.Fatal(err)
 	}
-	backup, err := os.ReadFile(assertBackups(1)[0])
+	if backups := assertBackups(1); backups[0] != historical {
+		t.Fatal("historical backup did not survive migration")
+	}
+	if _, credential, err := catalog.Resolve(ctx, "configuration-1"); err != nil || credential.Password != "synthetic-password" {
+		t.Fatal("migration lost configuration")
+	}
+	reopened, err := OpenCatalog(ctx, secure, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(backup, original) {
-		t.Fatal("recovery copy is not directly restorable")
+	if configuration, err := reopened.Get(ctx, "configuration-1"); err != nil || configuration.DisplayName != name {
+		t.Fatal("migration did not persist the updated configuration")
 	}
-	data, err := os.ReadFile(path)
-	if err != nil || !bytes.Contains(data, []byte(`"schemaVersion":4`)) || !bytes.Contains(data, []byte(`"password":"synthetic-password"`)) {
-		t.Fatal("migration lost configuration")
-	}
-	if _, err := catalog.Update(context.Background(), "configuration-1", Update{Patch: connectionconfig.Patch{DisplayName: &name}}); err != nil {
-		t.Fatal(err)
-	}
-	assertBackups(1)
 }
 
 func TestCatalogBackupFailureLeavesMemoryAndOriginalDocumentUnchanged(t *testing.T) {
@@ -117,14 +128,27 @@ func TestCatalogMigrationRejectsChangedSourceBeforeWriting(t *testing.T) {
 
 type failedMigrationStore struct {
 	*securefile.SecureStore
-	fail bool
+	fail                bool
+	failAfterCommitRead bool
+	committedPath       string
+}
+
+func (s *failedMigrationStore) Read(ctx context.Context, path string, limit int64) ([]byte, bool, error) {
+	if s.failAfterCommitRead && s.committedPath == path {
+		return nil, false, document.NewFailure(document.FailurePermissionDenied, errors.New("synthetic read-back failure"))
+	}
+	return s.SecureStore.Read(ctx, path, limit)
 }
 
 func (s *failedMigrationStore) ReplaceSensitive(ctx context.Context, path string, data []byte, limit int64, allow bool) error {
 	if s.fail {
 		return document.NewFailure(document.FailureAtomicWrite, errors.New("synthetic migration commit failure"))
 	}
-	return s.SecureStore.ReplaceSensitive(ctx, path, data, limit, allow)
+	if err := s.SecureStore.ReplaceSensitive(ctx, path, data, limit, allow); err != nil {
+		return err
+	}
+	s.committedPath = path
+	return nil
 }
 
 func TestFailedMigrationRetryStillChecksOriginal(t *testing.T) {
@@ -158,5 +182,42 @@ func TestFailedMigrationRetryStillChecksOriginal(t *testing.T) {
 	actual, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(actual, changed) {
 		t.Fatal("external edit lost")
+	}
+}
+
+func TestMigrationRetainsBackupWhenCommitCannotBeReadBack(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "configurations.json")
+	original := legacyCatalogFixture()
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	secure, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &failedMigrationStore{SecureStore: secure, failAfterCommitRead: true}
+	ctx := context.Background()
+	catalog, err := OpenCatalog(ctx, store, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "Updated"
+	if _, err := catalog.Update(ctx, "configuration-1", Update{Patch: connectionconfig.Patch{DisplayName: &name}}); err != nil {
+		t.Fatalf("committed update reported failure: %v", err)
+	}
+	backups, err := filepath.Glob(filepath.Join(root, ".sidravia-migration-*.json"))
+	if err != nil || len(backups) != 1 {
+		t.Fatalf("expected retained recovery copy: %v", err)
+	}
+	if backup, err := os.ReadFile(backups[0]); err != nil || !bytes.Equal(backup, original) {
+		t.Fatal("retained copy is not directly restorable")
+	}
+	reopened, err := OpenCatalog(ctx, secure, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if configuration, err := reopened.Get(ctx, "configuration-1"); err != nil || configuration.DisplayName != name {
+		t.Fatal("the successful replacement was not committed")
 	}
 }
