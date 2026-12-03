@@ -369,7 +369,8 @@ class FileGuiSettingsStore implements GuiSettingsStore {
       final type = await FileSystemEntity.type(backup.path, followLinks: false);
       if (type == FileSystemEntityType.notFound) return;
       if (type == FileSystemEntityType.file &&
-          await file.readAsString() == encoded &&
+          base64Encode(await file.readAsBytes()) ==
+              base64Encode(utf8.encode(encoded)) &&
           base64Encode(await backup.readAsBytes()) == base64Encode(original)) {
         await backup.delete();
         return;

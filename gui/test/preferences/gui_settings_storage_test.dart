@@ -208,6 +208,25 @@ if ($Mode -eq 'set') {
     expect((await store.read())?.appearanceMode, GuiAppearanceMode.dark);
   });
 
+  test('invalid replacement bytes leave the migration backup intact', () async {
+    final path = '${root.path}/gui-settings.json';
+    const original = '{"schemaVersion":1,"appearanceMode":"dark"}';
+    await File(path).writeAsString(original);
+    final store = FileGuiSettingsStore(
+      path,
+      replace: (temporary, destination) async {
+        await temporary.rename(destination);
+        await File(destination).writeAsBytes([255]);
+      },
+    );
+    final settings = (await store.read())!;
+    await store.save(settings);
+    final retained = root.listSync().whereType<File>().singleWhere(
+      (file) => file.path.contains('.sidravia-gui-migration-'),
+    );
+    expect(await retained.readAsString(), original);
+  });
+
   test(
     'external old preference changes abort migration without overwriting',
     () async {
