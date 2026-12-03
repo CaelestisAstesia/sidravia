@@ -458,8 +458,9 @@ func TestSecureStoreCommittedPostCommitFlushDiagnosticStillReturnsSuccess(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Replace(context.Background(), testDestination(t), []byte(`{"new":true}`)); err != nil {
-		t.Fatal(err)
+	confirmed, err := store.ReplaceSensitiveConfirmed(context.Background(), testDestination(t), []byte(`{"new":true}`), 1024, false)
+	if err != nil || confirmed {
+		t.Fatalf("committed replacement gave confirmed=%v, err=%v", confirmed, err)
 	}
 	if string(operations.destination) != "{\"new\":true}\n" || operations.liveTemp {
 		t.Fatalf("destination = %q, liveTemp = %v", operations.destination, operations.liveTemp)

@@ -452,10 +452,22 @@ func (catalog *Catalog) commitCatalog(ctx context.Context, candidate map[connect
 	// The store applies catalogFileSizeLimit to the exact bytes it persists and
 	// re-reads, so a candidate that could not be read back is rejected before any
 	// replacement and before the in-memory authority is committed.
-	if err := catalog.store.ReplaceSensitive(ctx, catalog.path, data, catalogFileSizeLimit, allow); err != nil {
+	// Only migration needs the additional durability result. A store without
+	// that result can still commit, but cannot authorize removing the recovery copy.
+	type confirmedReplacer interface {
+		ReplaceSensitiveConfirmed(context.Context, string, []byte, int64, bool) (bool, error)
+	}
+	if store, ok := catalog.store.(confirmedReplacer); ok && catalog.migrationBackup != "" {
+		confirmed, err := store.ReplaceSensitiveConfirmed(ctx, catalog.path, data, catalogFileSizeLimit, allow)
+		if err != nil {
+			return err
+		}
+		if confirmed {
+			catalog.removeMigrationBackup(context.WithoutCancel(ctx), data)
+		}
+	} else if err := catalog.store.ReplaceSensitive(ctx, catalog.path, data, catalogFileSizeLimit, allow); err != nil {
 		return err
 	}
-	catalog.removeMigrationBackup(context.WithoutCancel(ctx), data)
 	catalog.migrationOriginal = nil
 	catalog.migrationBackup = ""
 	catalog.records = candidate

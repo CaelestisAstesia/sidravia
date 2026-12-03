@@ -130,6 +130,7 @@ type failedMigrationStore struct {
 	*securefile.SecureStore
 	fail                bool
 	failAfterCommitRead bool
+	unconfirmed         bool
 	committedPath       string
 }
 
@@ -140,15 +141,16 @@ func (s *failedMigrationStore) Read(ctx context.Context, path string, limit int6
 	return s.SecureStore.Read(ctx, path, limit)
 }
 
-func (s *failedMigrationStore) ReplaceSensitive(ctx context.Context, path string, data []byte, limit int64, allow bool) error {
+func (s *failedMigrationStore) ReplaceSensitiveConfirmed(ctx context.Context, path string, data []byte, limit int64, allow bool) (bool, error) {
 	if s.fail {
-		return document.NewFailure(document.FailureAtomicWrite, errors.New("synthetic migration commit failure"))
+		return false, document.NewFailure(document.FailureAtomicWrite, errors.New("synthetic migration commit failure"))
 	}
-	if err := s.SecureStore.ReplaceSensitive(ctx, path, data, limit, allow); err != nil {
-		return err
+	confirmed, err := s.SecureStore.ReplaceSensitiveConfirmed(ctx, path, data, limit, allow)
+	if err != nil {
+		return false, err
 	}
 	s.committedPath = path
-	return nil
+	return confirmed && !s.unconfirmed, nil
 }
 
 func TestFailedMigrationRetryStillChecksOriginal(t *testing.T) {
@@ -185,7 +187,13 @@ func TestFailedMigrationRetryStillChecksOriginal(t *testing.T) {
 	}
 }
 
-func TestMigrationRetainsBackupWhenCommitCannotBeReadBack(t *testing.T) {
+func TestMigrationRetainsBackupWhenCommitIsUnconfirmed(t *testing.T) {
+	t.Run("read-back", func(t *testing.T) { testUnconfirmedMigration(t, true) })
+	t.Run("durability", func(t *testing.T) { testUnconfirmedMigration(t, false) })
+}
+
+func testUnconfirmedMigration(t *testing.T, failReadBack bool) {
+	t.Helper()
 	root := t.TempDir()
 	path := filepath.Join(root, "configurations.json")
 	original := legacyCatalogFixture()
@@ -196,7 +204,7 @@ func TestMigrationRetainsBackupWhenCommitCannotBeReadBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := &failedMigrationStore{SecureStore: secure, failAfterCommitRead: true}
+	store := &failedMigrationStore{SecureStore: secure, failAfterCommitRead: failReadBack, unconfirmed: !failReadBack}
 	ctx := context.Background()
 	catalog, err := OpenCatalog(ctx, store, path)
 	if err != nil {

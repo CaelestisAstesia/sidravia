@@ -116,10 +116,20 @@ func persistedSize(data []byte) int64 {
 // before any directory, temporary file, protection call or replacement, so a
 // rejected document has no filesystem effect. Zero means no limit.
 func (store *SecureStore) ReplaceSensitive(ctx context.Context, destination string, data []byte, maximum int64, allowUnprotected bool) error {
+	_, err := store.ReplaceSensitiveConfirmed(ctx, destination, data, maximum, allowUnprotected)
+	return err
+}
+
+// ReplaceSensitiveConfirmed also reports whether the platform completed its
+// post-replacement durability checks. A false result with no error means the
+// replacement is visible, but its previous recovery copy must be retained.
+func (store *SecureStore) ReplaceSensitiveConfirmed(ctx context.Context, destination string, data []byte, maximum int64, allowUnprotected bool) (bool, error) {
 	if maximum > 0 && persistedSize(data) > maximum {
-		return document.NewFailure(document.FailureSizeLimitExceeded, nil)
+		return false, document.NewFailure(document.FailureSizeLimitExceeded, nil)
 	}
-	return store.replace(ctx, destination, data, true, allowUnprotected, false)
+	var confirmed bool
+	err := store.replace(ctx, destination, data, true, allowUnprotected, false, &confirmed)
+	return confirmed, err
 }
 
 // PreserveSensitive creates a directly restorable migration copy using the same
@@ -128,7 +138,7 @@ func (store *SecureStore) PreserveSensitive(ctx context.Context, destination str
 	if maximum <= 0 || int64(len(data)) > maximum {
 		return document.NewFailure(document.FailureSizeLimitExceeded, nil)
 	}
-	return store.replace(ctx, destination, data, true, allowUnprotected, true)
+	return store.replace(ctx, destination, data, true, allowUnprotected, true, nil)
 }
 
 func (store *SecureStore) Read(ctx context.Context, destination string, maximum int64) ([]byte, bool, error) {
@@ -177,10 +187,10 @@ func (store *SecureStore) Read(ctx context.Context, destination string, maximum 
 }
 
 func (store *SecureStore) Replace(ctx context.Context, destination string, data []byte) error {
-	return store.replace(ctx, destination, data, false, true, false)
+	return store.replace(ctx, destination, data, false, true, false, nil)
 }
 
-func (store *SecureStore) replace(ctx context.Context, destination string, data []byte, sensitive, allowUnprotected, exactCopy bool) error {
+func (store *SecureStore) replace(ctx context.Context, destination string, data []byte, sensitive, allowUnprotected, exactCopy bool, confirmed *bool) error {
 	if !validDestination(destination) {
 		return document.NewFailure(document.FailureInvalidArgument, nil)
 	}
@@ -293,6 +303,9 @@ func (store *SecureStore) replace(ctx context.Context, destination string, data 
 		return document.NewFailure(document.FailureAtomicWrite, diagnosticCause(commitErr))
 	}
 	cleanup = false
+	if confirmed != nil {
+		*confirmed = commitErr == nil
+	}
 	if commitErr != nil && store.onPostCommitDiagnostic != nil {
 		store.onPostCommitDiagnostic(commitErr)
 	}
