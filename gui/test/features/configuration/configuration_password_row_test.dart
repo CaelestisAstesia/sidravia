@@ -73,8 +73,8 @@ void main() {
             expect(cancel.hitTestable(), findsOneWidget);
             expect(toggle.hitTestable(), findsOneWidget);
             expect(
-              tester.getRect(cancel).right,
-              lessThan(tester.getRect(toggle).left),
+              tester.getRect(toggle).right,
+              lessThan(tester.getRect(cancel).left),
             );
             expect(
               tester.getCenter(cancel).dy,
@@ -148,6 +148,17 @@ void main() {
               await tester.sendKeyEvent(LogicalKeyboardKey.tab);
               await tester.pumpAndSettle();
             }
+            expect(focus.hasPrimaryFocus, isTrue);
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pumpAndSettle();
+            expect(Focus.of(tester.element(cancel)).hasPrimaryFocus, isTrue);
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+            try {
+              await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            } finally {
+              await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+            }
+            await tester.pumpAndSettle();
             expect(focus.hasPrimaryFocus, isTrue);
             await tester.sendKeyEvent(LogicalKeyboardKey.space);
             await tester.pumpAndSettle();

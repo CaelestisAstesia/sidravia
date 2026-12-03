@@ -76,8 +76,8 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
       spacing: spacing,
       runSpacing: spacing,
       children: [
-        Semantics(container: true, child: cancel),
         Semantics(container: true, child: toggle),
+        Semantics(container: true, child: cancel),
       ],
     );
     return LayoutBuilder(
