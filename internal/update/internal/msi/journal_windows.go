@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"sidravia/internal/background/daemonctl"
+	"sidravia/internal/background/maintenance"
 	"sidravia/internal/document/jsondoc"
 	"sidravia/internal/document/securefile"
 	"sidravia/internal/installation/layout"
@@ -26,6 +27,7 @@ import (
 )
 
 const msiOutcomeName = "msi-outcome.json"
+const msiReceiptLimit = 2*release.ReleaseManifestLimit + 1024*1024
 
 type msiTransaction struct {
 	OwnerSID                         string              `json:"ownerSid"`
@@ -39,7 +41,8 @@ type msiTransaction struct {
 	Desktop                          bool       `json:"desktop"`
 	Outcome                          msiOutcome `json:"outcome"`
 	RestartMode, LogLevel, Namespace string
-	Before                           daemonctl.Identity `json:"before"`
+	Before                           daemonctl.Identity  `json:"before"`
+	RecoveryIntent                   *maintenance.Intent `json:"recoveryIntent,omitempty"`
 }
 
 func msiRecordPath() (string, error) {
@@ -85,7 +88,7 @@ func loadMSITransaction(ctx context.Context) (msiTransaction, bool, error) {
 	if err != nil {
 		return tx, false, err
 	}
-	data, exists, err := store.Read(ctx, path, 2*release.ReleaseManifestLimit+8192)
+	data, exists, err := store.Read(ctx, path, msiReceiptLimit)
 	unlock()
 	if err != nil || !exists {
 		return tx, exists, err
@@ -109,6 +112,9 @@ func (tx msiTransaction) save() error {
 	data, err := json.Marshal(tx)
 	if err != nil {
 		return err
+	}
+	if len(data) > msiReceiptLimit {
+		return release.ErrMetadata
 	}
 	unlock, err := lockMSIReceipt(context.Background())
 	if err != nil {

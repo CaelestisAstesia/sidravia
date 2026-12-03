@@ -3,6 +3,8 @@
 package msi
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -12,7 +14,9 @@ import (
 
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/launch"
+	"sidravia/internal/background/maintenance"
 	msiinstall "sidravia/internal/installation/msi"
+	"sidravia/internal/ipc/contract"
 	"sidravia/internal/release"
 )
 
@@ -48,6 +52,56 @@ func PrepareUpgrade(plan UpgradePlan, proof release.VerifiedRelease, pin *os.Fil
 		return nil, err
 	}
 	return &Upgrade{tx: tx, plan: plan, proof: proof}, nil
+}
+
+// BindRecoveryIntent runs after the worker has published its transaction and
+// before the coordinator is permitted to commit application shutdown.
+func BindRecoveryIntent(ctx context.Context, token string, intent maintenance.Intent) error {
+	tx, exists, err := loadMSITransaction(ctx)
+	if err != nil {
+		return err
+	}
+	if !exists || tx.Token != token || tx.Outcome.State != msiAwaitingResult ||
+		tx.RecoveryIntent != nil || intent.Mode != tx.RestartMode || tx.RestartMode == "" {
+		return release.ErrMetadata
+	}
+	ids, ok := intent.Configurations()
+	if !ok {
+		return release.ErrMetadata
+	}
+	if len(ids) > 0 {
+		// Validate the actual request envelope before stopping the old daemon.
+		payload, err := json.Marshal(contract.UpdateResumePayload{
+			OperationID: token, ConfigurationID: intent.ConfigurationID, ConfigurationIDs: intent.ConfigurationIDs,
+		})
+		if err != nil {
+			return err
+		}
+		frame, err := json.Marshal(contract.Request{
+			Kind: string(contract.KindRequest), ID: "1", Method: contract.MethodUpdateResume, Payload: payload,
+		})
+		if err != nil || len(frame) > contract.StateFrameLimit {
+			return errors.Join(err, contract.ErrStateFrameLimit)
+		}
+	}
+	tx.RecoveryIntent = &intent
+	return tx.save()
+}
+
+// ReadRecoveryIntent observes the coordinator's update to this same receipt.
+// An aborted handoff may legitimately have never captured an intent.
+func (op *Upgrade) ReadRecoveryIntent(proceed bool) error {
+	current, exists, err := loadMSITransaction(context.Background())
+	if err != nil {
+		return err
+	}
+	if !exists || current.Token != op.tx.Token || current.Outcome.State != msiAwaitingResult ||
+		!current.Outcome.StartedAt.Equal(op.tx.Outcome.StartedAt) ||
+		proceed && op.tx.RestartMode != "" && current.RecoveryIntent == nil {
+		return release.ErrMetadata
+	}
+	op.tx.RecoveryIntent = current.RecoveryIntent
+	return nil
 }
 
 // Cancel records a handoff that ended before Windows Installer ran, with the

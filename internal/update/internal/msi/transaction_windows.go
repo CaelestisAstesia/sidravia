@@ -31,18 +31,28 @@ const (
 
 var errMSIInstallationReplaced = errors.New("MSI update receipt belongs to a different installation generation")
 
+type sessionRecoveryOutcome struct {
+	ConfigurationID string `json:"configurationId"`
+	SessionID       string `json:"sessionId,omitempty"`
+	Dispatch        string `json:"dispatch"`
+	Authentication  string `json:"authentication,omitempty"`
+	ErrorCode       string `json:"errorCode,omitempty"`
+}
+
 type msiOutcome struct {
-	TargetVersion        string    `json:"targetVersion"`
-	State                string    `json:"state"`
-	ExitCode             int       `json:"exitCode"`
-	CleanupExitCode      *int      `json:"cleanupExitCode,omitempty"`
-	Recovery             string    `json:"applicationRecovery,omitempty"`
-	InstallationReplaced bool      `json:"installationReplaced,omitempty"`
-	StartedAt            time.Time `json:"startedAt"`
-	FinishedAt           time.Time `json:"finishedAt"`
-	CleanupFinishedAt    time.Time `json:"cleanupFinishedAt,omitempty"`
-	RestartRequestedAt   time.Time `json:"restartRequestedAt"`
-	RestartPID           int       `json:"restartPid,omitempty"`
+	TargetVersion        string                   `json:"targetVersion"`
+	State                string                   `json:"state"`
+	ExitCode             int                      `json:"exitCode"`
+	CleanupExitCode      *int                     `json:"cleanupExitCode,omitempty"`
+	Recovery             string                   `json:"applicationRecovery,omitempty"`
+	InstallationReplaced bool                     `json:"installationReplaced,omitempty"`
+	StartedAt            time.Time                `json:"startedAt"`
+	FinishedAt           time.Time                `json:"finishedAt"`
+	CleanupFinishedAt    time.Time                `json:"cleanupFinishedAt,omitempty"`
+	RestartRequestedAt   time.Time                `json:"restartRequestedAt"`
+	RestartPID           int                      `json:"restartPid,omitempty"`
+	Sessions             []sessionRecoveryOutcome `json:"sessionRecovery,omitempty"`
+	InterruptedOneShot   int                      `json:"interruptedOneShot,omitempty"`
 }
 
 func (tx msiTransaction) state(directory string, proof release.VerifiedRelease) (string, error) {
@@ -254,6 +264,9 @@ func (tx *msiTransaction) retireReinstalledReceipt(directory string, proof relea
 	}
 	tx.Outcome.InstallationReplaced = true
 	tx.RestartMode = ""
+	tx.RecoveryIntent = nil
+	tx.Outcome.Sessions = nil
+	tx.Outcome.InterruptedOneShot = 0
 	tx.Outcome.Recovery = "not_requested"
 	tx.Outcome.RestartPID = 0
 	tx.Outcome.RestartRequestedAt = time.Time{}

@@ -3,7 +3,9 @@ package application
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
+	"time"
 
 	launchcontract "sidravia/internal/background/launch"
 	"sidravia/internal/background/maintenance"
@@ -140,5 +142,154 @@ func TestMaintenanceRejectsMalformedMutationAfterConcurrentPrepare(t *testing.T)
 	}
 	if err := <-mutation; err == nil || err.Code != contract.ErrorCodeMaintenance {
 		t.Fatalf("mutation was decoded before maintenance admission: %v", err)
+	}
+}
+
+func TestAdvancedMaintenancePreservesSavedIntentAndAllowsPartialRecovery(t *testing.T) {
+	setup := newApplicationTestSetup(t)
+	defer setup.cleanup()
+	app := setup.application
+	app.multiSession = true
+	options := launchcontract.Headless()
+	options.SessionMode = contract.SessionMulti
+	options.SkipAutoLogin = true
+	dispatch := func() *ipcDispatcher {
+		return newIPCDispatcher(app, "version", "build", options, func(uint32) (func() bool, func(), error) {
+			return func() bool { return true }, func() {}, nil
+		})
+	}
+	running := dispatch()
+	defer running.close()
+	const operation = "0123456789abcdef0123456789abcdef"
+	call := func(d *ipcDispatcher, method string, value any) (json.RawMessage, *contract.Error) {
+		t.Helper()
+		payload, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.handle(t.Context(), method, payload)
+	}
+	if _, ipcErr := call(running, contract.MethodSessionStartConfiguration, contract.ConfigurationIDPayload{ConfigurationID: "configuration-1"}); ipcErr != nil {
+		t.Fatal(ipcErr)
+	}
+	interactive := true
+	raw, ipcErr := call(running, contract.MethodUpdatePrepare, contract.UpdatePreparePayload{
+		OperationID: operation, CoordinatorPID: 1, Interactive: &interactive,
+	})
+	var view maintenance.View
+	if err := json.Unmarshal(raw, &view); ipcErr != nil || err != nil || view.Phase != "prepared" ||
+		view.Intent.SessionMode != contract.SessionMulti || !slices.Equal(view.Intent.ConfigurationIDs, []string{"configuration-1"}) {
+		t.Fatalf("prepare: %+v %s %v", view, raw, ipcErr)
+	}
+	if _, ipcErr := call(running, contract.MethodSessionStopConfiguration, contract.ConfigurationIDPayload{ConfigurationID: "configuration-1"}); ipcErr == nil || ipcErr.Code != contract.ErrorCodeMaintenance {
+		t.Fatalf("stop crossed the freeze: %+v", ipcErr)
+	}
+	if _, ipcErr := call(running, contract.MethodUpdateAbort, contract.UpdateOperationPayload{OperationID: operation}); ipcErr != nil {
+		t.Fatal(ipcErr)
+	}
+	recovery := dispatch()
+	defer recovery.close()
+	input := contract.UpdateResumePayload{OperationID: operation, ConfigurationIDs: []string{"missing", "configuration-1"}}
+	raw, ipcErr = call(recovery, contract.MethodUpdateResume, input)
+	var result contract.UpdateSessionRecoveryResult
+	if err := json.Unmarshal(raw, &result); ipcErr != nil || err != nil || len(result.Sessions) != 2 {
+		t.Fatalf("resume: %s %+v", raw, ipcErr)
+	}
+	if result.Sessions[0].ConfigurationID != "missing" || result.Sessions[0].ErrorCode == "" ||
+		result.Sessions[1].ConfigurationID != "configuration-1" || result.Sessions[1].ErrorCode != "" || result.Sessions[1].SessionID == "" {
+		t.Fatalf("partial recovery: %+v", result.Sessions)
+	}
+	if _, ipcErr := call(recovery, contract.MethodUpdateResume, input); ipcErr == nil || ipcErr.Code != contract.ErrorCodeMaintenance {
+		t.Fatalf("replay was accepted: %+v", ipcErr)
+	}
+}
+
+func TestAdvancedPendingRecoveryYieldsToStopOfAbsentConfiguration(t *testing.T) {
+	setup := newApplicationTestSetup(t)
+	defer setup.cleanup()
+	app := setup.application
+	app.multiSession = true
+	if _, err := app.catalog.Create(t.Context(), appTestConfiguration("other"), "fictional", false); err != nil {
+		t.Fatal(err)
+	}
+	options := launchcontract.Headless()
+	options.SessionMode = contract.SessionMulti
+	options.SkipAutoLogin = true
+	handler := newIPCDispatcher(app, "version", "build", options, nil)
+	defer handler.close()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	_, release, err := app.lockTarget(ctx, "other", "", manageTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	resumed := make(chan json.RawMessage, 1)
+	go func() {
+		raw, _ := handler.handle(ctx, contract.MethodUpdateResume, json.RawMessage(`{"operationId":"0123456789abcdef0123456789abcdef","configurationIds":["configuration-1","other"]}`))
+		resumed <- raw
+	}()
+	waitForQueue := func(length int) {
+		t.Helper()
+		for {
+			app.targetMu.Lock()
+			queued := len(app.operations["other"]) >= length
+			app.targetMu.Unlock()
+			if queued {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("expected operation did not enter the target lane")
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}
+	waitForQueue(2)
+	if _, ipcErr := handler.handle(ctx, contract.MethodSessionList, json.RawMessage(`{}`)); ipcErr != nil {
+		t.Fatal(ipcErr)
+	}
+	stopped := make(chan *contract.Error, 1)
+	go func() {
+		_, ipcErr := handler.handle(ctx, contract.MethodSessionStopConfiguration, json.RawMessage(`{"configurationId":"other"}`))
+		stopped <- ipcErr
+	}()
+	select {
+	case raw := <-resumed:
+		var value contract.UpdateSessionRecoveryResult
+		if err := json.Unmarshal(raw, &value); err != nil || len(value.Sessions) != 2 ||
+			value.Sessions[0].SessionID == "" || value.Sessions[1].ErrorCode != contract.ErrorCodeRecoverySuperseded {
+			t.Fatalf("unexpected recovery: %s (%v)", raw, err)
+		}
+	case <-ctx.Done():
+		t.Fatal("recovery was not cancelled before the target lane was released")
+	}
+	release()
+	release = nil
+	if ipcErr := <-stopped; ipcErr != nil {
+		t.Fatal(ipcErr)
+	}
+}
+
+func TestMaintenanceAllowsTemporaryAuthenticationWithoutRecordingIt(t *testing.T) {
+	setup := newApplicationTestSetup(t)
+	defer setup.cleanup()
+	app := setup.application
+	dispatcher := newIPCDispatcher(app, "version", "build", launchcontract.Headless(),
+		func(uint32) (func() bool, func(), error) { return func() bool { return true }, func() {}, nil })
+	defer dispatcher.close()
+	if _, ipcErr := dispatcher.handle(t.Context(), contract.MethodSessionStartOneShot, validStartPayload()); ipcErr != nil {
+		t.Fatal(ipcErr)
+	}
+	raw, ipcErr := dispatcher.handle(t.Context(), contract.MethodUpdatePrepare,
+		json.RawMessage(`{"operationId":"0123456789abcdef0123456789abcdef","coordinatorPid":1,"interactive":true}`))
+	var view maintenance.View
+	if err := json.Unmarshal(raw, &view); ipcErr != nil || err != nil || view.Phase != "prepared" ||
+		view.Intent.InterruptedOneShot != 1 || view.Intent.Maintain || view.Intent.ConfigurationID != "" {
+		t.Fatalf("prepare: %+v %s %v", view, raw, ipcErr)
 	}
 }

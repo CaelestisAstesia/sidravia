@@ -21,6 +21,7 @@ import (
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/launch"
 	"sidravia/internal/background/logging"
+	"sidravia/internal/background/maintenance"
 	"sidravia/internal/document/securefile"
 	"sidravia/internal/installation/layout"
 	"sidravia/internal/installation/winmutex"
@@ -173,7 +174,15 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 	// even if this coordinator returns without authorizing installation.
 	retainWorker = true
 	phase = "stop_application"
-	if err := quiesceInstallation(wait, installation, id, self, op.Token, before, func() error {
+	var interruptedOneShot int
+	if err := quiesceInstallation(wait, installation, id, self, op.Token, before, func(intent maintenance.Intent) error {
+		if err := msi.BindRecoveryIntent(wait, op.Token, intent); err != nil {
+			return err
+		}
+		interruptedOneShot = intent.InterruptedOneShot
+		if interruptedOneShot > 0 {
+			logging.Process(wait).Warn("临时连接将在更新时断开，更新后不会恢复", "event", "msi_one_shot_interrupted", "count", intent.InterruptedOneShot)
+		}
 		return windows.SetEvent(stopping)
 	}); err != nil {
 		return nil, err
@@ -183,7 +192,7 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 		return nil, err
 	}
 	handedOver = true
-	return &applyResult{HandedOver: true, ApplicationRecovery: "pending", Authentication: "not_evaluated"}, nil
+	return &applyResult{HandedOver: true, ApplicationRecovery: "pending", Authentication: "not_evaluated", InterruptedOneShot: interruptedOneShot}, nil
 }
 
 func preserveMSIWorkerFailure(cache string, log *os.File) error {
@@ -389,6 +398,12 @@ func executeMSI(logger *slog.Logger, spec string, ready, proceed, abort, stoppin
 	defer cancel()
 	logger.Log(wait, logging.LevelTrace, "等待安装交接决定", "event", "msi_handoff_wait", "phase", "wait_for_decision")
 	allowed, decisionErr := waitUpdateDecision(wait, proceed, abort)
+	if err := installationOp.ReadRecoveryIntent(allowed); err != nil {
+		logger.Warn("MSI 恢复意图未能确认", "event", "msi_recovery_intent_unconfirmed")
+		signal, signalErr := windows.WaitForSingleObject(stopping, 0)
+		return nil, errors.Join(err, signalErr,
+			installationOp.Cancel(signalErr != nil || signal == windows.WAIT_OBJECT_0))
+	}
 	if !allowed || decisionErr != nil {
 		code := "coordinator_aborted"
 		if decisionErr != nil {

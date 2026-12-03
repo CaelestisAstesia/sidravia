@@ -1,6 +1,8 @@
 package daemonctl
 
 import (
+	"context"
+
 	"sidravia/internal/ipc/contract"
 )
 
@@ -13,11 +15,15 @@ func StartHeadlessForRecovery(identity Identity, logLevel string) (contract.Runt
 	return startHeadlessForRecovery(identity, logLevel, defaultDependencies())
 }
 func startHeadlessForRecovery(identity Identity, level string, deps dependencies) (contract.RuntimeInfo, error) {
+	return launchHeadlessRecovery(context.Background(), identity, level, "", deps)
+}
+
+func launchHeadlessRecovery(ctx context.Context, identity Identity, level string, mode contract.SessionMode, deps dependencies) (contract.RuntimeInfo, error) {
 	ns, err := deps.namespace()
 	if err != nil {
 		return contract.RuntimeInfo{}, err
 	}
-	before, err := probeWithNamespace(identity, ns, deps)
+	before, err := probeInContext(ctx, identity, ns, deps)
 	if err != nil {
 		return contract.RuntimeInfo{}, err
 	}
@@ -26,6 +32,7 @@ func startHeadlessForRecovery(identity Identity, level string, deps dependencies
 	}
 	options := headlessOptions(ns)
 	options.SkipAutoLogin = true
+	options.SessionMode = mode
 	if err := options.Validate(); err != nil {
 		return contract.RuntimeInfo{}, err
 	}
@@ -44,7 +51,7 @@ func startHeadlessForRecovery(identity Identity, level string, deps dependencies
 		if err := confirmLaunchedProcess(launched); err != nil {
 			return false, err
 		}
-		result, e := probeWithNamespace(identity, ns, deps)
+		result, e := probeInContext(ctx, identity, ns, deps)
 		if e != nil {
 			return false, e
 		}

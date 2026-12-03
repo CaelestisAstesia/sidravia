@@ -1,13 +1,14 @@
 package contract
 
 const (
-	MethodUpdatePrepare     = "update.prepare"
-	MethodUpdateStatus      = "update.status"
-	MethodUpdateAcknowledge = "update.acknowledge"
-	MethodUpdateCommit      = "update.commit"
-	MethodUpdateResume      = "update.resume"
-	MethodUpdateAbort       = "update.abort"
-	ErrorCodeMaintenance    = "maintenance_active"
+	MethodUpdatePrepare         = "update.prepare"
+	MethodUpdateStatus          = "update.status"
+	MethodUpdateAcknowledge     = "update.acknowledge"
+	MethodUpdateCommit          = "update.commit"
+	MethodUpdateResume          = "update.resume"
+	MethodUpdateAbort           = "update.abort"
+	ErrorCodeMaintenance        = "maintenance_active"
+	ErrorCodeRecoverySuperseded = "update_recovery_superseded"
 )
 
 type UpdatePreparePayload struct {
@@ -28,6 +29,17 @@ type UpdateAcknowledgePayload struct {
 }
 
 type UpdateResumePayload struct {
-	OperationID     string `json:"operationId"`
+	OperationID      string   `json:"operationId"`
+	ConfigurationID  string   `json:"configurationId,omitempty"`
+	ConfigurationIDs []string `json:"configurationIds,omitempty"`
+}
+
+type UpdateSessionRecoveryResult struct {
+	Sessions []UpdateSessionRecovery `json:"sessions"`
+}
+
+type UpdateSessionRecovery struct {
 	ConfigurationID string `json:"configurationId"`
+	SessionID       string `json:"sessionId,omitempty"`
+	ErrorCode       string `json:"errorCode,omitempty"`
 }

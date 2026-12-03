@@ -31,10 +31,12 @@ func saveMSIRecovery(tx msiTransaction) error {
 	current.Outcome.Recovery = tx.Outcome.Recovery
 	current.Outcome.RestartRequestedAt = tx.Outcome.RestartRequestedAt
 	current.Outcome.RestartPID = tx.Outcome.RestartPID
+	current.Outcome.Sessions = tx.Outcome.Sessions
+	current.Outcome.InterruptedOneShot = tx.Outcome.InterruptedOneShot
 	return current.save()
 }
 
-func restartMSI(directory, mode, level string, outcome *msiOutcome) error {
+func restartMSI(directory, mode, level string, skipAutoLogin, visible bool, outcome *msiOutcome) error {
 	var executable string
 	var args []string
 	switch mode {
@@ -43,6 +45,12 @@ func restartMSI(directory, mode, level string, outcome *msiOutcome) error {
 		return nil
 	case "desktop":
 		executable, args = "Sidravia.exe", []string{"--start-visible"}
+		if !visible {
+			args[0] = "--start-hidden"
+		}
+		if skipAutoLogin {
+			args = append(args, "--skip-auto-login")
+		}
 	case "headless":
 		executable, args = "sidraviactl.exe", []string{"daemon", "start"}
 		if level != "" {
@@ -99,6 +107,9 @@ func (tx *msiTransaction) resume(directory string) error {
 	if err != nil {
 		return err
 	}
+	if tx.RecoveryIntent != nil {
+		return tx.resumeSavedSessions(identity, target)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	probe, err := daemonctl.ProbeApplicationAt(ctx, identity, target)
 	cancel()
@@ -112,7 +123,7 @@ func (tx *msiTransaction) resume(directory string) error {
 	if probe.State != daemonctl.ProbeStopped && probe.State != daemonctl.ProbeUnreachable {
 		return errors.New("background mode or generation changed before MSI recovery")
 	}
-	return restartMSI(directory, tx.RestartMode, tx.LogLevel, &tx.Outcome)
+	return restartMSI(directory, tx.RestartMode, tx.LogLevel, false, true, &tx.Outcome)
 }
 
 func Recover(ctx context.Context, directory string) (any, error) {
@@ -126,7 +137,7 @@ func Recover(ctx context.Context, directory string) (any, error) {
 		return nil, reconcileErr
 	}
 	if tx.Outcome.State == msiUnconfirmed || tx.Outcome.needsReboot() ||
-		tx.Outcome.Recovery == "confirmed" || tx.Outcome.Recovery == "not_requested" ||
+		tx.Outcome.Recovery == "confirmed" || tx.Outcome.Recovery == "not_requested" || tx.Outcome.Recovery == recoverySessionsUnconfirmed ||
 		tx.Namespace != os.Getenv(launch.EnvNamespace) {
 		return tx.Outcome, reconcileErr
 	}

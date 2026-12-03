@@ -44,31 +44,21 @@ func (dispatcher *ipcDispatcher) maintenanceStatus() (json.RawMessage, *contract
 
 // Maintenance admission and typed dispatch share one serialized scope.
 func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
-	// Maintenance recovery currently records one ordinary session. Advanced
-	// generations reject live maintenance before freezing or stopping anything.
-	if dispatcher.options.SessionMode == contract.SessionMulti {
-		dispatcher.mu.RLock()
-		defer dispatcher.mu.RUnlock()
-		if dispatcher.closed {
-			return maintenanceFailure(contract.ErrorCodeMaintenance)
-		}
-		if method == contract.MethodUpdateStatus {
-			return dispatcher.maintenanceStatus()
-		}
-		if strings.HasPrefix(method, "update.") {
-			return nil, &contract.Error{Code: contract.ErrorCodeMaintenance, Message: "请先停止多会话后台，再执行维护。"}
-		}
-		switch method {
-		case contract.MethodSessionStartConfiguration, contract.MethodSessionStopConfiguration:
-			if err := ctx.Err(); err != nil {
-				return nil, sessionError(err)
-			}
-			operation, cancel := dispatcher.memberOperation()
-			defer cancel()
-			return dispatcher.dispatch(operation, method, payload)
-		}
-		return dispatcher.dispatch(ctx, method, payload)
+	// The exclusive maintenance path drains requests that were already
+	// admitted to an advanced target lane. In ordinary use those lanes
+	// continue to run independently under the shared admission lock.
+	if dispatcher.options.SessionMode == contract.SessionMulti && method == contract.MethodUpdateResume {
+		return dispatcher.resumeAdvancedSessions(ctx, payload)
 	}
+	if dispatcher.options.SessionMode == contract.SessionMulti && !strings.HasPrefix(method, "update.") {
+		dispatcher.mu.RLock()
+		if dispatcher.state.Status().Phase == "idle" {
+			defer dispatcher.mu.RUnlock()
+			return dispatcher.dispatchAdvanced(ctx, method, payload)
+		}
+		dispatcher.mu.RUnlock()
+	}
+
 	if dispatcher.options.Mode == launchcontract.ModeSystemd {
 		switch method {
 		case contract.MethodDaemonStop:
@@ -93,15 +83,7 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 		}
 		return dispatcher.maintenanceStatus()
 	case contract.MethodUpdateResume:
-		var input contract.UpdateResumePayload
-		if jsondoc.DecodeStrict(payload, &input) != nil || !change.ValidID(input.OperationID) || input.ConfigurationID == "" || !dispatcher.restoreAvailable || dispatcher.state.Status().Phase != "idle" {
-			return maintenanceFailure(contract.ErrorCodeMaintenance)
-		}
-		if dispatcher.options.SwitchOperation != "" && (input.OperationID != dispatcher.options.SwitchOperation || input.ConfigurationID != dispatcher.options.SwitchConfiguration) {
-			return maintenanceFailure(contract.ErrorCodeMaintenance)
-		}
-		dispatcher.restoreAvailable = false
-		return startConfigurationIPC(ctx, dispatcher.application, connectionconfig.ID(input.ConfigurationID), "")
+		return dispatcher.resumeSessions(ctx, payload)
 	case contract.MethodUpdatePrepare:
 		var input contract.UpdatePreparePayload
 		if jsondoc.DecodeStrict(payload, &input) != nil || !change.ValidID(input.OperationID) || input.CoordinatorPID == 0 || input.Interactive == nil || dispatcher.state.Status().Phase != "idle" {
@@ -109,7 +91,7 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 		}
 		if (dispatcher.options.Mode == launchcontract.ModeSystemd && !input.ServiceSwitch && !input.ManagedGUIUpdate) ||
 			(input.ManagedGUIUpdate && (dispatcher.options.Mode != launchcontract.ModeSystemd || input.ServiceSwitch)) ||
-			(input.ServiceSwitch && (*input.Interactive || dispatcher.options.Namespace != "")) ||
+			(input.ServiceSwitch && (*input.Interactive || dispatcher.options.Namespace != "" || dispatcher.options.SessionMode == contract.SessionMulti)) ||
 			(input.InterruptOneShot && !input.ServiceSwitch) {
 			return maintenanceFailure(contract.ErrorCodeMaintenance)
 		}
@@ -117,7 +99,7 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 		if err != nil {
 			return maintenanceFailure(contract.ErrorCodeMaintenance)
 		}
-		err = dispatcher.application.prepareMaintenance(ctx, dispatcher.options.Mode, input, &dispatcher.state)
+		err = dispatcher.application.prepareMaintenance(ctx, dispatcher.options, input, &dispatcher.state)
 		if err != nil {
 			close()
 			return maintenanceFailure(contract.ErrorCodeMaintenance)
@@ -146,7 +128,7 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 	}
 	if dispatcher.state.Status().Phase != "idle" {
 		switch method {
-		case contract.MethodDaemonIssues, contract.MethodDaemonStatus, contract.MethodProfileList, contract.MethodConfigurationList, contract.MethodConfigurationGet, contract.MethodConfigurationGetOverride, contract.MethodConfigurationValidateOverride, contract.MethodSessionList, contract.MethodSessionGet, contract.MethodSessionBusinessGet, contract.MethodNetworkInterfaces:
+		case contract.MethodDaemonIssues, contract.MethodDaemonStatus, contract.MethodProfileList, contract.MethodConfigurationList, contract.MethodConfigurationGet, contract.MethodConfigurationGetOverride, contract.MethodConfigurationValidateOverride, contract.MethodSessionList, contract.MethodSessionGet, contract.MethodSessionForConfiguration, contract.MethodSessionBusinessGet, contract.MethodNetworkInterfaces:
 		case contract.MethodDaemonStop:
 			if dispatcher.state.Status().Phase != "committed" {
 				return maintenanceFailure(contract.ErrorCodeMaintenance)
@@ -156,9 +138,44 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 		}
 	}
 	switch method {
-	case contract.MethodDaemonIssues, contract.MethodDaemonStatus, contract.MethodProfileList, contract.MethodConfigurationList, contract.MethodConfigurationGet, contract.MethodConfigurationGetOverride, contract.MethodConfigurationValidateOverride, contract.MethodSessionList, contract.MethodSessionGet, contract.MethodSessionBusinessGet, contract.MethodNetworkInterfaces, contract.MethodDiagnosticsExport:
+	case contract.MethodDaemonIssues, contract.MethodDaemonStatus, contract.MethodProfileList, contract.MethodConfigurationList, contract.MethodConfigurationGet, contract.MethodConfigurationGetOverride, contract.MethodConfigurationValidateOverride, contract.MethodSessionList, contract.MethodSessionGet, contract.MethodSessionForConfiguration, contract.MethodSessionBusinessGet, contract.MethodNetworkInterfaces, contract.MethodDiagnosticsExport:
 	default:
 		dispatcher.restoreAvailable = false
 	}
+	if dispatcher.options.SessionMode == contract.SessionMulti {
+		return dispatcher.dispatchAdvanced(ctx, method, payload)
+	}
 	return dispatcher.dispatch(ctx, method, payload)
+}
+
+func (dispatcher *ipcDispatcher) dispatchAdvanced(ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
+	if dispatcher.closed {
+		return maintenanceFailure(contract.ErrorCodeMaintenance)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, sessionError(err)
+	}
+	dispatcher.noteAdvancedRecoveryChoice(ctx, method, payload)
+	switch method {
+	case contract.MethodSessionStartConfiguration, contract.MethodSessionStopConfiguration:
+		operation, cancel := dispatcher.memberOperation()
+		defer cancel()
+		return dispatcher.dispatch(operation, method, payload)
+	}
+	return dispatcher.dispatch(ctx, method, payload)
+}
+
+func (dispatcher *ipcDispatcher) resumeSessions(ctx context.Context, payload json.RawMessage) (json.RawMessage, *contract.Error) {
+	var input contract.UpdateResumePayload
+	if jsondoc.DecodeStrict(payload, &input) != nil || !change.ValidID(input.OperationID) ||
+		!dispatcher.restoreAvailable || dispatcher.state.Status().Phase != "idle" {
+		return maintenanceFailure(contract.ErrorCodeMaintenance)
+	}
+	if input.ConfigurationID == "" || len(input.ConfigurationIDs) != 0 ||
+		dispatcher.options.SwitchOperation != "" &&
+			(input.OperationID != dispatcher.options.SwitchOperation || input.ConfigurationID != dispatcher.options.SwitchConfiguration) {
+		return maintenanceFailure(contract.ErrorCodeMaintenance)
+	}
+	dispatcher.restoreAvailable = false
+	return startConfigurationIPC(ctx, dispatcher.application, connectionconfig.ID(input.ConfigurationID), "")
 }

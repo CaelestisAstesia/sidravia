@@ -25,6 +25,7 @@ type ipcDispatcher struct {
 	mu               sync.RWMutex // held through admission and execution; precedes application.operationMu
 	state            maintenanceState
 	restoreAvailable bool
+	advancedRecovery advancedRecoveryChoices
 	alive            func() bool
 	closeOwner       func()
 	closed           bool
@@ -40,6 +41,9 @@ func newIPCDispatcher(application *Application, productVersion, buildID string, 
 	}
 	if options.SessionMode == contract.SessionMulti {
 		dispatcher.memberContext, dispatcher.cancelMembers = context.WithCancel(context.Background())
+		if options.SkipAutoLogin {
+			dispatcher.advancedRecovery.excluded = make(map[connectionconfig.ID]bool)
+		}
 	}
 	return dispatcher
 }
