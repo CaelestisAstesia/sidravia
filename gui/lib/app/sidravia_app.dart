@@ -16,7 +16,7 @@ import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/preferences/gui_settings.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
-import 'package:sidravia_gui/desktop/tray_popover.dart';
+import 'package:sidravia_gui/desktop/tray_popover_contract.dart';
 import 'package:sidravia_gui/connection/presentation/connection_presentation.dart';
 import 'package:sidravia_gui/app/navigation/app_destination.dart';
 import 'package:sidravia_gui/app/navigation/tray_navigation.dart';

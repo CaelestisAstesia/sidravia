@@ -10,7 +10,7 @@ import 'package:sidravia_gui/app/sidravia_app.dart';
 import 'package:sidravia_gui/app/navigation/app_destination.dart';
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
-import 'package:sidravia_gui/desktop/tray_popover.dart';
+import 'package:sidravia_gui/desktop/tray_popover_contract.dart';
 import 'package:sidravia_gui/dev/offline_demo_client.dart';
 import 'package:sidravia_gui/features/diagnostics/connection_diagnostics_page.dart';
 import 'package:sidravia_gui/features/configuration/configuration_page.dart';

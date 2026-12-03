@@ -1,8 +1,6 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/connection/presentation/connection_presentation.dart';
-import 'package:sidravia_gui/desktop/tray_popover.dart';
+import 'package:sidravia_gui/desktop/tray_popover_contract.dart';
 
 void main() {
   const data = TrayPopoverData(
@@ -31,42 +29,17 @@ void main() {
     secondaryEnabled: true,
   );
 
-  for (final scale in [1.0, 2.0]) {
-    testWidgets(
-      'connected elapsed time is fresh and fits one line at scale $scale',
-      (tester) async {
-        final at = DateTime.utc(2026, 10, 17, 8, 0, 37);
-        final now = at.add(const Duration(hours: 48, minutes: 18));
-        final current = TrayPopoverData.fromMap({
-          ...data.toMap(),
-          'establishedAt': at.toIso8601String(),
-          'statusTitle': '已连接',
-          'tone': 'success',
-        });
-        expect(current, isNotNull);
-        expect(current!.detailAt(now), '48时18分');
-        final roundTrip = TrayPopoverData.fromMap(current.toMap());
-        expect(roundTrip!.establishedAt, at);
-        await tester.pumpWidget(
-          MaterialApp(
-            home: MediaQuery(
-              data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-              child: Scaffold(
-                body: Center(
-                  child: TrayPopover(data: current, now: now, onAction: (_) {}),
-                ),
-              ),
-            ),
-          ),
-        );
-        final text = find.text('48时18分');
-        final paragraph = tester.renderObject<RenderParagraph>(text);
-        expect(paragraph.didExceedMaxLines, isFalse);
-        expect(tester.widget<Text>(text).maxLines, 1);
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
+  test('connected timestamp survives the native status payload round trip', () {
+    final at = DateTime.utc(2026, 10, 17, 8, 0, 37);
+    final current = TrayPopoverData.fromMap({
+      ...data.toMap(),
+      'establishedAt': at.toIso8601String(),
+      'statusTitle': '已连接',
+      'tone': 'success',
+    });
+    expect(current, isNotNull);
+    expect(TrayPopoverData.fromMap(current!.toMap())!.establishedAt, at);
+  });
 
   test('typed intent rejects malformed payload and round trips identity', () {
     final intent = TrayIntent.fromMap(data.primaryAction.toMap());
@@ -228,126 +201,4 @@ void main() {
       expect(restored?.secondaryAction?.targetId, 'configuration-4');
     },
   );
-
-  testWidgets('popover keeps bounded width, current actions and exit rows', (
-    tester,
-  ) async {
-    final actions = <TrayIntent>[];
-    await tester.binding.setSurfaceSize(const Size(360, 640));
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Center(
-            child: TrayPopover(data: data, onAction: actions.add),
-          ),
-        ),
-      ),
-    );
-    expect(find.text('等待重试'), findsOneWidget);
-    expect(find.text('停止重试'), findsOneWidget);
-    expect(find.text('显示主界面'), findsOneWidget);
-    expect(find.text('退出 Sidravia'), findsOneWidget);
-    expect(tester.getSize(find.byType(TrayPopover)).width, 210);
-    await tester.tap(find.text('立即重试'));
-    await tester.pump();
-    expect(actions.single.targetId, 'session-1');
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.binding.setSurfaceSize(null);
-  });
-
-  testWidgets('complete duration wraps at frozen width with large text', (
-    tester,
-  ) async {
-    const duration = '已连接 123456 天 23 小时 59 分钟 59 秒';
-    final actions = <TrayIntent>[];
-    await tester.binding.setSurfaceSize(const Size(360, 640));
-    try {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
-            child: Scaffold(
-              body: Center(
-                child: TrayPopover(
-                  data: TrayPopoverData(
-                    statusTitle: '已连接',
-                    dark: false,
-                    institution: data.institution,
-                    username: data.username,
-                    statusDetail: duration,
-                    statusContext: data.statusContext,
-                    glyph: '✓',
-                    tone: HomeTone.success,
-                    primaryLabel: data.primaryLabel,
-                    primaryAction: data.primaryAction,
-                    primaryEnabled: true,
-                    disabledReason: '',
-                  ),
-                  onAction: actions.add,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      expect(tester.getSize(find.byType(TrayPopover)).width, 210);
-      final detail = tester.widget<Text>(find.text(duration));
-      expect(detail.softWrap, isTrue);
-      expect(detail.maxLines, isNull);
-      expect(detail.overflow, isNot(TextOverflow.ellipsis));
-      final paragraph = tester.renderObject<RenderParagraph>(
-        find.text(duration),
-      );
-      expect(paragraph.didExceedMaxLines, isFalse);
-      expect(paragraph.size.height, greaterThan(9 * 2 * 1.15));
-      expect(tester.takeException(), isNull);
-      await tester.tap(find.text(data.primaryLabel));
-      await tester.pump();
-      expect(actions.single.targetId, 'session-1');
-    } finally {
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.binding.setSurfaceSize(null);
-    }
-  });
-
-  testWidgets('large text remains scrollable and disabled reason is visible', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(360, 640));
-    await tester.pumpWidget(
-      MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
-          child: Scaffold(
-            body: Center(
-              child: TrayPopover(
-                data: TrayPopoverData(
-                  statusTitle: '服务不可用',
-                  dark: true,
-                  institution: data.institution,
-                  username: data.username,
-                  statusDetail: data.statusDetail,
-                  statusContext: data.statusContext,
-                  glyph: '!',
-                  tone: HomeTone.error,
-                  primaryLabel: '重试连接',
-                  primaryAction: const TrayIntent(
-                    TrayIntentKind.connection,
-                    connectionAction: GuiConnectionActionKind.retryIpc,
-                  ),
-                  primaryEnabled: false,
-                  disabledReason: '服务暂不可用，请打开主界面检查。',
-                ),
-                onAction: (_) {},
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(tester.takeException(), isNull);
-    expect(find.byTooltip('服务暂不可用，请打开主界面检查。'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.binding.setSurfaceSize(null);
-  });
 }

@@ -584,13 +584,8 @@ void main() {
         await tester.tap(find.text('等待重试').last);
         await tester.pumpAndSettle();
         expect(find.text('停止重试'), findsOneWidget);
-        await tester.tap(find.text('离线托盘预览'));
-        await tester.pumpAndSettle();
-        expect(find.text('等待重试'), findsNWidgets(2));
-        expect(find.text('显示主界面'), findsOneWidget);
-        expect(find.text('退出 Sidravia'), findsOneWidget);
-        await tester.tap(find.text('显示主界面'));
-        await tester.pumpAndSettle();
+        expect(find.text('等待重试'), findsOneWidget);
+        expect(find.text('离线托盘预览'), findsNothing);
         expect(find.byType(HomeAnnouncementEntryView), findsOneWidget);
         expect(find.byKey(const ValueKey('home-notice')), findsOneWidget);
         expect(find.text('公告'), findsOneWidget);

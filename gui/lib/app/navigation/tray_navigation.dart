@@ -1,5 +1,5 @@
 import 'package:sidravia_gui/connection/presentation/connection_presentation.dart';
-import 'package:sidravia_gui/desktop/tray_popover.dart';
+import 'package:sidravia_gui/desktop/tray_popover_contract.dart';
 
 GuiConnectionAction? trayNavigationAction(TrayIntent intent) =>
     switch (intent.kind) {

@@ -25,13 +25,6 @@ class TrayPopoverData {
   });
 
   final DateTime? establishedAt;
-  String detailAt(DateTime now) {
-    final at = establishedAt;
-    if (at == null) return statusDetail;
-    final minutes = now.difference(at).inMinutes.clamp(0, 999999999);
-    return minutes < 1 ? '刚刚连接' : '${minutes ~/ 60}时${minutes % 60}分';
-  }
-
   factory TrayPopoverData.fromPresentation(
     ConnectionPresentation p, {
     required bool dark,
