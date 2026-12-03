@@ -44,7 +44,7 @@ const guiBootstrapFailures = <String, GuiBootstrapFailure>{
   'maintenance_active': GuiBootstrapFailure('maintenance_active', '安装维护正在进行'),
   'multi_session': GuiBootstrapFailure(
     'multi_session',
-    '多 Session 后台正在运行，请通过 CTL 管理',
+    '多会话模式正在运行，请使用命令行（sidraviactl）管理',
   ),
   'daemon_stopped': GuiBootstrapFailure('daemon_stopped', '后台已停止'),
   'installation_mismatch': GuiBootstrapFailure(
