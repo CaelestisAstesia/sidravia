@@ -75,7 +75,10 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: spacing,
       runSpacing: spacing,
-      children: [cancel, toggle],
+      children: [
+        Semantics(container: true, child: cancel),
+        Semantics(container: true, child: toggle),
+      ],
     );
     return LayoutBuilder(
       builder: (context, constraints) {

@@ -107,6 +107,10 @@ void main() {
                     widget is Semantics && widget.properties.toggled != null,
               ),
             );
+            final cancelSemantics = tester.getSemantics(cancel);
+            final switchSemantics = tester.getSemantics(switchNode);
+            expect(cancelSemantics.id, isNot(switchSemantics.id));
+            expect(cancelSemantics.parent, isNot(same(switchSemantics)));
             expect(
               tester.getSemantics(switchNode).getSemanticsData().label,
               contains('使用系统密钥环'),
