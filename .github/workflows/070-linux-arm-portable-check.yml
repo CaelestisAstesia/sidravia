@@ -1,8 +1,8 @@
-name: 0.7.0-alpha.1 Linux ARM64 GUI XZ portable acceptance
+name: 0.7.0-alpha.1 Linux ARM64 GUI XZ portable offline business acceptance
 
 on:
   push:
-    branches: [codex/070-linux-arm-portable-xz-check]
+    branches: [codex/070-linux-arm-portable-business]
     paths:
       - .github/workflows/070-linux-arm-portable-check.yml
       - .github/scripts/linux-arm-portable/**
@@ -37,7 +37,8 @@ jobs:
           git diff --exit-code "$CANDIDATE_SHA" -- . ':(exclude).github/scripts/linux-arm-native/' \
             ':(exclude).github/workflows/070-linux-arm-native-check.yml' ':(exclude)tools/developer/functional_linux_packages.py' \
             ':(exclude).github/scripts/linux-gui-native/' ':(exclude).github/workflows/070-linux-gui-native-check.yml' \
-            ':(exclude).github/scripts/linux-arm-portable/' ':(exclude).github/workflows/070-linux-arm-portable-check.yml'
+            ':(exclude).github/scripts/linux-arm-portable/' ':(exclude).github/workflows/070-linux-arm-portable-check.yml' \
+            ':(exclude)tools/developer/linux_stock_portable_business.py'
           mkdir runner-provenance
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" | jq -e --arg sha "$CANDIDATE_SHA" \
             '.head_sha == $sha and .path == ".github/workflows/package.yml" and .conclusion == "success"'
@@ -69,7 +70,7 @@ jobs:
             "$RUNNER_TEMP/gui-image-context"
           podman image inspect --format '{{.Id}} {{.Architecture}}' localhost/sidravia-gui-fixture > runner-provenance/image.txt
           printf '%s\n' "$BASE_IMAGE" > runner-provenance/base-image.txt
-      - name: Run the original Portable GUI and close its owned daemon in the isolated display
+      - name: Connect and stop the original Portable GUI with the shared isolated accessibility flow
         run: |
           read -r image arch < runner-provenance/image.txt
           test "$arch" = "$ARCH"
@@ -77,7 +78,7 @@ jobs:
           cp candidate/gui-xz-verification.json fixture/verification.json
           cp candidate/gui-xz/sidravia-v0.7.0-alpha.1-linux-arm64-gui-portable.tar.xz \
             .github/scripts/linux-arm-portable/check-portable.py .github/scripts/linux-gui-native/{check.py,bus.conf} \
-            tools/developer/{functional_linux_packages,verify_distribution}.py fixture/
+            tools/developer/{functional_linux_packages,verify_distribution,linux_stock_portable_business,linux_desktop_fixture}.py fixture/
           owner="sidravia-portable-$(cat /proc/sys/kernel/random/uuid)"
           cleanup() {
             set +e
@@ -101,11 +102,11 @@ jobs:
           timeout 280s podman run --rm --init --pull=never --network none --pid private --cgroupns private \
             --cap-add SYS_PTRACE --label "io.sidravia.acceptance.owner=$owner" --name "$owner" \
             -v "$PWD/fixture:/fixture:ro,Z" -v "$PWD/native-evidence:/evidence:rw,Z" "$image" \
-            python3 /fixture/check-portable.py "$(readlink /proc/self/ns/pid)" "$(readlink /proc/self/ns/net)"
+            python3 /fixture/check-portable.py "$(readlink /proc/self/ns/pid)" "$(readlink /proc/self/ns/net)" --business
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: linux-arm64-native-gui-portable-xz
+          name: linux-arm64-native-gui-portable-xz-business
           path: |
             runner-provenance/
             native-evidence/
