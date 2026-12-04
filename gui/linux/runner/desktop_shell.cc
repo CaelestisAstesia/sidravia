@@ -134,7 +134,13 @@ static void tray_connection(AppIndicator*, gboolean connected, gpointer data) {
   }
 }
 static void tray_restore(GtkMenuItem*, gpointer data) { restore(static_cast<DesktopShell*>(data)); }
-static void tray_exit(GtkMenuItem*, gpointer data) { exit_requested(static_cast<DesktopShell*>(data)); }
+static void tray_exit(GtkMenuItem*, gpointer data) {
+  auto* s = static_cast<DesktopShell*>(data);
+  if (s->exiting) return;
+  g_autoptr(FlValue) intent = fl_value_new_map();
+  fl_value_set_string_take(intent, "kind", fl_value_new_string("exit"));
+  invoke(s->desktop, "trayAction", intent);
+}
 static void tray_primary(GtkMenuItem*, gpointer data) {
   auto* s = static_cast<DesktopShell*>(data);
   if (s->primary_intent) invoke(s->desktop, "trayAction", s->primary_intent);

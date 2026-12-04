@@ -206,7 +206,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     }
 
     if (intent.kind == TrayIntentKind.exit) {
-      await _handleExitRequested();
+      await _handleExitRequested(fromTray: true);
       return;
     }
     if (intent.kind == TrayIntentKind.restoreMain) {
@@ -378,7 +378,10 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     await desktop.destroy();
   }
 
-  Future<void> _handleExitRequested({bool maintenance = false}) async {
+  Future<void> _handleExitRequested({
+    bool maintenance = false,
+    bool fromTray = false,
+  }) async {
     final desktop = widget.desktopPresence;
     if (desktop == null || _exiting) return;
     if (widget.controller.maintenanceFrozen) {
@@ -409,6 +412,10 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
               ) ??
               false);
       if (active && !maintenance) {
+        if (fromTray && desktop.isMainWindowVisible == false) {
+          await desktop.restoreMain();
+          if (!mounted || !context.mounted) return;
+        }
         final approved = await showDialog<bool>(
           context: context,
           builder: (context) => DesignConfirmationDialog(

@@ -12,14 +12,19 @@ import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 
 const channel = MethodChannel(desktopPresenceChannelName);
 
-Future<void> requestExit({bool maintenance = false}) async {
+Future<void> requestExit({
+  bool maintenance = false,
+  bool fromTray = false,
+}) async {
   await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .handlePlatformMessage(
         desktopPresenceChannelName,
         const StandardMethodCodec().encodeMethodCall(
-          MethodCall(
-            maintenance ? 'maintenanceExitRequested' : 'exitRequested',
-          ),
+          fromTray
+              ? const MethodCall('trayAction', {'kind': 'exit'})
+              : MethodCall(
+                  maintenance ? 'maintenanceExitRequested' : 'exitRequested',
+                ),
         ),
         (_) {},
       );
@@ -43,16 +48,17 @@ Future<(GuiController, ExitClient, DesktopPresence)> mount(
   String scenario = 'authenticated',
   bool failBegin = false,
   bool failStop = false,
-  bool visible = false,
+  bool? visible,
 }) async {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(channel, (call) async {
     if (call.method == 'initialize') return 'primary';
-    if (call.method == 'getVisibility' && visible) return true;
+    if (call.method == 'getVisibility') return visible;
     if (call.method == 'beginExit' ||
         call.method == 'cancelExit' ||
-        call.method == 'destroy') {
+        call.method == 'destroy' ||
+        call.method == 'restoreMain') {
       events.add(call.method);
     }
     if (call.method == 'beginExit' && failBegin) {
@@ -205,6 +211,21 @@ void main() {
       await cleanup(tester, controller, client);
     });
   }
+  testWidgets('hidden online tray exit restores before asking for consent', (
+    tester,
+  ) async {
+    final events = <String>[];
+    final (controller, client, _) = await mount(tester, events, visible: false);
+    unawaited(requestExit(fromTray: true));
+    await tester.pumpAndSettle();
+    expect(events, ['restoreMain']);
+    expect(find.text('断开连接并退出？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(events, ['restoreMain', 'cancelExit']);
+    expect(find.text('断开连接并退出？'), findsNothing);
+    await cleanup(tester, controller, client);
+  });
   for (final failure in ['stop', 'begin']) {
     testWidgets('$failure failure keeps consent boundaries', (tester) async {
       final events = <String>[];
