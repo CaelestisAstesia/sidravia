@@ -23,6 +23,35 @@ $sid = $null
 $process = $null
 $activeRecovery = $Mode -like 'managed-recovery-*'
 $mayDetach = $activeRecovery -or $Mode -eq 'managed-handoff'
+
+function Restore-WinCredFixtureAccess {
+    # The stock app grants its protected portable data to the disposable
+    # user and SYSTEM only. Reclaim the exact fixture after that user exits.
+    if ($sid -and ((Get-LocalUser -Name $userName -ErrorAction SilentlyContinue) -or
+                  (Get-CimInstance Win32_UserProfile -Filter "SID='$sid'"))) {
+        throw 'The WinCred fixture account and profile must be removed before reclaiming its files.'
+    }
+    $root = Get-Item -LiteralPath $work -Force
+    if ($root.FullName -ine [IO.Path]::GetFullPath((Join-Path $env:PUBLIC "Sidravia-$id")) -or !$root.PSIsContainer) {
+        throw 'The WinCred cleanup path does not match the owned fixture.'
+    }
+    $entries = [Collections.Generic.Stack[IO.FileSystemInfo]]::new()
+    $entries.Push($root)
+    while ($entries.Count -gt 0) {
+        $entry = $entries.Pop()
+        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'The WinCred cleanup found a reparse point in the owned fixture.'
+        }
+        takeown.exe /F $entry.FullName /A | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Taking ownership of WinCred fixture data failed.' }
+        icacls.exe $entry.FullName /grant:r '*S-1-5-32-544:F' /L /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Granting access to WinCred fixture data failed.' }
+        if ($entry.PSIsContainer) {
+            foreach ($child in Get-ChildItem -LiteralPath $entry.FullName -Force) { $entries.Push($child) }
+        }
+    }
+}
+
 try {
     Copy-Item -LiteralPath (Resolve-Path $Fixtures).Path -Destination (Join-Path $work 'fixtures') -Recurse
     Copy-Item -LiteralPath "$PSScriptRoot/../../../tools/developer/windows_arm64_smoke.py",
@@ -151,13 +180,21 @@ exit $LASTEXITCODE
             Remove-NetFirewallRule -Name $rule
         }
     } catch { $cleanupFailures.Add($_.Exception.Message) }
+    $aclReclaimed = $false
     try {
-        if (!$preserve) { Remove-Item -LiteralPath $work -Recurse -Force }
+        if (!$preserve) {
+            if ($Mode -eq 'wincred') {
+                Restore-WinCredFixtureAccess
+                $aclReclaimed = $true
+            }
+            Remove-Item -LiteralPath $work -Recurse -Force
+        }
     } catch { $cleanupFailures.Add($_.Exception.Message) }
     $profileAbsent = !$sid -or !(Get-CimInstance Win32_UserProfile -Filter "SID='$sid'")
     $cleanup = @{profileAbsent=$profileAbsent; accountAbsent=!(Get-LocalUser -Name $userName -ErrorAction SilentlyContinue)
         firewallAbsent=!(Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue)
         workspaceAbsent=!(Test-Path -LiteralPath $work); failures=$cleanupFailures}
+    if ($Mode -eq 'wincred') { $cleanup.workspaceAclReclaimed = $aclReclaimed }
     $cleanup.status = if ($cleanup.profileAbsent -and $cleanup.accountAbsent -and $cleanup.firewallAbsent -and $cleanup.workspaceAbsent -and !$cleanupFailures.Count) {
         'passed'
     } else { 'failed' }

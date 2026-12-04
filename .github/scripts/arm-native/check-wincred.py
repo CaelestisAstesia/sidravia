@@ -1,6 +1,7 @@
 """Prove the stock x64 portable CLI catalog uses the real Windows user vault."""
 import ctypes
 from ctypes import wintypes
+from contextlib import ExitStack
 import hashlib
 import json
 from pathlib import Path
@@ -10,13 +11,14 @@ import subprocess
 import zipfile
 
 from verify_distribution import matches_pe, require
-from windows_arm64_smoke import wait_runtime
+from windows_arm64_smoke import WindowsProcesses, wait_runtime
 
 ROOT = Path(__file__).resolve().parent
 BUNDLE = ROOT / 'core'
 CATALOG = BUNDLE / 'config' / 'configurations-v5.json'
 RUNTIME = BUNDLE / 'runtime' / 'runtime.json'
-LOG = BUNDLE / 'logs' / 'sidraviad.log'
+LOGS = BUNDLE / 'logs'
+DAEMON_SEGMENT = re.compile(r'sidraviad-\d{4}-\d{2}-\d{2}-\d{6}\.log')
 BUILD = 'ff3f94ffcb8aeeebc9403d17cf880d49669d6389'
 VERSION = '0.7.0-alpha.1'
 ZIP_SHA = 'b99fe2c09e42f648e77b783d26fc9303c1eee581545461979ec2f23da8b74650'
@@ -108,9 +110,13 @@ def exercise(report):
     def assert_idle():
         require('没有 Session。' in run('auth', 'list'), 'credential_operation_created_session')
 
+    processes = WindowsProcesses()
+    handles = ExitStack()
+    daemon = None
     run('daemon', 'start')
     try:
         runtime = wait_runtime(RUNTIME, None)
+        daemon = handles.enter_context(processes.process_handle(runtime['pid'], synchronized=True))
         require((runtime['productVersion'], runtime['buildId']) == (VERSION, BUILD),
                 'live_original_core_daemon_identity_mismatch')
         status = run('daemon', 'status')
@@ -145,9 +151,18 @@ def exercise(report):
         assert_idle()
         report['activeSessions'] = 0
     finally:
-        run('daemon', 'stop')
+        with handles:
+            run('daemon', 'stop')
+            if daemon is not None:
+                require(processes.wait(daemon, 15000) == 0, 'portable_daemon_exit_unconfirmed')
+                report['daemonProcessExited'] = True
 
-    require(not RUNTIME.exists() and LOG.is_file() and LOG.stat().st_size > 0, 'portable_shutdown_or_log_unconfirmed')
+    require(not RUNTIME.exists(), 'portable_runtime_record_remained_after_exit')
+    report['runtimeRecordRemoved'] = True
+    segments = [path for path in LOGS.iterdir() if DAEMON_SEGMENT.fullmatch(path.name) and
+                path.is_file() and path.stat().st_size > 0] if LOGS.is_dir() else []
+    require(segments, 'portable_dated_daemon_log_missing')
+    report['daemonLogSegments'] = len(segments)
     examined = 0
     # Check the entire portable payload and its runtime-generated data. CLI
     # captures are also checked at each step without publishing the captures.
