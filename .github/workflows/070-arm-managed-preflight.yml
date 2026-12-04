@@ -1,0 +1,133 @@
+name: Windows ARM64 managed update and active session recovery
+
+on:
+  push:
+    branches: [codex/070-arm-final-native]
+    paths:
+      - .github/workflows/070-arm-managed-preflight.yml
+      - .github/scripts/arm-native/**
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SOURCE_BUILD_ID: 95653c2e0b0d2549ff71cae18ee1998705825811
+  TARGET_BUILD_ID: ff3f94ffcb8aeeebc9403d17cf880d49669d6389
+  SOURCE_RUN: '47290657806'
+  TARGET_RUN: '47304639215'
+  SOURCE_INDEX_SHA256: ff3b2af1c2519cf7a943a906da82add71df3cdfba71b59ce7489af44827422e2
+  TARGET_SHA256: 0919fb08d374f29e82754f74f22b4ed5d1807f35231cf419dc8a6e0e6ed5b289
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora@sha256:79a29f94101a104e1710b8b512df2b31121d9b2fa3963f925e0a939fd9154800
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install pinned MSI author's system dependencies
+        run: |
+          dnf -y --setopt=install_weak_deps=False install git curl ca-certificates python3 openssl jq gcc glib2-devel \
+            'pkgconfig(libgcab-1.0)' libxml2-devel libgsf-devel vala meson bison perl-interpreter gettext
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check frozen source and Package run provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          workspace="$(cd "$GITHUB_WORKSPACE" && pwd -P)"
+          test "$(git rev-parse --show-toplevel)" = "$workspace"
+          test "$(git rev-parse --verify HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code "$TARGET_BUILD_ID" -- . ':(exclude).github/scripts/arm-native/' \
+            ':(exclude).github/workflows/070-arm-native-check.yml' ':(exclude).github/workflows/070-arm-managed-preflight.yml'
+          mkdir -p runner-provenance
+          for binding in "$SOURCE_RUN:$SOURCE_BUILD_ID" "$TARGET_RUN:$TARGET_BUILD_ID"; do
+            run="${binding%%:*}"
+            build="${binding#*:}"
+            curl --fail-with-body --silent --show-error --max-time 35 \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$run" |
+              jq -e --arg sha "$build" --argjson run "$run" \
+                'select(.id==$run and .head_sha==$sha and .path==".github/workflows/package.yml") |
+                {id,head_sha,path}' > "runner-provenance/package-$run.json"
+          done
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.SOURCE_BUILD_ID }}
+          path: historical-source
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: historical-source/go.mod
+          cache-dependency-path: historical-source/go.sum
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sidravia-windows-input-windows-arm64
+          path: source
+          run-id: ${{ env.SOURCE_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sidravia-v0.7.0-alpha.1-windows-arm64
+          path: target
+          run-id: ${{ env.TARGET_RUN }}
+          github-token: ${{ github.token }}
+      - name: Author the source-only overlay MSI and sign the local feed
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE/historical-source"
+          bash historical-source/packaging/windows/msi/build-toolchain.sh msi-tools
+          target=target/msi/sidravia-v0.7.0-alpha.1-windows-arm64-setup.msi
+          python3 .github/scripts/arm-native/prepare-managed.py \
+            --arch arm64 --source-tree historical-source --source-input source/msi-input \
+            --source-build-id "$SOURCE_BUILD_ID" --target-build-id "$TARGET_BUILD_ID" \
+            --source-stock-index-sha256 "$SOURCE_INDEX_SHA256" \
+            --target-msi "$target" --target-receipt "$target.json" --target-sha256 "$TARGET_SHA256" \
+            --msi-tools msi-tools --output fixture
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: arm64-managed-preflight-fixture
+          path: |
+            fixture/
+            runner-provenance/
+          if-no-files-found: error
+          retention-days: 3
+
+  native:
+    needs: prepare
+    runs-on: windows-11-arm
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        session-mode: [ordinary, advanced]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14.4'
+          architecture: arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: arm64-managed-preflight-fixture
+          path: prepared
+      - name: Apply the exact stock update and verify resumed synthetic sessions
+        shell: pwsh
+        run: .github/scripts/arm-native/run-standard-user.ps1 -Composition core -Fixtures prepared/fixture -Evidence native-evidence -Mode managed-recovery-${{ matrix.session-mode }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-arm64-managed-active-recovery-${{ matrix.session-mode }}-evidence
+          path: |
+            native-evidence/
+            prepared/runner-provenance/
+            prepared/fixture/fixture.json
+          if-no-files-found: warn
+          retention-days: 14
