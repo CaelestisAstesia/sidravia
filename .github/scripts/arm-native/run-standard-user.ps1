@@ -1,13 +1,14 @@
 param(
-    [Parameter(Mandatory)][ValidateSet('gui','core')][string]$Composition,
+    [Parameter(Mandatory)][ValidateSet('gui','core','advanced')][string]$Composition,
     [Parameter(Mandatory)][string]$Fixtures,
-    [Parameter(Mandatory)][string]$Evidence
+    [Parameter(Mandatory)][string]$Evidence,
+    [ValidateSet('ARM64','AMD64')][string]$Architecture = 'ARM64'
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:PROCESSOR_ARCHITECTURE -cne 'ARM64') {
-    throw 'An ephemeral, native GitHub Windows ARM64 runner is required.'
+if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:PROCESSOR_ARCHITECTURE -cne $Architecture) {
+    throw 'An ephemeral GitHub runner matching the selected native architecture is required.'
 }
 
 $id = [Guid]::NewGuid().ToString('N')
@@ -20,10 +21,18 @@ $sid = $null
 $process = $null
 try {
     Copy-Item -LiteralPath (Resolve-Path $Fixtures).Path -Destination (Join-Path $work 'fixtures') -Recurse
-    Copy-Item -LiteralPath "$PSScriptRoot/check-msi.py","$PSScriptRoot/install-choice.ps1",
-        "$PSScriptRoot/../../../tools/developer/windows_arm64_smoke.py",
-        "$PSScriptRoot/../../../tools/developer/verify_distribution.py" -Destination $work
-    $python = (Get-Command python.exe).Source
+    $python = 'unused'
+    if ($Composition -ceq 'advanced') {
+        $source = Join-Path $PSScriptRoot '../windows-advanced-native'
+        Get-Content -LiteralPath (Join-Path $source 'check-advanced.ps1') -Raw -Encoding UTF8 |
+            Set-Content -LiteralPath (Join-Path $work 'check-advanced.ps1') -Encoding utf8BOM
+        Copy-Item -LiteralPath (Join-Path $source 'windows_native_ipc.ps1') -Destination $work
+    } else {
+        Copy-Item -LiteralPath "$PSScriptRoot/check-msi.py","$PSScriptRoot/install-choice.ps1",
+            "$PSScriptRoot/../../../tools/developer/windows_arm64_smoke.py",
+            "$PSScriptRoot/../../../tools/developer/verify_distribution.py" -Destination $work
+        $python = (Get-Command python.exe).Source
+    }
     $password = ConvertTo-SecureString ([Guid]::NewGuid().ToString('N') + 'sM8!') -AsPlainText -Force
     $account = New-LocalUser -Name $userName -Password $password -Description 'Disposable MSI acceptance user'
     Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
@@ -40,7 +49,7 @@ try {
     }
 
     $inner = @'
-param($Python, $Composition, $ExpectedSid)
+param($Python, $Composition, $ExpectedSid, $ExpectedArchitecture)
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -49,7 +58,7 @@ $session = (Get-Process -Id $PID).SessionId
 Add-Type -AssemblyName System.Windows.Forms
 $form = [Windows.Forms.Form]::new()
 try { $null = $form.Handle } finally { $form.Dispose() }
-if ($identity.User.Value -cne $ExpectedSid -or $admin -or $session -eq 0 -or $env:PROCESSOR_ARCHITECTURE -cne 'ARM64') {
+if ($identity.User.Value -cne $ExpectedSid -or $admin -or $session -eq 0 -or $env:PROCESSOR_ARCHITECTURE -cne $ExpectedArchitecture) {
     throw 'A native, ordinary-user desktop is required.'
 }
 $homePath = [Environment]::ExpandEnvironmentVariables(
@@ -64,6 +73,10 @@ Remove-Item Env:SIDRAVIA_NAMESPACE -ErrorAction SilentlyContinue
 $null = New-Item -ItemType Directory -Path $env:APPDATA,$env:TEMP -Force
 [pscustomobject]@{administrator=$admin; sid=$identity.User.Value; session=$session; desktop=$true; architecture=$env:PROCESSOR_ARCHITECTURE} |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'result/runner-context.json') -Encoding UTF8
+if ($Composition -ceq 'advanced') {
+    & (Join-Path $PSScriptRoot 'check-advanced.ps1')
+    exit 0
+}
 & $Python (Join-Path $PSScriptRoot 'check-msi.py') $Composition
 exit $LASTEXITCODE
 '@
@@ -71,7 +84,7 @@ exit $LASTEXITCODE
     $inner | Set-Content -LiteralPath $innerPath -Encoding utf8BOM
     $null = New-Item -ItemType Directory -Path (Join-Path $work 'result')
     $credential = [PSCredential]::new("$env:COMPUTERNAME\$userName",$password)
-    $arguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"' + $innerPath + '"'),('"' + $python + '"'),$Composition,$sid)
+    $arguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"' + $innerPath + '"'),('"' + $python + '"'),$Composition,$sid,$Architecture)
     $process = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
         -ArgumentList $arguments -WorkingDirectory $work -Credential $credential -LoadUserProfile -PassThru `
         -RedirectStandardOutput (Join-Path $work 'result/runner.stdout') `

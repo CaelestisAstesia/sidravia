@@ -1,0 +1,208 @@
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'windows_native_ipc.ps1')
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+
+$version = '0.7.0-alpha.1'
+$build = '95653c2e0b0d2549ff71cae18ee1998705825811'
+$archiveName = 'sidravia-v0.7.0-alpha.1-windows-amd64-gui-portable.zip'
+$archive = Join-Path $PSScriptRoot "fixtures/$archiveName"
+$producer = Join-Path $PSScriptRoot 'fixtures/verification.json'
+$archiveSha = 'a98a0600185af2eb29cbd146c9422c04e74d43b8bf40ed0b84f6056e409a9551'
+$producerSha = 'd5a768628f13e48922fafa1f243773c7a3e2540fc7f62307bf826501a98f665d'
+$bundle = Join-Path $PSScriptRoot 'stock-portable'
+$session = (Get-Process -Id $PID).SessionId
+$report = @{status='failed'; buildId=$build; version=$version; architecture=$env:PROCESSOR_ARCHITECTURE;
+    phase='exact-portable-input'; session=$session}
+$daemon = $null
+$gui = $null
+$canStop = $false
+
+function LocalSha([string]$Path) {
+    (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Wait-Observed([scriptblock]$Condition, [string]$Reason, [int]$Seconds = 18) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
+    do {
+        if (& $Condition) { return }
+        Start-Sleep -Milliseconds 125
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw $Reason
+}
+
+function Read-DaemonTrace {
+    foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $state 'logs') -Filter 'sidraviad-*.log' -File | Sort-Object Name)) {
+        foreach ($line in (Get-Content -LiteralPath $file.FullName -Encoding UTF8)) {
+            if ($line -match '\bevent=(ipc_request_completed|ipc_request_rejected|ipc_response_failed)\b') {
+                $type = $Matches[1]
+                $method = if ($line -match '\bmethod=([a-zA-Z0-9_.-]+)\b') { $Matches[1] } else { 'unknown' }
+                "$type/$method"
+            }
+        }
+    }
+}
+
+function Own-ConfigurationSnapshot {
+    @(
+        Get-ChildItem -LiteralPath $state -Filter 'configurations*.json' -File |
+            Sort-Object Name |
+            ForEach-Object { "$($_.Name) $(LocalSha $_.FullName)" }
+    ) -join "`n"
+}
+
+function Assert-AdvancedDaemon($Info, $ExpectedProcess) {
+    $status = Invoke-NativeAcceptanceIpc $Info 'daemon.status'
+    if ($status.mode -cne 'headless' -or $status.sessionMode -cne 'multi' -or
+        $status.pid -ne $ExpectedProcess.Id -or $status.productVersion -cne $version -or
+        $status.buildId -cne $build -or $status.desktopOwnerPid -or $status.desktopOwnerStart) {
+        throw 'advanced_daemon_identity_or_ownership_changed'
+    }
+    $sessions = Invoke-NativeAcceptanceIpc $Info 'session.list'
+    if (@($sessions.sessions | Where-Object { $null -ne $_ }).Count -ne 0) {
+        throw 'advanced_daemon_has_a_session'
+    }
+}
+
+function Assert-OwnedGeneration($ExpectedProcess, [long]$Birth, [string]$RuntimeSha) {
+    $running = @(Get-Process -Name 'sidraviad' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -ieq $daemonPath -and $_.SessionId -eq $session })
+    if ($running.Count -ne 1 -or $running[0].Id -ne $ExpectedProcess.Id -or
+        $running[0].StartTime.ToFileTimeUtc() -ne $Birth -or (LocalSha $runtime) -cne $RuntimeSha) {
+        throw 'advanced_daemon_pid_generation_or_runtime_changed'
+    }
+}
+
+function Read-OwnedControls($Process) {
+    $Process.Refresh()
+    if ($Process.MainWindowHandle -eq [IntPtr]::Zero) { return }
+    $root = [Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
+    if ($root.Current.ProcessId -ne $Process.Id) { throw 'ui_automation_window_owner_mismatch' }
+    foreach ($node in $root.FindAll([Windows.Automation.TreeScope]::Descendants,
+                                    [Windows.Automation.Condition]::TrueCondition)) {
+        $current = $node.Current
+        if ($current.ProcessId -eq $Process.Id -and $current.Name -and !$current.IsOffscreen) {
+            [pscustomobject]@{name=$current.Name; enabled=$current.IsEnabled;
+                type=$current.ControlType.ProgrammaticName}
+        }
+    }
+}
+
+try {
+    if ((LocalSha $archive) -cne $archiveSha -or (LocalSha $producer) -cne $producerSha) {
+        throw 'stock_amd64_portable_archive_or_producer_hash_mismatch'
+    }
+    $proof = Get-Content -LiteralPath $producer -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($proof.buildId -cne $build -or $proof.version -cne $version -or $proof.target -cne 'windows-amd64' -or
+        $proof.payloadKind -cne 'gui' -or $proof.artifactHashes.$archiveName -cne $archiveSha) {
+        throw 'stock_amd64_producer_identity_mismatch'
+    }
+    Expand-Archive -LiteralPath $archive -DestinationPath $bundle
+    if ([IO.File]::ReadAllText((Join-Path $bundle 'sidravia.layout')) -cne "sidravia-layout-v1 portable gui`n") {
+        throw 'stock_amd64_portable_layout_mismatch'
+    }
+    $manifestPath = Join-Path $bundle 'sidravia-files.json'
+    if ((LocalSha $manifestPath) -cne $proof.productOwnershipSha256) {
+        throw 'stock_amd64_portable_ownership_sha256_mismatch'
+    }
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $report.input = @{archive=$archiveName; sha256=$archiveSha; producerSha256=$producerSha}
+    foreach ($name in 'Sidravia.exe','sidraviad.exe','sidraviactl.exe') {
+        $path = Join-Path $bundle $name
+        $owned = @($manifest.files | Where-Object { $_.path -ceq $name })
+        if ($owned.Count -ne 1 -or (LocalSha $path) -cne $owned[0].sha256) {
+            throw 'stock_amd64_executable_sha256_mismatch'
+        }
+        $image = [IO.File]::ReadAllBytes($path)
+        if ([BitConverter]::ToUInt16($image, [BitConverter]::ToInt32($image, 0x3c) + 4) -ne 0x8664) {
+            throw 'stock_portable_executable_is_not_native_amd64'
+        }
+    }
+    $daemonPath = Join-Path $bundle 'sidraviad.exe'
+    $ctl = Join-Path $bundle 'sidraviactl.exe'
+    $app = Join-Path $bundle 'Sidravia.exe'
+    $env:SIDRAVIA_NAMESPACE = 'stock-advanced-gui-proof'
+    $state = Join-Path $bundle ('namespaces/' + $env:SIDRAVIA_NAMESPACE)
+    $runtime = Join-Path $state 'runtime.json'
+    $null = New-Item -ItemType Directory -Path (Join-Path $state 'institution-profiles') -Force
+    Copy-Item -Path (Join-Path $bundle 'institution-profiles/*.json') -Destination (Join-Path $state 'institution-profiles')
+    '{"schemaVersion":3,"appearanceMode":"system","diagnosticsExpanded":false,"closeBehavior":"exit","startHidden":false}' |
+        Set-Content -LiteralPath (Join-Path $state 'gui-settings.json') -Encoding ASCII
+
+    $report.phase = 'owned-headless-multi-before-gui'
+    & $ctl daemon start --multi-session --log-level debug | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'stock_ctl_advanced_start_failed' }
+    $canStop = $true
+    Wait-Observed { Test-Path -LiteralPath $runtime } 'stock_advanced_runtime_not_ready'
+    $info = Get-Content -LiteralPath $runtime -Raw -Encoding UTF8 | ConvertFrom-Json
+    $daemon = Get-Process -Id $info.pid
+    $birth = $daemon.StartTime.ToFileTimeUtc()
+    $runtimeSha = LocalSha $runtime
+    Assert-OwnedGeneration $daemon $birth $runtimeSha
+    Assert-AdvancedDaemon $info $daemon
+    $catalogBefore = Own-ConfigurationSnapshot
+    $null = Invoke-NativeAcceptanceIpc $info 'configuration.list'
+    Wait-Observed { (Read-DaemonTrace) -contains 'ipc_request_completed/configuration.list' } 'debug_trace_observer_missing'
+    $before = @(Read-DaemonTrace)
+
+    $report.phase = 'stock-gui-discovers-and-refuses-multi'
+    $gui = Start-Process -FilePath $app -ArgumentList @('--skip-auto-login','--start-visible') -PassThru
+    if ($gui.Path -ine $app -or $gui.SessionId -ne $session) { throw 'stock_gui_process_identity_mismatch' }
+    $wanted = '多会话模式正在运行，请使用命令行（sidraviactl）管理'
+    $blocked = @('开始连接','断开连接','添加配置','选择配置','更改配置')
+    $deadline = [DateTime]::UtcNow.AddSeconds(21)
+    do {
+        if ($gui.HasExited) { throw 'stock_gui_exited_before_restriction' }
+        Assert-OwnedGeneration $daemon $birth $runtimeSha
+        $controls = @(Read-OwnedControls $gui)
+        $visible = @($controls | Where-Object { ($_.name -replace '\s+','') -clike "*$($wanted -replace '\s+','')*" })
+        if ($visible.Count) { break }
+        Start-Sleep -Milliseconds 150
+    } while ([DateTime]::UtcNow -lt $deadline)
+    $report.ui = @{transport='Windows UI Automation'; guiPid=$gui.Id; visibleNodeCount=$controls.Count;
+        observedNames=@($controls | Select-Object -First 35 -ExpandProperty name)}
+    if (!$visible.Count) { throw 'stock_gui_advanced_restriction_not_present_in_accessibility_tree' }
+    if (@($controls | Where-Object { $_.enabled -and $blocked -ccontains $_.name }).Count) {
+        throw 'stock_gui_exposes_enabled_unavailable_action'
+    }
+    $report.ui.notice = $wanted
+    $report.ui.restrictedControlsUnavailable = $true
+
+    $report.phase = 'stock-gui-close-preserves-external-daemon'
+    if (!$gui.CloseMainWindow() -or !$gui.WaitForExit(12000) -or $gui.ExitCode -ne 0) {
+        throw 'stock_gui_normal_close_failed'
+    }
+    Wait-Observed {
+        @(Read-DaemonTrace | Select-Object -Skip $before.Count) -contains 'ipc_request_completed/daemon.status'
+    } 'advanced_discovery_did_not_contact_the_real_daemon'
+    $observed = @(Read-DaemonTrace | Select-Object -Skip $before.Count)
+    $report.ui.ipcDuringGui = $observed
+    if (@($observed | Where-Object { $_ -cne 'ipc_request_completed/daemon.status' }).Count) {
+        throw 'stock_gui_queried_or_attempted_to_write_business_state'
+    }
+    Assert-OwnedGeneration $daemon $birth $runtimeSha
+    Assert-AdvancedDaemon $info $daemon
+    if ((Own-ConfigurationSnapshot) -cne $catalogBefore) { throw 'stock_gui_changed_saved_configurations' }
+    $report.externalDaemon = @{pid=$daemon.Id; sameGeneration=$true; remainedHeadless=$true;
+        sessionMode='multi'; zeroSessions=$true; noDesktopOwner=$true; preservedAfterNormalClose=$true}
+    $report.status = 'passed'
+} catch {
+    $report.reason = $_.Exception.Message
+    throw
+} finally {
+    try {
+        if ($gui -and !$gui.HasExited) { $gui.Kill(); $null = $gui.WaitForExit(6000) }
+        if ($canStop) {
+            & $ctl daemon stop | Out-Null
+            if ($LASTEXITCODE -ne 0 -or ($daemon -and !$daemon.WaitForExit(12000)) -or
+                (Test-Path -LiteralPath $runtime)) { throw 'stock_advanced_fixture_cleanup_failed' }
+            $report.runtimeCleanup = 'passed'
+        }
+    } catch {
+        $report.status = 'failed'
+        $report.cleanupError = $_.Exception.Message
+        throw
+    } finally {
+        $report | ConvertTo-Json -Depth 8 |
+            Set-Content -LiteralPath (Join-Path $PSScriptRoot 'result/receipt.json') -Encoding UTF8
+    }
+}

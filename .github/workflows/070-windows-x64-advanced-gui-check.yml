@@ -1,0 +1,71 @@
+name: 0.7.0-alpha.1 Windows x64 stock GUI advanced restriction
+
+on:
+  push:
+    branches: [codex/070-windows-x64-advanced-gui-check]
+    paths:
+      - .github/workflows/070-windows-x64-advanced-gui-check.yml
+      - .github/scripts/windows-advanced-native/**
+      - .github/scripts/arm-native/run-standard-user.ps1
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  CANDIDATE_RUN: '47290629449'
+  CANDIDATE_SHA: 95653c2e0b0d2549ff71cae18ee1998705825811
+  CANDIDATE_ARTIFACT: sidravia-v0.7.0-alpha.1-windows-amd64
+  ARCHIVE_NAME: sidravia-v0.7.0-alpha.1-windows-amd64-gui-portable.zip
+
+jobs:
+  advanced-refusal:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact package source and artifact identity
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --exit-code $env:CANDIDATE_SHA -- . ':(exclude).github/scripts/arm-native/' ':(exclude).github/workflows/070-arm-native-check.yml' ':(exclude).github/scripts/windows-advanced-native/' ':(exclude).github/workflows/070-windows-x64-advanced-gui-check.yml'
+          if ($LASTEXITCODE -ne 0) { throw 'The release product differs from the frozen candidate.' }
+          $source = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $source.head_sha -cne $env:CANDIDATE_SHA -or $source.conclusion -cne 'success' -or $source.path -cne '.github/workflows/package.yml') {
+            throw 'The artifact run is not the expected exact Package producer.'
+          }
+          $artifacts = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN/artifacts" | ConvertFrom-Json
+          $actual = @($artifacts.artifacts | Where-Object {$_.name -ceq $env:CANDIDATE_ARTIFACT -and !$_.expired})
+          if ($LASTEXITCODE -ne 0 -or $actual.Count -ne 1 -or $actual[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
+            throw 'The candidate Windows artifact is unavailable.'
+          }
+          New-Item -ItemType Directory -Path runner-provenance | Out-Null
+          @{sourceRun=$source.id; buildId=$source.head_sha; artifactId=$actual[0].id
+            artifactName=$actual[0].name; artifactDigest=$actual[0].digest; artifactSize=$actual[0].size_in_bytes} |
+            ConvertTo-Json | Set-Content -LiteralPath runner-provenance/artifact.json -Encoding UTF8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ env.CANDIDATE_ARTIFACT }}
+          path: candidate
+          run-id: ${{ env.CANDIDATE_RUN }}
+          github-token: ${{ github.token }}
+          digest-mismatch: error
+      - name: Launch the exact stock GUI under the ordinary-user test account
+        shell: pwsh
+        run: |
+          $null = New-Item -ItemType Directory -Path fixtures
+          Copy-Item -LiteralPath "candidate/gui/$env:ARCHIVE_NAME","candidate/verification.json" -Destination fixtures
+          .github/scripts/arm-native/run-standard-user.ps1 -Composition advanced -Architecture AMD64 -Fixtures fixtures -Evidence native-evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-amd64-native-stock-gui-advanced-refusal
+          path: |
+            runner-provenance/
+            native-evidence/
+          if-no-files-found: warn
+          retention-days: 14
