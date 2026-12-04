@@ -1,0 +1,108 @@
+name: 0.7.0-alpha.1 Linux ARM64 Core acceptance
+
+on:
+  push:
+    branches: [codex/070-linux-arm-native-check]
+    paths:
+      - .github/workflows/070-linux-arm-native-check.yml
+      - .github/scripts/linux-arm-native/**
+      - tools/developer/functional_linux_packages.py
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CANDIDATE_RUN: '47290629449'
+  CANDIDATE_SHA: 95653c2e0b0d2549ff71cae18ee1998705825811
+
+jobs:
+  native-core:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: rpm
+            distribution: fedora
+          - kind: deb
+            distribution: debian
+    env:
+      FLAVOR: ${{ matrix.kind }}
+      DISTRIBUTION: ${{ matrix.distribution }}
+      ARTIFACT: sidravia-v0.7.0-alpha.1-linux-arm64-${{ matrix.kind }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the frozen source, native architecture and Package provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(uname -m)" = aarch64
+          git diff --exit-code "$CANDIDATE_SHA" -- . ':(exclude).github/scripts/linux-arm-native/' \
+            ':(exclude).github/workflows/070-linux-arm-native-check.yml' ':(exclude)tools/developer/functional_linux_packages.py'
+          mkdir runner-provenance
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" > "$RUNNER_TEMP/producer.json"
+          jq -e --arg sha "$CANDIDATE_SHA" \
+            '.head_sha == $sha and .path == ".github/workflows/package.yml" and .conclusion == "success"' \
+            "$RUNNER_TEMP/producer.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN/artifacts" > "$RUNNER_TEMP/producer-artifacts.json"
+          jq -e --arg name "$ARTIFACT" \
+            '[.artifacts[] | select(.name == $name and (.expired | not) and (.digest | test("^sha256:[0-9a-f]{64}$")))] |
+             if length == 1 then .[0] | {id,name,digest,size_in_bytes,workflow_run} else error("ambiguous package artifact") end' \
+            "$RUNNER_TEMP/producer-artifacts.json" > runner-provenance/artifact.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: candidate
+          run-id: ${{ env.CANDIDATE_RUN }}
+          github-token: ${{ github.token }}
+      - name: Retrieve the official historical RPM upgrade source
+        if: matrix.kind == 'rpm'
+        run: |
+          mkdir historical
+          curl -fsSL --connect-timeout 15 --max-time 90 \
+            'https://github.com/CaelestisAstesia/sidravia/releases/download/v0.6.0-alpha.1/sidravia-core-0.6.0-alpha.1-1.aarch64.rpm' \
+            -o historical/sidravia-core-0.6.0-alpha.1-1.aarch64.rpm
+          sha256sum --check <<<'250f404665ba14ce51df8d64105c10e6a0381c0e8a410546f0c1fe05039b884c  historical/sidravia-core-0.6.0-alpha.1-1.aarch64.rpm'
+      - name: Provide native rootless Podman
+        run: |
+          if ! command -v podman >/dev/null; then
+            sudo apt-get -o Acquire::Retries=1 update
+            sudo apt-get install -y --no-install-recommends podman uidmap slirp4netns fuse-overlayfs
+          fi
+          sudo loginctl enable-linger "$(id -un)"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+      - name: Prepare native fixture dependencies before offline testing
+        run: |
+          spec=".github/scripts/linux-arm-native/Containerfile.$DISTRIBUTION"
+          base="$(awk '$1=="FROM" {print $2}' "$spec")"
+          test -n "$base"
+          podman pull --arch arm64 "$base"
+          mkdir "$RUNNER_TEMP/arm-image-context"
+          podman build --arch arm64 --pull=never --tag localhost/sidravia-arm-fixture \
+            --file "$PWD/$spec" "$RUNNER_TEMP/arm-image-context"
+          podman image inspect --format '{{.Id}} {{.Architecture}}' localhost/sidravia-arm-fixture > runner-provenance/image.txt
+          printf '%s\n' "$base" > runner-provenance/base-image.txt
+      - name: Run the shared offline package and user service scenarios
+        run: |
+          args=()
+          if [[ "$FLAVOR" == rpm ]]; then
+            args+=(--legacy-rpm "$PWD/historical/sidravia-core-0.6.0-alpha.1-1.aarch64.rpm")
+          fi
+          python3 .github/scripts/linux-arm-native/accept-packages.py "$FLAVOR" --candidate "$PWD/candidate" \
+            --image localhost/sidravia-arm-fixture --output "$PWD/native-evidence" "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: linux-arm64-native-core-${{ matrix.kind }}
+          path: |
+            runner-provenance/
+            native-evidence/
+          if-no-files-found: warn
+          retention-days: 14
