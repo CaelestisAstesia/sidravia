@@ -273,12 +273,13 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
     profiles = state / "institution-profiles"
     profiles.mkdir(parents=True)
     # Use the public protocol shape, replace every network endpoint before use.
-    profile = json.loads((root / "internal/connection/profile/data/jlu.json").read_text())
+    profile_name = "jlu-experimental.json" if business else "jlu.json"
+    profile = json.loads((root / "internal/connection/profile/data" / profile_name).read_text())
     profile.update(institutionProfileId="linux-loopback", displayName="Linux synthetic loopback")
     profile.pop("announcement", None)
-    profile["institutionProtocolConfiguration"].update(serverAddress="127.0.0.1", serverPort=9, localPort={"mode": "system_assigned"})
-    if business:
-        profile["authenticationProtocolId"] = "drcom520d-experimental"
+    protocol = profile["institutionProtocolConfiguration"]
+    protocol.pop("serverFallbackIPv4", None)
+    protocol.update(serverAddress="127.0.0.1", serverPort=9, localPort={"mode": "system_assigned"})
     (profiles / "linux-loopback.json").write_text(json.dumps(profile))
     runtime = state / "runtime.json"
     events = []
