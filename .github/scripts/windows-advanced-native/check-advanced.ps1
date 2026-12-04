@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows_native_ipc.ps1')
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.IO.Compression.FileSystem
 
 $version = '0.7.0-alpha.1'
 $build = '95653c2e0b0d2549ff71cae18ee1998705825811'
@@ -18,7 +18,13 @@ $gui = $null
 $canStop = $false
 
 function LocalSha([string]$Path) {
-    (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    $digest = [Security.Cryptography.SHA256]::Create()
+    try {
+        $source = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        try {
+            [BitConverter]::ToString($digest.ComputeHash($source)).Replace('-', '').ToLowerInvariant()
+        } finally { $source.Dispose() }
+    } finally { $digest.Dispose() }
 }
 
 function Wait-Observed([scriptblock]$Condition, [string]$Reason, [int]$Seconds = 18) {
@@ -96,7 +102,7 @@ try {
         $proof.payloadKind -cne 'gui' -or $proof.artifactHashes.$archiveName -cne $archiveSha) {
         throw 'stock_amd64_producer_identity_mismatch'
     }
-    Expand-Archive -LiteralPath $archive -DestinationPath $bundle
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive, $bundle)
     if ([IO.File]::ReadAllText((Join-Path $bundle 'sidravia.layout')) -cne "sidravia-layout-v1 portable gui`n") {
         throw 'stock_amd64_portable_layout_mismatch'
     }
