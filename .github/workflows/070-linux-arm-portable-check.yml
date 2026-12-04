@@ -1,0 +1,130 @@
+name: 0.7.0-alpha.1 Linux ARM64 GUI XZ portable offline lifecycle and business acceptance
+
+on:
+  push:
+    branches: [codex/070-linux-arm-portable-c84f7b8]
+    paths:
+      - .github/workflows/070-linux-arm-portable-check.yml
+      - .github/scripts/linux-arm-portable/**
+      - .github/scripts/linux-gui-native/**
+      - tools/developer/linux_stock_portable_business.py
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CANDIDATE_RUN: '47313214129'
+  CANDIDATE_SHA: c84f7b812d968dd7f9ec1eb0b6fbba1bf770b589
+  ARCH: arm64
+  MACHINE: aarch64
+  DISTRIBUTION: fedora
+  BASE_IMAGE: registry.fedoraproject.org/fedora@sha256:c71bd77d592a811883422d5d794b5c00fc60525f1fcfab9226bd41a0a3d5f690
+  ARTIFACT: sidravia-v0.7.0-alpha.1-linux-arm64-portable
+  ARTIFACT_ID: '15830526060'
+  ARTIFACT_DIGEST: sha256:b6898a09ebb99d177682ed06b95dfefc48bb938aa2ee11fd8911789b992e8980
+
+jobs:
+  portable-gui:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the frozen Package producer and target artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(uname -m)" = "$MACHINE"
+          git diff --exit-code "$CANDIDATE_SHA" -- . ':(exclude).github/scripts/linux-gui-native/' \
+            ':(exclude).github/scripts/linux-arm-portable/' ':(exclude).github/workflows/070-linux-arm-portable-check.yml' \
+            ':(exclude)tools/developer/functional_linux_packages.py' ':(exclude)tools/developer/linux_stock_portable_business.py'
+          mkdir runner-provenance
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" | jq -e --arg sha "$CANDIDATE_SHA" \
+            '.head_sha == $sha and .path == ".github/workflows/package.yml" and .conclusion == "success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN/artifacts" |
+            jq -e --arg name "$ARTIFACT" --argjson id "$ARTIFACT_ID" --arg digest "$ARTIFACT_DIGEST" \
+            '[.artifacts[] | select(.name == $name and .id == $id and .digest == $digest and (.expired | not))] |
+             if length == 1 then .[0] | {id,name,digest,size_in_bytes,workflow_run} else error("ambiguous package artifact") end' \
+            > runner-provenance/artifact.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: candidate
+          digest-mismatch: error
+          run-id: ${{ env.CANDIDATE_RUN }}
+          github-token: ${{ github.token }}
+      - name: Prepare the proved rootless Fedora display fixture
+        run: |
+          if ! command -v podman >/dev/null; then
+            sudo apt-get -o Acquire::Retries=1 update
+            sudo apt-get install -y --no-install-recommends podman uidmap slirp4netns fuse-overlayfs
+          fi
+          sudo loginctl enable-linger "$(id -un)"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+          mkdir "$RUNNER_TEMP/gui-image-context"
+          podman pull --arch "$ARCH" "$BASE_IMAGE"
+          podman build --arch "$ARCH" --pull=never --build-arg "BASE_IMAGE=$BASE_IMAGE" \
+            --tag localhost/sidravia-gui-fixture --file "$PWD/.github/scripts/linux-gui-native/Containerfile.$DISTRIBUTION" \
+            "$RUNNER_TEMP/gui-image-context"
+          podman image inspect --format '{{.Id}} {{.Architecture}}' localhost/sidravia-gui-fixture > runner-provenance/image.txt
+          printf '%s\n' "$BASE_IMAGE" > runner-provenance/base-image.txt
+      - name: Check normal exit and connect with the same display image
+        run: |
+          read -r image arch < runner-provenance/image.txt
+          test "$arch" = "$ARCH"
+          mkdir fixture native-evidence
+          cp candidate/gui-xz-verification.json fixture/verification.json
+          cp candidate/gui-xz/sidravia-v0.7.0-alpha.1-linux-arm64-gui-portable.tar.xz \
+            .github/scripts/linux-arm-portable/check-portable.py .github/scripts/linux-gui-native/{check.py,bus.conf} \
+            tools/developer/{functional_linux_packages,verify_distribution,linux_stock_portable_business,linux_desktop_fixture}.py fixture/
+          run_mode() (
+            set -e
+            local mode="$1" output="$PWD/native-evidence/$1" owner
+            local arguments=()
+            if [[ "$mode" == business ]]; then arguments+=(--business); fi
+            mkdir "$output"
+            owner="sidravia-portable-$(cat /proc/sys/kernel/random/uuid)"
+            cleanup() {
+              set +e
+              if podman container exists "$owner"; then
+                label="$(podman inspect --format '{{index .Config.Labels "io.sidravia.acceptance.owner"}}' "$owner")"
+                if [[ "$label" == "$owner" ]]; then
+                  timeout 20s podman rm --force "$owner"
+                fi
+              fi
+              podman container exists "$owner"
+              if [[ "$?" == 1 ]]; then
+                printf '{"containerRemoved":true}\n' > "$output/cleanup.json"
+              else
+                printf '{"containerRemoved":false}\n' > "$output/cleanup.json"
+                exit 1
+              fi
+            }
+            trap cleanup EXIT
+            trap 'exit 143' TERM
+            trap 'exit 130' INT
+            timeout 280s podman run --rm --init --pull=never --network none --pid private --cgroupns private \
+              --cap-add SYS_PTRACE --label "io.sidravia.acceptance.owner=$owner" --name "$owner" \
+              -v "$PWD/fixture:/fixture:ro,Z" -v "$output:/evidence:rw,Z" "$image" \
+              python3 /fixture/check-portable.py "$(readlink /proc/self/ns/pid)" "$(readlink /proc/self/ns/net)" "${arguments[@]}"
+          )
+          set +e
+          run_mode desktop
+          desktop=$?
+          run_mode business
+          business=$?
+          (( desktop == 0 && business == 0 ))
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: linux-arm64-native-gui-portable-xz-final
+          path: |
+            runner-provenance/
+            native-evidence/
+          if-no-files-found: warn
+          retention-days: 14
