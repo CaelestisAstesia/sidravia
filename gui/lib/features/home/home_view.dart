@@ -488,14 +488,14 @@ class _StatusLabel extends StatelessWidget {
               HomeTone.idle => (Icons.circle_outlined, scheme.onSurfaceVariant),
             };
       final style = theme.textTheme.titleMedium!.copyWith(
-        fontSize: 18,
+        fontSize: 24,
         height: 1.25,
         fontWeight: FontWeight.w600,
         color: color,
       );
       final scaler = MediaQuery.textScalerOf(context);
-      final iconSize = scaler.scale(14);
-      const gap = 6.0;
+      final iconSize = scaler.scale(18);
+      const gap = 8.0;
       final labels = {...titles, title};
       final textWidth = (constraints.maxWidth - iconSize - gap).clamp(
         1.0,
