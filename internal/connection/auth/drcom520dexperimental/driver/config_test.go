@@ -21,6 +21,8 @@ func fullConfigMap() map[string]any {
 		"ipdogHex":              "01",
 		"adapterNumberHex":      "01",
 		"osInfoHex":             "940000000600000000000000280a000002000000",
+		"moduleVersionHex":      "00112233445566778899",
+		"authModuleFileHash":    "0123456789abcdef0123456789abcdef01234567",
 		"challengePaddingHex":   "000000000000000000000000000000",
 		"loginIPDogPaddingHex":  "00000000",
 		"loginDHCPPaddingHex":   "0000000000000000",
@@ -129,6 +131,12 @@ func TestConfigDecodesValidCompleteProfile(t *testing.T) {
 	if cfg.OsInfo[0] != 0x94 || cfg.OsInfo[19] != 0x00 {
 		t.Fatalf("osInfo = %x, want 940000000600000000000000280a000002000000", cfg.OsInfo)
 	}
+	if cfg.ModuleVersion != ([10]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99}) {
+		t.Fatalf("moduleVersion = %x, want 00112233445566778899", cfg.ModuleVersion)
+	}
+	if string(cfg.AuthModuleFileHash[:]) != "0123456789abcdef0123456789abcdef01234567" {
+		t.Fatalf("authModuleFileHash = %q", cfg.AuthModuleFileHash)
+	}
 	if cfg.ChallengePadding != ([15]byte{}) {
 		t.Fatalf("challengePadding = %x, want all zero", cfg.ChallengePadding)
 	}
@@ -178,6 +186,13 @@ func TestConfigRejectsInvalidInputs(t *testing.T) {
 		{"authVersion wrong width", configWithOverride(t, map[string]any{"authVersionHex": "2c"})},
 		{"controlCheckStatus wrong width", configWithOverride(t, map[string]any{"controlCheckStatusHex": "2000"})},
 		{"osInfo wrong width", configWithOverride(t, map[string]any{"osInfoHex": "94"})},
+		{"missing moduleVersionHex", configWithout(t, "moduleVersionHex")},
+		{"missing authModuleFileHash", configWithout(t, "authModuleFileHash")},
+		{"moduleVersion wrong width", configWithOverride(t, map[string]any{"moduleVersionHex": "00112233"})},
+		{"moduleVersion non-hex", configWithOverride(t, map[string]any{"moduleVersionHex": "zz112233445566778899"})},
+		{"module hash wrong width", configWithOverride(t, map[string]any{"authModuleFileHash": "0123456789abcdef"})},
+		{"module hash non-hex", configWithOverride(t, map[string]any{"authModuleFileHash": "g123456789abcdef0123456789abcdef01234567"})},
+		{"module hash uppercase", configWithOverride(t, map[string]any{"authModuleFileHash": "0123456789ABCDEF0123456789ABCDEF01234567"})},
 		{"challengePadding wrong width", configWithOverride(t, map[string]any{"challengePaddingHex": "00"})},
 		{"loginIPDogPadding wrong width", configWithOverride(t, map[string]any{"loginIPDogPaddingHex": "000000"})},
 		{"loginDHCPPadding wrong width", configWithOverride(t, map[string]any{"loginDHCPPaddingHex": "00000000"})},

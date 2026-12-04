@@ -177,6 +177,8 @@ func TestConfigRejectsInvalidInputs(t *testing.T) {
 		{"authVersion wrong width", configWithOverride(t, map[string]any{"authVersionHex": "2c"})},
 		{"controlCheckStatus wrong width", configWithOverride(t, map[string]any{"controlCheckStatusHex": "2000"})},
 		{"osInfo wrong width", configWithOverride(t, map[string]any{"osInfoHex": "94"})},
+		{"moduleVersion requires module layout", configWithOverride(t, map[string]any{"moduleVersionHex": "00112233445566778899"})},
+		{"module hash requires module layout", configWithOverride(t, map[string]any{"authModuleFileHash": "0123456789abcdef0123456789abcdef01234567"})},
 		{"challengePadding wrong width", configWithOverride(t, map[string]any{"challengePaddingHex": "00"})},
 		{"loginIPDogPadding wrong width", configWithOverride(t, map[string]any{"loginIPDogPaddingHex": "000000"})},
 		{"loginDHCPPadding wrong width", configWithOverride(t, map[string]any{"loginDHCPPaddingHex": "00000000"})},

@@ -10,17 +10,22 @@ import (
 	"net/netip"
 	"sidravia/internal/connection/auth/internal/boundudp"
 	"sidravia/internal/connection/auth/internal/serveraddress"
+	"sync/atomic"
 	"time"
 
 	protocol "sidravia/internal/connection/auth/protocol"
 )
 
-// drcom520dRun is the immutable, cancellable blocking DrCOM520D Run. Each Execute
+const firstModuleCountdown = 2 * time.Second
+
+// drcom520dRun is the cancellable blocking DrCOM520D Run. Each Execute
 // creates fresh per-call execution state and owns one UDP socket for the
 // duration of that call.
 type drcom520dRun struct {
-	definition  runDefinition
-	diagnostics protocol.AuthenticationProtocolDiagnostics
+	// Count Challenge requests across executions of this run.
+	challengeCount atomic.Uint32
+	definition     runDefinition
+	diagnostics    protocol.AuthenticationProtocolDiagnostics
 }
 
 // execution holds the per-call transient state owned by one Execute: the login
@@ -37,17 +42,18 @@ type execution struct {
 	authInfo    [16]byte
 	hasAuthInfo bool
 
-	serial                  byte
-	officialChallengeSerial byte
+	serial         byte
+	challengeCount *atomic.Uint32
 
 	experimental experimentalState
 }
 
-func newExecution(definition runDefinition, observer protocol.AuthenticationProtocolRunObserver, diagnostics protocol.AuthenticationProtocolDiagnostics) *execution {
+func newExecution(run *drcom520dRun, observer protocol.AuthenticationProtocolRunObserver, diagnostics protocol.AuthenticationProtocolDiagnostics) *execution {
 	return &execution{
-		definition:  definition,
-		observer:    observer,
-		diagnostics: diagnostics,
+		definition:     run.definition,
+		challengeCount: &run.challengeCount,
+		observer:       observer,
+		diagnostics:    diagnostics,
 	}
 }
 
@@ -57,7 +63,7 @@ func newExecution(definition runDefinition, observer protocol.AuthenticationProt
 // heartbeats. It returns nil on cancellation after the requested cleanup, or a
 // stable public failure on any protocol failure.
 func (r *drcom520dRun) Execute(ctx context.Context, observer protocol.AuthenticationProtocolRunObserver) (result *protocol.AuthenticationProtocolRunFailure) {
-	exec := newExecution(r.definition, observer, r.diagnostics)
+	exec := newExecution(r, observer, r.diagnostics)
 	cfg := r.definition.cfg
 	remoteIP, source, err := serveraddress.Resolve(ctx, net.DefaultResolver.LookupNetIP, cfg.ServerHostname, cfg.ServerAddress, cfg.ChallengeTimeout)
 	if err != nil {
@@ -111,7 +117,7 @@ func (r *drcom520dRun) Execute(ctx context.Context, observer protocol.Authentica
 	var failure *runError
 	loginCtx := ctx
 
-	budget := cfg.ChallengeTimeout + time.Duration(cfg.BusyMaxAttempts)*cfg.LoginTimeout + time.Duration(cfg.BusyMaxAttempts-1)*cfg.BusyBackoffMax + 5*cfg.KeepaliveTimeout
+	budget := cfg.ChallengeTimeout + time.Duration(cfg.BusyMaxAttempts)*cfg.LoginTimeout + time.Duration(cfg.BusyMaxAttempts-1)*cfg.BusyBackoffMax + 5*cfg.KeepaliveTimeout + firstModuleCountdown
 	var cancel context.CancelFunc
 	loginCtx, cancel = context.WithTimeout(ctx, budget)
 	defer cancel()
@@ -143,16 +149,8 @@ func (exec *execution) challenge(ctx context.Context) *runError {
 func (exec *execution) requestChallenge(ctx context.Context, timeout time.Duration, duringLogout bool) ([4]byte, *runError) {
 	cfg := exec.definition.cfg
 
-	if duringLogout {
-		exec.officialChallengeSerial++
-	} else {
-		var initial [1]byte
-		if _, err := rand.Read(initial[:]); err != nil {
-			return [4]byte{}, contractViolationError("challenge randomness", err)
-		}
-		exec.officialChallengeSerial = initial[0]
-	}
-	req := buildOfficialChallengeRequest(uint16(exec.officialChallengeSerial), cfg.ChallengePadding, uint32(time.Now().Unix()))
+	serial := 5 + byte(exec.challengeCount.Add(1)-1)
+	req := buildOfficialChallengeRequest(uint16(serial), cfg.ChallengePadding, uint32(time.Now().Unix()))
 
 	classify := func(datagram []byte) (exchangeResponse, error) {
 		// Cancellation can leave a heartbeat reply queued on this Run's socket.
@@ -259,6 +257,17 @@ func (exec *execution) bootstrap(ctx context.Context) *runError {
 	if failure := exec.sendKA1(ctx, phaseBootstrapKA1); failure != nil {
 		return failure
 	}
+	// The Windows module starts a two-tick countdown at login. Preserve the
+	// phase between ping and module traffic while accepting control messages.
+	exec.experimental.lastKA1 = time.Now()
+	firstTick := exec.experimental.lastKA1.Truncate(time.Second).Add(firstModuleCountdown)
+	wait := min(time.Until(firstTick), exec.experimental.interval/2)
+	if _, failure := exec.roundTrip(ctx, wait, nil, func([]byte) (exchangeResponse, error) {
+		return responseIgnore, nil
+	}, phaseBootstrapKA2); failure != nil {
+		return failure
+	}
+
 	if failure := exec.sendKA2(ctx, ka2Type1, phaseBootstrapKA2); failure != nil {
 		return failure
 	}

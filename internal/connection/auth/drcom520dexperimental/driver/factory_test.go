@@ -144,7 +144,7 @@ func TestFactoryRejectsInvalidBinding(t *testing.T) {
 	}
 }
 
-func TestFactorySelectDNSZeroFills(t *testing.T) {
+func TestFactorySelectDNS(t *testing.T) {
 	cases := []struct {
 		name        string
 		dns         []string
@@ -153,7 +153,7 @@ func TestFactorySelectDNSZeroFills(t *testing.T) {
 	}{
 		{"two dns", []string{"8.8.8.8", "1.1.1.1"}, [4]byte{8, 8, 8, 8}, [4]byte{1, 1, 1, 1}},
 		{"one dns", []string{"8.8.8.8"}, [4]byte{8, 8, 8, 8}, [4]byte{}},
-		{"no dns", nil, [4]byte{}, [4]byte{}},
+		{"no dns", nil, [4]byte{255, 255, 255, 255}, [4]byte{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

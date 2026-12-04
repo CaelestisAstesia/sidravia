@@ -23,6 +23,14 @@ const (
 	macLength           = 6
 	authInfoLength      = 16
 
+	// Login module regions owned by the experimental layout. The module
+	// version record replaces the ordinary host_os field unless an explicit OS
+	// override is present; the module file hash follows the OS suffix.
+	loginModuleVersionOffset  = 182
+	loginModuleVersionLength  = 10
+	loginModuleFileHashOffset = 246
+	loginModuleFileHashLength = 40
+
 	challengePaddingLength    = 15
 	maxResponseDatagramLength = 4096
 )
@@ -48,12 +56,19 @@ const (
 // Info are not part of this value: they are owned by the Run and supplied to
 // each builder separately.
 type loginInput struct {
-	username           string
-	password           string
-	mac                [6]byte
-	clientIPv4         [4]byte
-	hostName           string
-	hostOS             string
+	username   string
+	password   string
+	mac        [6]byte
+	clientIPv4 [4]byte
+	hostName   string
+	hostOS     string
+	// useHostOSOverride replaces the module version record at [182,192) with
+	// the encoded host OS text from an explicit context override.
+	useHostOSOverride bool
+	// moduleVersion and moduleFileHash are the selected module's wire identity
+	// copied from the Institution Profile.
+	moduleVersion      [10]byte
+	moduleFileHash     [40]byte
 	primaryDNS         [4]byte
 	secondaryDNS       [4]byte
 	dhcpServerIPv4     [4]byte
@@ -194,7 +209,8 @@ func buildLoginRequest(in loginInput, salt [4]byte) ([]byte, error) {
 	digest := md5.Sum(out[:101])
 	copy(out[97:105], digest[:8])
 
-	writeLoginHostRegion(out, hostName, in.primaryDNS, in.dhcpServerIPv4, in.secondaryDNS, in.osInfo, hostOS, in.loginDHCPPadding)
+	writeLoginHostRegion(out, hostName, in.primaryDNS, in.dhcpServerIPv4, in.secondaryDNS, in.osInfo, in.loginDHCPPadding)
+	writeLoginModuleRegion(out, in, hostOS)
 	copy(out[310:312], in.authVersion[:])
 	out[313] = byte(len(password))
 	copy(out[314:marker], officialPasswordExtension(password, digestA))
@@ -250,16 +266,26 @@ func writeLoginIPRegion(out []byte, clientIPv4 [4]byte, digestC []byte, ipdog by
 
 // writeLoginHostRegion writes host_name at [110,110+len), the primary DNS at
 // [142,146), DHCP IPv4 at [146,150), secondary DNS at [150,154), the 8-byte
-// DHCP padding at [154,162), os_info at [162,182) and host_os at
-// [182,182+len).
-func writeLoginHostRegion(out, hostName []byte, primaryDNS, dhcpServerIPv4, secondaryDNS [4]byte, osInfo [20]byte, hostOS []byte, dhcpPadding [8]byte) {
+// DHCP padding at [154,162) and os_info at [162,182).
+func writeLoginHostRegion(out, hostName []byte, primaryDNS, dhcpServerIPv4, secondaryDNS [4]byte, osInfo [20]byte, dhcpPadding [8]byte) {
 	copy(out[110:110+len(hostName)], hostName)
 	copy(out[142:146], primaryDNS[:])
 	copy(out[146:150], dhcpServerIPv4[:])
 	copy(out[150:154], secondaryDNS[:])
 	copy(out[154:162], dhcpPadding[:])
 	copy(out[162:182], osInfo[:])
-	copy(out[182:182+len(hostOS)], hostOS)
+}
+
+// writeLoginModuleRegion writes the selected module version record at
+// [182,192) unless an explicit OS override replaces that field, then writes the
+// selected module file hash as ASCII at [246,286).
+func writeLoginModuleRegion(out []byte, in loginInput, hostOS []byte) {
+	if in.useHostOSOverride {
+		copy(out[182:182+len(hostOS)], hostOS)
+	} else {
+		copy(out[loginModuleVersionOffset:loginModuleVersionOffset+loginModuleVersionLength], in.moduleVersion[:])
+	}
+	copy(out[loginModuleFileHashOffset:loginModuleFileHashOffset+loginModuleFileHashLength], in.moduleFileHash[:])
 }
 
 // loginResponseKind tags a parsed Login response as success or rejection.

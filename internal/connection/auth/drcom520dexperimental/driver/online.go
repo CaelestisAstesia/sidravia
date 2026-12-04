@@ -18,6 +18,7 @@ import (
 // read by that execution both during requests and between heartbeat sends.
 type experimentalState struct {
 	interval         time.Duration
+	lastKA1          time.Time
 	lastEvidence     time.Time
 	lastConfirmation time.Time
 	challenge        [8]byte
@@ -282,8 +283,12 @@ func (exec *execution) heartbeatLoop(ctx context.Context) *runError {
 	if state.lastEvidence.IsZero() {
 		state.lastEvidence = time.Now()
 	}
-	nextKA1 := time.Now().Add(state.interval)
-	next := time.Now().Add(min(state.interval, 2*time.Second))
+	nextModule := time.Now().Add(state.interval)
+	nextKA1 := nextModule
+	if !state.lastKA1.IsZero() {
+		nextKA1 = state.lastKA1.Add(state.interval)
+	}
+	next := nextKA1
 	// Count timed-out sends since the last validated result consumed by
 	// its own stage, including progress inside a multi-exchange stage call.
 	consecutiveTimeouts := 0
@@ -316,11 +321,9 @@ func (exec *execution) heartbeatLoop(ctx context.Context) *runError {
 		var failure *runError
 		switch step {
 		case 0:
-			if !time.Now().Before(nextKA1) {
-				failure = exec.sendKA1(cycleCtx, phaseKeepaliveKA1)
-				if failure == nil {
-					nextKA1 = time.Now().Add(state.interval)
-				}
+			failure = exec.sendKA1(cycleCtx, phaseKeepaliveKA1)
+			if failure == nil {
+				nextKA1 = time.Now().Add(state.interval)
 			}
 		case 1:
 			failure = exec.sendKA2(cycleCtx, ka2Type1, phaseKeepaliveKA2)
@@ -340,14 +343,19 @@ func (exec *execution) heartbeatLoop(ctx context.Context) *runError {
 		}
 		if failure == nil {
 			recovering = false
-			step++
-			if step < 3 {
+			if step == 1 {
+				step = 2
 				next = time.Now()
 				continue
 			}
-			step = 0
+			if step == 2 {
+				nextModule = time.Now().Add(state.interval)
+			}
+			step, next = 0, nextKA1
+			if nextModule.Before(nextKA1) {
+				step, next = 1, nextModule
+			}
 		}
-		delay := min(state.interval, 2*time.Second)
 		if failure != nil {
 			consecutiveTimeouts++
 			recovering = true
@@ -355,10 +363,9 @@ func (exec *execution) heartbeatLoop(ctx context.Context) *runError {
 			if consecutiveTimeouts >= 5 {
 				return networkTimeoutError("online consecutive timeouts exhausted", nil)
 			}
-			delay = min(delay, 15*time.Second)
+			next = time.Now().Add(min(state.interval, 2*time.Second))
 			recordExchange(exec.diagnostics, "online_recovery", protocol.ExchangeNetworkTimeout, 0)
 		}
-		next = time.Now().Add(delay)
 	}
 }
 

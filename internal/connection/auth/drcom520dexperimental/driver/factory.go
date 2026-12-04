@@ -101,7 +101,9 @@ func (factory) CreateAuthenticationProtocolRun(inputs protocol.AuthenticationPro
 		mac:                mac,
 		clientIPv4:         clientIPv4,
 		hostName:           host.HostName,
-		hostOS:             deriveHostOS(host),
+		useHostOSOverride:  override.OsFamily != nil || override.OsRelease != nil,
+		moduleVersion:      cfg.ModuleVersion,
+		moduleFileHash:     cfg.AuthModuleFileHash,
 		primaryDNS:         primaryDNS,
 		secondaryDNS:       secondaryDNS,
 		dhcpServerIPv4:     dhcpServerIPv4,
@@ -112,6 +114,9 @@ func (factory) CreateAuthenticationProtocolRun(inputs protocol.AuthenticationPro
 		authVersion:        cfg.AuthVersion,
 		loginIPDogPadding:  cfg.LoginIPDogPadding,
 		loginDHCPPadding:   cfg.LoginDHCPPadding,
+	}
+	if login.useHostOSOverride {
+		login.hostOS = deriveHostOS(host)
 	}
 	if _, err := buildLoginRequest(login, [4]byte{}); err != nil {
 		return nil, err
@@ -181,6 +186,8 @@ func selectMAC(binding environment.SelectedSystemNetworkBinding) ([6]byte, error
 // interface and fills missing positions with zero.
 func selectDNS(binding environment.SelectedSystemNetworkBinding) (primary, secondary [4]byte) {
 	dnsServers := binding.NetworkInterface().DNSServerAddresses()
+	// The Windows client encodes an absent primary IPv4 DNS as INADDR_NONE.
+	primary = [4]byte{255, 255, 255, 255}
 	filled := 0
 	for _, server := range dnsServers {
 		if !server.Is4() {

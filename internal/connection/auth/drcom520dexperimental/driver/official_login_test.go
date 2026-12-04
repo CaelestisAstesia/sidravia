@@ -16,12 +16,20 @@ func TestOfficial350LoginLayout(t *testing.T) {
 	in := fictionalExperimentalInput()
 	in.authVersion = [2]byte{0x32, 0x00}
 	in.password = "local-test-password" // 19 encoded bytes, synthetic
+	in.moduleVersion = [10]byte{68, 114, 67, 79, 77, 0, 207, 7, 50, 0}
+	copy(in.moduleFileHash[:], "83b00a30ad55ba9edd8ed37570eddf82333bdb88")
 
 	salt := [4]byte{0xde, 0x01, 0x44, 0xca}
 
 	got, err := buildLoginRequest(in, salt)
 	if err != nil {
 		t.Fatalf("buildLoginRequest: %v", err)
+	}
+	if !bytes.Equal(got[182:192], []byte{68, 114, 67, 79, 77, 0, 207, 7, 50, 0}) {
+		t.Fatal("login client signature mismatch")
+	}
+	if string(got[246:286]) != "83b00a30ad55ba9edd8ed37570eddf82333bdb88" {
+		t.Fatalf("login module file hash = %q", got[246:286])
 	}
 	if len(got) != 350 {
 		t.Fatalf("login length = %d, want %d", len(got), 350)
@@ -55,6 +63,26 @@ func TestOfficial350LoginLayout(t *testing.T) {
 	copy(checksumInput[335:339], []byte{0x01, 0x26, 0x07, 0x11})
 	if want := crc1968(checksumInput); !bytes.Equal(got[335:339], want) {
 		t.Fatalf("checksum = %x, want %x", got[335:339], want)
+	}
+}
+
+// TestProfileModuleIdentityReachesLogin proves the experimental Profile supplies
+// the module version record and module file hash written by Login.
+func TestProfileModuleIdentityReachesLogin(t *testing.T) {
+	run, err := NewFactory().CreateAuthenticationProtocolRun(factoryInputs(validConfig(t), testCredential(), testBinding(t)))
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	in := run.(*drcom520dRun).definition.login
+	packet, err := buildLoginRequest(in, [4]byte{})
+	if err != nil {
+		t.Fatalf("buildLoginRequest: %v", err)
+	}
+	if !bytes.Equal(packet[182:192], []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99}) {
+		t.Fatalf("module version = %x", packet[182:192])
+	}
+	if string(packet[246:286]) != "0123456789abcdef0123456789abcdef01234567" {
+		t.Fatalf("module file hash = %q", packet[246:286])
 	}
 }
 

@@ -27,6 +27,16 @@ type Institution struct {
 	OsInfo             [20]byte
 	ChallengePadding   [15]byte
 
+	// ModuleVersion is the selected authentication module's 10-byte version
+	// record written at Login [182,192) unless an explicit OS override replaces
+	// that field. The experimental wire layout owns the encoding; the Profile
+	// supplies the record for the selected module build.
+	ModuleVersion [10]byte
+	// AuthModuleFileHash is the selected module file's 40-character
+	// AuthModuleFileHash, written verbatim as ASCII at Login [246,286). It is
+	// the module identity, not credential or host data.
+	AuthModuleFileHash [40]byte
+
 	// loginIPDogPadding, loginDHCPPadding and loginAuthExtensionPadding are the
 	// three fixed-width Login padding regions restored as explicit Profile
 	// fields. They are carried by value into loginInput and written only at
@@ -153,6 +163,22 @@ func decodeInstitution(raw []byte, fixedMACPadding bool) (Institution, error) {
 	if cfg.OsInfo, err = requiredFixedHex20(obj, "osInfoHex"); err != nil {
 		return Institution{}, err
 	}
+	if fixedMACPadding {
+		// The fixed ordinary layout has no module identity region. Reject the
+		// module fields instead of accepting values the codec would ignore.
+		for _, name := range []string{"moduleVersionHex", "authModuleFileHash"} {
+			if _, present := obj[name]; present {
+				return Institution{}, fmt.Errorf("%s requires the module login layout", name)
+			}
+		}
+	} else {
+		if cfg.ModuleVersion, err = requiredFixedHex10(obj, "moduleVersionHex"); err != nil {
+			return Institution{}, err
+		}
+		if cfg.AuthModuleFileHash, err = requiredModuleFileHash(obj, "authModuleFileHash"); err != nil {
+			return Institution{}, err
+		}
+	}
 	if cfg.ChallengePadding, err = requiredFixedHex15(obj, "challengePaddingHex"); err != nil {
 		return Institution{}, err
 	}
@@ -253,6 +279,8 @@ func isAllowedProfileField(name string) bool {
 		"ipdogHex",
 		"adapterNumberHex",
 		"osInfoHex",
+		"moduleVersionHex",
+		"authModuleFileHash",
 		"challengePaddingHex",
 		"loginIPDogPaddingHex",
 		"loginDHCPPaddingHex",
@@ -373,6 +401,38 @@ func requiredFixedHex20(obj map[string]json.RawMessage, name string) ([20]byte, 
 	}
 	var out [20]byte
 	copy(out[:], b)
+	return out, nil
+}
+
+func requiredFixedHex10(obj map[string]json.RawMessage, name string) ([10]byte, error) {
+	b, err := requiredFixedHex(obj, name, 10)
+	if err != nil {
+		return [10]byte{}, err
+	}
+	var out [10]byte
+	copy(out[:], b)
+	return out, nil
+}
+
+// requiredModuleFileHash decodes the selected module file's
+// AuthModuleFileHash. The wire carries its 40 lowercase hexadecimal characters
+// verbatim as ASCII, so this field is validated as text rather than as a
+// hex-encoded byte string.
+func requiredModuleFileHash(obj map[string]json.RawMessage, name string) ([40]byte, error) {
+	s, err := requiredString(obj, name)
+	if err != nil {
+		return [40]byte{}, err
+	}
+	if len(s) != 40 {
+		return [40]byte{}, fmt.Errorf("field %q is %d characters, expected 40", name, len(s))
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return [40]byte{}, fmt.Errorf("field %q must contain only lowercase hexadecimal characters", name)
+		}
+	}
+	var out [40]byte
+	copy(out[:], s)
 	return out, nil
 }
 

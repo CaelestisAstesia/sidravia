@@ -42,6 +42,8 @@ func testConfigJSON(port int, d testDurations) profilevalue.ProtocolConfiguratio
         "ipdogHex": "01",
         "adapterNumberHex": "01",
         "osInfoHex": "940000000600000000000000280a000002000000",
+        "moduleVersionHex": "00112233445566778899",
+        "authModuleFileHash": "0123456789abcdef0123456789abcdef01234567",
         "challengePaddingHex": "000000000000000000000000000000",
         "loginIPDogPaddingHex": "00000000",
         "loginDHCPPaddingHex": "0000000000000000",

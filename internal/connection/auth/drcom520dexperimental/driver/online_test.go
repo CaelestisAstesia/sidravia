@@ -268,7 +268,7 @@ func TestExperimentalModuleExchangeAndMetadata(t *testing.T) {
 					return responder(req)
 				})
 				run := experimentalTestRun(t, peer, defaultTestDurations())
-				exec := newExecution(run.definition, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
+				exec := newExecution(run, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
 				ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 				if err != nil {
 					t.Fatal(err)
@@ -498,6 +498,10 @@ func TestExperimentalWrongChallengeGenerationCannotEstablish(t *testing.T) {
 			t.Fatal("stale generation established")
 		}
 	}
+	requests := peer.requests()
+	if len(requests) != 2 || requests[0][1] != 5 || requests[1][1] != 6 {
+		t.Fatal("a failed challenge must advance the next login serial once")
+	}
 }
 
 func TestExperimentalLogoutUsesFreshChallengeAndTotalBudget(t *testing.T) {
@@ -522,6 +526,15 @@ func TestExperimentalLogoutUsesFreshChallengeAndTotalBudget(t *testing.T) {
 		t.Fatal("logout exceeded total budget")
 	}
 	requests := peer.requests()
+	var serials []byte
+	for _, req := range requests {
+		if len(req) == challengeRequestLength && req[0] == 1 {
+			serials = append(serials, req[1])
+		}
+	}
+	if !bytes.Equal(serials, []byte{5, 6}) {
+		t.Fatalf("login/logout challenge serials = %v", serials)
+	}
 	last := requests[len(requests)-1]
 	if !isLogoutReq(last) {
 		t.Fatal("no fallback logout")
@@ -536,7 +549,7 @@ func TestExperimentalOnlineConfirmationVectors(t *testing.T) {
 	for flag, want := range []string{"fed0018f11bfd6fad6d4af5d93a6d293e27662ff000102030405060708090a0b0c0d0e0f", "fe310177230268df7175d8a8f9a29f8f7a3907ff000102030405060708090a0b0c0d0e0f"} {
 		peer := newTestPeer(t, nil)
 		run := experimentalTestRun(t, peer, defaultTestDurations())
-		exec := newExecution(run.definition, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
+		exec := newExecution(run, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
 		exec.definition.login = fictionalExperimentalInput()
 		exec.salt = [4]byte{0x11, 0x22, 0x33, 0x44}
 		exec.hasAuthInfo = true
@@ -672,7 +685,7 @@ func TestExperimentalModuleSerialWrapRejectsOldRandomEcho(t *testing.T) {
 		return [][]byte{old, p}
 	})
 	run := experimentalTestRun(t, peer, defaultTestDurations())
-	exec := newExecution(run.definition, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
+	exec := newExecution(run, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
 	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
 		t.Fatal(err)
@@ -826,7 +839,7 @@ func TestExperimentalChallengePingRejectsOtherGenerationSequence(t *testing.T) {
 		return base(req)
 	})
 	run := experimentalTestRun(t, peer, defaultTestDurations())
-	exec := newExecution(run.definition, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
+	exec := newExecution(run, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
 	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
 		t.Fatal(err)
@@ -885,7 +898,7 @@ func TestOfficialModuleExchangeFields(t *testing.T) {
 		return nil
 	})
 	run := officialExperimentalTestRun(t, peer, defaultTestDurations())
-	exec := newExecution(run.definition, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
+	exec := newExecution(run, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
 	exchange, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
 		t.Fatal(err)
@@ -930,10 +943,24 @@ func TestOfficialModuleExchangeFields(t *testing.T) {
 	}
 }
 
+func TestModuleCountdownWithShortNetworkTimeouts(t *testing.T) {
+	peer := newTestPeer(t, experimentalResponder())
+	d := defaultTestDurations()
+	d.challenge, d.login, d.keepalive = 50*time.Millisecond, 50*time.Millisecond, 50*time.Millisecond
+	d.heartbeat = 30 * time.Second
+	run := officialExperimentalTestRun(t, peer, d)
+	observer := newRecordingObserver(peer)
+	_, cancel, done := startRun(t, run, observer)
+	defer cancel(context.Canceled)
+	observer.waitForEstablished(t, 3*time.Second)
+	cancel(context.Canceled)
+	assertRunReturns(t, done, true, time.Second)
+}
+
 func TestOfficialHeartbeatDoesNotDuplicateBootstrapKA1(t *testing.T) {
 	peer := newTestPeer(t, experimentalResponder())
 	run := officialExperimentalTestRun(t, peer, defaultTestDurations())
-	exec := newExecution(run.definition, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
+	exec := newExecution(run, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
 	exec.experimental.interval = 30 * time.Second
 	exchange, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
@@ -946,7 +973,7 @@ func TestOfficialHeartbeatDoesNotDuplicateBootstrapKA1(t *testing.T) {
 		t.Fatal(failure)
 	}
 	before := len(peer.requests())
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 2200*time.Millisecond)
 	defer cancel()
 	if failure := exec.heartbeatLoop(ctx); failure == nil {
 		t.Fatal("officialHeartbeat unexpectedly returned nil")

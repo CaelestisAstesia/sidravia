@@ -71,7 +71,7 @@ func TestExperimentalLateRepliesKeepOnlineAndFinishOriginalStages(t *testing.T) 
 }
 
 func replyTestExecution() *execution {
-	exec := newExecution(runDefinition{}, nil, protocol.NoopAuthenticationProtocolDiagnostics{})
+	exec := newExecution(&drcom520dRun{}, nil, protocol.NoopAuthenticationProtocolDiagnostics{})
 	exec.hasAuthInfo = true
 	exec.experimental.interval = time.Second
 	exec.experimental.lastEvidence = time.Now().Add(-time.Second)
@@ -164,7 +164,7 @@ func TestExperimentalLateReplyDoesNotCompleteDifferentRequest(t *testing.T) {
 	durations := defaultTestDurations()
 	durations.keepalive = 15 * time.Millisecond
 	run := experimentalTestRun(t, peer, durations)
-	exec := newExecution(run.definition, nil, protocol.NoopAuthenticationProtocolDiagnostics{})
+	exec := newExecution(run, nil, protocol.NoopAuthenticationProtocolDiagnostics{})
 	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
 		t.Fatal(err)
