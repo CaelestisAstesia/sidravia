@@ -7,8 +7,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import time
 import uuid
 
 from verify_distribution import require, validate_product_ownership
@@ -38,12 +40,12 @@ def sha(path):
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
-def run(argv, *, timeout=35, input=None, evidence=None):
+def run(argv, *, timeout=35, input=None, evidence=None, expected_exit=0):
     completed = subprocess.run(argv, input=input, timeout=timeout, capture_output=True)
     if evidence:
         (EVIDENCE / (evidence + '.stdout')).write_bytes(completed.stdout)
         (EVIDENCE / (evidence + '.stderr')).write_bytes(completed.stderr)
-    require(completed.returncode == 0, f'{Path(argv[0]).name}_exit_{completed.returncode}')
+    require(completed.returncode == expected_exit, f'{Path(argv[0]).name}_exit_{completed.returncode}')
     return completed.stdout.decode('utf-8-sig').strip()
 
 
@@ -63,11 +65,15 @@ def product_code(msi):
     return code
 
 
-def installed(code):
+def product_state(code):
     query = ctypes.WinDLL('msi', use_last_error=True).MsiQueryProductStateW
     query.argtypes = (wintypes.LPCWSTR,)
     query.restype = ctypes.c_int
-    return query(code) == 5  # INSTALLSTATE_DEFAULT: installed for this user.
+    return query(code)
+
+
+def installed(code):
+    return product_state(code) == 5  # INSTALLSTATE_DEFAULT: installed for this user.
 
 
 def msi_operation(option, target, name):
@@ -89,8 +95,9 @@ def first_install(msi, composition):
                 worker.wait(timeout=10)
 
 
-def ctl(*arguments, secret=None, evidence=None):
-    return run([str(INSTALL / 'sidraviactl.exe'), *arguments], timeout=25, input=secret, evidence=evidence)
+def ctl(*arguments, secret=None, evidence=None, expected_exit=0, timeout=25):
+    return run([str(INSTALL / 'sidraviactl.exe'), *arguments], timeout=timeout, input=secret,
+               evidence=evidence, expected_exit=expected_exit)
 
 
 def active_receipt(desktop):
@@ -236,7 +243,108 @@ def exercise(composition, result):
         require(result['installerCleanup'], 'msi_or_runtime_cleanup_unconfirmed')
 
 
-def managed_preflight(composition, result):
+def daemon_creation_time(handle):
+    query = ctypes.WinDLL('kernel32', use_last_error=True).GetProcessTimes
+    query.argtypes = (wintypes.HANDLE, *([ctypes.POINTER(wintypes.FILETIME)] * 4))
+    query.restype = wintypes.BOOL
+    creation, exit_time, kernel, user = (wintypes.FILETIME() for _ in range(4))
+    if not query(handle, ctypes.byref(creation), ctypes.byref(exit_time), ctypes.byref(kernel), ctypes.byref(user)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return (creation.dwHighDateTime << 32) | creation.dwLowDateTime
+
+
+def wait_managed_worker(cache, processes):
+    logs = list(cache.glob('msi-apply-*/worker.log'))
+    require(len(logs) <= 1, 'managed_detached_worker_not_unique')
+    if not logs:
+        return None
+    (log,) = logs
+    deadline = time.monotonic() + 5
+    while True:
+        line = next((line for line in log.read_text(encoding='utf-8', errors='replace').splitlines()
+                     if 'event=msi_worker_started' in line), '')
+        match = re.search(r'\bpid=(\d+)\b', line)
+        if match:
+            break
+        require(time.monotonic() < deadline, 'managed_detached_worker_pid_missing')
+        time.sleep(.2)
+    pid = int(match[1])
+    try:
+        with processes.process_handle(pid, synchronized=True) as handle:
+            processes.inspect_handle(handle, pid, log.with_name('sidravia-msi-worker.exe'))
+            require(processes.wait(handle, 115000) == 0, 'managed_detached_worker_not_exited')
+    except OSError as error:
+        # An already exited process cannot provide a handle.
+        if error.winerror != 87:  # ERROR_INVALID_PARAMETER for a dead PID
+            raise
+    for name in ('worker.log', 'installation.log', 'cleanup.log'):
+        source = log.with_name(name)
+        if source.is_file():
+            shutil.copyfile(source, EVIDENCE / ('managed-' + name))
+    return {'pid': pid, 'exited': True, 'finished': 'event=msi_worker_finished' in log.read_text(encoding='utf-8')}
+
+
+def confirm_idle_daemon(processes, handle, runtime, version, evidence):
+    pid = runtime['pid']
+    require((runtime['productVersion'], runtime['buildId']) == (version, BUILD),
+            'managed_daemon_generation_version_mismatch')
+    observed = processes.inspect_handle(handle, pid, INSTALL / 'sidraviad.exe')
+    status = ctl('daemon', 'status', evidence=evidence+'-daemon-status')
+    require(all(token in status for token in ('（running）', version, BUILD, f'PID：{pid}', '模式：headless')),
+            'managed_daemon_live_ipc_identity_mismatch')
+    require('没有 Session。' in ctl('auth', 'list', evidence=evidence+'-auth-list'), 'managed_daemon_not_idle')
+    return dict(observed, creationFileTime=daemon_creation_time(handle), activeSessions=0)
+
+
+def managed_handoff(result, source, target, source_code, target_code, candidate, cache):
+    processes = WindowsProcesses()
+    ctl('daemon', 'start', evidence='managed-source-daemon-start')
+    old = wait_runtime(RUNTIME, None)
+    with processes.process_handle(old['pid'], synchronized=True) as old_process:
+        result['sourceDaemon'] = confirm_idle_daemon(processes, old_process, old, source['version'], 'managed-source')
+        result['handoffCleanupSafe'] = False
+        apply = None
+        try:
+            apply = json.loads(ctl('update', 'apply', '--channel', 'preview', '--candidate', candidate['id'],
+                                   '--confirm', evidence='managed-apply', timeout=45))
+        finally:
+            result['worker'] = wait_managed_worker(cache, processes)
+            result['handoffCleanupSafe'] = (result['worker'] is not None or
+                                            apply is not None and apply['code'] != 'handed_over')
+        require(apply['ok'] and apply['code'] == 'handed_over', 'managed_application_handoff_not_observed')
+        require(result['worker'] and result['worker']['finished'], 'managed_detached_worker_completion_missing')
+        require(processes.wait(old_process, 0) == 0, 'managed_source_daemon_still_running')
+
+    # The stock updater cannot open a journal signed by the fixture publisher.
+    # Read the raw entry for test assertions, without exporting its token or SID.
+    journal_path = RUNTIME.parent / 'updates' / 'msi-outcome.json'
+    journal = json.loads(journal_path.read_bytes())
+    outcome = journal['outcome']
+    result['installation'] = {key: outcome[key] for key in
+                              ('state', 'targetVersion', 'applicationRecovery', 'exitCode', 'restartPid')}
+    result['installation']['sessionRecoveryCount'] = len(outcome.get('sessionRecovery', []))
+    require((outcome['state'], outcome['targetVersion'], outcome['applicationRecovery'], outcome['exitCode'],
+             result['installation']['sessionRecoveryCount']) == ('completed', VERSION, 'confirmed', 0, 0) and
+            (journal['candidate']['id'], journal['candidate']['sha256']) == (candidate['id'], CANDIDATE_SHA) and
+            journal['Old'] == {'code': source_code, 'version': source['productVersion']} and
+            journal['Target'] == {'code': target_code, 'version': target['productVersion']},
+            'managed_installation_journal_mismatch')
+    require((product_state(source_code), product_state(target_code)) == (-1, 5), 'managed_stock_registration_mismatch')
+    result['targetOwned'], result['targetOmittedDesktop'] = verify_installed_payload(target, False)
+    current = wait_runtime(RUNTIME, None)
+    with processes.process_handle(current['pid'], synchronized=True) as process:
+        result['targetDaemon'] = confirm_idle_daemon(processes, process, current, VERSION, 'managed-target')
+    require(current['pid'] == outcome['restartPid'] and current['pid'] != old['pid'] and
+            result['targetDaemon']['creationFileTime'] > result['sourceDaemon']['creationFileTime'],
+            'managed_target_daemon_generation_unchanged')
+    stock = json.loads(ctl('update', 'status', '--channel', 'preview',
+                           evidence='managed-stock-status', expected_exit=1))
+    require(stock['ok'] is False and stock['code'] == 'operation_status_unavailable',
+            'managed_stock_synthetic_journal_trust_boundary_mismatch')
+    result['stockSyntheticJournalStatus'] = {'code': stock['code'], 'exitCode': 1}
+
+
+def managed_preflight(composition, result, *, apply=False):
     plan = json.loads((FIXTURES / 'fixture.json').read_bytes())
     source = plan['source']
     source_version = '0.7.0-alpha.0'
@@ -283,24 +391,36 @@ def managed_preflight(composition, result):
         result['download'] = {'sha256': sha(path), 'size': path.stat().st_size, 'candidateId': candidate['id']}
         result['installedOwned'] = owned
         result['omittedDesktop'] = omitted
+        if apply:
+            require(composition == 'core', 'managed_idle_handoff_requires_core')
+            managed_handoff(result, source, target, source_code, target_code, candidate, path.parent.parent)
     finally:
-        if installed(source_code):
-            msi_operation('/x', source_code, 'uninstall-fixture')
-        result['installerCleanup'] = (not installed(source_code) and not installed(target_code) and
-                                      not (INSTALL / 'sidraviactl.exe').exists() and not RUNTIME.exists())
-        require(result['installerCleanup'], 'managed_fixture_cleanup_unconfirmed')
+        # Preserve the fixture if the detached worker could still own Windows Installer.
+        if result.get('handoffCleanupSafe') is False:
+            result['installerCleanup'] = False
+        else:
+            if RUNTIME.exists() and (INSTALL / 'sidraviactl.exe').exists():
+                ctl('daemon', 'stop', evidence='managed-daemon-stop')
+            for label, code in (('stock-target', target_code), ('source-fixture', source_code)):
+                if installed(code):
+                    msi_operation('/x', code, 'uninstall-'+label)
+            result['installerCleanup'] = (not installed(source_code) and not installed(target_code) and
+                                          not RUNTIME.exists() and not any(
+                                              (INSTALL / name).exists()
+                                              for name in result.get('targetOwned', ('sidraviactl.exe',))))
+            require(result['installerCleanup'], 'managed_fixture_cleanup_unconfirmed')
 
 
 def main():
     composition, *options = sys.argv[1:]
     (mode,) = options or ['migration']
     require(composition in ('core', 'gui'), 'unsupported_composition')
-    require(mode in ('migration', 'managed-preflight'), 'unsupported_msi_test_mode')
+    require(mode in ('migration', 'managed-preflight', 'managed-handoff'), 'unsupported_msi_test_mode')
     result = {'status': 'failed', 'composition': composition, 'buildId': BUILD, 'phase': mode}
     try:
         result['host'] = WindowsProcesses().inspect(os.getpid(), Path(sys.executable))
-        if mode == 'managed-preflight':
-            managed_preflight(composition, result)
+        if mode.startswith('managed-'):
+            managed_preflight(composition, result, apply=mode == 'managed-handoff')
         else:
             exercise(composition, result)
         result['status'] = 'passed'

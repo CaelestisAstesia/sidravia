@@ -1,4 +1,4 @@
-name: Windows ARM64 managed update preflight
+name: Windows ARM64 managed update and idle daemon handoff
 
 on:
   push:
@@ -104,13 +104,13 @@ jobs:
         with:
           name: arm64-managed-preflight-fixture
           path: prepared
-      - name: Verify discovery and the exact stock download as a standard user
+      - name: Apply the exact stock update and verify idle daemon handoff as a standard user
         shell: pwsh
-        run: .github/scripts/arm-native/run-standard-user.ps1 -Composition core -Fixtures prepared/fixture -Evidence native-evidence -ManagedPreflight
+        run: .github/scripts/arm-native/run-standard-user.ps1 -Composition core -Fixtures prepared/fixture -Evidence native-evidence -Mode managed-handoff
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: windows-arm64-managed-preflight-evidence
+          name: windows-arm64-managed-idle-handoff-evidence
           path: |
             native-evidence/
             prepared/runner-provenance/

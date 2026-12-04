@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory)][ValidateSet('gui','core')][string]$Composition,
     [Parameter(Mandatory)][string]$Fixtures,
     [Parameter(Mandatory)][string]$Evidence,
-    [switch]$ManagedPreflight
+    [ValidateSet('migration','managed-preflight','managed-handoff')][string]$Mode = 'migration'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -72,14 +72,13 @@ exit $LASTEXITCODE
     $inner | Set-Content -LiteralPath $innerPath -Encoding utf8BOM
     $null = New-Item -ItemType Directory -Path (Join-Path $work 'result')
     $credential = [PSCredential]::new("$env:COMPUTERNAME\$userName",$password)
-    $mode = if ($ManagedPreflight) { 'managed-preflight' } else { 'migration' }
-    $arguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"' + $innerPath + '"'),('"' + $python + '"'),$Composition,$sid,$mode)
+    $arguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"' + $innerPath + '"'),('"' + $python + '"'),$Composition,$sid,$Mode)
     $process = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
         -ArgumentList $arguments -WorkingDirectory $work -Credential $credential -LoadUserProfile -PassThru `
         -RedirectStandardOutput (Join-Path $work 'result/runner.stdout') `
         -RedirectStandardError (Join-Path $work 'result/runner.stderr')
     if (!$process.WaitForExit(330000)) {
-        $process.Kill($true)
+        if ($Mode -eq 'managed-handoff') { $process.Kill() } else { $process.Kill($true) }
         $process.WaitForExit()
         throw 'The ordinary-user MSI fixture timed out.'
     }
@@ -87,6 +86,7 @@ exit $LASTEXITCODE
         throw "The ordinary-user MSI fixture exited $($process.ExitCode). See the native evidence."
     }
 } finally {
+    $workerStarted = $null -ne $process
     if ($process) { $process.Dispose() }
     $cleanupFailures = [Collections.Generic.List[string]]::new()
     try {
@@ -95,8 +95,16 @@ exit $LASTEXITCODE
             Copy-Item -Path "$result/*" -Destination $out -Recurse -Force
         }
     } catch { $cleanupFailures.Add($_.Exception.Message) }
+    $preserve = $false
+    if ($Mode -eq 'managed-handoff' -and $workerStarted) {
+        try {
+            $nativeReceipt = Get-Content -LiteralPath (Join-Path $work 'result/receipt.json') -Raw | ConvertFrom-Json
+            $preserve = $nativeReceipt.handoffCleanupSafe -eq $false
+        } catch { $preserve = $true }
+        if ($preserve) { $cleanupFailures.Add('Detached updater exit unconfirmed; owned profile and workspace retained until the hosted runner is recycled.') }
+    }
     try {
-        if ($account) {
+        if ($account -and !$preserve) {
             # Kill only fixture-owned processes before deleting the temporary profile.
             $owner = $account.SID.Value
             Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and
@@ -121,12 +129,12 @@ exit $LASTEXITCODE
         }
     } catch { $cleanupFailures.Add($_.Exception.Message) }
     try {
-        if (Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue) {
+        if (!$preserve -and (Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue)) {
             Remove-NetFirewallRule -Name $rule
         }
     } catch { $cleanupFailures.Add($_.Exception.Message) }
     try {
-        Remove-Item -LiteralPath $work -Recurse -Force
+        if (!$preserve) { Remove-Item -LiteralPath $work -Recurse -Force }
     } catch { $cleanupFailures.Add($_.Exception.Message) }
     $profileAbsent = !$sid -or !(Get-CimInstance Win32_UserProfile -Filter "SID='$sid'")
     $cleanup = @{profileAbsent=$profileAbsent; accountAbsent=!(Get-LocalUser -Name $userName -ErrorAction SilentlyContinue)
