@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory)][ValidateSet('gui','core','advanced','selection')][string]$Composition,
+    [Parameter(Mandatory)][ValidateSet('gui','core','advanced','selection','tray-preflight')][string]$Composition,
     [Parameter(Mandatory)][string]$Fixtures,
     [Parameter(Mandatory)][string]$Evidence,
     [ValidateSet('ARM64','AMD64')][string]$Architecture = 'ARM64'
@@ -22,7 +22,9 @@ $process = $null
 try {
     Copy-Item -LiteralPath (Resolve-Path $Fixtures).Path -Destination (Join-Path $work 'fixtures') -Recurse
     $python = 'unused'
-    if ($Composition -in 'advanced','selection') {
+    if ($Composition -ceq 'tray-preflight') {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../windows-advanced-native/tray-preflight.ps1') -Destination $work
+    } elseif ($Composition -in 'advanced','selection') {
         $source = Join-Path $PSScriptRoot '../windows-advanced-native'
         Get-Content -LiteralPath (Join-Path $source 'check-advanced.ps1') -Raw -Encoding UTF8 |
             Set-Content -LiteralPath (Join-Path $work 'check-advanced.ps1') -Encoding utf8BOM
@@ -80,6 +82,11 @@ Remove-Item Env:SIDRAVIA_NAMESPACE -ErrorAction SilentlyContinue
 $null = New-Item -ItemType Directory -Path $env:APPDATA,$env:TEMP -Force
 [pscustomobject]@{administrator=$admin; sid=$identity.User.Value; session=$session; desktop=$true; architecture=$env:PROCESSOR_ARCHITECTURE} |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'result/runner-context.json') -Encoding UTF8
+if ($Composition -ceq 'tray-preflight') {
+    & (Join-Path $PSScriptRoot 'tray-preflight.ps1') -Output (Join-Path $PSScriptRoot 'result/tray-preflight.json')
+    exit 0
+}
+
 if ($Composition -in 'advanced','selection') {
     & (Join-Path $PSScriptRoot 'check-advanced.ps1') -Mode $Composition -Python $Python
     exit 0
