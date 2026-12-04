@@ -1,11 +1,12 @@
-name: Windows x64 stock CLI Credential Manager
+name: Windows x64 stock CLI missing Credential Manager entry
 
 on:
   push:
-    branches: [codex/070-windows-x64-wincred]
+    branches: [codex/070-windows-x64-wincred-missing]
     paths:
       - .github/workflows/070-wincred-x64.yml
       - .github/scripts/arm-native/check-wincred.py
+      - .github/scripts/arm-native/read-recovery-ipc.ps1
       - .github/scripts/arm-native/run-standard-user.ps1
 
 permissions:
@@ -46,16 +47,16 @@ jobs:
           path: candidate
           run-id: ${{ env.CANDIDATE_RUN }}
           github-token: ${{ github.token }}
-      - name: Exercise native Credential Manager under a disposable standard user
+      - name: Prove missing credential and explicit reentry with a standard user
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path fixtures | Out-Null
           Copy-Item -LiteralPath candidate/core/sidravia-v0.7.0-alpha.1-windows-amd64-core-portable.zip -Destination fixtures
-          .github/scripts/arm-native/run-standard-user.ps1 -Composition core -Fixtures fixtures -Evidence native-evidence -Mode wincred
+          .github/scripts/arm-native/run-standard-user.ps1 -Composition core -Fixtures fixtures -Evidence native-evidence -Mode wincred-missing
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: windows-x64-stock-cli-wincred
+          name: windows-x64-stock-cli-wincred-missing
           path: native-evidence/
           if-no-files-found: warn
           retention-days: 14

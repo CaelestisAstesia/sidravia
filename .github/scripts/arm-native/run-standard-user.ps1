@@ -2,13 +2,14 @@ param(
     [Parameter(Mandatory)][ValidateSet('gui','core')][string]$Composition,
     [Parameter(Mandatory)][string]$Fixtures,
     [Parameter(Mandatory)][string]$Evidence,
-    [ValidateSet('migration','managed-preflight','managed-handoff','managed-recovery-ordinary','managed-recovery-advanced','wincred')]
+    [ValidateSet('migration','managed-preflight','managed-handoff','managed-recovery-ordinary','managed-recovery-advanced','wincred','wincred-missing')]
     [string]$Mode = 'migration'
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-$fixtureArchitecture = if ($Mode -eq 'wincred') { 'AMD64' } else { 'ARM64' }
+$wincredFixture = $Mode -like 'wincred*'
+$fixtureArchitecture = if ($wincredFixture) { 'AMD64' } else { 'ARM64' }
 if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:PROCESSOR_ARCHITECTURE -cne $fixtureArchitecture) {
     throw "An ephemeral, native GitHub Windows $fixtureArchitecture runner is required."
 }
@@ -56,8 +57,11 @@ try {
     Copy-Item -LiteralPath (Resolve-Path $Fixtures).Path -Destination (Join-Path $work 'fixtures') -Recurse
     Copy-Item -LiteralPath "$PSScriptRoot/../../../tools/developer/windows_arm64_smoke.py",
         "$PSScriptRoot/../../../tools/developer/verify_distribution.py" -Destination $work
-    if ($Mode -eq 'wincred') {
+    if ($wincredFixture) {
         Copy-Item -LiteralPath "$PSScriptRoot/check-wincred.py" -Destination $work
+        if ($Mode -eq 'wincred-missing') {
+            Copy-Item -LiteralPath "$PSScriptRoot/read-recovery-ipc.ps1" -Destination $work
+        }
     } else {
         Copy-Item -LiteralPath "$PSScriptRoot/check-msi.py","$PSScriptRoot/install-choice.ps1","$PSScriptRoot/recovery_peer.py" -Destination $work
     }
@@ -108,7 +112,9 @@ Remove-Item Env:SIDRAVIA_NAMESPACE -ErrorAction SilentlyContinue
 $null = New-Item -ItemType Directory -Path $env:APPDATA,$env:TEMP -Force
 [pscustomobject]@{administrator=$admin; sid=$identity.User.Value; session=$session; desktop=$true; architecture=$env:PROCESSOR_ARCHITECTURE} |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'result/runner-context.json') -Encoding UTF8
-if ($Mode -eq 'wincred') {
+if ($Mode -eq 'wincred-missing') {
+    & $Python (Join-Path $PSScriptRoot 'check-wincred.py') missing
+} elseif ($Mode -eq 'wincred') {
     & $Python (Join-Path $PSScriptRoot 'check-wincred.py')
 } else {
     & $Python (Join-Path $PSScriptRoot 'check-msi.py') $Composition $Mode
@@ -183,7 +189,7 @@ exit $LASTEXITCODE
     $aclReclaimed = $false
     try {
         if (!$preserve) {
-            if ($Mode -eq 'wincred') {
+            if ($wincredFixture) {
                 Restore-WinCredFixtureAccess
                 $aclReclaimed = $true
             }
@@ -194,7 +200,7 @@ exit $LASTEXITCODE
     $cleanup = @{profileAbsent=$profileAbsent; accountAbsent=!(Get-LocalUser -Name $userName -ErrorAction SilentlyContinue)
         firewallAbsent=!(Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue)
         workspaceAbsent=!(Test-Path -LiteralPath $work); failures=$cleanupFailures}
-    if ($Mode -eq 'wincred') { $cleanup.workspaceAclReclaimed = $aclReclaimed }
+    if ($wincredFixture) { $cleanup.workspaceAclReclaimed = $aclReclaimed }
     $cleanup.status = if ($cleanup.profileAbsent -and $cleanup.accountAbsent -and $cleanup.firewallAbsent -and $cleanup.workspaceAbsent -and !$cleanupFailures.Count) {
         'passed'
     } else { 'failed' }
