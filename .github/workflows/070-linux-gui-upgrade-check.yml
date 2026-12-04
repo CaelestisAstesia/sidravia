@@ -1,0 +1,153 @@
+name: 0.7.0-alpha.1 Linux GUI package forward upgrade
+
+on:
+  push:
+    branches: [codex/070-linux-gui-upgrade-check]
+    paths:
+      - .github/workflows/070-linux-gui-upgrade-check.yml
+      - .github/scripts/linux-gui-native/**
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CANDIDATE_RUN: '47290629449'
+  CANDIDATE_SHA: 95653c2e0b0d2549ff71cae18ee1998705825811
+
+jobs:
+  installed-gui:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            machine: aarch64
+            kind: rpm
+            distribution: fedora
+            base: registry.fedoraproject.org/fedora@sha256:c71bd77d592a811883422d5d794b5c00fc60525f1fcfab9226bd41a0a3d5f690
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            machine: aarch64
+            kind: deb
+            distribution: debian
+            base: docker.io/library/debian@sha256:65d15c0ac2dd6639a130a05ffaf36b9d60697ef8d07125d79aecaaa9871bc97b
+          - arch: amd64
+            runner: ubuntu-24.04
+            machine: x86_64
+            kind: rpm
+            distribution: fedora
+            base: registry.fedoraproject.org/fedora@sha256:4afb94e74decdb6b5c574349d98529873aa0c7826ec8489cb884a1b313560386
+          - arch: amd64
+            runner: ubuntu-24.04
+            machine: x86_64
+            kind: deb
+            distribution: debian
+            base: docker.io/library/debian@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
+    env:
+      ARCH: ${{ matrix.arch }}
+      MACHINE: ${{ matrix.machine }}
+      FLAVOR: ${{ matrix.kind }}
+      DISTRIBUTION: ${{ matrix.distribution }}
+      BASE_IMAGE: ${{ matrix.base }}
+      ARTIFACT: sidravia-v0.7.0-alpha.1-linux-${{ matrix.arch }}-${{ matrix.kind }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the frozen Package producer and target artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(uname -m)" = "$MACHINE"
+          git diff --exit-code "$CANDIDATE_SHA" -- . ':(exclude).github/scripts/linux-arm-native/' \
+            ':(exclude).github/workflows/070-linux-arm-native-check.yml' ':(exclude)tools/developer/functional_linux_packages.py' \
+            ':(exclude).github/scripts/linux-gui-native/' ':(exclude).github/workflows/070-linux-gui-native-check.yml' \
+            ':(exclude).github/workflows/070-linux-gui-upgrade-check.yml'
+          mkdir runner-provenance
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" | jq -e --arg sha "$CANDIDATE_SHA" \
+            '.head_sha == $sha and .path == ".github/workflows/package.yml" and .conclusion == "success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN/artifacts" | jq -e --arg name "$ARTIFACT" \
+            '[.artifacts[] | select(.name == $name and (.expired | not) and (.digest | test("^sha256:[0-9a-f]{64}$")))] |
+             if length == 1 then .[0] | {id,name,digest,size_in_bytes,workflow_run} else error("ambiguous package artifact") end' \
+            > runner-provenance/artifact.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: candidate
+          run-id: ${{ env.CANDIDATE_RUN }}
+          github-token: ${{ github.token }}
+      - name: Retrieve the original public GUI upgrade source
+        run: |
+          mkdir historical
+          if [[ "$FLAVOR" == rpm ]]; then
+            archive="sidravia-0.6.0-alpha.1-1.$MACHINE.rpm"
+          else
+            archive="sidravia_0.6.0-alpha.1-1_$ARCH.deb"
+          fi
+          curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 90 \
+            "https://github.com/CaelestisAstesia/sidravia/releases/download/v0.6.0-alpha.1/$archive" \
+            -o "historical/$archive"
+      - name: Prepare rootless display and package dependencies
+        run: |
+          if ! command -v podman >/dev/null; then
+            sudo apt-get -o Acquire::Retries=1 update
+            sudo apt-get install -y --no-install-recommends podman uidmap slirp4netns fuse-overlayfs
+          fi
+          sudo loginctl enable-linger "$(id -un)"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+          mkdir "$RUNNER_TEMP/gui-image-context"
+          podman pull --arch "$ARCH" "$BASE_IMAGE"
+          podman build --arch "$ARCH" --pull=never --build-arg "BASE_IMAGE=$BASE_IMAGE" \
+            --tag localhost/sidravia-gui-fixture --file "$PWD/.github/scripts/linux-gui-native/Containerfile.$DISTRIBUTION" \
+            "$RUNNER_TEMP/gui-image-context"
+          podman image inspect --format '{{.Id}} {{.Architecture}}' localhost/sidravia-gui-fixture > runner-provenance/image.txt
+          printf '%s\n' "$BASE_IMAGE" > runner-provenance/base-image.txt
+      - name: Upgrade, read the legacy configuration, then close and uninstall in the guest-only X11 session
+        run: |
+          read -r image arch < runner-provenance/image.txt
+          test "$arch" = "$ARCH"
+          mkdir -p fixture/legacy native-evidence
+          cp historical/* fixture/legacy/
+          cp candidate/gui/* .github/scripts/linux-gui-native/{check.py,bus.conf} \
+            tools/developer/functional_linux_packages.py fixture/
+          owner="sidravia-gui-$(cat /proc/sys/kernel/random/uuid)"
+          cleanup() {
+            set +e
+            if podman container exists "$owner"; then
+              label="$(podman inspect --format '{{index .Config.Labels "io.sidravia.acceptance.owner"}}' "$owner")"
+              if [[ "$label" == "$owner" ]]; then
+                timeout 20s podman rm --force "$owner"
+              fi
+            fi
+            podman container exists "$owner"
+            if [[ "$?" == 1 ]]; then
+              printf '{"containerRemoved":true}\n' > native-evidence/cleanup.json
+            else
+              printf '{"containerRemoved":false}\n' > native-evidence/cleanup.json
+              exit 1
+            fi
+          }
+          trap cleanup EXIT
+          trap 'exit 143' TERM
+          trap 'exit 130' INT
+          timeout 360s podman run --rm --init --pull=never --network none --pid private --cgroupns private \
+            --cap-add SYS_PTRACE --label "io.sidravia.acceptance.owner=$owner" --name "$owner" \
+            -v "$PWD/fixture:/fixture:ro,Z" -v "$PWD/native-evidence:/evidence:rw,Z" "$image" \
+            python3 /fixture/check.py "$ARCH" "$FLAVOR" "$(readlink /proc/self/ns/pid)" "$(readlink /proc/self/ns/net)" \
+            --upgrade-from-public-0.6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: linux-${{ matrix.arch }}-native-gui-${{ matrix.kind }}-upgrade
+          path: |
+            runner-provenance/
+            native-evidence/
+          if-no-files-found: warn
+          retention-days: 14

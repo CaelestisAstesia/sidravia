@@ -9,10 +9,15 @@ import stat
 import subprocess
 import sys
 import time
+import uuid
 
 from functional_linux_packages import require, sha256
 
 VERSION = '0.7.0-alpha.1'
+OLD_VERSION = '0.6.0-alpha.1'
+OLD_BUILD = '3f50b0ee653c921454d890f70cd9dd058ac826d5'
+CONFIG_ID = 'offline-upgrade-fixture'
+CONFIG_NAME = 'Offline GUI package upgrade fixture'
 BUILD = '95653c2e0b0d2549ff71cae18ee1998705825811'
 USER = 'packagegui'
 HOME = Path('/home') / USER
@@ -31,12 +36,23 @@ EXPECTED = {
                        '5c3e45436b3cd65f1403f8b1b06114a363ef46b0b9c06d6f2f503c5c413047f6'),
 }
 
+LEGACY = {
+    ('amd64', 'rpm'): ('sidravia-0.6.0-alpha.1-1.x86_64.rpm',
+                       '4aba49f4ed86c508338d2ff783b2a63d36d43ff09d6a882365aacfa0bc845519'),
+    ('amd64', 'deb'): ('sidravia_0.6.0-alpha.1-1_amd64.deb',
+                       'da1c4811fe49d3799628daf3321c68f85b9e6585c54457d2af235ddd39539437'),
+    ('arm64', 'rpm'): ('sidravia-0.6.0-alpha.1-1.aarch64.rpm',
+                       'e4bb00c317c53501107e2b1493c4cb41a7b422e5d2fbd4be1be6d8d9bd2dd202'),
+    ('arm64', 'deb'): ('sidravia_0.6.0-alpha.1-1_arm64.deb',
+                       'b8ed9af764252a9680cb63ef69b5d543f7952f9cdfe6aa0091489b9f3e77bf93'),
+}
 
-def command(*argv, expected=0, timeout=35, env=None):
-    result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=env)
+
+def command(*argv, expected=0, timeout=35, env=None, password=None):
+    result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=env, input=password)
     if expected is not None:
-        require(result.returncode == expected,
-                f'{argv[0]}_exit_{result.returncode}: {result.stderr.strip()[-700:]}')
+        diagnostic = '' if password is not None else result.stderr.strip()[-700:]
+        require(result.returncode == expected, f'{argv[0]}_exit_{result.returncode}: {diagnostic}')
     return result
 
 
@@ -58,6 +74,59 @@ def package_index(kind):
     result = command(*query, expected=None)
     require(result.returncode in (0, 1), 'package_index_query_failed')
     return result.stdout.strip() if result.returncode == 0 else None
+
+
+def package_release(kind, artifact):
+    query = (['rpm', '-qp', '--qf', '%{VERSION}-%{RELEASE}', str(artifact)] if kind == 'rpm' else
+             ['dpkg-deb', '-f', str(artifact), 'Version'])
+    return command(*query).stdout.strip()
+
+
+def installed_index(kind, version):
+    return version if kind == 'rpm' else f'ii  {version}'
+
+
+def installed_ctl_receipt(version, build):
+    version_result = json.loads(command(*ACCOUNT, 'sidraviactl', 'update', 'version').stdout)
+    require(version_result['ok'] and version_result['result']['productVersion'] == version
+            and version_result['result']['buildId'] == build, 'installed_ctl_build_identity_mismatch')
+
+
+def connection_fixture(*, create=False):
+    command(*ACCOUNT, 'sidraviactl', 'daemon', 'start')
+    try:
+        if create:
+            command(*ACCOUNT, 'sidraviactl', 'config', 'create', '--id', CONFIG_ID, '--name', CONFIG_NAME,
+                    '--profile', 'jlu', '--username', 'offline-upgrade-account', '--password-stdin',
+                    '--password-storage', 'plaintext', '--allow-insecure-storage',
+                    password='fixture-only-' + uuid.uuid4().hex + '\n')
+        result = command(*ACCOUNT, 'sidraviactl', 'config', 'show', CONFIG_ID)
+        require(CONFIG_NAME in result.stdout, 'legacy_configuration_not_readable')
+    finally:
+        command(*ACCOUNT, 'sidraviactl', 'daemon', 'stop')
+    require(not RUNTIME.exists(), 'fixture_headless_daemon_not_stopped')
+
+
+def user_data():
+    return {path.relative_to(CONFIG).as_posix(): sha256(path) for path in CONFIG.rglob('*') if path.is_file()}
+
+
+def install_legacy(arch, kind, install, report):
+    name, digest = LEGACY[(arch, kind)]
+    legacy = PAYLOAD / 'legacy' / name
+    require(sha256(legacy) == digest, 'published_legacy_gui_package_sha256_mismatch')
+    package_version = package_release(kind, legacy)
+    command(*install, str(legacy), timeout=75)
+    require(package_index(kind) == installed_index(kind, package_version), 'legacy_gui_package_index_mismatch')
+    require(Path('/usr/bin/sidravia_gui').is_file(), 'legacy_gui_executable_missing')
+    installed_ctl_receipt(OLD_VERSION, OLD_BUILD)
+    connection_fixture(create=True)
+    original = user_data()
+    require('configurations-v5.json' in original, 'legacy_ctl_did_not_create_original_configuration')
+    report['upgradeSource'] = {'version': OLD_VERSION, 'buildId': OLD_BUILD, 'package': name,
+                               'sha256': digest, 'packageVersion': package_version,
+                               'configurationSha256': original['configurations-v5.json']}
+    return original
 
 
 def verify_installed(report, root=Path('/')):
@@ -166,7 +235,7 @@ def check_desktop(kind):
         os.close(write_fd)
 
 
-def check_package(arch, kind, host_pid, host_net, report):
+def check_package(arch, kind, host_pid, host_net, report, *, legacy_upgrade=False):
     require((arch, platform.machine()) in (('amd64', 'x86_64'), ('arm64', 'aarch64')),
             'native_runner_architecture_mismatch')
     require(os.readlink('/proc/self/ns/pid') != host_pid and os.readlink('/proc/self/ns/net') != host_net,
@@ -176,8 +245,7 @@ def check_package(arch, kind, host_pid, host_net, report):
     report['isolation'] = {'pidNamespace': 'private', 'networkNamespace': 'private', 'defaultRoute': False,
                            'windowSystem': 'Xvfb', 'inheritsHostDisplay': False}
     artifact, producer_sha, source = candidate(PAYLOAD, arch, kind)
-    package_id = (source['debianVersion'] if kind == 'deb' else
-                  command('rpm', '-qp', '--qf', '%{VERSION}-%{RELEASE}', artifact.as_posix()).stdout)
+    package_id = package_release(kind, artifact)
     report['input'] = {'package': artifact.name, 'sha256': source['sha256'], 'producerSha256': producer_sha,
                        'version': VERSION, 'buildId': BUILD, 'packageVersion': package_id}
     require(package_index(kind) is None, 'fixture_package_was_already_installed')
@@ -190,22 +258,36 @@ def check_package(arch, kind, host_pid, host_net, report):
                [*apt, 'install'])
     remove = (['dnf', '-y', '--disable-repo=*', 'remove'] if kind == 'rpm' else [*apt, 'purge'])
     try:
-        command(*install, str(artifact), timeout=75)
-        require(package_index(kind) == (package_id if kind == 'rpm' else f'ii  {package_id}'),
-                'installed_package_index_version_mismatch')
+        if legacy_upgrade:
+            original = install_legacy(arch, kind, install, report)
+        target = [*install[:-1], 'upgrade'] if kind == 'rpm' and legacy_upgrade else install
+        command(*target, str(artifact), timeout=75)
+        require(package_index(kind) == installed_index(kind, package_id), 'installed_package_index_version_mismatch')
+        if legacy_upgrade:
+            installed_ctl_receipt(VERSION, BUILD)
+            connection_fixture()
+            after_upgrade = user_data()
+            require(all(after_upgrade.get(name) == digest for name, digest in original.items()),
+                    'upgrade_modified_original_user_configuration')
+            report['upgrade'] = {'configurationReadable': True, 'originalUserFilesPreserved': len(original),
+                                 'configurationSha256AfterUpgrade': after_upgrade['configurations-v5.json']}
         owned = verify_installed(source)
         report['installedOwnedFiles'] = len(owned)
         # The bus file has no activation directories. The GUI can only reach its own private session bus.
         output = command(*ACCOUNT, 'dbus-run-session', '--config-file=/fixture/bus.conf', '--',
                          'python3', '/fixture/check.py', 'desktop', kind, timeout=130).stdout
         report['native'] = json.loads(output)
-        before = {path.name: sha256(path) for path in CONFIG.iterdir() if path.is_file()}
+        before = user_data()
         require('marker.txt' in before, 'fixture_user_data_missing_before_uninstall')
         command(*remove, 'sidravia', timeout=65)
         require(package_index(kind) is None, 'package_left_registration_after_uninstall')
         require(not any(path.exists() or path.is_symlink() for path in owned), 'uninstall_left_owned_files')
-        require({path.name: sha256(path) for path in CONFIG.iterdir() if path.is_file()} == before,
-                'uninstall_changed_user_data')
+        after_uninstall = user_data()
+        require(after_uninstall == before, 'uninstall_changed_user_data')
+        if legacy_upgrade:
+            require(all(after_uninstall.get(name) == digest for name, digest in original.items()),
+                    'original_user_configuration_changed_before_uninstall_completed')
+            report['upgrade']['configurationSha256AfterUninstall'] = after_uninstall['configurations-v5.json']
         report['uninstalled'] = {'ownedPathsRemoved': len(owned), 'preservedUserFiles': len(before)}
     finally:
         for name in ('xvfb', 'openbox', 'gui'):
@@ -220,7 +302,9 @@ if __name__ == '__main__':
     else:
         result = {'status': 'failed', 'architecture': platform.machine(), 'version': VERSION, 'buildId': BUILD}
         try:
-            check_package(*sys.argv[1:], result)
+            arch, kind, host_pid, host_net, *flow = sys.argv[1:]
+            require(flow in ([], ['--upgrade-from-public-0.6']), 'unknown_linux_gui_package_flow')
+            check_package(arch, kind, host_pid, host_net, result, legacy_upgrade=bool(flow))
             result['status'] = 'passed'
         except Exception as exc:
             result['reason'] = str(exc)
