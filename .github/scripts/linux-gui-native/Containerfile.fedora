@@ -1,0 +1,8 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+RUN dnf -y --setopt=install_weak_deps=False install \
+    python3 libsecret shadow-utils util-linux gtk3 libayatana-appindicator-gtk3 webkit2gtk4.1 \
+    xdg-utils desktop-file-utils hicolor-icon-theme dbus-daemon openbox wmctrl xprop xwininfo \
+    xorg-x11-server-Xvfb mesa-dri-drivers mesa-libGL mesa-libEGL dejavu-sans-fonts python3-pyatspi at-spi2-core glib2 gobject-introspection && \
+    python3 -c "import pyatspi" && dnf clean all
