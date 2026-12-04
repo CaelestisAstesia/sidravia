@@ -39,6 +39,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          workspace="$(cd "$GITHUB_WORKSPACE" && pwd -P)"
+          test "$(git rev-parse --show-toplevel)" = "$workspace"
+          test "$(git rev-parse --verify HEAD)" = "$GITHUB_SHA"
           git diff --exit-code "$BUILD_ID" -- . ':(exclude).github/scripts/arm-native/' \
             ':(exclude).github/workflows/070-arm-native-check.yml' ':(exclude).github/workflows/070-arm-managed-preflight.yml'
           mkdir -p runner-provenance
