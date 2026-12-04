@@ -239,7 +239,8 @@ try {
     $gui = Start-Process -FilePath $app -ArgumentList @('--skip-auto-login','--start-visible') -PassThru
     if ($gui.Path -ine $app -or $gui.SessionId -ne $session) { throw 'stock_gui_process_identity_mismatch' }
     $wanted = '多会话模式正在运行，请使用命令行（sidraviactl）管理'
-    $blocked = @('开始连接','断开连接','添加配置','选择配置','更改配置')
+    # Retry and configuration navigation are read-only when no GUI session can attach.
+    $blocked = @('开始连接','断开连接','添加配置','选择配置','停止会话')
     $deadline = [DateTime]::UtcNow.AddSeconds(21)
     do {
         if ($gui.HasExited) { throw 'stock_gui_exited_before_restriction' }
