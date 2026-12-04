@@ -1,6 +1,87 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows_native_ipc.ps1')
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.IO.Compression.FileSystem
+Add-Type -AssemblyName Accessibility, System.IO.Compression.FileSystem
+# Flutter's stock Windows engine exposes its rendered semantics through OBJID_CLIENT.
+Add-Type -ReferencedAssemblies ([Accessibility.IAccessible].Assembly.Location) -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using Accessibility;
+
+public static class StockFlutterAccessibility {
+    private const uint ClientObject = 0xFFFFFFFC;
+    private const int Unavailable = 0x1;
+    private const int Invisible = 0x8000;
+    private const int Offscreen = 0x10000;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string windowClass, string title);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+    [DllImport("oleacc.dll")]
+    private static extern int AccessibleObjectFromWindow(
+        IntPtr hwnd, uint objectId, ref Guid interfaceId, [MarshalAs(UnmanagedType.Interface)] out IAccessible element);
+
+    [DllImport("oleacc.dll")]
+    private static extern int AccessibleChildren(
+        IAccessible element, int start, int limit,
+        [Out, MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.Struct)] object[] children,
+        out int count);
+
+    public sealed class Control {
+        public string Name;
+        public bool Enabled;
+    }
+
+    public static Control[] Read(IntPtr owner, uint expectedPid) {
+        IntPtr flutterView = FindWindowEx(owner, IntPtr.Zero, "FLUTTERVIEW", null);
+        uint pid;
+        if (flutterView == IntPtr.Zero || GetWindowThreadProcessId(flutterView, out pid) == 0 || pid != expectedPid) {
+            return new Control[0];
+        }
+        Guid iid = typeof(IAccessible).GUID;
+        IAccessible root;
+        if (AccessibleObjectFromWindow(flutterView, ClientObject, ref iid, out root) < 0 || root == null) {
+            return new Control[0];
+        }
+        var controls = new List<Control>();
+        int remaining = 512;
+        Walk(root, 0, controls, 0, ref remaining);
+        return controls.ToArray();
+    }
+
+    private static void Walk(IAccessible node, int childId, List<Control> controls, int depth, ref int remaining) {
+        if (depth >= 32 || remaining-- <= 0) return;
+        try {
+            string label = node.get_accName(childId);
+            object value = node.get_accState(childId);
+            int state = value is int ? (int)value : 0;
+            if (!String.IsNullOrEmpty(label) && (state & (Invisible | Offscreen)) == 0) {
+                controls.Add(new Control { Name = label, Enabled = (state & Unavailable) == 0 });
+            }
+        } catch (COMException) {
+            // A frame may have rebuilt the node. Subsequent observations remain bounded.
+        }
+        if (childId != 0 || remaining <= 0) return;
+        try {
+            int limit = Math.Min(node.accChildCount, remaining);
+            if (limit <= 0) return;
+            object[] children = new object[limit];
+            int count;
+            if (AccessibleChildren(node, 0, limit, children, out count) < 0) return;
+            for (int i = 0; i < count && remaining > 0; i++) {
+                var element = children[i] as IAccessible;
+                if (element != null) Walk(element, 0, controls, depth + 1, ref remaining);
+                else if (children[i] is int) Walk(node, (int)children[i], controls, depth + 1, ref remaining);
+            }
+        } catch (COMException) {
+            // Unavailable nodes will be refreshed on the next observation.
+        }
+    }
+}
+'@
 
 $version = '0.7.0-alpha.1'
 $build = '95653c2e0b0d2549ff71cae18ee1998705825811'
@@ -91,16 +172,7 @@ function Assert-OwnedGeneration($ExpectedProcess, [long]$Birth, [string]$Runtime
 function Read-OwnedControls($Process) {
     $Process.Refresh()
     if ($Process.MainWindowHandle -eq [IntPtr]::Zero) { return }
-    $root = [Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
-    if ($root.Current.ProcessId -ne $Process.Id) { throw 'ui_automation_window_owner_mismatch' }
-    foreach ($node in $root.FindAll([Windows.Automation.TreeScope]::Descendants,
-                                    [Windows.Automation.Condition]::TrueCondition)) {
-        $current = $node.Current
-        if ($current.ProcessId -eq $Process.Id -and $current.Name -and !$current.IsOffscreen) {
-            [pscustomobject]@{name=$current.Name; enabled=$current.IsEnabled;
-                type=$current.ControlType.ProgrammaticName}
-        }
-    }
+    [StockFlutterAccessibility]::Read($Process.MainWindowHandle, [uint32]$Process.Id)
 }
 
 try {
@@ -174,7 +246,7 @@ try {
         if ($visible.Count) { break }
         Start-Sleep -Milliseconds 150
     } while ([DateTime]::UtcNow -lt $deadline)
-    $report.ui = @{transport='Windows UI Automation'; guiPid=$gui.Id; visibleNodeCount=$controls.Count;
+    $report.ui = @{transport='Windows MSAA IAccessible'; guiPid=$gui.Id; visibleNodeCount=$controls.Count;
         observedNames=@($controls | Select-Object -First 35 -ExpandProperty name)}
     if (!$visible.Count) { throw 'stock_gui_advanced_restriction_not_present_in_accessibility_tree' }
     if (@($controls | Where-Object { $_.enabled -and $blocked -ccontains $_.name }).Count) {
