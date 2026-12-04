@@ -1,5 +1,6 @@
 """One native business flow for the frozen Linux GUI portable archive."""
 
+import ast
 import hashlib
 import json
 import os
@@ -36,6 +37,15 @@ def command(*args, stdin=None):
     return result.stdout
 
 
+def private_spi_address(response, runtime):
+    (address,) = ast.literal_eval(response.strip())
+    prefix = 'unix:path='
+    assert address.startswith(prefix)
+    socket = Path(address[len(prefix):].split(',', 1)[0])
+    assert socket.parent == Path(runtime) / 'at-spi'
+    return address if socket.is_socket() else None
+
+
 def gui_flow(package, evidence, expected, build_id, version):
     import pyatspi
 
@@ -67,9 +77,7 @@ def gui_flow(package, evidence, expected, build_id, version):
         def private_address():
             response = subprocess.run((*gdbus, f'{bus}.GetAddress'), capture_output=True, text=True, timeout=2)
             if response.returncode == 0:
-                address = f'unix:path={os.environ["XDG_RUNTIME_DIR"]}/at-spi/bus'
-                assert address in response.stdout
-                return address
+                return private_spi_address(response.stdout, os.environ['XDG_RUNTIME_DIR'])
 
         os.environ['AT_SPI_BUS_ADDRESS'] = wait('private_accessibility_bus_missing', private_address, 4)
         background('registry.log', '/usr/libexec/at-spi2-registryd')
