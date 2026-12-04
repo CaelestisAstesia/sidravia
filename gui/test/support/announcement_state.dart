@@ -25,6 +25,7 @@ final now = DateTime(2026, 10, 10, 10);
 ConfigurationSummary configuration({
   String id = 'cfg',
   String profileId = 'jlu',
+  String username = 'account',
   bool credentials = false,
   bool autoLogin = false,
 }) => ConfigurationSummary(
@@ -33,7 +34,7 @@ ConfigurationSummary configuration({
   institutionProfileId: profileId,
   institutionDisplayName: '吉林大学',
   authenticationProtocolId: 'drcom',
-  username: 'account',
+  username: username,
   credentialStored: credentials,
   storageProtection: 'protected',
   autoLogin: autoLogin,
@@ -44,12 +45,13 @@ SessionSummary session(
   String id = 'session',
   int revision = 1,
   String configurationId = 'cfg',
+  String accountName = 'account',
   String? profileId,
   SessionState state = SessionState.authenticated,
 }) => SessionSummary(
   id: id,
   displayName: '',
-  accountName: 'account',
+  accountName: accountName,
   configurationId: configurationId,
   institutionProfileId: profileId,
   state: state,

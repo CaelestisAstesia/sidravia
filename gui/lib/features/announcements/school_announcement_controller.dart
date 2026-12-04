@@ -12,6 +12,8 @@ import 'package:sidravia_gui/platform/paths/product_namespace.dart';
 import 'package:sidravia_gui/preferences/gui_preferences.dart';
 import 'package:sidravia_gui/preferences/gui_settings.dart';
 
+const _jluAccountAnnouncement = 'http://login.jlu.edu.cn/notice.php?id=';
+
 /// Dispatches frontend announcement intents; daemon and preferences retain authority.
 class SchoolAnnouncementController extends ChangeNotifier {
   SchoolAnnouncementController({
@@ -38,11 +40,10 @@ class SchoolAnnouncementController extends ChangeNotifier {
   final DateTime Function() _clock;
   final Set<Future<void>> _work = {};
   GuiCapabilities? _latest;
-  _Intent? _active;
+  _Intent? _active, _personalizedWindow;
   String? _token, _feedback;
   bool _queued = false, _ready = false, _closed = false, _disposed = false;
   int _generation = 0;
-  bool _dispatchPending = false;
   Future<void>? _starting, _closing;
 
   InstitutionProfile? get profile => _closed || _latest == null
@@ -67,6 +68,12 @@ class SchoolAnnouncementController extends ChangeNotifier {
   void updateCapabilities(GuiCapabilities capabilities) {
     if (_closed) return;
     _latest = capabilities;
+    final personalized = _personalizedWindow;
+    if (capabilities.isReady &&
+        personalized != null &&
+        !_matches(personalized)) {
+      _closePersonalizedWindow();
+    }
     if (capabilities.isReady && _active != null && !_matches(_active!)) {
       _invalidate();
       _track(notifications.dismiss());
@@ -83,32 +90,33 @@ class SchoolAnnouncementController extends ChangeNotifier {
     if (_closed || !_ready || capabilities == null) return;
     final school = _policy.consider(capabilities, preferences, _clock());
     if (_closed || school == null) return;
-    final intent = _Intent(capabilities.configuration!.id, school);
+    final intent = _Intent(
+      capabilities.configuration!,
+      school,
+      session: capabilities.retainedSession!,
+    );
     _invalidate();
     _active = intent;
     final generation = _generation;
     _setFeedback(null);
-    _dispatchPending = true;
     _track(_dispatch(intent, generation));
   }
 
   Future<void> _dispatch(_Intent intent, int generation) async {
     if (preferences.hiddenAnnouncementBehavior ==
         GuiHiddenAnnouncementBehavior.showImmediately) {
-      _dispatchPending = false;
-      await _manual(intent, generation);
+      await _open(intent, generation);
       return;
     }
     final visible = await desktop.refreshNotificationVisibility(
       context: _latest?.snapshot,
     );
     if (!_current(generation)) return;
-    _dispatchPending = false;
     if (!_matches(intent)) return;
     if (visible == true ||
         preferences.hiddenAnnouncementBehavior ==
             GuiHiddenAnnouncementBehavior.showImmediately) {
-      await _manual(intent, generation);
+      await _open(intent, generation);
     } else if (visible == null) {
       _setFeedback('公告暂未显示，无法确认窗口状态，可在首页查看');
       await notifications.dismiss();
@@ -146,10 +154,12 @@ class SchoolAnnouncementController extends ChangeNotifier {
   bool _current(int generation) => !_closed && generation == _generation;
   bool _matches(_Intent intent) {
     final current = profile;
+    final configuration = _latest?.configuration;
     return current != null &&
-        _latest!.configuration?.id == intent.configurationId &&
-        _Intent(intent.configurationId, current).fingerprint ==
-            intent.fingerprint;
+        configuration?.id == intent.configurationId &&
+        (intent.account == null || intent.account == configuration?.username) &&
+        intent.matchesSession(_latest?.retainedSession) &&
+        _announcementFingerprint(current) == intent.fingerprint;
   }
 
   Future<SchoolAnnouncementOpenResult> openManually() async {
@@ -162,32 +172,33 @@ class SchoolAnnouncementController extends ChangeNotifier {
       _track(notifications.dismiss());
       return SchoolAnnouncementOpenResult.failed;
     }
-    final intent = _Intent(_latest!.configuration!.id, school);
+    final intent = _Intent(_latest!.configuration!, school);
     _active = intent;
     _setFeedback(null);
-    final result = _manual(intent, generation);
+    final result = _open(intent, generation);
     _track(result);
     return result;
   }
 
-  Future<SchoolAnnouncementOpenResult> _manual(
-    _Intent intent,
-    int generation,
-  ) async {
-    await notifications.dismiss();
-    if (!_current(generation)) return SchoolAnnouncementOpenResult.failed;
-    return _open(intent, generation);
-  }
-
   Future<SchoolAnnouncementOpenResult> _open(
     _Intent intent,
-    int generation,
-  ) async {
-    if (!_current(generation) || !_matches(intent)) {
+    int generation, {
+    bool dismissNotification = true,
+  }) async {
+    if (dismissNotification) await notifications.dismiss();
+    if (!_current(generation) ||
+        !_matches(intent) ||
+        (intent.isAutomatic &&
+            preferences.announcementFrequency ==
+                GuiAnnouncementFrequency.manualOnly)) {
       if (_current(generation)) _setFeedback('当前学校公告暂不可用');
       return SchoolAnnouncementOpenResult.failed;
     }
-    final result = await window.open(intent.metadata, namespace: namespace);
+    _personalizedWindow = intent.account != null ? intent : null;
+    final result = await window.open(
+      intent.navigationMetadata,
+      namespace: namespace,
+    );
     if (_current(generation)) {
       _setFeedback(switch (result) {
         SchoolAnnouncementOpenResult.opened => null,
@@ -202,11 +213,11 @@ class SchoolAnnouncementController extends ChangeNotifier {
     if (_closed || _token != token) return;
     _token = null;
     final intent = _active;
-    if (intent == null || !_matches(intent)) {
+    if (intent == null) {
       _setFeedback('当前学校公告暂不可用');
       return;
     }
-    _track(_open(intent, _generation));
+    _track(_open(intent, _generation, dismissNotification: false));
   }
 
   String get _notificationFailureMessage {
@@ -227,13 +238,18 @@ class SchoolAnnouncementController extends ChangeNotifier {
         _token != null) {
       ++_generation;
       _token = null;
-      _dispatchPending = false;
       _track(notifications.dismiss());
     }
-    if ((_queued || _dispatchPending) &&
-        preferences.announcementFrequency ==
-            GuiAnnouncementFrequency.manualOnly) {
-      _invalidate();
+    if (preferences.announcementFrequency ==
+        GuiAnnouncementFrequency.manualOnly) {
+      if (_personalizedWindow?.isAutomatic == true) {
+        _closePersonalizedWindow();
+      }
+      if (_active?.isAutomatic == true) {
+        final hadNotification = _token != null;
+        _invalidate();
+        if (hadNotification) _track(notifications.dismiss());
+      }
     }
     _notify();
   }
@@ -248,15 +264,21 @@ class SchoolAnnouncementController extends ChangeNotifier {
     }
     _queued = false;
     final intent = _active;
-    if (intent != null) _track(_open(intent, _generation));
+    if (intent != null) {
+      _track(_open(intent, _generation, dismissNotification: false));
+    }
   }
 
   void _invalidate() {
     ++_generation;
     _active = null;
     _queued = false;
-    _dispatchPending = false;
     _token = null;
+  }
+
+  void _closePersonalizedWindow() {
+    _personalizedWindow = null;
+    _track(window.close());
   }
 
   void _setFeedback(String? value) {
@@ -308,15 +330,57 @@ class SchoolAnnouncementController extends ChangeNotifier {
   }
 }
 
+String _announcementFingerprint(InstitutionProfile profile) {
+  final metadata = profile.announcement!;
+  return [
+    profile.id,
+    metadata.url,
+    metadata.clientWidth,
+    metadata.clientHeight,
+  ].join('|');
+}
+
 class _Intent {
-  _Intent(this.configurationId, InstitutionProfile profile)
-    : metadata = profile.announcement!,
-      fingerprint = [
-        profile.id,
-        profile.announcement!.url,
-        profile.announcement!.clientWidth,
-        profile.announcement!.clientHeight,
-      ].join('|');
+  _Intent(
+    ConfigurationSummary configuration,
+    InstitutionProfile profile, {
+    SessionSummary? session,
+  }) : configurationId = configuration.id,
+       metadata = profile.announcement!,
+       fingerprint = _announcementFingerprint(profile),
+       account =
+           profile.announcement!.url == _jluAccountAnnouncement &&
+               configuration.username.isNotEmpty &&
+               (session == null ||
+                   session.accountName == configuration.username)
+           ? configuration.username
+           : null,
+       sessionId = session?.id,
+       establishedAt = session?.authenticationEstablishedAt;
+
   final String configurationId, fingerprint;
+  final String? account;
+  final String? sessionId;
+  final DateTime? establishedAt;
   final AnnouncementMetadata metadata;
+
+  bool get isAutomatic => sessionId != null;
+
+  bool matchesSession(SessionSummary? session) =>
+      account == null ||
+      sessionId == null ||
+      (session?.id == sessionId &&
+          session?.state == SessionState.authenticated &&
+          session?.accountName == account &&
+          session?.authenticationEstablishedAt == establishedAt);
+
+  AnnouncementMetadata get navigationMetadata {
+    final identifier = account;
+    if (identifier == null) return metadata;
+    return AnnouncementMetadata(
+      url: '${metadata.url}${Uri.encodeComponent(identifier)}',
+      clientWidth: metadata.clientWidth,
+      clientHeight: metadata.clientHeight,
+    );
+  }
 }

@@ -4,7 +4,7 @@
   "displayName": "吉林大学（实验性）",
   "authenticationProtocolId": "drcom520d-experimental",
   "announcement": {
-    "url": "http://login.jlu.edu.cn/notice_win.php",
+    "url": "http://login.jlu.edu.cn/notice.php?id=",
     "clientWidth": 600,
     "clientHeight": 460
   },

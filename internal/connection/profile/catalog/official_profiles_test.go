@@ -46,7 +46,7 @@ func TestOfficialProfilesLoad(t *testing.T) {
 		official.AuthenticationProtocolID != "drcom520d-experimental" {
 		t.Fatalf("jlu-experimental configuration = %s", official.InstitutionProtocolConfiguration)
 	}
-	if a := summaries[0].Announcement; a == nil || a.URL != "http://login.jlu.edu.cn/notice_win.php" || a.ClientWidth != 600 || a.ClientHeight != 460 {
+	if a := summaries[0].Announcement; a == nil || a.URL != "http://login.jlu.edu.cn/notice.php?id=" || a.ClientWidth != 600 || a.ClientHeight != 460 {
 		t.Fatalf("official announcement = %#v", a)
 	}
 }

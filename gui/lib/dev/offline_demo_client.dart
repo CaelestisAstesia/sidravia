@@ -71,7 +71,7 @@ class OfflineDemoClient extends ChangeNotifier
     displayName: '吉林大学',
     protocolId: 'drcom520d',
     announcement: AnnouncementMetadata(
-      url: 'http://login.jlu.edu.cn/notice_win.php',
+      url: 'http://login.jlu.edu.cn/notice.php?id=',
       clientWidth: 600,
       clientHeight: 460,
     ),

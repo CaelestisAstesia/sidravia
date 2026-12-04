@@ -63,6 +63,9 @@ int main(int argc,char** argv) {
   try {
     auto open=[&](const char* path){if(!announcement_window_open(announcement,(base+path).c_str(),600,460)) throw std::runtime_error("open failed");};
     if(announcement_window_open(announcement,"file:///tmp/forbidden",600,460)) throw std::runtime_error("accepted file URL");
+    open("/notice.php?id=student%2Btest%26x%3D%23");
+    Until([]{return Ready() && g_str_has_suffix(webkit_web_view_get_uri(Ready()),"/recharge-notice");});
+    std::puts("synthetic account selected the recharge page through 200/meta refresh");
     open("/redirect"); Until([]{return Ready();});
     if(!g_str_has_suffix(webkit_web_view_get_uri(Ready()),"/notice")) throw std::runtime_error("redirect not loaded");
     Script(Ready(),"location.hash='section'");

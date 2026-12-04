@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from urllib.parse import parse_qs, urlsplit
 
 
 def run(root, env, before, metadata):
@@ -31,6 +32,12 @@ def run(root, env, before, metadata):
             if self.path == '/download': self.send_header('Content-Disposition','attachment; filename="fixture.bin"')
             self.end_headers()
             with contextlib.suppress(BrokenPipeError,ConnectionResetError):
+                target = urlsplit(self.path)
+                if target.path == '/notice.php':
+                    personalized = parse_qs(target.query).get('id') == ['student+test&x=#']
+                    destination = '/recharge-notice' if personalized else '/notice'
+                    self.wfile.write(f'<meta http-equiv="Refresh" content="0;URL={destination}">'.encode())
+                    return
                 self.wfile.write((b'<script>setTimeout(()=>location.href="/script",1500)</script>' if self.path == '/script-navigation' else b'') + b'<!doctype html><title>Owned announcement fixture</title><h1>Loopback only</h1><a href="#section">anchor</a><h2 id="section">Section</h2>')
         def log_message(self,*args): pass
     environment = dict(env,GDK_BACKEND='wayland')
