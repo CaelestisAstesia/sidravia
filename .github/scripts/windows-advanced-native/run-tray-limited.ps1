@@ -44,9 +44,17 @@ try {
 '@
     $launcher = Join-Path $work 'run.ps1'
     $entry | Set-Content -LiteralPath $launcher -Encoding utf8BOM
+    $restrictedEntry = @'
+$ErrorActionPreference = 'Stop'
+$log = Join-Path $PSScriptRoot 'result/restricted-launch.log'
+& (Join-Path $PSScriptRoot 'tray-menu.exe') --restricted-script (Join-Path $PSScriptRoot 'run.ps1') *> $log
+exit $LASTEXITCODE
+'@
+    $restrictedLauncher = Join-Path $work 'launch-restricted.ps1'
+    $restrictedEntry | Set-Content -LiteralPath $restrictedLauncher -Encoding utf8BOM
     $powershell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
     $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $action = New-ScheduledTaskAction -Execute $powershell -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$launcher`"" -WorkingDirectory $work
+    $action = New-ScheduledTaskAction -Execute $powershell -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$restrictedLauncher`"" -WorkingDirectory $work
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 3)
     $null = Register-ScheduledTask -TaskName $id -Action $action -Principal $principal -Settings $settings

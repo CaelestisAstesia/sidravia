@@ -77,7 +77,7 @@ $report.phase = 'same-account-limited-owned-explorer'
 $contextFile = Join-Path $PSScriptRoot 'result/explorer-context.json'
 & (Join-Path $PSScriptRoot 'tray-preflight.ps1') -Output $contextFile
 $context = Get-Content -LiteralPath $contextFile -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($context.topology -cne 'owned_interactive_explorer' -or $context.administrator -or !$context.taskbarAccessible) {
+if ($context.topology -cne 'owned_interactive_explorer' -or $context.administrator -or $context.integrityRid -ne 8192 -or !$context.taskbarAccessible) {
     throw 'stock_tray_needs_limited_same_account_explorer'
 }
 $taskbarPid = [TrayPreflight]::WindowPid([TrayPreflight]::FindWindow('Shell_TrayWnd', $null))

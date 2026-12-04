@@ -23,6 +23,34 @@ public static class TrayPreflight {
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
 
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("advapi32.dll")] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll")] private static extern bool GetTokenInformation(IntPtr token, int type, IntPtr info, int size, out int needed);
+    [DllImport("advapi32.dll")] private static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
+    [DllImport("advapi32.dll")] private static extern IntPtr GetSidSubAuthority(IntPtr sid, uint index);
+
+    public static int Integrity(uint pid) {
+        IntPtr process = OpenProcess(0x1000, false, pid);
+        if (process == IntPtr.Zero) return 0;
+        try {
+            IntPtr token;
+            if (!OpenProcessToken(process, 8, out token)) return 0;
+            try {
+                int size;
+                GetTokenInformation(token, 25, IntPtr.Zero, 0, out size);
+                if (size <= IntPtr.Size) return 0;
+                IntPtr data = Marshal.AllocHGlobal(size);
+                try {
+                    if (!GetTokenInformation(token, 25, data, size, out size)) return 0;
+                    IntPtr sid = Marshal.ReadIntPtr(data);
+                    byte count = Marshal.ReadByte(GetSidSubAuthorityCount(sid));
+                    return count == 0 ? 0 : Marshal.ReadInt32(GetSidSubAuthority(sid, (uint)count - 1));
+                } finally { Marshal.FreeHGlobal(data); }
+            } finally { CloseHandle(token); }
+        } finally { CloseHandle(process); }
+    }
+
     private static string Name(IntPtr handle) {
         if (handle == IntPtr.Zero) return null;
         var name = new StringBuilder(256);
@@ -48,7 +76,7 @@ $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 $session = (Get-Process -Id $PID).SessionId
 $taskbar = [TrayPreflight]::FindWindow('Shell_TrayWnd', $null)
 $report = @{
-    session=$session; administrator=$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    session=$session; integrityRid=[TrayPreflight]::Integrity($PID); administrator=$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     station=[TrayPreflight]::Station(); desktop=[TrayPreflight]::Desktop(); inputDesktop=[TrayPreflight]::InputDesktop()
     taskbarWindow=($taskbar -ne [IntPtr]::Zero); sameAccountExplorer=$false; sameSessionExplorer=$false
     topology='no_taskbar'; inputSent=$false
@@ -74,6 +102,7 @@ try {
             return
         }
         $report.topology = 'owned_interactive_explorer'
+        $report.explorerIntegrityRid = [TrayPreflight]::Integrity($shellPid)
         Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
         $element = [Windows.Automation.AutomationElement]::FromHandle($taskbar)
         $report.taskbarAccessible = $null -ne $element -and $element.Current.ProcessId -eq $shellPid
