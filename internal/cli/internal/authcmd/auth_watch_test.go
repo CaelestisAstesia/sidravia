@@ -113,7 +113,7 @@ func authWatchTestSession() contract.SessionResult {
 		DisplayName:              "Lab",
 		InstitutionProfileID:     "jlu",
 		InstitutionDisplayName:   "吉林大学",
-		AuthenticationProtocolID: "drcom-5.2.0-d",
+		AuthenticationProtocolID: "drcom520d",
 		AccountName:              "alice",
 		State:                    "authenticated",
 		UpdatedAt:                "2026-10-08T01:02:03Z",

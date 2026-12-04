@@ -68,7 +68,7 @@ func TestComposeObjectGraphWithValidProfile(t *testing.T) {
 	}
 	if profiles.Profiles[0].InstitutionProfileID != "jlu" ||
 		profiles.Profiles[0].DisplayName != "Jilin University" ||
-		profiles.Profiles[0].AuthenticationProtocolID != "drcom-5.2.0-d" {
+		profiles.Profiles[0].AuthenticationProtocolID != "drcom520d" {
 		t.Fatalf("profile.list result = %#v", profiles.Profiles[0])
 	}
 

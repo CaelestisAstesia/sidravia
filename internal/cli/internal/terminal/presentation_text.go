@@ -52,7 +52,7 @@ func SessionStateReasonText(code string) string {
 	}
 }
 
-// FailureText maps a D520/Session authentication failure code to Simplified Chinese.
+// FailureText maps a DrCOM520D/Session authentication failure code to Simplified Chinese.
 func FailureText(code string) string {
 	switch code {
 	case "quota_exceeded":

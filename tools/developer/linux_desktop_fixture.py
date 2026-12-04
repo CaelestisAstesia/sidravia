@@ -277,7 +277,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
     profile.pop("announcement", None)
     profile["institutionProtocolConfiguration"].update(serverAddress="127.0.0.1", serverPort=9, localPort={"mode": "system_assigned"})
     if business:
-        profile["institutionProtocolConfiguration"]["behavior"] = "jlu-experimental"
+        profile["authenticationProtocolId"] = "drcom520d-experimental"
     (profiles / "linux-loopback.json").write_text(json.dumps(profile))
     runtime = state / "runtime.json"
     events = []

@@ -12,7 +12,8 @@ import (
 
 	launchcontract "sidravia/internal/background/launch"
 	"sidravia/internal/connection/auth"
-	d520 "sidravia/internal/connection/auth/d520/driver"
+	drcom520d "sidravia/internal/connection/auth/drcom520d/driver"
+	experimental "sidravia/internal/connection/auth/drcom520dexperimental/driver"
 	"sidravia/internal/connection/auth/protocol"
 	"sidravia/internal/connection/environment"
 	app "sidravia/internal/daemon/internal/application"
@@ -317,11 +318,12 @@ func composeObjectGraphWithLaunchOptions(
 		}
 	}
 
-	factory := d520.NewFactory()
-	if err := auth.CheckDrivers(factory.ProtocolID()); err != nil {
+	factory := drcom520d.NewFactory()
+	experiment := experimental.NewFactory()
+	if err := auth.CheckDrivers(factory.ProtocolID(), experiment.ProtocolID()); err != nil {
 		return nil, fmt.Errorf("sidraviad: match protocol descriptions and drivers: %w", err)
 	}
-	registry, err := protocol.NewAuthenticationProtocolRegistry(factory)
+	registry, err := protocol.NewAuthenticationProtocolRegistry(factory, experiment)
 	if err != nil {
 		return nil, fmt.Errorf("sidraviad: create protocol registry: %w", err)
 	}

@@ -49,7 +49,7 @@ class _OverrideClient extends OfflineDemoClient
     InstitutionProfile(
       id: 'jlu',
       displayName: '吉林大学',
-      protocolId: 'd520',
+      protocolId: 'drcom520d',
       overrideSchemaVersion: legacy ? 0 : 1,
     ),
   ];
@@ -58,7 +58,7 @@ class _OverrideClient extends OfflineDemoClient
     displayName: '',
     institutionProfileId: 'jlu',
     institutionDisplayName: '吉林大学',
-    authenticationProtocolId: 'd520',
+    authenticationProtocolId: 'drcom520d',
     username: 'student01',
     credentialStored: true,
     storageProtection: 'protected',

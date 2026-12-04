@@ -455,7 +455,7 @@ SessionSummary _session(
   accountName: 'u',
   institutionProfileId: 'jlu',
   institutionDisplayName: '吉林大学',
-  authenticationProtocolId: 'drcom-5.2.0-d',
+  authenticationProtocolId: 'drcom520d',
   state: state,
   intent: SessionIntent.suspendAuthentication,
   revision: revision,

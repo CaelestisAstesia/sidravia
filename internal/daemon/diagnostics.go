@@ -14,7 +14,7 @@ import (
 	"sidravia/internal/daemon/internal/session"
 )
 
-// LevelTrace is the custom slog level below Debug. It enables complete D520
+// LevelTrace is the custom slog level below Debug. It enables complete DrCOM520D
 // datagram logging, which may contain account and authentication material, so
 // it is explicitly sensitive and never enabled by default.
 const LevelTrace = logging.LevelTrace

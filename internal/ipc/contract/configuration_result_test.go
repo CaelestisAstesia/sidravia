@@ -55,7 +55,7 @@ func TestConfigurationResultEncoderMatchesStrictDecoder(t *testing.T) {
 		RuntimeAvailability:  "available",
 		NetworkBindingPolicy: NetworkBindingPolicy{Mode: "explicit_interface_and_local_ipv4", InterfaceID: "loopback", LocalIPv4Address: "127.0.0.1"},
 		ConfigurationID:      "campus", DisplayName: "<测\"试>", InstitutionProfileID: "jlu",
-		InstitutionDisplayName: "吉林大学", AuthenticationProtocolID: "drcom-5.2.0-d",
+		InstitutionDisplayName: "吉林大学", AuthenticationProtocolID: "drcom520d",
 		Username: "user", StorageProtection: "protected",
 	}
 	cases := []struct {

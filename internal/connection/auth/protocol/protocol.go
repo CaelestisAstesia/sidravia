@@ -57,7 +57,7 @@ const (
 
 // AuthenticationProtocolDiagnostics observes protocol-run events without
 // altering protocol behavior. It is transport-neutral: no slog type crosses
-// this boundary into Session, Supervisor or D520. The sink has no return value
+// this boundary into Session, Supervisor or DrCOM520D. The sink has no return value
 // and cannot change protocol decisions, retry, cancellation, return values,
 // IPC responses or shutdown ordering. Diagnostic errors never propagate.
 type AuthenticationProtocolDiagnostics interface {

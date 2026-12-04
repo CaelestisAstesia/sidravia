@@ -321,7 +321,7 @@ ConfigurationSummary _configuration({
   displayName: '',
   institutionProfileId: 'jlu',
   institutionDisplayName: '吉林大学',
-  authenticationProtocolId: 'drcom-5.2.0-d',
+  authenticationProtocolId: 'drcom520d',
   username: 'u',
   credentialStored: true,
   storageProtection: 'protected',
