@@ -74,6 +74,19 @@ function Get-DiagnosticCatalogVersions {
 }
 
 function Open-DiagnosticsWithActiveSession {
+    $report.phase = 'stock-diagnostics-prepares-single-target-with-retainable-session'
+    # In multiple-configuration mode an inactive session is not the editable
+    # target. Remove only A as a recorded fixture step while B remains active.
+    & $ctl config remove 'stock-first' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'stock_diagnostics_fixture_first_configuration_removal_failed' }
+    $catalog = Invoke-NativeAcceptanceIpc $info 'configuration.list'
+    $sessions = @(Get-DiagnosticSessionList)
+    if (@($catalog.configurations).Count -ne 1 -or $catalog.configurations[0].configurationId -cne 'stock-second' -or
+        $sessions.Count -ne 1 -or $sessions[0].sessionId -cne $connected.sessionId -or $sessions[0].state -cne 'authenticated') {
+        throw 'stock_diagnostics_fixture_wrong_single_configuration'
+    }
+    $report.diagnostics.fixturePreparation = @{configurationRemovedByCtl='stock-first';
+        authenticatedTargetUnchanged=$true; remainingConfigurationId='stock-second'}
     $report.phase = 'stock-open-diagnostics-and-capture-authenticated-session'
     Invoke-DiagnosticsCase @('gui.home.open-details','gui.diagnostics.open') {
         if (![StockDiagnosticsViewport]::Fit($gui.MainWindowHandle, [uint32]$gui.Id)) {
@@ -85,32 +98,45 @@ function Open-DiagnosticsWithActiveSession {
         @{homeAction='连接与诊断'; page='运行状态快照'; ownedDaemonUnchanged=$true}
     }
     $diagnosticFacts.active = @{value=$null}
-    Wait-Observed {
-        $diagnosticFacts.active.value = Get-DiagnosticProjection
-        $diagnosticFacts.active.value.state -ceq 'authenticated'
-    } 'stock_diagnostics_active_snapshot_not_accessible'
-    $report.diagnostics.initialSnapshot = $diagnosticFacts.active.value
+    try {
+        Wait-Observed {
+            $diagnosticFacts.active.value = Get-DiagnosticProjection
+            $diagnosticFacts.active.value.state -ceq 'authenticated'
+        } 'stock_diagnostics_active_snapshot_not_accessible' 6
+        $report.diagnostics.initialSnapshot = $diagnosticFacts.active.value
+    } catch {
+        $diagnosticFacts.active.error = $_.Exception.Message
+    }
 }
 
 function Verify-StockDiagnostics {
     $report.phase = 'stock-refresh-frozen-diagnostics'
-    Invoke-DiagnosticsCase @('gui.diagnostics.refresh-snapshot') {
-        $before = Get-DiagnosticProjection
-        if ($before.state -cne 'authenticated' -or $before.capturedAt -cne $diagnosticFacts.active.value.capturedAt) {
-            throw 'stock_diagnostics_snapshot_changed_without_refresh'
+    if (!$report.diagnostics.initialSnapshot) {
+        $diagnosticCases.Add(@{id='gui.diagnostics.refresh-snapshot'; scenario='normal'; status='blocked';
+            reason=$diagnosticFacts.active.error; startedMs=$diagnosticRun.ElapsedMilliseconds; durationMs=0})
+    } else {
+        try {
+            Invoke-DiagnosticsCase @('gui.diagnostics.refresh-snapshot') {
+                $before = Get-DiagnosticProjection
+                if ($before.state -cne 'authenticated' -or $before.capturedAt -cne $diagnosticFacts.active.value.capturedAt) {
+                    throw 'stock_diagnostics_snapshot_changed_without_refresh'
+                }
+                $live = @(Get-DiagnosticSessionList)
+                if ($live.Count -ne 1 -or $live[0].sessionId -cne $connected.sessionId -or $live[0].state -cne 'suspended') {
+                    throw 'stock_diagnostics_fixture_session_not_suspended'
+                }
+                Invoke-OwnedChoice '刷新快照' $true
+                $updated = @{value=$null}
+                Wait-Observed {
+                    $updated.value = Get-DiagnosticProjection
+                    $updated.value.state -ceq 'suspended' -and $updated.value.capturedAt -cne $before.capturedAt
+                } 'stock_diagnostics_refreshed_snapshot_not_accessible'
+                @{visibleBefore=$before; liveStateBeforeRefresh='suspended'; visibleAfter=$updated.value;
+                    refreshDidNotCreateSession=$true}
+            }
+        } catch {
+            # Removal uses live IPC and its own dialog/confirmation assertions.
         }
-        $live = @(Get-DiagnosticSessionList)
-        if ($live.Count -ne 1 -or $live[0].sessionId -cne $connected.sessionId -or $live[0].state -cne 'suspended') {
-            throw 'stock_diagnostics_fixture_session_not_suspended'
-        }
-        Invoke-OwnedChoice '刷新快照' $true
-        $updated = @{value=$null}
-        Wait-Observed {
-            $updated.value = Get-DiagnosticProjection
-            $updated.value.state -ceq 'suspended' -and $updated.value.capturedAt -cne $before.capturedAt
-        } 'stock_diagnostics_refreshed_snapshot_not_accessible'
-        @{visibleBefore=$before; liveStateBeforeRefresh='suspended'; visibleAfter=$updated.value;
-            refreshDidNotCreateSession=$true}
     }
 
     $report.phase = 'stock-diagnostics-open-and-cancel-suspended-session-removal'

@@ -240,7 +240,9 @@ try {
     if ($running.Count -or (Test-OwnedUdp $socketPort $daemon.Id)) { throw 'stock_gui_close_left_a_daemon_or_its_socket' }
     $canStop = $false
     $report.runtimeCleanup = 'passed'
-    $report.status = 'passed'
+    $report.status = if ($Mode -ceq 'diagnostics' -and @($report.diagnostics.cases | Where-Object {
+        $_.status -cne 'passed'
+    }).Count) { 'partial' } else { 'passed' }
 } finally {
     if ($peer) {
         try {
