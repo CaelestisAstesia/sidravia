@@ -6,6 +6,8 @@ on:
     paths:
       - .github/workflows/070-linux-arm-portable-check.yml
       - .github/scripts/linux-arm-portable/**
+      - .github/scripts/linux-gui-native/**
+      - tools/developer/linux_stock_portable_business.py
 
 permissions:
   contents: read
