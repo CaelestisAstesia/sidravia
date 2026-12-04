@@ -41,14 +41,14 @@ public static class StockFlutterAccessibility {
     }
 
     public static Control[] Read(IntPtr owner, uint expectedPid) {
-        return ReadCore(owner, expectedPid, false);
+        return ReadCore(owner, expectedPid, false, false);
     }
 
     public static Control[] ReadDiagnosticSnapshot(IntPtr owner, uint expectedPid) {
-        return ReadCore(owner, expectedPid, true);
+        return ReadCore(owner, expectedPid, true, false);
     }
 
-    private static Control[] ReadCore(IntPtr owner, uint expectedPid, bool snapshotOnly) {
+    private static Control[] ReadCore(IntPtr owner, uint expectedPid, bool snapshotOnly, bool includeOffscreen) {
         IntPtr flutterView = FindWindowEx(owner, IntPtr.Zero, "FLUTTERVIEW", null);
         uint pid;
         if (flutterView == IntPtr.Zero || GetWindowThreadProcessId(flutterView, out pid) == 0 || pid != expectedPid) {
@@ -61,13 +61,22 @@ public static class StockFlutterAccessibility {
         }
         var controls = new List<Control>();
         int remaining = 512;
-        Walk(root, 0, controls, 0, ref remaining, snapshotOnly);
+        Walk(root, 0, controls, 0, ref remaining, snapshotOnly, includeOffscreen);
         return controls.ToArray();
     }
 
     public static bool InvokeNamed(IntPtr owner, uint expectedPid, string name, bool prefix) {
+        return InvokeNamedCore(owner, expectedPid, name, prefix, false);
+    }
+
+    public static bool InvokeDiagnosticsRemove(IntPtr owner, uint expectedPid) {
+        return InvokeNamedCore(owner, expectedPid, "移除当前会话", true, true);
+    }
+
+    private static bool InvokeNamedCore(IntPtr owner, uint expectedPid, string name, bool prefix,
+                                       bool includeOffscreen) {
         Control match = null;
-        foreach (Control control in Read(owner, expectedPid)) {
+        foreach (Control control in ReadCore(owner, expectedPid, false, includeOffscreen)) {
             bool named = prefix ? control.Name.StartsWith(name, StringComparison.Ordinal)
                 : String.Equals(control.Name, name, StringComparison.Ordinal);
             if (!control.Enabled || !named) continue;
@@ -90,7 +99,7 @@ public static class StockFlutterAccessibility {
     }
 
     private static void Walk(IAccessible node, int childId, List<Control> controls, int depth, ref int remaining,
-                             bool snapshotOnly) {
+                             bool snapshotOnly, bool includeOffscreen) {
         if (depth >= 32 || remaining-- <= 0) return;
         try {
             string label = node.get_accName(childId);
@@ -100,7 +109,7 @@ public static class StockFlutterAccessibility {
                 label = node.get_accValue(childId);
             }
             if ((snapshotOnly ? IsSnapshot(label) : !String.IsNullOrEmpty(label)) &&
-                    (state & (Invisible | Offscreen)) == 0) {
+                    (state & (includeOffscreen ? Invisible : Invisible | Offscreen)) == 0) {
                 controls.Add(new Control { Name = label, Enabled = (state & Unavailable) == 0, Element = node, ChildId = childId });
             }
         } catch (COMException) {
@@ -115,8 +124,8 @@ public static class StockFlutterAccessibility {
             if (AccessibleChildren(node, 0, limit, children, out count) < 0) return;
             for (int i = 0; i < count && remaining > 0; i++) {
                 var element = children[i] as IAccessible;
-                if (element != null) Walk(element, 0, controls, depth + 1, ref remaining, snapshotOnly);
-                else if (children[i] is int) Walk(node, (int)children[i], controls, depth + 1, ref remaining, snapshotOnly);
+                if (element != null) Walk(element, 0, controls, depth + 1, ref remaining, snapshotOnly, includeOffscreen);
+                else if (children[i] is int) Walk(node, (int)children[i], controls, depth + 1, ref remaining, snapshotOnly, includeOffscreen);
             }
         } catch (COMException) {
             // Unavailable nodes will be refreshed on the next observation.

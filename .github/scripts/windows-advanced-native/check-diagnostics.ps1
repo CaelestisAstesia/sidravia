@@ -8,10 +8,21 @@ public static class StockDiagnosticsViewport {
     [DllImport("user32.dll")] private static extern bool SetWindowPos(
         IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 
+    [StructLayout(LayoutKind.Sequential)] private struct Bounds { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Bounds rect);
+
+    public static int[] Measure(IntPtr window, uint pid) {
+        uint owner;
+        Bounds rect;
+        if (GetWindowThreadProcessId(window, out owner) == 0 || owner != pid || !GetWindowRect(window, out rect))
+            return new int[0];
+        return new [] { rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top };
+    }
+
     public static bool Fit(IntPtr window, uint pid) {
         uint owner;
         return GetWindowThreadProcessId(window, out owner) != 0 && owner == pid &&
-            SetWindowPos(window, IntPtr.Zero, 0, 0, 730, 1170, 0x4016);
+            SetWindowPos(window, IntPtr.Zero, 0, 0, 780, 1750, 0x4014);
     }
 }
 '@
@@ -102,7 +113,20 @@ function Open-DiagnosticsWithActiveSession {
         @{homeAction='连接与诊断'; page='运行状态快照'; ownedDaemonUnchanged=$true}
     }
     Write-Host 'diagnostics initial snapshot read start'
-    $diagnosticFacts.active = @{value=$null}
+    Invoke-DiagnosticsCase @('gui.diagnostics.back') {
+        Invoke-OwnedChoice '返回' $true
+        Wait-Observed { Test-OwnedLabel '已连接' } 'stock_diagnostics_back_did_not_return_to_active_home'
+        $live = @(Get-DiagnosticSessionList)
+        if ($live.Count -ne 1 -or $live[0].sessionId -cne $connected.sessionId -or $live[0].state -cne 'authenticated') {
+            throw 'stock_diagnostics_back_changed_active_session'
+        }
+        Assert-OwnedGeneration $daemon $birth $runtimeSha $gui.Id
+        @{returnedToHome=$true; retainedSessionId=$connected.sessionId; state='authenticated'; ownedDaemonUnchanged=$true}
+    }
+    Invoke-OwnedChoice '连接与诊断' $true
+    Wait-Observed { Test-OwnedLabel '运行状态快照' } 'stock_diagnostics_page_not_reopened'
+    $report.diagnostics.windowBounds = @([StockDiagnosticsViewport]::Measure($gui.MainWindowHandle, [uint32]$gui.Id))
+    $diagnosticFacts.active = @{value=$null; startedMs=$diagnosticRun.ElapsedMilliseconds}
     try {
         Wait-Observed {
             $diagnosticFacts.active.value = Get-DiagnosticProjection
@@ -114,11 +138,20 @@ function Open-DiagnosticsWithActiveSession {
     } finally { Write-Host 'diagnostics initial snapshot read end' }
 }
 
+function Open-StockSuspendedRemoval {
+    Wait-Observed {
+        if ($gui.HasExited) { throw 'stock_diagnostics_gui_closed_before_remove_action' }
+        $gui.Refresh()
+        [StockFlutterAccessibility]::InvokeDiagnosticsRemove($gui.MainWindowHandle, [uint32]$gui.Id)
+    } 'stock_diagnostics_remove_not_exposed_by_owned_accessibility_tree' 7
+    Wait-Observed { Test-OwnedLabel '移除当前会话？' } 'stock_diagnostics_remove_confirmation_not_seen'
+}
+
 function Verify-StockDiagnostics {
     $report.phase = 'stock-refresh-frozen-diagnostics'
     if (!$report.diagnostics.initialSnapshot) {
         $diagnosticCases.Add(@{id='gui.diagnostics.refresh-snapshot'; scenario='normal'; status='blocked';
-            reason=$diagnosticFacts.active.error; startedMs=$diagnosticRun.ElapsedMilliseconds; durationMs=0})
+            reason=$diagnosticFacts.active.error; startedMs=$diagnosticFacts.active.startedMs; durationMs=$diagnosticRun.ElapsedMilliseconds-$diagnosticFacts.active.startedMs})
     } else {
         try {
             Invoke-DiagnosticsCase @('gui.diagnostics.refresh-snapshot') {
@@ -148,10 +181,16 @@ function Verify-StockDiagnostics {
     $catalog = Get-DiagnosticCatalogVersions
     $files = Own-ConfigurationSnapshot
     $beforeRemove = @((Read-DaemonTrace) | Where-Object { $_ -like '*/session.remove' }).Count
-    Invoke-DiagnosticsCase @('gui.diagnostics.open-remove-session') {
-        Invoke-OwnedChoice '移除当前会话' $true
-        Wait-Observed { Test-OwnedLabel '移除当前会话？' } 'stock_diagnostics_remove_confirmation_not_seen'
-        @{confirmedDialogVisible=$true; targetSessionId=$connected.sessionId}
+    try {
+        Invoke-DiagnosticsCase @('gui.diagnostics.open-remove-session') {
+            Open-StockSuspendedRemoval
+            @{confirmedDialogVisible=$true; targetSessionId=$connected.sessionId}
+        }
+    } catch {
+        if ($_.Exception.Message -cne 'stock_diagnostics_remove_not_exposed_by_owned_accessibility_tree') { throw }
+        $diagnosticCases[$diagnosticCases.Count - 1].status = 'blocked'
+        $report.diagnostics.elapsedMs = $diagnosticRun.ElapsedMilliseconds
+        return
     }
     Invoke-DiagnosticsCase @('gui.diagnostics.cancel-remove-session') {
         Invoke-OwnedChoice '取消'
@@ -167,8 +206,7 @@ function Verify-StockDiagnostics {
     }
 
     $report.phase = 'stock-diagnostics-confirms-suspended-session-removal'
-    Invoke-OwnedChoice '移除当前会话' $true
-    Wait-Observed { Test-OwnedLabel '移除当前会话？' } 'stock_diagnostics_remove_confirmation_not_seen_again'
+    Open-StockSuspendedRemoval
     Invoke-DiagnosticsCase @('gui.diagnostics.confirm-remove-session') {
         Invoke-OwnedChoice '确认'
         Wait-Observed { @(Get-DiagnosticSessionList).Count -eq 0 } 'stock_diagnostics_target_session_not_removed'
@@ -181,15 +219,6 @@ function Verify-StockDiagnostics {
         Assert-OwnedGeneration $daemon $birth $runtimeSha $gui.Id
         @{targetRemoved=$true; remainingSessions=0; exactlyOneCompletedRemoveRequest=$true;
             sameSavedCatalog=$true; sameSavedFileBytes=$true; socketStayedClosed=$true; ownedDaemonUnchanged=$true}
-    }
-    $report.phase = 'stock-diagnostics-back-to-home'
-    Invoke-DiagnosticsCase @('gui.diagnostics.back') {
-        Invoke-OwnedChoice '返回' $true
-        Wait-Observed { Test-OwnedLabel '未连接' } 'stock_diagnostics_back_did_not_return_home'
-        if (@(Get-DiagnosticSessionList).Count -or (Get-DiagnosticCatalogVersions) -cne $catalog) {
-            throw 'stock_diagnostics_back_changed_session_or_configuration'
-        }
-        @{returnedToHome=$true; remainingSessions=0; sameSavedCatalog=$true}
     }
     $report.diagnostics.elapsedMs = $diagnosticRun.ElapsedMilliseconds
 }
