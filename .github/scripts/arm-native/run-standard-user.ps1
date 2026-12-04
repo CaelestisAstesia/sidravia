@@ -2,14 +2,15 @@ param(
     [Parameter(Mandatory)][ValidateSet('gui','core')][string]$Composition,
     [Parameter(Mandatory)][string]$Fixtures,
     [Parameter(Mandatory)][string]$Evidence,
-    [ValidateSet('migration','managed-preflight','managed-handoff','managed-recovery-ordinary','managed-recovery-advanced')]
+    [ValidateSet('migration','managed-preflight','managed-handoff','managed-recovery-ordinary','managed-recovery-advanced','wincred')]
     [string]$Mode = 'migration'
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:PROCESSOR_ARCHITECTURE -cne 'ARM64') {
-    throw 'An ephemeral, native GitHub Windows ARM64 runner is required.'
+$fixtureArchitecture = if ($Mode -eq 'wincred') { 'AMD64' } else { 'ARM64' }
+if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:PROCESSOR_ARCHITECTURE -cne $fixtureArchitecture) {
+    throw "An ephemeral, native GitHub Windows $fixtureArchitecture runner is required."
 }
 
 $id = [Guid]::NewGuid().ToString('N')
@@ -24,9 +25,13 @@ $activeRecovery = $Mode -like 'managed-recovery-*'
 $mayDetach = $activeRecovery -or $Mode -eq 'managed-handoff'
 try {
     Copy-Item -LiteralPath (Resolve-Path $Fixtures).Path -Destination (Join-Path $work 'fixtures') -Recurse
-    Copy-Item -LiteralPath "$PSScriptRoot/check-msi.py","$PSScriptRoot/install-choice.ps1","$PSScriptRoot/recovery_peer.py",
-        "$PSScriptRoot/../../../tools/developer/windows_arm64_smoke.py",
+    Copy-Item -LiteralPath "$PSScriptRoot/../../../tools/developer/windows_arm64_smoke.py",
         "$PSScriptRoot/../../../tools/developer/verify_distribution.py" -Destination $work
+    if ($Mode -eq 'wincred') {
+        Copy-Item -LiteralPath "$PSScriptRoot/check-wincred.py" -Destination $work
+    } else {
+        Copy-Item -LiteralPath "$PSScriptRoot/check-msi.py","$PSScriptRoot/install-choice.ps1","$PSScriptRoot/recovery_peer.py" -Destination $work
+    }
     if ($activeRecovery) {
         Copy-Item -LiteralPath "$PSScriptRoot/read-recovery-ipc.ps1" -Destination $work
         Copy-Item -LiteralPath "$PSScriptRoot/../../../tools/drcom520d_mock_server/src" -Destination (Join-Path $work 'mock-source') -Recurse
@@ -50,7 +55,7 @@ try {
     }
 
     $inner = @'
-param($Python, $Composition, $ExpectedSid, $Mode)
+param($Python, $Composition, $ExpectedSid, $Mode, $ExpectedArchitecture)
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -59,7 +64,7 @@ $session = (Get-Process -Id $PID).SessionId
 Add-Type -AssemblyName System.Windows.Forms
 $form = [Windows.Forms.Form]::new()
 try { $null = $form.Handle } finally { $form.Dispose() }
-if ($identity.User.Value -cne $ExpectedSid -or $admin -or $session -eq 0 -or $env:PROCESSOR_ARCHITECTURE -cne 'ARM64') {
+if ($identity.User.Value -cne $ExpectedSid -or $admin -or $session -eq 0 -or $env:PROCESSOR_ARCHITECTURE -cne $ExpectedArchitecture) {
     throw 'A native, ordinary-user desktop is required.'
 }
 $homePath = [Environment]::ExpandEnvironmentVariables(
@@ -74,14 +79,18 @@ Remove-Item Env:SIDRAVIA_NAMESPACE -ErrorAction SilentlyContinue
 $null = New-Item -ItemType Directory -Path $env:APPDATA,$env:TEMP -Force
 [pscustomobject]@{administrator=$admin; sid=$identity.User.Value; session=$session; desktop=$true; architecture=$env:PROCESSOR_ARCHITECTURE} |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'result/runner-context.json') -Encoding UTF8
-& $Python (Join-Path $PSScriptRoot 'check-msi.py') $Composition $Mode
+if ($Mode -eq 'wincred') {
+    & $Python (Join-Path $PSScriptRoot 'check-wincred.py')
+} else {
+    & $Python (Join-Path $PSScriptRoot 'check-msi.py') $Composition $Mode
+}
 exit $LASTEXITCODE
 '@
     $innerPath = Join-Path $work 'run.ps1'
     $inner | Set-Content -LiteralPath $innerPath -Encoding utf8BOM
     $null = New-Item -ItemType Directory -Path (Join-Path $work 'result')
     $credential = [PSCredential]::new("$env:COMPUTERNAME\$userName",$password)
-    $arguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"' + $innerPath + '"'),('"' + $python + '"'),$Composition,$sid,$Mode)
+    $arguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"' + $innerPath + '"'),('"' + $python + '"'),$Composition,$sid,$Mode,$fixtureArchitecture)
     $process = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
         -ArgumentList $arguments -WorkingDirectory $work -Credential $credential -LoadUserProfile -PassThru `
         -RedirectStandardOutput (Join-Path $work 'result/runner.stdout') `
@@ -89,10 +98,10 @@ exit $LASTEXITCODE
     if (!$process.WaitForExit(330000)) {
         if ($mayDetach) { $process.Kill() } else { $process.Kill($true) }
         $process.WaitForExit()
-        throw 'The ordinary-user MSI fixture timed out.'
+        throw 'The ordinary-user fixture timed out.'
     }
     if ($process.ExitCode -ne 0) {
-        throw "The ordinary-user MSI fixture exited $($process.ExitCode). See the native evidence."
+        throw "The ordinary-user fixture exited $($process.ExitCode). See the native evidence."
     }
 } finally {
     $workerStarted = $null -ne $process
@@ -117,7 +126,7 @@ exit $LASTEXITCODE
             # Kill only fixture-owned processes before deleting the temporary profile.
             $owner = $account.SID.Value
             Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and
-                ($_.ExecutablePath -like "$work\*" -or $_.Name -in @('Sidravia.exe','sidraviad.exe','sidraviactl.exe','powershell.exe')) } |
+                ($_.ExecutablePath -like "$work\*" -or $_.Name -in @('Sidravia.exe','sidraviad.exe','sidraviactl.exe','powershell.exe','python.exe')) } |
                 ForEach-Object {
                     $processOwner = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid
                     if ($processOwner.ReturnValue -eq 0 -and $processOwner.Sid -eq $owner) {

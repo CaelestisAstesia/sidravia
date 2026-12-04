@@ -1,0 +1,61 @@
+name: Windows x64 stock CLI Credential Manager
+
+on:
+  push:
+    branches: [codex/070-windows-x64-wincred]
+    paths:
+      - .github/workflows/070-wincred-x64.yml
+      - .github/scripts/arm-native/check-wincred.py
+      - .github/scripts/arm-native/run-standard-user.ps1
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  CANDIDATE_RUN: '47304639215'
+  CANDIDATE_BUILD: ff3f94ffcb8aeeebc9403d17cf880d49669d6389
+
+jobs:
+  wincred:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the stock Package run's source
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --exit-code $env:CANDIDATE_BUILD -- . ':(exclude).github/scripts/arm-native/' ':(exclude).github/workflows/070-arm-managed-preflight.yml' ':(exclude).github/workflows/070-arm-native-check.yml' ':(exclude).github/workflows/070-wincred-x64.yml'
+          if ($LASTEXITCODE -ne 0) { throw 'The product differs from the original release candidate.' }
+          $source = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $source.head_sha -cne $env:CANDIDATE_BUILD -or $source.path -cne '.github/workflows/package.yml') {
+            throw 'The archive producer is not the expected Package build.'
+          }
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14.4'
+          architecture: x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sidravia-v0.7.0-alpha.1-windows-amd64
+          path: candidate
+          run-id: ${{ env.CANDIDATE_RUN }}
+          github-token: ${{ github.token }}
+      - name: Exercise native Credential Manager under a disposable standard user
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path fixtures | Out-Null
+          Copy-Item -LiteralPath candidate/core/sidravia-v0.7.0-alpha.1-windows-amd64-core-portable.zip -Destination fixtures
+          .github/scripts/arm-native/run-standard-user.ps1 -Composition core -Fixtures fixtures -Evidence native-evidence -Mode wincred
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-x64-stock-cli-wincred
+          path: native-evidence/
+          if-no-files-found: warn
+          retention-days: 14
