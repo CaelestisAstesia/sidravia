@@ -15,6 +15,7 @@ import uuid
 
 from verify_distribution import require, validate_product_ownership
 from windows_arm64_smoke import WindowsProcesses, wait_runtime
+from recovery_peer import ACCOUNTS, HOST, PASSWORD, observe_peer, start_peer
 
 ROOT = Path(__file__).resolve().parent
 FIXTURES = ROOT / 'fixtures'
@@ -284,7 +285,7 @@ def wait_managed_worker(cache, processes):
     return {'pid': pid, 'exited': True, 'finished': 'event=msi_worker_finished' in log.read_text(encoding='utf-8')}
 
 
-def confirm_idle_daemon(processes, handle, runtime, version, evidence):
+def confirm_handoff_daemon(processes, handle, runtime, version, evidence, active):
     pid = runtime['pid']
     require((runtime['productVersion'], runtime['buildId']) == (version, BUILD),
             'managed_daemon_generation_version_mismatch')
@@ -292,16 +293,109 @@ def confirm_idle_daemon(processes, handle, runtime, version, evidence):
     status = ctl('daemon', 'status', evidence=evidence+'-daemon-status')
     require(all(token in status for token in ('（running）', version, BUILD, f'PID：{pid}', '模式：headless')),
             'managed_daemon_live_ipc_identity_mismatch')
-    require('没有 Session。' in ctl('auth', 'list', evidence=evidence+'-auth-list'), 'managed_daemon_not_idle')
-    return dict(observed, creationFileTime=daemon_creation_time(handle), activeSessions=0)
+    if active is None:
+        require('没有 Session。' in ctl('auth', 'list', evidence=evidence+'-auth-list'), 'managed_daemon_not_idle')
+        observed['activeSessions'] = 0
+    else:
+        require(('会话模式：multi' in status) == (active['mode'] == 'advanced'), 'managed_daemon_session_mode_mismatch')
+    return dict(observed, creationFileTime=daemon_creation_time(handle))
 
 
-def managed_handoff(result, source, target, source_code, target_code, candidate, cache):
+def read_recovery_ipc(runtime_path, method):
+    output = run([str(POWERSHELL), '-NoProfile', '-NonInteractive', '-File', str(ROOT / 'read-recovery-ipc.ps1'),
+                  '-RuntimePath', str(runtime_path), '-Method', method], timeout=8)
+    return json.loads(output)
+
+
+def configure_recovery(active):
+    namespace = 'release-recovery'
+    os.environ['SIDRAVIA_NAMESPACE'] = namespace
+    directory = CONFIG / 'namespaces' / namespace
+    profiles = directory / 'institution-profiles'
+    profiles.mkdir(parents=True)
+    profile = json.loads((ROOT / 'recovery-profile-template.json').read_bytes())
+    profile.update(institutionProfileId='windows-release-recovery', displayName='Synthetic release recovery')
+    profile.pop('announcement', None)
+    protocol = profile['institutionProtocolConfiguration']
+    protocol.pop('serverFallbackIPv4', None)
+    protocol.update(serverAddress=HOST, serverPort=active['port'], heartbeatInterval='1s',
+                    localPort={'mode': 'system_assigned'})
+    (profiles / 'windows-release-recovery.json').write_text(json.dumps(profile), encoding='utf-8')
+    return directory / 'runtime.json'
+
+
+def start_recovery_sessions(runtime_path, active):
+    deadline = time.monotonic() + 12
+    while True:
+        network = read_recovery_ipc(runtime_path, 'network.interfaces')
+        bindings = [row['interfaceId'] for row in network['interfaces'] if any(
+            item['address'] == HOST and item['explicitBindable'] and not item['automaticCandidate']
+            for item in row['ipv4Assignments'])]
+        if len(bindings) == 1:
+            break
+        require(time.monotonic() < deadline, 'managed_windows_explicit_loopback_binding_unavailable')
+        time.sleep(.3)
+    (binding,) = bindings
+    active['binding'] = binding
+    for identity in active['ids']:
+        username, mac = ACCOUNTS[identity]
+        override = runtime_path.parent / f'{identity}-override.json'
+        override.write_text(json.dumps({'schemaVersion': 1, 'reportedMAC': mac}), encoding='utf-8')
+        ctl('config', 'create', '--id', identity, '--name', 'Fixture', '--profile', 'windows-release-recovery',
+            '--username', username, '--password-stdin', '--password-storage', 'plaintext', '--allow-insecure-storage',
+            '--auto-reconnect=false', '--interface-id', binding, '--local-ipv4', HOST,
+            '--protocol-override-file', override, secret=(PASSWORD+'\n').encode(),
+            evidence=f'managed-{identity}-config')
+        ctl('auth', 'start', '--config', identity, evidence=f'managed-{identity}-start')
+
+
+def wait_recovery_sessions(runtime_path, active, result, stage):
+    deadline = time.monotonic() + 24
+    while True:
+        sessions = read_recovery_ipc(runtime_path, 'session.list')['sessions']
+        # Preserve only synthetic IDs and machine states when the deadline fails.
+        result[stage+'ObservedStates'] = [
+            dict(configurationId=row.get('configurationId'), state=row['state'],
+                 reason=(row.get('stateReason') or {}).get('code'),
+                 failure=(row.get('lastAuthenticationFailure') or {}).get('code'))
+            for row in sessions]
+        if (len(sessions) == len(active['ids']) and
+                set(row.get('configurationId') for row in sessions) == set(active['ids']) and
+                all(row['state'] == 'authenticated' and row.get('protocolSocket', {}).get('state') == 'open'
+                    for row in sessions)):
+            break
+        require(time.monotonic() < deadline, 'managed_recovery_authenticated_session_deadline:'+stage)
+        time.sleep(.3)
+    observed = []
+    for row in sessions:
+        binding = row['selectedNetworkBinding']
+        socket = row['protocolSocket']
+        local, remote = socket['localEndpoint'], socket['remoteEndpoint']
+        require((binding['interfaceId'], binding['localIpv4Address'], local['address'],
+                 remote['address'], remote['port']) == (active['binding'], HOST, HOST, HOST, active['port']) and
+                0 < local['port'] < 65536, 'managed_recovery_socket_not_isolated_loopback')
+        observed.append(dict(configurationId=row['configurationId'], sessionId=row['sessionId'],
+                             localPort=local['port'], peerPort=remote['port']))
+    require(len({item['localPort'] for item in observed}) == len(observed), 'managed_recovery_udp_ports_not_distinct')
+    return observed
+
+
+def managed_handoff(result, source, target, source_code, target_code, candidate, cache, runtime_path, active=None):
     processes = WindowsProcesses()
-    ctl('daemon', 'start', evidence='managed-source-daemon-start')
-    old = wait_runtime(RUNTIME, None)
+    args = ['daemon', 'start']
+    if active and active['mode'] == 'advanced':
+        args.append('--multi-session')
+    ctl(*args, evidence='managed-source-daemon-start')
+    old = wait_runtime(runtime_path, None)
     with processes.process_handle(old['pid'], synchronized=True) as old_process:
-        result['sourceDaemon'] = confirm_idle_daemon(processes, old_process, old, source['version'], 'managed-source')
+        result['sourceDaemon'] = confirm_handoff_daemon(processes, old_process, old, source['version'],
+                                                        'managed-source', active)
+        if active:
+            start_recovery_sessions(runtime_path, active)
+            result['preUpdateSessions'] = wait_recovery_sessions(runtime_path, active, result, 'before')
+            before_logins = observe_peer(active['trace'], active['ids'])
+            require(all(count >= 1 for count in before_logins.values()), 'managed_peer_source_login_missing')
+            active['evidence']['beforeUpdateLogins'] = before_logins
         result['handoffCleanupSafe'] = False
         apply = None
         try:
@@ -322,18 +416,31 @@ def managed_handoff(result, source, target, source_code, target_code, candidate,
     outcome = journal['outcome']
     result['installation'] = {key: outcome[key] for key in
                               ('state', 'targetVersion', 'applicationRecovery', 'exitCode', 'restartPid')}
-    result['installation']['sessionRecoveryCount'] = len(outcome.get('sessionRecovery', []))
+    members = outcome.get('sessionRecovery', [])
+    result['installation']['sessionRecoveryCount'] = len(members)
+    expected_members = set(active['ids']) if active else set()
     require((outcome['state'], outcome['targetVersion'], outcome['applicationRecovery'], outcome['exitCode'],
-             result['installation']['sessionRecoveryCount']) == ('completed', VERSION, 'confirmed', 0, 0) and
+             len(members)) == ('completed', VERSION, 'confirmed', 0, len(expected_members)) and
+            {row['configurationId'] for row in members} == expected_members and
+            all(row['dispatch'] == 'accepted' and row['authentication'] == 'authenticated' for row in members) and
             (journal['candidate']['id'], journal['candidate']['sha256']) == (candidate['id'], CANDIDATE_SHA) and
             journal['Old'] == {'code': source_code, 'version': source['productVersion']} and
             journal['Target'] == {'code': target_code, 'version': target['productVersion']},
             'managed_installation_journal_mismatch')
     require((product_state(source_code), product_state(target_code)) == (-1, 5), 'managed_stock_registration_mismatch')
     result['targetOwned'], result['targetOmittedDesktop'] = verify_installed_payload(target, False)
-    current = wait_runtime(RUNTIME, None)
+    current = wait_runtime(runtime_path, None)
     with processes.process_handle(current['pid'], synchronized=True) as process:
-        result['targetDaemon'] = confirm_idle_daemon(processes, process, current, VERSION, 'managed-target')
+        result['targetDaemon'] = confirm_handoff_daemon(processes, process, current, VERSION, 'managed-target', active)
+    if active:
+        recovered = wait_recovery_sessions(runtime_path, active, result, 'after')
+        require({row['configurationId']: row['sessionId'] for row in recovered} ==
+                {row['configurationId']: row['sessionId'] for row in members}, 'managed_recovery_journal_sessions_mismatch')
+        after_logins = observe_peer(active['trace'], active['ids'])
+        require(all(after_logins[key] > before_logins[key] for key in expected_members),
+                'managed_peer_post_update_login_missing')
+        active['evidence']['afterUpdateLogins'] = after_logins
+        result['recoveredSessions'] = recovered
     require(current['pid'] == outcome['restartPid'] and current['pid'] != old['pid'] and
             result['targetDaemon']['creationFileTime'] > result['sourceDaemon']['creationFileTime'],
             'managed_target_daemon_generation_unchanged')
@@ -344,7 +451,7 @@ def managed_handoff(result, source, target, source_code, target_code, candidate,
     result['stockSyntheticJournalStatus'] = {'code': stock['code'], 'exitCode': 1}
 
 
-def managed_preflight(composition, result, *, apply=False):
+def managed_preflight(composition, result, *, apply=False, active_mode=None):
     plan = json.loads((FIXTURES / 'fixture.json').read_bytes())
     source = plan['source']
     source_version = '0.7.0-alpha.0'
@@ -365,6 +472,7 @@ def managed_preflight(composition, result, *, apply=False):
     os.environ['SIDRAVIA_MSI_FIXTURE_FEED'] = str(feed)
     result['source'] = source
     result['target'] = target
+    runtime_path = RUNTIME
     try:
         first_install(source_msi, composition)
         require(installed(source_code), 'managed_source_fixture_not_registered')
@@ -392,20 +500,33 @@ def managed_preflight(composition, result, *, apply=False):
         result['installedOwned'] = owned
         result['omittedDesktop'] = omitted
         if apply:
-            require(composition == 'core', 'managed_idle_handoff_requires_core')
-            managed_handoff(result, source, target, source_code, target_code, candidate, path.parent.parent)
+            require(composition == 'core', 'managed_handoff_requires_core')
+            if active_mode:
+                with start_peer(active_mode) as (port, trace, ids, proof):
+                    result['peer'] = proof
+                    active = {'mode': active_mode, 'port': port, 'trace': trace, 'ids': ids, 'evidence': proof}
+                    runtime_path = configure_recovery(active)
+                    try:
+                        managed_handoff(result, source, target, source_code, target_code, candidate, path.parent.parent,
+                                        runtime_path, active)
+                    finally:
+                        if (result.get('handoffCleanupSafe') is not False and runtime_path.exists() and
+                                (INSTALL / 'sidraviactl.exe').exists()):
+                            ctl('daemon', 'stop', evidence='managed-daemon-stop')
+            else:
+                managed_handoff(result, source, target, source_code, target_code, candidate, path.parent.parent, runtime_path)
     finally:
         # Preserve the fixture if the detached worker could still own Windows Installer.
         if result.get('handoffCleanupSafe') is False:
             result['installerCleanup'] = False
         else:
-            if RUNTIME.exists() and (INSTALL / 'sidraviactl.exe').exists():
+            if runtime_path.exists() and (INSTALL / 'sidraviactl.exe').exists():
                 ctl('daemon', 'stop', evidence='managed-daemon-stop')
             for label, code in (('stock-target', target_code), ('source-fixture', source_code)):
                 if installed(code):
                     msi_operation('/x', code, 'uninstall-'+label)
             result['installerCleanup'] = (not installed(source_code) and not installed(target_code) and
-                                          not RUNTIME.exists() and not any(
+                                          not runtime_path.exists() and not any(
                                               (INSTALL / name).exists()
                                               for name in result.get('targetOwned', ('sidraviactl.exe',))))
             require(result['installerCleanup'], 'managed_fixture_cleanup_unconfirmed')
@@ -415,12 +536,13 @@ def main():
     composition, *options = sys.argv[1:]
     (mode,) = options or ['migration']
     require(composition in ('core', 'gui'), 'unsupported_composition')
-    require(mode in ('migration', 'managed-preflight', 'managed-handoff'), 'unsupported_msi_test_mode')
+    active_mode = {'managed-recovery-ordinary': 'ordinary', 'managed-recovery-advanced': 'advanced'}.get(mode)
+    require(mode in ('migration', 'managed-preflight', 'managed-handoff') or active_mode, 'unsupported_msi_test_mode')
     result = {'status': 'failed', 'composition': composition, 'buildId': BUILD, 'phase': mode}
     try:
         result['host'] = WindowsProcesses().inspect(os.getpid(), Path(sys.executable))
         if mode.startswith('managed-'):
-            managed_preflight(composition, result, apply=mode == 'managed-handoff')
+            managed_preflight(composition, result, apply=mode != 'managed-preflight', active_mode=active_mode)
         else:
             exercise(composition, result)
         result['status'] = 'passed'

@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][ValidateSet('gui','core')][string]$Composition,
     [Parameter(Mandatory)][string]$Fixtures,
     [Parameter(Mandatory)][string]$Evidence,
-    [ValidateSet('migration','managed-preflight','managed-handoff')][string]$Mode = 'migration'
+    [ValidateSet('migration','managed-preflight','managed-handoff','managed-recovery-ordinary','managed-recovery-advanced')]
+    [string]$Mode = 'migration'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,11 +20,19 @@ $rule = "Sidravia-MSI-fixture-$id"
 $account = $null
 $sid = $null
 $process = $null
+$activeRecovery = $Mode -like 'managed-recovery-*'
+$mayDetach = $activeRecovery -or $Mode -eq 'managed-handoff'
 try {
     Copy-Item -LiteralPath (Resolve-Path $Fixtures).Path -Destination (Join-Path $work 'fixtures') -Recurse
-    Copy-Item -LiteralPath "$PSScriptRoot/check-msi.py","$PSScriptRoot/install-choice.ps1",
+    Copy-Item -LiteralPath "$PSScriptRoot/check-msi.py","$PSScriptRoot/install-choice.ps1","$PSScriptRoot/recovery_peer.py",
         "$PSScriptRoot/../../../tools/developer/windows_arm64_smoke.py",
         "$PSScriptRoot/../../../tools/developer/verify_distribution.py" -Destination $work
+    if ($activeRecovery) {
+        Copy-Item -LiteralPath "$PSScriptRoot/read-recovery-ipc.ps1" -Destination $work
+        Copy-Item -LiteralPath "$PSScriptRoot/../../../tools/drcom520d_mock_server/src" -Destination (Join-Path $work 'mock-source') -Recurse
+        Copy-Item -LiteralPath "$PSScriptRoot/../../../tools/drcom520d_mock_server/examples/accounts.json" -Destination (Join-Path $work 'recovery-accounts-template.json')
+        Copy-Item -LiteralPath "$PSScriptRoot/../../../internal/connection/profile/data/jlu.json" -Destination (Join-Path $work 'recovery-profile-template.json')
+    }
     $python = (Get-Command python.exe).Source
     $password = ConvertTo-SecureString ([Guid]::NewGuid().ToString('N') + 'sM8!') -AsPlainText -Force
     $account = New-LocalUser -Name $userName -Password $password -Description 'Disposable MSI acceptance user'
@@ -78,7 +87,7 @@ exit $LASTEXITCODE
         -RedirectStandardOutput (Join-Path $work 'result/runner.stdout') `
         -RedirectStandardError (Join-Path $work 'result/runner.stderr')
     if (!$process.WaitForExit(330000)) {
-        if ($Mode -eq 'managed-handoff') { $process.Kill() } else { $process.Kill($true) }
+        if ($mayDetach) { $process.Kill() } else { $process.Kill($true) }
         $process.WaitForExit()
         throw 'The ordinary-user MSI fixture timed out.'
     }
@@ -96,7 +105,7 @@ exit $LASTEXITCODE
         }
     } catch { $cleanupFailures.Add($_.Exception.Message) }
     $preserve = $false
-    if ($Mode -eq 'managed-handoff' -and $workerStarted) {
+    if ($mayDetach -and $workerStarted) {
         try {
             $nativeReceipt = Get-Content -LiteralPath (Join-Path $work 'result/receipt.json') -Raw | ConvertFrom-Json
             $preserve = $nativeReceipt.handoffCleanupSafe -eq $false
