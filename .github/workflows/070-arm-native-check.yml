@@ -1,8 +1,8 @@
-name: 0.7.0-alpha.1 ARM64 stock GUI MSI lifecycle
+name: 0.7.0-alpha.1 ARM64 stock Core MSI lifecycle
 
 on:
   push:
-    branches: [codex/070-arm-final-native]
+    branches: [codex/070-arm-final-core-msi]
     paths:
       - .github/workflows/070-arm-native-check.yml
       - .github/scripts/arm-native/**
@@ -54,6 +54,7 @@ jobs:
           path: candidate
           run-id: ${{ env.CANDIDATE_RUN }}
           github-token: ${{ github.token }}
+          digest-mismatch: error
       - name: Prepare the official old package and exact unsigned candidate
         shell: pwsh
         run: |
@@ -67,11 +68,11 @@ jobs:
           }
       - name: Accept forward migration and uninstall through real Windows Installer
         shell: pwsh
-        run: .github/scripts/arm-native/run-standard-user.ps1 -Composition gui -Fixtures fixtures -Evidence native-evidence
+        run: .github/scripts/arm-native/run-standard-user.ps1 -Composition core -Fixtures fixtures -Evidence native-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: windows-arm64-final-stock-gui-msi
+          name: windows-arm64-final-stock-core-msi
           path: |
             runner-provenance/
             native-evidence/
