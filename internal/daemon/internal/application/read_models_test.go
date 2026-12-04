@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"testing"
 
-	d520description "sidravia/internal/connection/auth/d520"
-	d520 "sidravia/internal/connection/auth/d520/driver"
+	drcom520ddescription "sidravia/internal/connection/auth/drcom520d"
+	drcom520d "sidravia/internal/connection/auth/drcom520d/driver"
 	"sidravia/internal/connection/auth/protocol"
 	"sidravia/internal/connection/binding"
 	connectionconfig "sidravia/internal/connection/config"
@@ -25,15 +25,15 @@ func TestConfigurationReadModelsKeepUnavailableRowsManageable(t *testing.T) {
 	ctx := context.Background()
 	missingProtocol := appTestProfile("missing-protocol")
 	missingProtocol.AuthenticationProtocolID = "unregistered"
-	d520Profile := appTestProfile("d520-profile")
-	d520Profile.AuthenticationProtocolID = d520description.ProtocolID
-	profiles, err := profilecatalog.NewProfileCatalog([]profilevalue.Profile{appTestProfile("profile-1"), missingProtocol, d520Profile})
+	drcom520dProfile := appTestProfile("drcom520d-profile")
+	drcom520dProfile.AuthenticationProtocolID = drcom520ddescription.ProtocolID
+	profiles, err := profilecatalog.NewProfileCatalog([]profilevalue.Profile{appTestProfile("profile-1"), missingProtocol, drcom520dProfile})
 	if err != nil {
 		t.Fatal(err)
 	}
 	setup.application.profiles = profiles
 	setup.application.authenticationResolver.profiles = profiles
-	registry, err := protocol.NewAuthenticationProtocolRegistry(&appTestProtocolFactory{id: "drcom"}, d520.NewFactory())
+	registry, err := protocol.NewAuthenticationProtocolRegistry(&appTestProtocolFactory{id: "drcom"}, drcom520d.NewFactory())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestConfigurationReadModelsKeepUnavailableRowsManageable(t *testing.T) {
 	for _, value := range []connectionconfig.Configuration{
 		{ConfigurationID: "broken-profile", InstitutionProfileID: "missing-profile", Username: "user", NetworkBindingPolicy: binding.Policy{Mode: binding.AutomaticallySelectLatestAvailable}, ProtocolContextOverride: profilevalue.ProtocolOverride(`{}`)},
 		{ConfigurationID: "broken-protocol", InstitutionProfileID: "missing-protocol", Username: "user", NetworkBindingPolicy: binding.Policy{Mode: binding.AutomaticallySelectLatestAvailable}, ProtocolContextOverride: profilevalue.ProtocolOverride(`{}`)},
-		{ConfigurationID: "broken-override", InstitutionProfileID: "d520-profile", Username: "user", NetworkBindingPolicy: binding.Policy{Mode: binding.AutomaticallySelectLatestAvailable}, ProtocolContextOverride: profilevalue.ProtocolOverride(`{"private-legacy-key":"private-value"}`)},
+		{ConfigurationID: "broken-override", InstitutionProfileID: "drcom520d-profile", Username: "user", NetworkBindingPolicy: binding.Policy{Mode: binding.AutomaticallySelectLatestAvailable}, ProtocolContextOverride: profilevalue.ProtocolOverride(`{"private-legacy-key":"private-value"}`)},
 	} {
 		if _, err := setup.catalog.Create(ctx, value, "private-password", false); err != nil {
 			t.Fatal(err)

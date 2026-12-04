@@ -99,7 +99,7 @@ func TestInvalidOfficialProfileSetFailsWithoutPublishing(t *testing.T) {
 		data string
 	}{
 		{name: "malformed JSON", file: "jlu.json", data: `{"schemaVersion":`},
-		{name: "unknown protocol", file: "jlu.json", data: strings.Replace(testProfileJSON, `"drcom-5.2.0-d"`, `"unknown-protocol"`, 1)},
+		{name: "unknown protocol", file: "jlu.json", data: strings.Replace(testProfileJSON, `"drcom520d"`, `"unknown-protocol"`, 1)},
 		{name: "filename mismatch duplicate ID", file: "test-campus.json", data: testProfileJSON},
 		{name: "invalid protocol configuration", file: "jlu.json", data: strings.Replace(testProfileJSON, `"serverPort": 61440`, `"serverPort": 0`, 1)},
 		{name: "duplicate JSON field", file: "jlu.json", data: strings.Replace(testProfileJSON, `"schemaVersion": 1,`, `"schemaVersion": 1, "schemaVersion": 1,`, 1)},

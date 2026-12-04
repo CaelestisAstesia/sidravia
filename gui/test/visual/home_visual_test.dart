@@ -232,7 +232,7 @@ final _homeSnapshot = GuiSnapshot(
     InstitutionProfile(
       id: 'jlu',
       displayName: '吉林大学',
-      protocolId: 'drcom-5.2.0-d',
+      protocolId: 'drcom520d',
     ),
   ],
   configurations: const [
@@ -241,7 +241,7 @@ final _homeSnapshot = GuiSnapshot(
       displayName: '吉林大学',
       institutionProfileId: 'jlu',
       institutionDisplayName: '吉林大学',
-      authenticationProtocolId: 'drcom-5.2.0-d',
+      authenticationProtocolId: 'drcom520d',
       username: 'student01',
       credentialStored: true,
       storageProtection: 'protected',

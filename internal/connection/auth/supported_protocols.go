@@ -4,12 +4,14 @@ package auth
 import (
 	"fmt"
 
-	"sidravia/internal/connection/auth/d520"
+	"sidravia/internal/connection/auth/drcom520d"
+	"sidravia/internal/connection/auth/drcom520dexperimental"
 	"sidravia/internal/connection/profile"
 )
 
 var descriptions = map[profile.ProtocolID]func(profile.ProtocolConfiguration) error{
-	d520.ProtocolID: d520.ValidateInstitution,
+	drcom520d.ProtocolID:             drcom520d.ValidateInstitution,
+	drcom520dexperimental.ProtocolID: drcom520dexperimental.ValidateInstitution,
 }
 
 func ValidateInstitution(id profile.ProtocolID, raw profile.ProtocolConfiguration) error {

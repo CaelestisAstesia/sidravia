@@ -26,7 +26,7 @@ func TestReadConfigurationsStopsPagingWhenCallerCancels(t *testing.T) {
 		StorageProtection: "protected",
 		Configurations: []contract.ConfigurationResult{{
 			ConfigurationID: "first", InstitutionProfileID: "school", Username: "test",
-			InstitutionDisplayName: "School", AuthenticationProtocolID: "d520",
+			InstitutionDisplayName: "School", AuthenticationProtocolID: "drcom520d",
 			RuntimeAvailability: "available", StorageProtection: "protected",
 			NetworkBindingPolicy: contract.NetworkBindingPolicyFromDomain(binding.Policy{Mode: binding.AutomaticallySelectLatestAvailable}),
 		}},

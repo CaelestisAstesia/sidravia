@@ -34,7 +34,7 @@ void main() {
     const base = {
       'institutionProfileId': 'jlu',
       'displayName': '吉林大学',
-      'authenticationProtocolId': 'drcom-5.2.0-d',
+      'authenticationProtocolId': 'drcom520d',
     };
     String wire(Object? announcement) => jsonEncode({
       'profiles': [

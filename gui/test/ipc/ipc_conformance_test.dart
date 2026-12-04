@@ -221,7 +221,7 @@ void main() {
     expect(configuration.displayName, 'Fixture Configuration');
     expect(configuration.institutionProfileId, 'jlu');
     expect(configuration.institutionDisplayName, 'Jilin University');
-    expect(configuration.authenticationProtocolId, 'drcom-5.2.0-d');
+    expect(configuration.authenticationProtocolId, 'drcom520d');
     expect(configuration.username, 'fixture-user');
     expect(configuration.credentialStored, isTrue);
     expect(configuration.storageProtection, 'protected');

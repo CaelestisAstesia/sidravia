@@ -69,8 +69,8 @@ func TestSessionStartOneShotThroughComposedHandler(t *testing.T) {
 		t.Fatalf("session.State = %q, want waiting_for_network", sessionResult.State)
 	}
 
-	if sessionResult.AuthenticationProtocolID != "drcom-5.2.0-d" {
-		t.Fatalf("session.AuthenticationProtocolID = %q, want drcom-5.2.0-d", sessionResult.AuthenticationProtocolID)
+	if sessionResult.AuthenticationProtocolID != "drcom520d" {
+		t.Fatalf("session.AuthenticationProtocolID = %q, want drcom520d", sessionResult.AuthenticationProtocolID)
 	}
 
 	if sessionResult.AccountName != usernameMarker {

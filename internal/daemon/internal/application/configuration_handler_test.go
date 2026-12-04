@@ -149,7 +149,7 @@ func completeConfigurationResult() ConfigurationResult {
 			ConfigurationID: "campus", DisplayName: "校园网", InstitutionProfileID: "jlu",
 			Username: "user", NetworkBindingPolicy: binding.Policy{Mode: binding.AutomaticallySelectLatestAvailable},
 		},
-		InstitutionDisplayName: "吉林大学", AuthenticationProtocolID: "drcom-5.2.0-d",
+		InstitutionDisplayName: "吉林大学", AuthenticationProtocolID: "drcom520d",
 		CredentialStored: true, StorageProtection: securefile.ProtectionProtected,
 	}
 }

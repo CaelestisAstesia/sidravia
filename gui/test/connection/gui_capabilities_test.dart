@@ -258,7 +258,7 @@ const _daemon = DaemonStatus(
 const _profile = InstitutionProfile(
   id: 'jlu',
   displayName: '吉林大学',
-  protocolId: 'drcom-5.2.0-d',
+  protocolId: 'drcom520d',
 );
 const _configuration = ConfigurationSummary(
   version: 'fixture-version',
@@ -266,7 +266,7 @@ const _configuration = ConfigurationSummary(
   displayName: '',
   institutionProfileId: 'jlu',
   institutionDisplayName: '吉林大学',
-  authenticationProtocolId: 'drcom-5.2.0-d',
+  authenticationProtocolId: 'drcom520d',
   username: 'fixture-user',
   credentialStored: true,
   storageProtection: 'protected',
@@ -277,7 +277,7 @@ const _other = ConfigurationSummary(
   displayName: 'other',
   institutionProfileId: 'jlu',
   institutionDisplayName: '吉林大学',
-  authenticationProtocolId: 'drcom-5.2.0-d',
+  authenticationProtocolId: 'drcom520d',
   username: 'other-user',
   credentialStored: true,
   storageProtection: 'protected',
@@ -293,7 +293,7 @@ ConfigurationSummary _configurationWith({
   displayName: '',
   institutionProfileId: 'jlu',
   institutionDisplayName: '吉林大学',
-  authenticationProtocolId: 'drcom-5.2.0-d',
+  authenticationProtocolId: 'drcom520d',
   username: 'u',
   credentialStored: credentialStored,
   storageProtection: 'protected',

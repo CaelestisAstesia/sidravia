@@ -7,33 +7,33 @@ import (
 	"testing"
 
 	launchcontract "sidravia/internal/background/launch"
-	d520description "sidravia/internal/connection/auth/d520"
-	d520 "sidravia/internal/connection/auth/d520/driver"
+	drcom520ddescription "sidravia/internal/connection/auth/drcom520d"
+	drcom520d "sidravia/internal/connection/auth/drcom520d/driver"
 	"sidravia/internal/connection/auth/protocol"
 	profilevalue "sidravia/internal/connection/profile"
 	profilecatalog "sidravia/internal/connection/profile/catalog"
 	"sidravia/internal/ipc/contract"
 )
 
-// Use the real D520 override validator with the existing offline session factory.
+// Use the real DrCOM520D override validator with the existing offline session factory.
 type overrideTestFactory struct{ appTestProtocolFactory }
 
 func (*overrideTestFactory) OverrideSchemaVersion() int { return 1 }
 func (*overrideTestFactory) ValidateProtocolContextOverride(value profilevalue.ProtocolOverride) error {
-	return d520.NewFactory().ValidateProtocolContextOverride(value)
+	return drcom520d.NewFactory().ValidateProtocolContextOverride(value)
 }
 
 func TestPersistentOverrideIPCReadValidateAndVersionProtection(t *testing.T) {
 	setup := newApplicationTestSetup(t)
 	defer setup.cleanup()
 	ctx := context.Background()
-	profile := appTestProfile("d520")
-	profile.AuthenticationProtocolID = d520description.ProtocolID
+	profile := appTestProfile("drcom520d")
+	profile.AuthenticationProtocolID = drcom520ddescription.ProtocolID
 	profiles, err := profilecatalog.NewProfileCatalog([]profilevalue.Profile{profile})
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := protocol.NewAuthenticationProtocolRegistry(&overrideTestFactory{appTestProtocolFactory{id: d520description.ProtocolID}})
+	registry, err := protocol.NewAuthenticationProtocolRegistry(&overrideTestFactory{appTestProtocolFactory{id: drcom520ddescription.ProtocolID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestPersistentOverrideIPCReadValidateAndVersionProtection(t *testing.T) {
 	}
 	const document = "{\n  \"schemaVersion\": 1,\n  \"hostName\": \"private-host\"\n}"
 	created := call(contract.MethodConfigurationCreate, map[string]any{
-		"configurationId": "override", "institutionProfileId": "d520", "username": "user",
+		"configurationId": "override", "institutionProfileId": "drcom520d", "username": "user",
 		"password": "private-password", "networkBindingPolicy": map[string]string{"mode": "automatically_select_latest_available"},
 		"allowInsecureStorage": false, "autoLogin": false, "autoReconnect": true, "overrideDocument": document,
 	}, "")
@@ -75,7 +75,7 @@ func TestPersistentOverrideIPCReadValidateAndVersionProtection(t *testing.T) {
 		view.MatchesDocument == nil || !*view.MatchesDocument || view.Configuration.Version != saved.Version || strings.Contains(string(read), "private-password") {
 		t.Fatalf("unexpected edit read: %v", err)
 	}
-	invalid := call(contract.MethodConfigurationValidateOverride, contract.ConfigurationValidateOverridePayload{InstitutionProfileID: "d520", Document: `{"schemaVersion":1,"hostName":42}`}, "")
+	invalid := call(contract.MethodConfigurationValidateOverride, contract.ConfigurationValidateOverridePayload{InstitutionProfileID: "drcom520d", Document: `{"schemaVersion":1,"hostName":42}`}, "")
 	var validation contract.ConfigurationOverrideValidationResult
 	if err := json.Unmarshal(invalid, &validation); err != nil || validation.Valid || validation.Field != "hostName" {
 		t.Fatalf("invalid field result: %s", invalid)
@@ -86,7 +86,7 @@ func TestPersistentOverrideIPCReadValidateAndVersionProtection(t *testing.T) {
 	call(contract.MethodConfigurationUpdate, map[string]any{"configurationId": "override", "expectedVersion": saved.Version, "protocolContextOverride": nil}, contract.ErrorCodeConfigurationVersionConflict)
 	call(contract.MethodSessionStartConfiguration, contract.ConfigurationStartPayload{ConfigurationID: "override", ExpectedVersion: saved.Version}, contract.ErrorCodeConfigurationVersionConflict)
 	call(contract.MethodSessionStartOneShot, map[string]any{
-		"institutionProfileId": "d520", "username": "user", "password": "synthetic",
+		"institutionProfileId": "drcom520d", "username": "user", "password": "synthetic",
 		"networkBindingPolicy":    map[string]string{"mode": "automatically_select_latest_available"},
 		"protocolContextOverride": map[string]any{},
 	}, contract.ErrorCodeInvalidArgument)

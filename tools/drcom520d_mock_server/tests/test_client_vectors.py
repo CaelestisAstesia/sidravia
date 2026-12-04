@@ -1,9 +1,9 @@
-"""Strict loader and mock-boundary verification for the D520 client vector fixture.
+"""Strict loader and mock-boundary verification for the DrCOM520D client vector fixture.
 
 This test does three independent jobs, all without importing anything from
 ``参考/`` and without starting any UDP listener:
 
-1. Strictly validate the JSON schema of ``d520_client_vectors_v1.json`` --
+1. Strictly validate the JSON schema of ``drcom520d_client_vectors_v1.json`` --
    every required field must be present and no unknown field is tolerated.
 2. Verify that every declared hex value is lowercase canonical hex and that
    every declared byte length is self-consistent with its hex.
@@ -39,7 +39,7 @@ from drcom520d_mock_server.codec import (
 
 
 FIXTURE_PATH = (
-    Path(__file__).resolve().parent / "fixtures" / "d520_client_vectors_v1.json"
+    Path(__file__).resolve().parent / "fixtures" / "drcom520d_client_vectors_v1.json"
 )
 HEX_RE = re.compile(r"^[0-9a-f]*$")
 ALLOWED_OPERATIONS = {"challenge", "login", "ka1", "ka2", "logout"}
@@ -313,7 +313,7 @@ class FixtureSchemaTests(unittest.TestCase):
         self.assertTrue(self.fixture["credentials_are_fictional"])
 
     def test_protocol_id_is_stable(self):
-        self.assertEqual(self.fixture["protocol_id"], "drcom-5.2.0-d")
+        self.assertEqual(self.fixture["protocol_id"], "drcom520d")
 
     def test_operations_are_within_allowed_set(self):
         for exchange in self.fixture["exchanges"]:

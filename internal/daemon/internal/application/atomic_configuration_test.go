@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	d520description "sidravia/internal/connection/auth/d520"
-	d520 "sidravia/internal/connection/auth/d520/driver"
+	drcom520ddescription "sidravia/internal/connection/auth/drcom520d"
+	drcom520d "sidravia/internal/connection/auth/drcom520d/driver"
 	"sidravia/internal/connection/auth/protocol"
 	"sidravia/internal/connection/binding"
 	connectionconfig "sidravia/internal/connection/config"
@@ -289,7 +289,7 @@ func TestRuntimeMetadataChangesRetireButAutoLoginAndReconnectDoNot(t *testing.T)
 type overrideEditFactory struct{ editFactory }
 
 func (*overrideEditFactory) ValidateProtocolContextOverride(raw profilevalue.ProtocolOverride) error {
-	return d520.NewFactory().ValidateProtocolContextOverride(raw)
+	return drcom520d.NewFactory().ValidateProtocolContextOverride(raw)
 }
 
 func TestOverrideSaveRetiresOnlyAfterCommitAndExplicitConnectUsesNewBytes(t *testing.T) {
@@ -393,7 +393,7 @@ func TestOverrideSaveRetiresOnlyAfterCommitAndExplicitConnectUsesNewBytes(t *tes
 	}
 }
 
-func TestRealD520OverrideWriteValidationPreservesLegacyReadAndOldSession(t *testing.T) {
+func TestRealDrCOM520DOverrideWriteValidationPreservesLegacyReadAndOldSession(t *testing.T) {
 	setup := newApplicationTestSetup(t)
 	defer setup.cleanup()
 	ctx := context.Background()
@@ -401,21 +401,21 @@ func TestRealD520OverrideWriteValidationPreservesLegacyReadAndOldSession(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	d520Profile := appTestProfile("d520-profile")
-	d520Profile.AuthenticationProtocolID = d520description.ProtocolID
-	profiles, err := profilecatalog.NewProfileCatalog([]profilevalue.Profile{appTestProfile("profile-1"), d520Profile})
+	drcom520dProfile := appTestProfile("drcom520d-profile")
+	drcom520dProfile.AuthenticationProtocolID = drcom520ddescription.ProtocolID
+	profiles, err := profilecatalog.NewProfileCatalog([]profilevalue.Profile{appTestProfile("profile-1"), drcom520dProfile})
 	if err != nil {
 		t.Fatal(err)
 	}
 	setup.application.profiles = profiles
 	setup.application.authenticationResolver.profiles = profiles
-	registry, err := protocol.NewAuthenticationProtocolRegistry(&appTestProtocolFactory{id: "drcom"}, d520.NewFactory())
+	registry, err := protocol.NewAuthenticationProtocolRegistry(&appTestProtocolFactory{id: "drcom"}, drcom520d.NewFactory())
 	if err != nil {
 		t.Fatal(err)
 	}
 	setup.application.authenticationResolver.protocols = registry
 	value := appTestConfiguration("candidate")
-	value.InstitutionProfileID = "d520-profile"
+	value.InstitutionProfileID = "drcom520d-profile"
 	setup.store.mu.Lock()
 	disk := make(map[string][]byte)
 	for k, v := range setup.store.data {
@@ -427,7 +427,7 @@ func TestRealD520OverrideWriteValidationPreservesLegacyReadAndOldSession(t *test
 		_, err := setup.application.CreateConfiguration(ctx, value, "private-password", false)
 		var failure *ResolutionFailure
 		if !errors.As(err, &failure) || failure.Code() != InvalidConfiguration || failure.Unwrap() == nil {
-			t.Fatalf("selected D520 validation missing: %v", err)
+			t.Fatalf("selected DrCOM520D validation missing: %v", err)
 		}
 		public := configurationError(err)
 		if public.Code != "invalid_argument" || strings.Contains(public.Message, "private") {
@@ -455,7 +455,7 @@ func TestRealD520OverrideWriteValidationPreservesLegacyReadAndOldSession(t *test
 	if _, err := setup.application.GetConfiguration(ctx, "configuration-1"); err != nil {
 		t.Fatal("legacy read-only enrichment newly validates override")
 	}
-	profileID := profilevalue.ID("d520-profile")
+	profileID := profilevalue.ID("drcom520d-profile")
 	if _, err := setup.application.UpdateConfiguration(ctx, "configuration-1", config.Update{Patch: connectionconfig.Patch{InstitutionProfileID: &profileID}}); err == nil {
 		t.Fatal("candidate Profile failed to validate retained override")
 	}

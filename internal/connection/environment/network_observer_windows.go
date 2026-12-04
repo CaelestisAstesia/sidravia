@@ -86,7 +86,7 @@ func readWindowsNetworkInterfaces() ([]NetworkInterface, error) {
 		dnsServers = dedupAddrs(dnsServers)
 		sortUnicastAssignments(unicasts)
 		sortAddrs(gateways)
-		// DNS preserves Windows-reported order after dedup, because D520
+		// DNS preserves Windows-reported order after dedup, because DrCOM520D
 		// consumes the first IPv4 entries.
 
 		networkInterface, err := NewNetworkInterface(NetworkInterfaceFacts{

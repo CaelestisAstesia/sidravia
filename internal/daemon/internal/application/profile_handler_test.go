@@ -29,7 +29,7 @@ func TestProfileHandlerListsSafeSummaries(t *testing.T) {
 	fake := &fakeProfileApplication{summaries: []profilevalue.Summary{{
 		InstitutionProfileID:     "jlu",
 		DisplayName:              "吉林大学",
-		AuthenticationProtocolID: profilevalue.ProtocolID("drcom-5.2.0-d"),
+		AuthenticationProtocolID: profilevalue.ProtocolID("drcom520d"),
 	}}}
 	result, cerr := testProfileHandler(fake)(context.Background(), contract.MethodProfileList, []byte(`{}`))
 	if cerr != nil {
@@ -45,7 +45,7 @@ func TestProfileHandlerListsSafeSummaries(t *testing.T) {
 	if len(decoded.Profiles) != 1 ||
 		decoded.Profiles[0].InstitutionProfileID != "jlu" ||
 		decoded.Profiles[0].DisplayName != "吉林大学" ||
-		decoded.Profiles[0].AuthenticationProtocolID != "drcom-5.2.0-d" {
+		decoded.Profiles[0].AuthenticationProtocolID != "drcom520d" {
 		t.Fatalf("Profile list = %#v", decoded.Profiles)
 	}
 	for _, secret := range []string{"password", "credentialId", "institutionProtocolConfiguration"} {
@@ -113,7 +113,7 @@ func TestProfileHandlerRejectsUnknownMethodWithoutCall(t *testing.T) {
 
 func TestProfileHandlerAnnouncementSafeSummary(t *testing.T) {
 	fake := &fakeProfileApplication{summaries: []profilevalue.Summary{{
-		InstitutionProfileID: "jlu", DisplayName: "吉林大学", AuthenticationProtocolID: "drcom-5.2.0-d",
+		InstitutionProfileID: "jlu", DisplayName: "吉林大学", AuthenticationProtocolID: "drcom520d",
 		Announcement: &profilevalue.AnnouncementMetadata{URL: "http://login.jlu.edu.cn/notice_win.php", ClientWidth: 600, ClientHeight: 460},
 	}}}
 	result, cerr := testProfileHandler(fake)(context.Background(), contract.MethodProfileList, []byte(`{}`))

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	d520description "sidravia/internal/connection/auth/d520"
-	d520 "sidravia/internal/connection/auth/d520/driver"
+	drcom520ddescription "sidravia/internal/connection/auth/drcom520d"
+	drcom520d "sidravia/internal/connection/auth/drcom520d/driver"
 	"sidravia/internal/connection/auth/protocol"
 	connectionconfig "sidravia/internal/connection/config"
 	config "sidravia/internal/connection/configstore"
@@ -21,14 +21,14 @@ import (
 )
 
 // Only transport execution is controlled. Username validation uses the real
-// selected D520 implementation, without reading passwords or opening sockets.
+// selected DrCOM520D implementation, without reading passwords or opening sockets.
 type usernameEditFactory struct {
 	editFactory
 	canceled chan struct{}
 }
 
 func (*usernameEditFactory) ValidateUsername(value string) error {
-	return d520.NewFactory().ValidateUsername(value)
+	return drcom520d.NewFactory().ValidateUsername(value)
 }
 func (f *usernameEditFactory) CreateAuthenticationProtocolRun(input protocol.AuthenticationProtocolRunCreationInputs) (protocol.AuthenticationProtocolRun, error) {
 	f.credentials <- input
@@ -72,17 +72,17 @@ func requireUsernameRejection(t *testing.T, err error) {
 	}
 }
 
-func TestUsernameCreateUsesRealD520WithoutRunOrNetwork(t *testing.T) {
+func TestUsernameCreateUsesRealDrCOM520DWithoutRunOrNetwork(t *testing.T) {
 	setup := newApplicationTestSetup(t)
 	defer setup.cleanup()
 	ctx := context.Background()
-	profile := appTestProfile("d520-profile")
-	profile.AuthenticationProtocolID = d520description.ProtocolID
+	profile := appTestProfile("drcom520d-profile")
+	profile.AuthenticationProtocolID = drcom520ddescription.ProtocolID
 	profiles, err := profilecatalog.NewProfileCatalog([]profilevalue.Profile{profile})
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := protocol.NewAuthenticationProtocolRegistry(d520.NewFactory())
+	registry, err := protocol.NewAuthenticationProtocolRegistry(drcom520d.NewFactory())
 	if err != nil {
 		t.Fatal(err)
 	}

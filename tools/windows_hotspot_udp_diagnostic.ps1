@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
 Captures Windows route and UDP endpoint facts and optionally compares two
-credential-free D520 Challenge socket modes.
+credential-free DrCOM520D Challenge socket modes.
 
 .EXAMPLE
 .\tools\windows_hotspot_udp_diagnostic.ps1 -Mode Snapshot -Label hotspot-off -LocalAddress 59.72.39.104 -ServerAddress 10.100.61.3

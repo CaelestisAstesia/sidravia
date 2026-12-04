@@ -59,7 +59,7 @@ func TestConfigurationDecodersAndPresentationHidePassword(t *testing.T) {
 	raw, err := contract.MarshalConfigurationResult(contract.ConfigurationResult{RuntimeAvailability: "available",
 		NetworkBindingPolicy: contract.NetworkBindingPolicy{Mode: "automatically_select_latest_available"},
 		ConfigurationID:      "campus", DisplayName: "校园网", InstitutionProfileID: "jlu",
-		InstitutionDisplayName: "吉林大学", AuthenticationProtocolID: "drcom-5.2.0-d",
+		InstitutionDisplayName: "吉林大学", AuthenticationProtocolID: "drcom520d",
 		Username: "user", CredentialStored: true, StorageProtection: "protected",
 	})
 	if err != nil {
