@@ -394,6 +394,14 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
       final context = _navigatorKey.currentContext;
       if (!mounted || context == null || _shellKey.currentState == null) return;
       final shell = _shellKey.currentState!;
+      final restoreForDraft =
+          fromTray &&
+          !shell.canExitWithoutPrompt &&
+          desktop.isMainWindowVisible != true;
+      if (restoreForDraft) {
+        await desktop.restoreMain();
+        if (!mounted || !context.mounted) return;
+      }
       final mayExit = maintenance
           ? shell.canExitWithoutPrompt
           : await shell.mayExit();
@@ -412,7 +420,9 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
               ) ??
               false);
       if (active && !maintenance) {
-        if (fromTray && desktop.isMainWindowVisible == false) {
+        if (fromTray &&
+            !restoreForDraft &&
+            desktop.isMainWindowVisible != true) {
           await desktop.restoreMain();
           if (!mounted || !context.mounted) return;
         }

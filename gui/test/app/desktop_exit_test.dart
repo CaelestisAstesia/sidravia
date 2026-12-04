@@ -211,21 +211,63 @@ void main() {
       await cleanup(tester, controller, client);
     });
   }
-  testWidgets('hidden online tray exit restores before asking for consent', (
-    tester,
-  ) async {
-    final events = <String>[];
-    final (controller, client, _) = await mount(tester, events, visible: false);
-    unawaited(requestExit(fromTray: true));
-    await tester.pumpAndSettle();
-    expect(events, ['restoreMain']);
-    expect(find.text('断开连接并退出？'), findsOneWidget);
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
-    expect(events, ['restoreMain', 'cancelExit']);
-    expect(find.text('断开连接并退出？'), findsNothing);
-    await cleanup(tester, controller, client);
-  });
+  for (final visibility in [false, null]) {
+    testWidgets(
+      'online tray exit with visibility $visibility restores for consent',
+      (tester) async {
+        final events = <String>[];
+        final (controller, client, _) = await mount(
+          tester,
+          events,
+          visible: visibility,
+        );
+        unawaited(requestExit(fromTray: true));
+        await tester.pumpAndSettle();
+        expect(events, ['restoreMain']);
+        expect(find.text('断开连接并退出？'), findsOneWidget);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(events, ['restoreMain', 'cancelExit']);
+        expect(find.text('断开连接并退出？'), findsNothing);
+        await cleanup(tester, controller, client);
+      },
+    );
+  }
+  testWidgets(
+    'dirty hidden tray exit restores once before both confirmations',
+    (tester) async {
+      final events = <String>[];
+      final (controller, client, _) = await mount(
+        tester,
+        events,
+        visible: false,
+      );
+      await tester.tap(find.byKey(const ValueKey('home-configuration-button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'unsaved');
+      unawaited(requestExit(fromTray: true));
+      await tester.pumpAndSettle();
+      expect(events, ['restoreMain']);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('放弃修改'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(events, ['restoreMain']);
+      expect(find.text('断开连接并退出？'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(events, ['restoreMain', 'cancelExit']);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+        'unsaved',
+      );
+      expect(client.operations, isNot(contains('configuration.update')));
+      await cleanup(tester, controller, client);
+    },
+  );
   for (final failure in ['stop', 'begin']) {
     testWidgets('$failure failure keeps consent boundaries', (tester) async {
       final events = <String>[];
