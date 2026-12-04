@@ -1,8 +1,8 @@
-name: 0.7.0-alpha.1 Linux ARM64 GUI portable acceptance
+name: 0.7.0-alpha.1 Linux ARM64 GUI XZ portable acceptance
 
 on:
   push:
-    branches: [codex/070-linux-arm-portable-check]
+    branches: [codex/070-linux-arm-portable-xz-check]
     paths:
       - .github/workflows/070-linux-arm-portable-check.yml
       - .github/scripts/linux-arm-portable/**
@@ -74,7 +74,8 @@ jobs:
           read -r image arch < runner-provenance/image.txt
           test "$arch" = "$ARCH"
           mkdir fixture native-evidence
-          cp candidate/verification.json candidate/gui/sidravia-v0.7.0-alpha.1-linux-arm64-gui-portable.tar.gz \
+          cp candidate/gui-xz-verification.json fixture/verification.json
+          cp candidate/gui-xz/sidravia-v0.7.0-alpha.1-linux-arm64-gui-portable.tar.xz \
             .github/scripts/linux-arm-portable/check-portable.py .github/scripts/linux-gui-native/{check.py,bus.conf} \
             tools/developer/{functional_linux_packages,verify_distribution}.py fixture/
           owner="sidravia-portable-$(cat /proc/sys/kernel/random/uuid)"
@@ -104,7 +105,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: linux-arm64-native-gui-portable
+          name: linux-arm64-native-gui-portable-xz
           path: |
             runner-provenance/
             native-evidence/
