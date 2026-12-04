@@ -11,7 +11,7 @@ public static class StockDiagnosticsViewport {
     public static bool Fit(IntPtr window, uint pid) {
         uint owner;
         return GetWindowThreadProcessId(window, out owner) != 0 && owner == pid &&
-            SetWindowPos(window, IntPtr.Zero, 0, 0, 730, 1170, 0x0016);
+            SetWindowPos(window, IntPtr.Zero, 0, 0, 730, 1170, 0x4016);
     }
 }
 '@
@@ -25,6 +25,7 @@ $diagnosticFacts = @{}
 
 function Invoke-DiagnosticsCase([string[]]$CaseIds, [scriptblock]$Action) {
     $step = [Diagnostics.Stopwatch]::StartNew()
+    Write-Host ('diagnostics case start ' + ($CaseIds -join ','))
     $rows = foreach ($id in $CaseIds) {
         $row = @{id=$id; scenario='normal'; status='failed'; startedMs=$diagnosticRun.ElapsedMilliseconds}
         $diagnosticCases.Add($row)
@@ -41,6 +42,7 @@ function Invoke-DiagnosticsCase([string[]]$CaseIds, [scriptblock]$Action) {
         throw
     } finally {
         foreach ($row in $rows) { $row.durationMs = $step.ElapsedMilliseconds }
+        Write-Host ('diagnostics case end ' + ($CaseIds -join ',') + ' elapsed-ms ' + $step.ElapsedMilliseconds)
     }
 }
 
@@ -77,7 +79,7 @@ function Open-DiagnosticsWithActiveSession {
     $report.phase = 'stock-diagnostics-prepares-single-target-with-retainable-session'
     # In multiple-configuration mode an inactive session is not the editable
     # target. Remove only A as a recorded fixture step while B remains active.
-    & $ctl config remove 'stock-first' | Out-Null
+    & $ctl config remove 'stock-first' --yes --allow-insecure-storage | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'stock_diagnostics_fixture_first_configuration_removal_failed' }
     $catalog = Invoke-NativeAcceptanceIpc $info 'configuration.list'
     $sessions = @(Get-DiagnosticSessionList)
@@ -92,11 +94,14 @@ function Open-DiagnosticsWithActiveSession {
         if (![StockDiagnosticsViewport]::Fit($gui.MainWindowHandle, [uint32]$gui.Id)) {
             throw 'stock_diagnostics_owned_viewport_could_not_resize_without_activation'
         }
+        Write-Host 'diagnostics owned viewport resize requested'
         Invoke-OwnedChoice '连接与诊断' $true
+        Write-Host 'diagnostics home action invoked'
         Wait-Observed { Test-OwnedLabel '运行状态快照' } 'stock_diagnostics_page_not_reached'
         Assert-OwnedGeneration $daemon $birth $runtimeSha $gui.Id
         @{homeAction='连接与诊断'; page='运行状态快照'; ownedDaemonUnchanged=$true}
     }
+    Write-Host 'diagnostics initial snapshot read start'
     $diagnosticFacts.active = @{value=$null}
     try {
         Wait-Observed {
@@ -106,7 +111,7 @@ function Open-DiagnosticsWithActiveSession {
         $report.diagnostics.initialSnapshot = $diagnosticFacts.active.value
     } catch {
         $diagnosticFacts.active.error = $_.Exception.Message
-    }
+    } finally { Write-Host 'diagnostics initial snapshot read end' }
 }
 
 function Verify-StockDiagnostics {

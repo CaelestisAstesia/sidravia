@@ -62,6 +62,7 @@ $peerStartup.CreateNoWindow = $true
 $peerStartup.RedirectStandardInput = $true
 try {
     $report.phase = 'two-loopback-peers'
+    if ($Mode -ceq 'diagnostics') { Write-Host ('fixture phase ' + $report.phase) }
     $peer = [Diagnostics.Process]::Start($peerStartup)
     $peerPorts = Join-Path $PSScriptRoot 'result/peer-ports.json'
     Wait-Observed {
@@ -90,6 +91,7 @@ try {
     }
 
     $report.phase = 'normal-ctl-seeds-two-saved-configurations'
+    if ($Mode -ceq 'diagnostics') { Write-Host ('fixture phase ' + $report.phase) }
     & $ctl daemon start --log-level debug | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'stock_ctl_ordinary_start_failed' }
     $canStop = $true
@@ -123,6 +125,7 @@ try {
     $canStop = $false
 
     $report.phase = 'stock-ui-chooses-second-without-starting'
+    if ($Mode -ceq 'diagnostics') { Write-Host ('fixture phase ' + $report.phase) }
     $gui = Start-Process -FilePath $app -ArgumentList @('--skip-auto-login','--start-visible') -PassThru
     if ($gui.Path -ine $app -or $gui.SessionId -ne $session) { throw 'stock_gui_process_identity_mismatch' }
     $report.ui = @{transport='Windows MSAA IAccessible'; guiPid=$gui.Id}
@@ -154,6 +157,7 @@ try {
     $report.ui.startedOnlyAfterConfirmation = $true
 
     $report.phase = 'stock-ui-connects-only-selected-configuration'
+    if ($Mode -ceq 'diagnostics') { Write-Host ('fixture phase ' + $report.phase) }
     Invoke-OwnedChoice '连接'
     Wait-Observed {
         $list = Invoke-NativeAcceptanceIpc $info 'session.list'
@@ -191,6 +195,7 @@ try {
         Open-DiagnosticsWithActiveSession
     }
     $report.phase = 'stock-ui-disconnects-and-releases-selected-socket'
+    if ($Mode -ceq 'diagnostics') { Write-Host ('fixture phase ' + $report.phase) }
     if ($Mode -ceq 'diagnostics') {
         & $ctl auth stop $connected.sessionId | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'stock_diagnostics_fixture_session_stop_failed' }
@@ -214,6 +219,7 @@ try {
     $report.packets = @{selected=(Packet-Counts 'second'); unselected=(Packet-Counts 'first')}
 
     $report.phase = 'stock-daemon-accepts-selected-peer-logout-ack'
+    if ($Mode -ceq 'diagnostics') { Write-Host ('fixture phase ' + $report.phase) }
     Wait-Observed { Test-Path -LiteralPath $selectedAckPath } 'stock_peer_logout_ack_send_not_observed'
     $peerAck = Read-PeerJson $selectedAckPath
     $report.logoutAck = @{scopedToSyntheticPeer=$true; peer=$peerAck; daemonDebugOutcomes=@()}
@@ -231,6 +237,7 @@ try {
 
     if ($Mode -ceq 'diagnostics') { Verify-StockDiagnostics }
     $report.phase = 'normal-close-cleans-up-gui-owned-daemon'
+    if ($Mode -ceq 'diagnostics') { Write-Host ('fixture phase ' + $report.phase) }
     if (!$gui.CloseMainWindow() -or !$gui.WaitForExit(12000) -or $gui.ExitCode -ne 0 -or !$daemon.WaitForExit(12000)) {
         throw 'stock_gui_normal_close_or_owned_daemon_exit_failed'
     }
