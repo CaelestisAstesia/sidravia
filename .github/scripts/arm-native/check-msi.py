@@ -38,8 +38,11 @@ def sha(path):
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
-def run(argv, *, timeout=35, input=None):
+def run(argv, *, timeout=35, input=None, evidence=None):
     completed = subprocess.run(argv, input=input, timeout=timeout, capture_output=True)
+    if evidence:
+        (EVIDENCE / (evidence + '.stdout')).write_bytes(completed.stdout)
+        (EVIDENCE / (evidence + '.stderr')).write_bytes(completed.stderr)
     require(completed.returncode == 0, f'{Path(argv[0]).name}_exit_{completed.returncode}')
     return completed.stdout.decode('utf-8-sig').strip()
 
@@ -86,8 +89,8 @@ def first_install(msi, composition):
                 worker.wait(timeout=10)
 
 
-def ctl(*arguments, secret=None):
-    return run([str(INSTALL / 'sidraviactl.exe'), *arguments], timeout=25, input=secret)
+def ctl(*arguments, secret=None, evidence=None):
+    return run([str(INSTALL / 'sidraviactl.exe'), *arguments], timeout=25, input=secret, evidence=evidence)
 
 
 def active_receipt(desktop):
@@ -131,13 +134,13 @@ def active_receipt(desktop):
             require(not RUNTIME.exists(), 'daemon_remained_after_owner_stop')
 
 
-def verify_installed_payload(producer, desktop):
+def verify_installed_payload(producer, desktop, version=VERSION):
     index = INSTALL / 'sidravia-files.json'
     require(sha(index) == producer['filesSha256'], 'installed_index_does_not_match_exact_msi_receipt')
     ownership = json.loads(index.read_bytes())
     validate_product_ownership(ownership)
     require((ownership['os'], ownership['arch'], ownership['buildId'], ownership['version'], ownership['payloadKind']) ==
-            ('windows', 'arm64', BUILD, VERSION, 'gui'), 'installed_ownership_identity_mismatch')
+            ('windows', 'arm64', BUILD, version, 'gui'), 'installed_ownership_identity_mismatch')
     desktop_files = set(ownership['desktopFiles'])
     installed = []
     omitted = []
@@ -233,13 +236,73 @@ def exercise(composition, result):
         require(result['installerCleanup'], 'msi_or_runtime_cleanup_unconfirmed')
 
 
+def managed_preflight(composition, result):
+    plan = json.loads((FIXTURES / 'fixture.json').read_bytes())
+    source = plan['source']
+    source_version = '0.7.0-alpha.0'
+    source_msi = FIXTURES / f'sidravia-v{source_version}-windows-arm64-setup.msi'
+    target = plan['target']
+    feed = FIXTURES / 'feed'
+    stock_target = feed / VERSION / f'sidravia-v{VERSION}-windows-arm64-setup.msi'
+    verify_candidate(stock_target, target)
+    require(plan['schemaVersion'] == 1 and plan['fixtureOnly'] is True and
+            set(plan['replaced']) == {'sidraviactl.exe', 'sidraviaupdater.exe'} and
+            (source['version'], source['productVersion'], source['target'], source['buildId'], source['name'],
+             source['size'], source['sha256']) ==
+            (source_version, '0.7.1', 'windows-arm64', BUILD, source_msi.name,
+             source_msi.stat().st_size, sha(source_msi)), 'managed_source_fixture_identity_mismatch')
+    source_code, target_code = product_code(source_msi), product_code(stock_target)
+    require(source_code != target_code and not installed(source_code) and
+            not installed(target_code) and not INSTALL.exists(), 'managed_fixture_not_empty')
+    os.environ['SIDRAVIA_MSI_FIXTURE_FEED'] = str(feed)
+    result['source'] = source
+    result['target'] = target
+    try:
+        first_install(source_msi, composition)
+        require(installed(source_code), 'managed_source_fixture_not_registered')
+        owned, omitted = verify_installed_payload(source, composition == 'gui', source_version)
+        for name, hashes in plan['replaced'].items():
+            require(sha(INSTALL / name) == hashes['fixtureSha256'], 'managed_fixture_binary_hash_mismatch')
+        version = json.loads(ctl('update', 'version', evidence='managed-version'))
+        require(version['ok'] and version['result'] == {'buildId': BUILD, 'productVersion': source_version},
+                'managed_source_updater_live_identity_mismatch')
+        discovery = json.loads(ctl('update', 'check', '--channel', 'preview', evidence='managed-check'))
+        check = discovery['result']['check']
+        candidate = check['candidate']
+        require(discovery['ok'] and check['state'] == 'available' and candidate['canApply'] is True and
+                (candidate['version'], candidate['name'], candidate['size'], candidate['sha256']) ==
+                (VERSION, stock_target.name, target['size'], CANDIDATE_SHA), 'managed_signed_candidate_mismatch')
+        result['check'] = discovery
+        downloaded = json.loads(ctl('update', 'download', '--channel', 'preview', '--candidate',
+                                    candidate['id'], evidence='managed-download'))
+        path = Path(downloaded['result']['downloaded'])
+        require(downloaded['ok'] and path.resolve().is_relative_to(Path(os.environ['LOCALAPPDATA']).resolve()) and
+                path.resolve() != stock_target.resolve() and path.stat().st_size == target['size'] and
+                sha(path) == CANDIDATE_SHA, 'managed_download_bytes_mismatch')
+        require(installed(source_code) and not installed(target_code), 'download_changed_msi_registration')
+        result['download'] = {'sha256': sha(path), 'size': path.stat().st_size, 'candidateId': candidate['id']}
+        result['installedOwned'] = owned
+        result['omittedDesktop'] = omitted
+    finally:
+        if installed(source_code):
+            msi_operation('/x', source_code, 'uninstall-fixture')
+        result['installerCleanup'] = (not installed(source_code) and not installed(target_code) and
+                                      not (INSTALL / 'sidraviactl.exe').exists() and not RUNTIME.exists())
+        require(result['installerCleanup'], 'managed_fixture_cleanup_unconfirmed')
+
+
 def main():
-    (composition,) = sys.argv[1:]
+    composition, *options = sys.argv[1:]
+    (mode,) = options or ['migration']
     require(composition in ('core', 'gui'), 'unsupported_composition')
-    result = {'status': 'failed', 'composition': composition, 'buildId': BUILD}
+    require(mode in ('migration', 'managed-preflight'), 'unsupported_msi_test_mode')
+    result = {'status': 'failed', 'composition': composition, 'buildId': BUILD, 'phase': mode}
     try:
         result['host'] = WindowsProcesses().inspect(os.getpid(), Path(sys.executable))
-        exercise(composition, result)
+        if mode == 'managed-preflight':
+            managed_preflight(composition, result)
+        else:
+            exercise(composition, result)
         result['status'] = 'passed'
     except Exception as error:
         result['error'] = str(error)

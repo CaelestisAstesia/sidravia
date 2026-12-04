@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][ValidateSet('gui','core')][string]$Composition,
     [Parameter(Mandatory)][string]$Fixtures,
-    [Parameter(Mandatory)][string]$Evidence
+    [Parameter(Mandatory)][string]$Evidence,
+    [switch]$ManagedPreflight
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,7 +41,7 @@ try {
     }
 
     $inner = @'
-param($Python, $Composition, $ExpectedSid)
+param($Python, $Composition, $ExpectedSid, $Mode)
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -64,14 +65,15 @@ Remove-Item Env:SIDRAVIA_NAMESPACE -ErrorAction SilentlyContinue
 $null = New-Item -ItemType Directory -Path $env:APPDATA,$env:TEMP -Force
 [pscustomobject]@{administrator=$admin; sid=$identity.User.Value; session=$session; desktop=$true; architecture=$env:PROCESSOR_ARCHITECTURE} |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'result/runner-context.json') -Encoding UTF8
-& $Python (Join-Path $PSScriptRoot 'check-msi.py') $Composition
+& $Python (Join-Path $PSScriptRoot 'check-msi.py') $Composition $Mode
 exit $LASTEXITCODE
 '@
     $innerPath = Join-Path $work 'run.ps1'
     $inner | Set-Content -LiteralPath $innerPath -Encoding utf8BOM
     $null = New-Item -ItemType Directory -Path (Join-Path $work 'result')
     $credential = [PSCredential]::new("$env:COMPUTERNAME\$userName",$password)
-    $arguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"' + $innerPath + '"'),('"' + $python + '"'),$Composition,$sid)
+    $mode = if ($ManagedPreflight) { 'managed-preflight' } else { 'migration' }
+    $arguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"' + $innerPath + '"'),('"' + $python + '"'),$Composition,$sid,$mode)
     $process = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
         -ArgumentList $arguments -WorkingDirectory $work -Credential $credential -LoadUserProfile -PassThru `
         -RedirectStandardOutput (Join-Path $work 'result/runner.stdout') `
