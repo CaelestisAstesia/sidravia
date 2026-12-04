@@ -16,6 +16,7 @@ $report = @{status='failed'; buildId=$build; version=$version; architecture=$env
 $daemon = $null
 $gui = $null
 $canStop = $false
+$state = $null
 
 function LocalSha([string]$Path) {
     $digest = [Security.Cryptography.SHA256]::Create()
@@ -69,13 +70,22 @@ function Assert-AdvancedDaemon($Info, $ExpectedProcess) {
     }
 }
 
-function Assert-OwnedGeneration($ExpectedProcess, [long]$Birth, [string]$RuntimeSha) {
-    $running = @(Get-Process -Name 'sidraviad' -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -ieq $daemonPath -and $_.SessionId -eq $session })
-    if ($running.Count -ne 1 -or $running[0].Id -ne $ExpectedProcess.Id -or
-        $running[0].StartTime.ToFileTimeUtc() -ne $Birth -or (LocalSha $runtime) -cne $RuntimeSha) {
-        throw 'advanced_daemon_pid_generation_or_runtime_changed'
+function Assert-OwnedGeneration($ExpectedProcess, [long]$Birth, [string]$RuntimeSha, [int]$GuiOwnerPid = 0) {
+    $running = @(Get-CimInstance Win32_Process -Filter "Name = 'sidraviad.exe'" |
+        Where-Object { $_.ExecutablePath -ieq $daemonPath -and $_.SessionId -eq $session })
+    $helpers = @($running | Where-Object {
+        $GuiOwnerPid -gt 0 -and $_.ParentProcessId -eq $GuiOwnerPid -and
+        $_.CommandLine -match '\sgui\s+bootstrap(?:\s|$)' -and
+        $_.CommandLine -match "(?:^|\s)--owner-pid\s+$GuiOwnerPid(?:\s|$)"
+    })
+    $actual = @($running | Where-Object { $helpers.ProcessId -notcontains $_.ProcessId })
+    if ($actual.Count -ne 1 -or $actual[0].ProcessId -ne $ExpectedProcess.Id) {
+        throw "advanced_only_daemon_pid_unexpected: $($actual.ProcessId -join ',')"
     }
+    if ($ExpectedProcess.HasExited -or $ExpectedProcess.StartTime.ToFileTimeUtc() -ne $Birth) {
+        throw 'advanced_daemon_generation_changed'
+    }
+    if ((LocalSha $runtime) -cne $RuntimeSha) { throw 'advanced_daemon_runtime_record_changed' }
 }
 
 function Read-OwnedControls($Process) {
@@ -158,7 +168,7 @@ try {
     $deadline = [DateTime]::UtcNow.AddSeconds(21)
     do {
         if ($gui.HasExited) { throw 'stock_gui_exited_before_restriction' }
-        Assert-OwnedGeneration $daemon $birth $runtimeSha
+        Assert-OwnedGeneration $daemon $birth $runtimeSha $gui.Id
         $controls = @(Read-OwnedControls $gui)
         $visible = @($controls | Where-Object { ($_.name -replace '\s+','') -clike "*$($wanted -replace '\s+','')*" })
         if ($visible.Count) { break }
@@ -202,6 +212,11 @@ try {
             if ($LASTEXITCODE -ne 0 -or ($daemon -and !$daemon.WaitForExit(12000)) -or
                 (Test-Path -LiteralPath $runtime)) { throw 'stock_advanced_fixture_cleanup_failed' }
             $report.runtimeCleanup = 'passed'
+        }
+        if ($state -and (Test-Path -LiteralPath $state)) {
+            Remove-Item -LiteralPath $state -Recurse -Force
+            if (Test-Path -LiteralPath $state) { throw 'stock_advanced_owned_namespace_cleanup_failed' }
+            $report.portableNamespaceCleanup = 'passed'
         }
     } catch {
         $report.status = 'failed'
