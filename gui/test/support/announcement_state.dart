@@ -72,6 +72,7 @@ GuiCapabilities capabilities({
   GuiConnectionState state = GuiConnectionState.ready,
   int pid = 1,
   String daemonStatus = 'running',
+  String? selectedConfigurationId,
   bool busy = false,
 }) => GuiCapabilities(
   state: state,
@@ -87,5 +88,12 @@ GuiCapabilities capabilities({
     profiles: profiles,
     configurations: configurations ?? [configuration()],
     sessions: sessions,
+    ordinaryAutomation: selectedConfigurationId == null
+        ? null
+        : OrdinaryAutomation(
+            selectedConfigurationId: selectedConfigurationId,
+            autoLogin: false,
+            autoReconnect: true,
+          ),
   ),
 );

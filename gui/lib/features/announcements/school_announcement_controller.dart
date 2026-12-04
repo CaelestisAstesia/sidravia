@@ -48,7 +48,7 @@ class SchoolAnnouncementController extends ChangeNotifier {
 
   InstitutionProfile? get profile => _closed || _latest == null
       ? null
-      : schoolAnnouncementProfileFor(_latest!);
+      : schoolAnnouncementProfileFor(_latest!, manual: true);
   bool get available => profile != null;
   String? get feedback => _feedback;
 
@@ -153,8 +153,14 @@ class SchoolAnnouncementController extends ChangeNotifier {
 
   bool _current(int generation) => !_closed && generation == _generation;
   bool _matches(_Intent intent) {
-    final current = profile;
-    final configuration = _latest?.configuration;
+    final capabilities = _latest;
+    if (capabilities == null) return false;
+    final manual = !intent.isAutomatic;
+    final current = schoolAnnouncementProfileFor(capabilities, manual: manual);
+    final configuration = schoolAnnouncementConfigurationFor(
+      capabilities,
+      manual: manual,
+    );
     return current != null &&
         configuration?.id == intent.configurationId &&
         (intent.account == null || intent.account == configuration?.username) &&
@@ -165,6 +171,7 @@ class SchoolAnnouncementController extends ChangeNotifier {
   Future<SchoolAnnouncementOpenResult> openManually() async {
     if (_closed) return SchoolAnnouncementOpenResult.failed;
     final school = profile;
+    final capabilities = _latest;
     _invalidate();
     final generation = _generation;
     if (school == null) {
@@ -172,7 +179,10 @@ class SchoolAnnouncementController extends ChangeNotifier {
       _track(notifications.dismiss());
       return SchoolAnnouncementOpenResult.failed;
     }
-    final intent = _Intent(_latest!.configuration!, school);
+    final intent = _Intent(
+      schoolAnnouncementConfigurationFor(capabilities!, manual: true)!,
+      school,
+    );
     _active = intent;
     _setFeedback(null);
     final result = _open(intent, generation);
@@ -367,11 +377,10 @@ class _Intent {
   bool get isAutomatic => sessionId != null;
 
   bool matchesSession(SessionSummary? session) =>
-      account == null ||
       sessionId == null ||
       (session?.id == sessionId &&
           session?.state == SessionState.authenticated &&
-          session?.accountName == account &&
+          (account == null || session?.accountName == account) &&
           session?.authenticationEstablishedAt == establishedAt);
 
   AnnouncementMetadata get navigationMetadata {

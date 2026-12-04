@@ -232,8 +232,43 @@ void main() {
     },
   );
 
+  test(
+    'manual announcement uses idle selection and then the active account',
+    () async {
+      preferences.announcementFrequency = GuiAnnouncementFrequency.manualOnly;
+      await owner.start();
+      final configurations = [
+        data.configuration(),
+        data.configuration(id: 'other', username: 'selected'),
+      ];
+      owner.updateCapabilities(
+        data.capabilities(
+          profiles: [jluPersonalized],
+          configurations: configurations,
+          selectedConfigurationId: 'other',
+        ),
+      );
+      expect(owner.available, isTrue);
+      expect(await owner.openManually(), SchoolAnnouncementOpenResult.opened);
+      expect(opens.last.arguments['url'], endsWith('?id=selected'));
+
+      owner.updateCapabilities(
+        data.capabilities(
+          profiles: [jluPersonalized],
+          configurations: configurations,
+          selectedConfigurationId: 'other',
+          sessions: [data.session(data.success)],
+        ),
+      );
+      expect(windowCloses, 1);
+      expect(await owner.openManually(), SchoolAnnouncementOpenResult.opened);
+      expect(opens.last.arguments['url'], endsWith('?id=account'));
+    },
+  );
+
   for (final (reason, accountName) in [
     ('logout', 'account'),
+    ('logout without a matching account', 'other-account'),
     ('manual-only preference', 'account'),
     ('manual-only preference without a matching account', 'other-account'),
   ]) {
@@ -252,7 +287,7 @@ void main() {
       final token = notices
           .singleWhere((call) => call.method == 'show')
           .arguments['token'];
-      if (reason == 'logout') {
+      if (reason.startsWith('logout')) {
         owner.updateCapabilities(
           data.capabilities(profiles: [jluPersonalized]),
         );
