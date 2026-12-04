@@ -167,13 +167,17 @@ def check_desktop(kind, *, portable_root=None):
             handle = os.pidfd_open(info['pid'])
             try:
                 command('wmctrl', '-i', '-c', window, env=env)
-                require(gui.wait(timeout=20) == 0, 'installed_gui_normal_exit_failed')
-                require(select.select([handle], [], [], 14)[0] and not runtime.exists(), 'owned_daemon_not_stopped')
+                exit_code = gui.wait(timeout=20)
+                daemon_exit = bool(select.select([handle], [], [], 14 if exit_code == 0 else 3)[0])
+                runtime_present = runtime.exists()
+                require(exit_code == 0,
+                        f'installed_gui_normal_exit_failed: exit={exit_code}, daemonExited={daemon_exit}, runtimePresent={runtime_present}')
+                require(daemon_exit and not runtime_present, 'owned_daemon_not_stopped')
             finally:
                 os.close(handle)
             return {'windowViewable': True, 'launchPath': str(launch_path), 'version': VERSION,
                     'buildId': BUILD, 'mode': 'desktop', 'daemonPid': info['pid'],
-                    'ordinaryUser': True, 'nativeWindowClose': 'wmctrl', 'daemonExited': True}
+                    'ordinaryUser': True, 'nativeWindowClose': 'wmctrl', 'guiExitCode': exit_code, 'daemonExited': True}
 
 
 def verify_guest_isolation(arch, host_pid, host_net):

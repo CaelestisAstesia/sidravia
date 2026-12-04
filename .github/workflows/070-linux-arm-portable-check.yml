@@ -1,4 +1,4 @@
-name: 0.7.0-alpha.1 Linux ARM64 GUI gzip portable offline lifecycle and business acceptance
+name: 0.7.0-alpha.1 Linux ARM64 GUI gzip portable offline window-close diagnostic
 
 on:
   push:
@@ -73,7 +73,7 @@ jobs:
             "$RUNNER_TEMP/gui-image-context"
           podman image inspect --format '{{.Id}} {{.Architecture}}' localhost/sidravia-gui-fixture > runner-provenance/image.txt
           printf '%s\n' "$BASE_IMAGE" > runner-provenance/base-image.txt
-      - name: Check normal exit and connect with the same display image
+      - name: Recheck normal exit with process-exit diagnostics
         run: |
           read -r image arch < runner-provenance/image.txt
           test "$arch" = "$ARCH"
@@ -113,16 +113,11 @@ jobs:
               -v "$PWD/fixture:/fixture:ro,Z" -v "$output:/evidence:rw,Z" "$image" \
               python3 /fixture/check-portable.py "$(readlink /proc/self/ns/pid)" "$(readlink /proc/self/ns/net)" "${arguments[@]}"
           )
-          set +e
           run_mode desktop
-          desktop=$?
-          run_mode business
-          business=$?
-          (( desktop == 0 && business == 0 ))
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: linux-arm64-native-gui-portable-gzip-final
+          name: linux-arm64-native-gui-portable-gzip-close-recheck
           path: |
             runner-provenance/
             native-evidence/

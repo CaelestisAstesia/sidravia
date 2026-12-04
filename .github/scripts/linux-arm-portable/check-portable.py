@@ -83,7 +83,15 @@ def run_portable(*, business=False):
     with tempfile.TemporaryDirectory(dir=HOME, prefix='stock-portable-') as working:
         directory = Path(working)
         root, file_count = unpack(archive, producer, directory)
-        result = run_business(root) if business else check_desktop('portable', portable_root=root)
+        try:
+            result = run_business(root) if business else check_desktop('portable', portable_root=root)
+        finally:
+            if not business:
+                logs = sorted((root / 'logs').glob('*.log'))
+                with (HOME / 'portable-product.log').open('wb') as capture:
+                    for log in logs:
+                        capture.write(log.name.encode() + b'\n')
+                        capture.write(log.read_bytes()[-8000:])
     require(not directory.exists(), 'portable_extraction_directory_not_removed')
     return {'archiveName': ARCHIVE_NAME, 'archiveSha256': ARCHIVE_SHA, 'producerSha256': PRODUCER_SHA,
             'verifiedOwnedFiles': file_count, 'business' if business else 'native': result,
@@ -98,7 +106,7 @@ def main(host_pid, host_net, result, *, business=False):
                          'python3', '/fixture/check-portable.py', 'business' if business else 'desktop', timeout=150).stdout
         result.update(json.loads(output))
     finally:
-        for label in ('xvfb', 'openbox', 'gui'):
+        for label in ('xvfb', 'openbox', 'gui', 'portable-product'):
             log = HOME / (label + '.log')
             if log.is_file():
                 (EVIDENCE / log.name).write_bytes(log.read_bytes()[-16000:])
