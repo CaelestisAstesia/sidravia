@@ -16,6 +16,21 @@ function Assert-NoPackets([string]$Case) {
     }
 }
 
+function Read-LogoutOutcomes([string]$SessionId) {
+    $sessionField = '\bsession_id=' + [regex]::Escape($SessionId) + '(?:\s|$)'
+    foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $state 'logs') -Filter 'sidraviad-*.log' -File)) {
+        foreach ($line in (Get-Content -LiteralPath $file.FullName -Encoding UTF8)) {
+            if ($line -cnotmatch '\bevent=protocol_exchange_outcome(?:\s|$)' -or
+                $line -cnotmatch '\bphase=logout(?:\s|$)' -or $line -cnotmatch $sessionField) { continue }
+            if ($line -cnotmatch '\boutcome=([a-z_]+)(?:\s|$)') { throw 'stock_logout_debug_outcome_missing' }
+            $outcome = $Matches[1]
+            if ($line -cnotmatch '\blength=([0-9]+)(?:\s|$)') { throw 'stock_logout_debug_length_missing' }
+            @{event='protocol_exchange_outcome'; phase='logout'; outcome=$outcome; length=[int]$Matches[1]; sessionId=$SessionId;
+                file=$file.Name}
+        }
+    }
+}
+
 function Invoke-OwnedChoice([string]$Name, [bool]$Prefix = $false) {
     Wait-Observed {
         if ($gui.HasExited) { throw 'stock_gui_closed_before_accessibility_action' }
@@ -124,6 +139,7 @@ try {
         $status.desktopOwnerPid -ne $gui.Id -or $status.productVersion -cne $version -or $status.buildId -cne $build) {
         throw 'stock_gui_did_not_own_the_expected_ordinary_daemon'
     }
+    if ($status.logLevel -cne 'debug') { throw 'stock_ordinary_daemon_debug_logging_unavailable' }
     Invoke-OwnedChoice '选择配置'
     Wait-Observed { Test-OwnedLabel 'First fixture' } 'first_saved_configuration_not_visible_in_picker'
     Invoke-OwnedChoice 'Second fixture' $true
@@ -161,6 +177,13 @@ try {
         accountName=$connected.accountName; peerPort=$ports.second; daemonPid=$daemon.Id; localPort=$socketPort;
         uiStatus='已连接'; socketObservedByOS=$true; singleDaemon=$true}
 
+    if (@(Read-LogoutOutcomes $connected.sessionId).Count) { throw 'stock_logout_started_before_disconnect' }
+    $selectedAckPath = Join-Path $PSScriptRoot 'result/second/logout-ack.json'
+    $unselectedAckPath = Join-Path $PSScriptRoot 'result/first/logout-ack.json'
+    if ((Test-Path -LiteralPath $selectedAckPath) -or (Test-Path -LiteralPath $unselectedAckPath)) {
+        throw 'stock_fixture_sent_logout_ack_before_disconnect'
+    }
+
     $report.phase = 'stock-ui-disconnects-and-releases-selected-socket'
     Invoke-OwnedChoice '断开连接'
     Wait-Observed {
@@ -175,6 +198,22 @@ try {
     Assert-OwnedGeneration $daemon $birth $runtimeSha $gui.Id
     $report.disconnected = @{uiStatus='未连接'; sessionSuspended=$true; socketReleased=$true}
     $report.packets = @{selected=(Packet-Counts 'second'); unselected=(Packet-Counts 'first')}
+
+    $report.phase = 'stock-daemon-accepts-selected-peer-logout-ack'
+    Wait-Observed { Test-Path -LiteralPath $selectedAckPath } 'stock_peer_logout_ack_send_not_observed'
+    $peerAck = Read-PeerJson $selectedAckPath
+    $report.logoutAck = @{scopedToSyntheticPeer=$true; peer=$peerAck; daemonDebugOutcomes=@()}
+    if ($peerAck.count -ne 1 -or $peerAck.opcode -ne 4 -or $peerAck.size -le 0 -or
+        $peerAck.sent -ne $peerAck.size -or $peerAck.localPort -ne $ports.second -or
+        $peerAck.destinationPort -ne $socketPort -or (Test-Path -LiteralPath $unselectedAckPath)) {
+        throw 'stock_peer_logout_ack_send_mismatch'
+    }
+    Wait-Observed {
+        $report.logoutAck.daemonDebugOutcomes = @(Read-LogoutOutcomes $connected.sessionId)
+        @($report.logoutAck.daemonDebugOutcomes | Where-Object {
+            $_.outcome -ceq 'accepted' -and $_.length -eq $peerAck.sent
+        }).Count -eq 1
+    } 'stock_daemon_logout_ack_not_accepted' 6
 
     $report.phase = 'normal-close-cleans-up-gui-owned-daemon'
     if (!$gui.CloseMainWindow() -or !$gui.WaitForExit(12000) -or $gui.ExitCode -ne 0 -or !$daemon.WaitForExit(12000)) {
