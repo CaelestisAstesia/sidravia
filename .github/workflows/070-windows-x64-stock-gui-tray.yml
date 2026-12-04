@@ -1,0 +1,102 @@
+name: 0.7.0-alpha.1 Windows x64 stock GUI native Explorer tray
+
+on:
+  push:
+    branches: [codex/070-2466-win-x64-tray]
+    paths:
+      - .github/workflows/070-windows-x64-stock-gui-tray.yml
+      - .github/scripts/windows-advanced-native/**
+      - .github/scripts/arm-native/run-standard-user.ps1
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  CANDIDATE_RUN: '47325196707'
+  CANDIDATE_SHA: 2466d528fa54a55bd9f49f2e5d4342404d64dbef
+  CANDIDATE_ARTIFACT: sidravia-windows-input-windows-amd64
+  ARCHIVE_NAME: sidravia-v0.7.0-alpha.1-windows-amd64-gui-portable.zip
+
+jobs:
+  native-tray:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact package source and artifact identity
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --exit-code $env:CANDIDATE_SHA -- . ':(exclude).github/scripts/windows-advanced-native/' ':(exclude).github/workflows/070-windows-x64-stock-gui-tray.yml'
+          if ($LASTEXITCODE -ne 0) { throw 'The release product differs from the frozen candidate.' }
+          $source = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $source.head_sha -cne $env:CANDIDATE_SHA -or $source.path -cne '.github/workflows/package.yml') {
+            throw 'The artifact run is not the expected exact Package producer.'
+          }
+          $pins = Get-Content -LiteralPath .github/scripts/windows-advanced-native/pins.json -Raw -Encoding UTF8 | ConvertFrom-Json
+          if ($pins.sourceRun -ne [long]$env:CANDIDATE_RUN -or $pins.artifactId -le 0 -or
+              $pins.artifactDigest -cnotmatch '^sha256:[0-9a-f]{64}$' -or
+              $pins.archiveSha256 -cnotmatch '^[0-9a-f]{64}$' -or $pins.producerSha256 -cnotmatch '^[0-9a-f]{64}$') {
+            throw 'Exact raw Windows package and producer pins are required.'
+          }
+          $jobs = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN/jobs" | ConvertFrom-Json
+          $native = @($jobs.jobs | Where-Object { $_.name -ceq 'windows (windows-latest, windows-amd64, x64)' })
+          if ($LASTEXITCODE -ne 0 -or $native.Count -ne 1 -or ($native[0].status -eq 'completed' -and $native[0].conclusion -cne 'success')) {
+            throw 'The native Windows x64 producer job is unavailable or failed.'
+          }
+          foreach ($stepName in 'Build fresh Windows GUI Release','Accept Windows distribution packages','Stage verified portable archives and native MSI inputs') {
+            $step = @($native[0].steps | Where-Object { $_.name -ceq $stepName -and $_.conclusion -ceq 'success' })
+            if ($step.Count -ne 1) { throw "Missing successful native producer stage: $stepName" }
+          }
+          $artifacts = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN/artifacts" | ConvertFrom-Json
+          $actual = @($artifacts.artifacts | Where-Object {$_.name -ceq $env:CANDIDATE_ARTIFACT -and !$_.expired})
+          if ($LASTEXITCODE -ne 0 -or $actual.Count -ne 1 -or $actual[0].id -ne $pins.artifactId -or $actual[0].digest -cne $pins.artifactDigest) {
+            throw 'The pinned raw Windows package artifact is unavailable or changed.'
+          }
+          New-Item -ItemType Directory -Path runner-provenance | Out-Null
+          @{sourceRun=$source.id; buildId=$source.head_sha; producerJob=$native[0].id; artifactId=$actual[0].id
+            artifactName=$actual[0].name; artifactDigest=$actual[0].digest; artifactSize=$actual[0].size_in_bytes} |
+            ConvertTo-Json | Set-Content -LiteralPath runner-provenance/artifact.json -Encoding UTF8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ env.CANDIDATE_ARTIFACT }}
+          path: candidate
+          run-id: ${{ env.CANDIDATE_RUN }}
+          github-token: ${{ github.token }}
+          digest-mismatch: error
+      - name: Build the Windows SDK UI Automation client
+        shell: pwsh
+        run: |
+          $vs = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $tools = & $vs -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$tools -or $LASTEXITCODE -ne 0) { throw 'Visual Studio C++ toolchain not found.' }
+          $script = Join-Path $env:RUNNER_TEMP 'build-tray-probe.cmd'
+          $probe = Join-Path $env:RUNNER_TEMP 'tray-menu.exe'
+          @(
+            '@echo off'
+            ('call "{0}\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1' -f $tools)
+            ('cl /nologo /EHsc /MT /std:c++17 .github\scripts\windows-advanced-native\tray-menu.cpp /Fo"{0}\tray-menu.obj" /Fe"{1}" /link user32.lib shell32.lib ole32.lib oleaut32.lib uiautomationcore.lib uuid.lib' -f $env:RUNNER_TEMP,$probe)
+          ) | Set-Content -LiteralPath $script -Encoding ASCII
+          & $env:ComSpec /d /c $script
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path $probe)) { throw 'Windows SDK tray probe build failed.' }
+      - name: Exercise the original GUI tray on this disposable runner's Explorer
+        shell: pwsh
+        run: |
+          $null = New-Item -ItemType Directory -Path fixtures
+          Copy-Item -LiteralPath "candidate/gui/$env:ARCHIVE_NAME","candidate/verification.json",
+            ".github/scripts/windows-advanced-native/pins.json" -Destination fixtures
+          .github/scripts/windows-advanced-native/run-tray-hosted.ps1 -Fixtures fixtures -Probe "$env:RUNNER_TEMP/tray-menu.exe" -Evidence native-evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-amd64-native-stock-gui-tray
+          path: |
+            runner-provenance/
+            native-evidence/
+          if-no-files-found: warn
+          retention-days: 14
