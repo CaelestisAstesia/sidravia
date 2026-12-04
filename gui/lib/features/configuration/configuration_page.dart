@@ -1,4 +1,5 @@
 import 'package:sidravia_gui/features/configuration/connection_configuration_dialog.dart';
+import 'package:sidravia_gui/features/configuration/configuration_removal.dart';
 
 import 'dart:async';
 
@@ -24,17 +25,23 @@ class ConfigurationPage extends StatefulWidget {
     required this.onBack,
     this.onSaved,
     this.createNew = false,
+    this.configurationId,
+    this.fromCatalog = false,
   });
   final GuiController controller;
   final VoidCallback onBack;
   final VoidCallback? onSaved;
   final bool createNew;
+  final String? configurationId;
+  final bool fromCatalog;
   @override
   State<ConfigurationPage> createState() => ConfigurationPageState();
 }
 
 class ConfigurationPageState extends State<ConfigurationPage> {
   late final TextEditingController _username;
+  late final TextEditingController _displayName;
+  String _originalDisplayName = '';
   late final TextEditingController _password;
   String? _profile, _originalProfile, _originalUsername;
   NetworkBindingPolicy _binding = const NetworkBindingPolicy.automatic();
@@ -289,7 +296,8 @@ class ConfigurationPageState extends State<ConfigurationPage> {
 
   bool get _dirty =>
       _hydrated &&
-      (_profile != _originalProfile ||
+      (_displayName.text != _originalDisplayName ||
+          _profile != _originalProfile ||
           _username.text != _originalUsername ||
           _password.text.isNotEmpty ||
           _binding != _originalBinding ||
@@ -367,7 +375,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
   static const _changedTargetGuidance = '连接配置已被其他客户端更改，请重新打开后继续编辑。';
   ConfigurationSummary? get _target {
     final caps = widget.controller.capabilities;
-    final id = _boundConfigurationId;
+    final id = _boundConfigurationId ?? widget.configurationId;
     if (id != null) return caps.editableTarget(id);
     if (widget.createNew) return null;
     final configs = caps.snapshot?.configurations;
@@ -409,6 +417,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
   void initState() {
     super.initState();
     _username = TextEditingController();
+    _displayName = TextEditingController();
     _password = TextEditingController();
     _sync();
     widget.controller.addListener(_onSnapshot);
@@ -432,12 +441,18 @@ class ConfigurationPageState extends State<ConfigurationPage> {
       }
       return;
     }
-    if (_multiple && _boundConfigurationId == null && !widget.createNew) return;
+    if (_multiple &&
+        widget.configurationId == null &&
+        _boundConfigurationId == null &&
+        !widget.createNew) {
+      return;
+    }
     final c = _target;
     final profiles =
         widget.controller.snapshot?.profiles ?? const <InstitutionProfile>[];
     if (c == null &&
-        ((!widget.createNew &&
+        (widget.configurationId != null ||
+            (!widget.createNew &&
                 widget.controller.capabilities.capability !=
                     GuiCapabilityState.createOnly) ||
             !widget.controller.capabilities.canCreate ||
@@ -445,6 +460,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
       return;
     }
     _username.text = c?.username ?? '';
+    _originalDisplayName = _displayName.text = c?.displayName ?? '';
     _profile =
         c?.institutionProfileId ??
         (profiles.isEmpty ? null : profiles.first.id);
@@ -476,6 +492,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
   void dispose() {
     widget.controller.removeListener(_onSnapshot);
     _username.dispose();
+    _displayName.dispose();
     _password.dispose();
     _overrideText.dispose();
     super.dispose();
@@ -517,7 +534,10 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         capability != GuiCapabilityState.manageable &&
         !_multiple &&
         _target == null;
-    if (!_hydrated && _multiple && !widget.createNew) {
+    if (!_hydrated &&
+        _multiple &&
+        !widget.createNew &&
+        widget.configurationId == null) {
       return DesignPage(
         children: [
           DesignHeader(title: '连接配置', onBack: requestLeave),
@@ -594,7 +614,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         ],
         const SizedBox(height: 18),
         ListenableBuilder(
-          listenable: Listenable.merge([_username, _password]),
+          listenable: Listenable.merge([_username, _displayName, _password]),
           builder: (context, _) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -639,7 +659,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
               child: const Text('核对已保存的配置'),
             ),
           ),
-        if (!creating) ...[
+        if (!creating && !widget.fromCatalog) ...[
           const SizedBox(height: 24),
           const DesignSectionTitle('删除'),
           DesignGroup(
@@ -694,19 +714,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         c.id != _boundConfigurationId) {
       return;
     }
-    final confirmed = await showDesignConfirmation(
-      context,
-      title: const Text('删除登录配置？'),
-      content: const Text('此操作会删除已保存的账号与凭据。'),
-    );
-    if (confirmed != true || !mounted) return;
-    final ok = await widget.controller.deleteConfiguration(
-      c.id,
-      expectedVersion: version,
-      onInsecureStorageConfirmation: (operation) => mounted
-          ? confirmInsecureStorage(context, operation)
-          : Future.value(false),
-    );
+    final ok = await confirmConfigurationRemoval(context, widget.controller, c);
     if (ok && mounted) widget.onBack();
   }
 
@@ -757,20 +765,30 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         )) {
       return;
     }
+    final renamingOnly =
+        !_creating &&
+        _displayName.text != _originalDisplayName &&
+        _profile == _originalProfile &&
+        _username.text == _originalUsername &&
+        _password.text.isEmpty &&
+        _binding == _originalBinding &&
+        !_overrideDirty;
     final related = widget.controller.snapshot?.sessions.where(
       (s) =>
           _boundConfigurationId != null &&
           s.configurationId == _boundConfigurationId,
     );
     final state = related?.length == 1 ? related!.single.state : null;
-    final connected = state == SessionState.authenticated;
+    final connected = !renamingOnly && state == SessionState.authenticated;
     final active =
-        connected ||
-        state == SessionState.authenticating ||
-        state == SessionState.waitingForNetwork ||
-        state == SessionState.waitingBeforeRetry;
+        !renamingOnly &&
+        (connected ||
+            state == SessionState.authenticating ||
+            state == SessionState.waitingForNetwork ||
+            state == SessionState.waitingBeforeRetry);
     final clearOnly =
         _clearOverride &&
+        _displayName.text == _originalDisplayName &&
         _profile == _originalProfile &&
         _username.text == _originalUsername &&
         _password.text.isEmpty &&
@@ -816,17 +834,18 @@ class ConfigurationPageState extends State<ConfigurationPage> {
                   : '保存',
             ),
           ),
-          FilledButton(
-            onPressed:
-                cannotConnect ||
-                    !controller.capabilities.canSaveAndConnect(
-                      _boundConfigurationId,
-                    ) ||
-                    controller.sessionNeedsReset
-                ? null
-                : () => Navigator.pop(context, true),
-            child: Text(active ? '保存并重新连接' : '保存并连接'),
-          ),
+          if (!renamingOnly)
+            FilledButton(
+              onPressed:
+                  cannotConnect ||
+                      !controller.capabilities.canSaveAndConnect(
+                        _boundConfigurationId,
+                      ) ||
+                      controller.sessionNeedsReset
+                  ? null
+                  : () => Navigator.pop(context, true),
+              child: Text(active ? '保存并重新连接' : '保存并连接'),
+            ),
         ],
       ),
     );
@@ -859,6 +878,8 @@ class ConfigurationPageState extends State<ConfigurationPage> {
       ok = await controller.saveConfigurationEdit(
         {
           if (!_creating) 'configurationId': boundId,
+          if (_displayName.text != _originalDisplayName)
+            'displayName': _displayName.text,
           if (!_creating) 'expectedVersion': _version,
           if (_creating || profile != _originalProfile)
             'institutionProfileId': profile,

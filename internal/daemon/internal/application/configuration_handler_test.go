@@ -121,9 +121,9 @@ func (fake *fakeConfigurationApplication) GetConfiguration(_ context.Context, id
 	fake.method, fake.id = contract.MethodConfigurationGet, id
 	return fake.result, fake.err
 }
-func (fake *fakeConfigurationApplication) CreateConfigurationWithStorage(_ context.Context, value connectionconfig.Configuration, password string, allow bool, _ config.StorageMode) (ConfigurationResult, error) {
+func (fake *fakeConfigurationApplication) CreateConfigurationWithStorage(_ context.Context, value connectionconfig.Configuration, password string, options config.CreateOptions) (ConfigurationResult, error) {
 	fake.created = value
-	fake.method, fake.id, fake.password, fake.allow = contract.MethodConfigurationCreate, value.ConfigurationID, password, allow
+	fake.method, fake.id, fake.password, fake.allow = contract.MethodConfigurationCreate, value.ConfigurationID, password, options.AllowInsecureStorage
 	return fake.result, fake.err
 }
 func (fake *fakeConfigurationApplication) UpdateConfiguration(_ context.Context, id connectionconfig.ID, update config.Update) (ConfigurationResult, error) {
@@ -134,10 +134,10 @@ func (fake *fakeConfigurationApplication) SetConfigurationPasswordWithStorage(_ 
 	fake.method, fake.id, fake.password, fake.allow = contract.MethodConfigurationSetPassword, id, password, allow
 	return fake.result, fake.err
 }
-func (fake *fakeConfigurationApplication) RemoveConfiguration(_ context.Context, id connectionconfig.ID, _ string, allow ...bool) error {
+func (fake *fakeConfigurationApplication) RemoveConfiguration(_ context.Context, id connectionconfig.ID, _ string, options ...config.RemoveOptions) error {
 	fake.method, fake.id = contract.MethodConfigurationRemove, id
-	if len(allow) > 0 {
-		fake.allow = allow[0]
+	if len(options) > 0 {
+		fake.allow = options[0].AllowInsecureStorage
 	}
 	return fake.err
 }

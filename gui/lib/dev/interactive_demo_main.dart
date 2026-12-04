@@ -6,8 +6,6 @@ import 'dart:async';
 import 'package:sidravia_gui/connection/presentation/connection_clock.dart';
 
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
-import 'package:sidravia_gui/desktop/tray_popover.dart';
-import 'package:sidravia_gui/connection/presentation/connection_presentation.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_controller.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_window.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_notifications.dart';
@@ -36,6 +34,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // CanvasKit cannot discover desktop fonts. The developer entry supplies a
   // local host font to the web preview without adding it to native products.
+  if (kIsWeb) await BrowserContextMenu.disableContextMenu();
   const systemFont = String.fromEnvironment('SIDRAVIA_DEMO_SYSTEM_FONT');
   if (kIsWeb && systemFont.isNotEmpty) {
     final ordinary = AppTheme.light().textTheme.bodyMedium!;
@@ -80,7 +79,7 @@ class _OfflineDemoAppState extends State<OfflineDemoApp> {
   void initState() {
     super.initState();
     final fixedTime = widget.fixedTime;
-    _client = OfflineDemoClient(now: fixedTime);
+    _client = OfflineCatalogDemoClient(now: fixedTime);
     _controller = GuiController(
       bootstrapper: OfflineDemoBootstrap(),
       connector: (_) async => _client,
@@ -104,45 +103,6 @@ class _OfflineDemoAppState extends State<OfflineDemoApp> {
 
   void _updateAnnouncements() =>
       _announcements.updateCapabilities(_controller.capabilities);
-
-  Future<void> _showTrayPreview(BuildContext context) async {
-    final presentation = TrayPopoverData.fromPresentation(
-      _controller.connectionPresentation,
-      dark: Theme.of(context).brightness == Brightness.dark,
-    );
-    final overlayContext = _navigator.currentState?.overlay?.context;
-    if (overlayContext == null) return;
-    await showDialog<void>(
-      context: overlayContext,
-      builder: (dialogContext) => Dialog(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(10),
-          child: TrayPopover(
-            data: presentation,
-            onAction: (intent) {
-              if (intent.kind == TrayIntentKind.connection &&
-                  intent.connectionAction != null) {
-                unawaited(
-                  _controller.performConnectionAction(
-                    GuiConnectionAction(
-                      intent.connectionAction!,
-                      intent.targetId,
-                      intent.generation,
-                      intent.configurationVersion,
-                    ),
-                  ),
-                );
-              } else if (intent.kind == TrayIntentKind.restoreMain ||
-                  intent.kind == TrayIntentKind.exit) {
-                Navigator.pop(dialogContext);
-              }
-            },
-            onDismiss: () => Navigator.pop(dialogContext),
-          ),
-        ),
-      ),
-    );
-  }
 
   @override
   void dispose() {
@@ -279,11 +239,6 @@ class _OfflineDemoAppState extends State<OfflineDemoApp> {
                                               ),
                                             ),
                                           ),
-                                        TextButton(
-                                          onPressed: () =>
-                                              _showTrayPreview(context),
-                                          child: const Text('离线托盘预览'),
-                                        ),
                                         if (Theme.of(context).platform ==
                                             TargetPlatform.windows)
                                           TextButton(
@@ -366,9 +321,20 @@ class _OfflineDemoAppState extends State<OfflineDemoApp> {
                                               'authenticated': '已连接',
                                               'authenticated_business':
                                                   '已连接 · 账户业务',
+                                              'authenticated_business_one':
+                                                  '已连接 · 一条服务器消息',
+                                              'authenticated_business_empty':
+                                                  '已连接 · 无服务器消息',
                                               'suspended': '未连接',
+                                              'multiple_configurations':
+                                                  '多配置 · 未连接',
+                                              'legacy_auto_login_conflict':
+                                                  '旧版自动登录冲突',
+                                              'multi_session': '多会话后台',
+                                              'missing_password': '已保存密码缺失',
+                                              'locked_keyring': '系统密钥环锁定',
                                               'authenticating': '正在认证',
-                                              'waiting_for_network': '等待网络',
+                                              'waiting_for_network': '无可用网络',
                                               'waiting_before_retry': '等待重试',
                                               'blocked_by_error': '认证失败',
                                               'empty': '尚未配置',

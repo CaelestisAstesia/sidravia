@@ -82,8 +82,13 @@ class GuiController extends ChangeNotifier {
   String? _notice;
   bool _multiNoticeDismissed = false;
   String? _daemonToken;
-  BigInt? _dismissedAutoLoginRevision;
+  BigInt? _dismissedIssueRevision;
   DaemonIssues? _issues;
+
+  List<String> get legacyAutoLoginConflictIds =>
+      _state == GuiConnectionState.ready
+      ? _issues?.autoLoginConflict ?? const []
+      : const [];
 
   String? get _issueNotice {
     if (_failure?.code == 'multi_session') {
@@ -92,11 +97,16 @@ class GuiController extends ChangeNotifier {
     final issues = _issues;
     if (_state != GuiConnectionState.ready ||
         issues == null ||
-        issues.autoLoginConflict.isEmpty ||
-        _dismissedAutoLoginRevision == issues.revision) {
+        _dismissedIssueRevision == issues.revision) {
       return null;
     }
-    return '多个配置启用了自动登录（${issues.autoLoginConflict.join('、')}）。请只保留一份启用自动登录的配置。';
+    if (legacyAutoLoginConflictIds.isNotEmpty) {
+      return '旧版有多份配置启用了自动登录，请选好连接配置后重新开启';
+    }
+    final credential = issues.startupCredentialCode;
+    return credential == null
+        ? null
+        : _guidance(GuiOperation.connection, credential, '无法访问保存的密码');
   }
 
   String? _outdatedSessionId;
@@ -150,14 +160,15 @@ class GuiController extends ChangeNotifier {
     if (_disposed) return;
     if (_notice == message) {
       _notice = null;
-    } else if (_issueNotice == message) {
+    } else if (_issueNotice != message) {
+      return;
+    }
+    if (_issueNotice == message) {
       if (_failure?.code == 'multi_session') {
         _multiNoticeDismissed = true;
       } else {
-        _dismissedAutoLoginRevision = _issues!.revision;
+        _dismissedIssueRevision = _issues!.revision;
       }
-    } else {
-      return;
     }
     _notify();
   }
@@ -528,7 +539,11 @@ class GuiController extends ChangeNotifier {
       return result;
     },
     changedConfigurationId: fields['configurationId'] as String?,
-    operation: GuiOperation.updateConfiguration,
+    operation: creating
+        ? GuiOperation.createConfiguration
+        : fields['password'] != null
+        ? GuiOperation.updatePassword
+        : GuiOperation.updateConfiguration,
     onResult: onResult,
     onInsecureStorageConfirmation: onInsecureStorageConfirmation,
     allowed: (caps) =>
@@ -809,6 +824,37 @@ class GuiController extends ChangeNotifier {
         : caps.canEditAutoLogin && caps.configuration?.id == configurationId,
   );
 
+  Future<bool> setOrdinaryAutomation({
+    ConfigurationSummary? target,
+    bool? autoLogin,
+    bool? autoReconnect,
+    InsecureStorageConfirmation? onInsecureStorageConfirmation,
+  }) {
+    final generation = _generation;
+    return _mutate(
+      (client, allow) =>
+          (client as SidraviaOrdinaryAutomationClient).updateOrdinaryAutomation(
+            target: target,
+            autoLogin: autoLogin,
+            autoReconnect: autoReconnect,
+            allowInsecureStorage: allow,
+          ),
+      operation: target != null
+          ? GuiOperation.selectConfiguration
+          : autoLogin != null
+          ? GuiOperation.autoLogin
+          : GuiOperation.autoReconnect,
+      onInsecureStorageConfirmation: onInsecureStorageConfirmation,
+      fallback: '连接设置保存失败，请重试。',
+      allowed: (caps) =>
+          generation == _generation &&
+          caps.canSetOrdinaryAutomation &&
+          (target == null ||
+              target.version?.isNotEmpty == true &&
+                  caps.editableTarget(target.id)?.version == target.version),
+    );
+  }
+
   Future<bool> setAutoReconnect({
     required String configurationId,
     required bool autoReconnect,
@@ -897,7 +943,7 @@ class GuiController extends ChangeNotifier {
 
   void _attach(SidraviaIpcClient client, GuiBootstrap bootstrap) {
     if (_daemonToken != bootstrap.token) {
-      _dismissedAutoLoginRevision = null;
+      _dismissedIssueRevision = null;
       _daemonToken = bootstrap.token;
     }
     _client = client;
@@ -1176,9 +1222,9 @@ class GuiController extends ChangeNotifier {
         'profile_not_found' => '学校配置已不存在，请刷新。',
         'configuration_version_conflict' => '配置已变化，请重新读取后再继续。',
         'configuration_conflict' => '登录配置已存在，请刷新。',
-        'credential_missing' => '已保存的密码不存在，请在连接配置中重新输入。',
-        'credential_locked' => '系统密钥环已锁定，请解锁后重试。',
-        'credential_store_unavailable' => '系统密钥环暂不可用，请登录并解锁后重试。',
+        'credential_missing' => '找不到这份配置保存的密码，请编辑配置并重新输入密码',
+        'credential_locked' => '系统密钥环已锁定，请解锁后重试',
+        'credential_store_unavailable' => '系统密钥环暂不可用，请检查密码存储服务后重试',
         'credential_store_no_provider' ||
         'credential_store_unsupported' => '当前环境没有可用的系统密钥环。',
         'credential_store_timeout' => '访问密码存储超时，请重试。',

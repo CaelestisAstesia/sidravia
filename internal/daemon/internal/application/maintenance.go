@@ -129,7 +129,7 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 	}
 	if dispatcher.state.Status().Phase != "idle" {
 		switch method {
-		case contract.MethodDaemonIssues, contract.MethodDaemonStatus, contract.MethodProfileList, contract.MethodConfigurationList, contract.MethodConfigurationGet, contract.MethodConfigurationGetOverride, contract.MethodConfigurationValidateOverride, contract.MethodSessionList, contract.MethodSessionGet, contract.MethodSessionForConfiguration, contract.MethodSessionBusinessGet, contract.MethodNetworkInterfaces:
+		case contract.MethodOrdinaryAutomationGet, contract.MethodDaemonIssues, contract.MethodDaemonStatus, contract.MethodProfileList, contract.MethodConfigurationList, contract.MethodConfigurationGet, contract.MethodConfigurationGetOverride, contract.MethodConfigurationValidateOverride, contract.MethodSessionList, contract.MethodSessionGet, contract.MethodSessionForConfiguration, contract.MethodSessionBusinessGet, contract.MethodNetworkInterfaces:
 		case contract.MethodDaemonStop:
 			if dispatcher.state.Status().Phase != "committed" {
 				return maintenanceFailure(contract.ErrorCodeMaintenance)

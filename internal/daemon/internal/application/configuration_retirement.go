@@ -6,6 +6,7 @@ import (
 	"time"
 
 	connectionconfig "sidravia/internal/connection/config"
+	config "sidravia/internal/connection/configstore"
 	"sidravia/internal/daemon/internal/supervisor"
 )
 
@@ -36,17 +37,22 @@ func (application *Application) retireConfigurationSession(ctx context.Context, 
 	return nil
 }
 
-func (application *Application) RemoveConfiguration(ctx context.Context, id connectionconfig.ID, expectedVersion string, allow ...bool) error {
+func (application *Application) RemoveConfiguration(ctx context.Context, id connectionconfig.ID, expectedVersion string, options ...config.RemoveOptions) error {
 	ctx, unlock, err := application.lockConfigurationWrite(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if err := application.catalog.Delete(ctx, id, expectedVersion, allow...); err != nil {
+	option := config.RemoveOptions{}
+	if len(options) != 0 {
+		option = options[0]
+	}
+	option.KeepOrdinarySelection = !application.multiSession
+	if err := application.catalog.Delete(ctx, id, expectedVersion, option); err != nil {
 		return err
 	}
 	noteRecoveryChoice(ctx, id)
-	if len(application.loginConflict.ids) > 0 {
+	if len(application.issues.conflictIDs) > 0 {
 		if err := application.refreshLoginConflict(context.WithoutCancel(ctx)); err != nil {
 			return err
 		}

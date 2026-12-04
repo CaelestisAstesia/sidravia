@@ -34,6 +34,17 @@ class GuiCapabilities {
 
   bool get catalogReady => isReady && snapshot!.daemon.status == 'running';
 
+  OrdinaryAutomation? get ordinaryAutomation =>
+      catalogReady ? snapshot!.ordinaryAutomation : null;
+
+  ConfigurationSummary? get selectedConfiguration {
+    final id = ordinaryAutomation?.selectedConfigurationId;
+    if (id == null) return null;
+    return snapshot!.configurations.where((c) => c.id == id).singleOrNull;
+  }
+
+  bool get canSetOrdinaryAutomation => ordinaryAutomation != null && !busy;
+
   // Suspended sessions are retained for resume and diagnostics.
   Iterable<SessionSummary> get activeSessions =>
       snapshot?.sessions.where((s) => s.state != SessionState.suspended) ??
@@ -189,7 +200,7 @@ class GuiCapabilities {
       GuiCapabilityState.failed => '通信尚未就绪，暂时无法修改连接设置。',
       GuiCapabilityState.daemonUnavailable => '核心服务未运行，暂时无法修改连接设置。',
       GuiCapabilityState.createOnly => '请先添加连接配置',
-      GuiCapabilityState.multipleConfigurations => '自动登录与重连按配置设置。',
+      GuiCapabilityState.multipleConfigurations => null,
       GuiCapabilityState.pendingSessionCleanup => '请先在连接与诊断中移除旧会话。',
       GuiCapabilityState.ambiguousSessions => '配置或会话关系不明确，暂时无法修改连接设置。',
     };
@@ -199,7 +210,7 @@ class GuiCapabilities {
     GuiCapabilityState.manageable =>
       '${configuration!.institutionDisplayName} · ${configuration!.username}',
     GuiCapabilityState.createOnly => '尚未配置 · 点击添加',
-    GuiCapabilityState.multipleConfigurations => '存在多个连接配置 · 选择要编辑的配置',
+    GuiCapabilityState.multipleConfigurations => '管理已保存的连接配置',
     GuiCapabilityState.pendingSessionCleanup => '旧会话待清理',
     GuiCapabilityState.ambiguousSessions => '会话关系不明确 · 请查看连接与诊断',
     _ => '配置状态暂不可用',

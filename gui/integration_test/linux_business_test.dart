@@ -222,9 +222,13 @@ void main() {
       );
       await fillCredential(tester, '账号', _account);
       await fillCredential(tester, '密码', _password);
-      final storage = find.widgetWithText(DesignRow, '密码保存方式');
+      final storage = find.byKey(const ValueKey('password-storage-switch'));
+      expect(tester.widget<DesignSwitch>(storage).value, isTrue);
+      expect(find.text('系统密钥环'), findsOneWidget);
       await tapControl(tester, storage);
-      await tapControl(tester, find.text('权限保护的明文'));
+      expect(tester.widget<DesignSwitch>(storage).value, isFalse);
+      expect(find.text('本地明文'), findsOneWidget);
+      expect(c.snapshot!.configurations, isEmpty);
       await tapControl(tester, find.widgetWithText(FilledButton, '保存修改'));
       await tapControl(tester, find.widgetWithText(TextButton, '保存'));
       await waitNative(
@@ -235,6 +239,10 @@ void main() {
             homeAction(_connect).hitTestable().evaluate().length == 1,
       );
       final id = c.snapshot!.configurations.single.id;
+      expect(
+        c.snapshot!.configurations.single.passwordStorage,
+        ConfigurationPasswordStorage.plaintext,
+      );
       expect(c.snapshot!.sessions, isEmpty);
       expect(packets().values, everyElement(0));
       final saved = (await runCtl(['config', 'show', id])).stdout;
@@ -363,23 +371,38 @@ void main() {
       expect((await c.readConfigurationOverride(id))?.configuration.id, id);
       stage('multi-config-form');
       await tapControl(tester, find.byTooltip('设置'));
-      await tapControl(tester, find.widgetWithText(DesignRow, '添加配置'));
+      await tapControl(tester, find.widgetWithText(DesignRow, '连接配置'));
+      await tapControl(tester, find.byTooltip('添加配置'));
       await fillCredential(tester, '账号', _otherAccount);
       await fillCredential(tester, '密码', _password);
-      await tapControl(tester, find.widgetWithText(DesignRow, '密码保存方式'));
-      await tapControl(tester, find.text('权限保护的明文'));
+      await tapControl(tester, storage);
+      expect(find.text('本地明文'), findsOneWidget);
       await tapControl(tester, find.widgetWithText(FilledButton, '保存修改'));
       await tapControl(tester, find.widgetWithText(TextButton, '保存'));
       await waitNative(
         tester,
-        'second configuration and selection shown',
-        () =>
-            c.snapshot!.configurations.length == 2 &&
-            homeAction('选择配置').hitTestable().evaluate().length == 1,
+        'second configuration saved',
+        () => c.snapshot!.configurations.length == 2,
       );
+      expect(c.capabilities.selectedConfiguration?.id, id);
       final otherId = c.snapshot!.configurations
           .singleWhere((config) => config.username == _otherAccount)
           .id;
+      await tapControl(
+        tester,
+        find.descendant(
+          of: find.byKey(ValueKey('configuration-$otherId')),
+          matching: find.byType(DesignRow),
+        ),
+      );
+      await waitNative(
+        tester,
+        'second configuration selected without starting',
+        () => c.capabilities.selectedConfiguration?.id == otherId,
+      );
+      expect(c.capabilities.activeSessions, isEmpty);
+      await tapControl(tester, find.byTooltip('返回'));
+      await tapControl(tester, find.byTooltip('返回'));
       final activeCounts = <int>[];
       void observeAdmission() =>
           activeCounts.add(c.capabilities.activeSessions.length);
@@ -425,6 +448,56 @@ void main() {
           c.snapshot!.sessions.singleWhere((s) => s.id == sessionId).state,
           SessionState.suspended,
         );
+        stage('ordinary-automation-controls');
+        final loginsBeforeSelection = packets()['login']!;
+        final logoutsBeforeSelection = packets()['logout']!;
+        await tapControl(tester, find.byTooltip('设置'));
+        final loginSwitch = find.byKey(const ValueKey('auto-login-switch'));
+        final reconnectSwitch = find.byKey(
+          const ValueKey('auto-reconnect-switch'),
+        );
+        await tapControl(tester, loginSwitch);
+        await waitNative(
+          tester,
+          'global login enabled',
+          () => c.capabilities.ordinaryAutomation?.autoLogin == true,
+        );
+        await tapControl(tester, reconnectSwitch);
+        await waitNative(
+          tester,
+          'global reconnect disabled',
+          () => c.capabilities.ordinaryAutomation?.autoReconnect == false,
+        );
+        await tapControl(tester, find.widgetWithText(DesignRow, '连接配置'));
+        await tapControl(
+          tester,
+          find.descendant(
+            of: find.byKey(ValueKey('configuration-$id')),
+            matching: find.byType(DesignRow),
+          ),
+        );
+        await waitNative(
+          tester,
+          'ordinary target switched',
+          () => c.capabilities.selectedConfiguration?.id == id,
+        );
+        expect(c.capabilities.activeSessions.single.id, otherSession.id);
+        expect(packets()['login'], loginsBeforeSelection);
+        expect(packets()['logout'], logoutsBeforeSelection);
+        await tapControl(tester, find.byTooltip('返回'));
+        await tapControl(tester, loginSwitch);
+        await waitNative(
+          tester,
+          'global login disabled',
+          () => c.capabilities.ordinaryAutomation?.autoLogin == false,
+        );
+        await tapControl(tester, reconnectSwitch);
+        await waitNative(
+          tester,
+          'global reconnect enabled',
+          () => c.capabilities.ordinaryAutomation?.autoReconnect == true,
+        );
+        await tapControl(tester, find.byTooltip('返回'));
         final logouts = packets()['logout']!;
         await tapControl(tester, homeAction(_disconnect));
         await waitNative(
@@ -457,6 +530,80 @@ void main() {
           .stdout;
       expect(originalStatus, contains('（authenticated）'));
       expect(otherStatus, contains('（suspended）'));
+      stage('ordinary-catalog-edit-delete');
+      final loginBeforeEdit = packets()['login']!;
+      final logoutBeforeEdit = packets()['logout']!;
+      const otherLabel = '备用连接';
+      await tapControl(tester, find.byTooltip('设置'));
+      final autoLogin = find.byKey(const ValueKey('auto-login-switch'));
+      await tapControl(tester, autoLogin);
+      await waitNative(
+        tester,
+        'ordinary automatic login enabled before deleting the target',
+        () => c.capabilities.ordinaryAutomation?.autoLogin == true,
+      );
+      await tapControl(tester, find.widgetWithText(DesignRow, '连接配置'));
+      await tapControl(tester, find.byTooltip('编辑 $_otherAccount'));
+      expect(find.text(_otherAccount), findsOneWidget);
+      expect(find.text('已保存密码（明文）'), findsOneWidget);
+      await tapControl(tester, find.text('更改'));
+      expect(tester.widget<DesignSwitch>(storage).value, isTrue);
+      expect(find.text('系统密钥环'), findsOneWidget);
+      expect(
+        c.snapshot!.configurations
+            .singleWhere((row) => row.id == otherId)
+            .passwordStorage,
+        ConfigurationPasswordStorage.plaintext,
+      );
+      await fillCredential(tester, '配置名称', otherLabel);
+      await tapControl(tester, find.widgetWithText(FilledButton, '保存修改'));
+      await tapControl(tester, find.widgetWithText(TextButton, '保存'));
+      final otherRow = find.byKey(ValueKey('configuration-$otherId'));
+      await tapControl(
+        tester,
+        find.descendant(of: otherRow, matching: find.byType(DesignRow)),
+      );
+      await waitNative(tester, 'named second configuration selected', () {
+        final selected = c.capabilities.selectedConfiguration;
+        return selected?.id == otherId &&
+            selected?.displayName == otherLabel &&
+            selected?.passwordStorage == ConfigurationPasswordStorage.plaintext;
+      });
+      final versionBeforeCancel = c.capabilities.selectedConfiguration!.version;
+      final delete = find.byTooltip('删除 $otherLabel');
+      expect(delete.hitTestable(), findsOneWidget);
+      await tapControl(tester, delete);
+      expect(find.textContaining(_otherAccount), findsWidgets);
+      await tapControl(tester, find.widgetWithText(TextButton, '取消'));
+      expect(
+        c.capabilities.selectedConfiguration?.version,
+        versionBeforeCancel,
+      );
+      expect(c.snapshot!.configurations.length, 2);
+      await tapControl(tester, delete);
+      await tapControl(tester, find.widgetWithText(TextButton, '确认'));
+      await waitNative(
+        tester,
+        'selected second configuration removed and ordinary target advanced',
+        () =>
+            c.snapshot!.configurations.length == 1 &&
+            c.capabilities.selectedConfiguration?.id == id &&
+            c.capabilities.ordinaryAutomation?.autoLogin == true &&
+            c.snapshot!.sessions.every(
+              (session) => session.configurationId != otherId,
+            ),
+      );
+      expect(c.capabilities.activeSessions.single.id, sessionId);
+      expect(packets()['login'], loginBeforeEdit);
+      expect(packets()['logout'], logoutBeforeEdit);
+      await tapControl(tester, find.byTooltip('返回'));
+      await tapControl(tester, autoLogin);
+      await waitNative(
+        tester,
+        'ordinary automatic login disabled again for fixture cleanup',
+        () => c.capabilities.ordinaryAutomation?.autoLogin == false,
+      );
+      await tapControl(tester, find.byTooltip('返回'));
       final logouts = packets()['logout']!;
       await tapControl(tester, homeAction(_disconnect));
       await waitNative(

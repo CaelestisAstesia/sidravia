@@ -82,7 +82,7 @@ func (catalog *Catalog) WaitCredentialChange(ctx context.Context, id connectionc
 
 // saveCredential requires catalog.mu while staging, replacing, and retiring a
 // credential. Active records never refer to an item that has not been written.
-func (catalog *Catalog) saveCredential(ctx context.Context, candidate map[connectionconfig.ID]catalogRecord, id connectionconfig.ID, password string, allowUnprotected bool, mode StorageMode) error {
+func (catalog *Catalog) saveCredential(ctx context.Context, candidate map[connectionconfig.ID]catalogRecord, id connectionconfig.ID, password string, allowUnprotected bool, mode StorageMode, ordinary *OrdinaryAutomation) error {
 	if mode != "" && mode != StorageKeyring && mode != StoragePlaintext {
 		return catalogInvalidArgument(nil)
 	}
@@ -93,7 +93,7 @@ func (catalog *Catalog) saveCredential(ctx context.Context, candidate map[connec
 		record := candidate[id]
 		record.password = password
 		candidate[id] = record
-		return catalog.commit(ctx, candidate, allowUnprotected)
+		return catalog.commitCatalog(ctx, candidate, catalog.credentialCleanup, allowUnprotected, ordinary)
 	}
 
 	if mode != StoragePlaintext && catalog.uncertainCredentialWrites() >= maxUncertainCredentialWrites {
@@ -150,7 +150,7 @@ func (catalog *Catalog) saveCredential(ctx context.Context, candidate map[connec
 
 	candidate[id] = record
 	retired := appendCredentialCleanup(cleanup, catalog.records[id].reference, false)
-	if err := catalog.commitCatalog(ctx, candidate, retired, false); err != nil {
+	if err := catalog.commitCatalog(ctx, candidate, retired, false, ordinary); err != nil {
 		if noProvider {
 			return errors.Join(err, catalog.discardCredentialReservation(ctx, cleanup))
 		}

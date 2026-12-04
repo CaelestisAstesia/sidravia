@@ -124,6 +124,27 @@ class ConsentClient extends OfflineDemoClient {
   }
 
   @override
+  Future<OrdinaryAutomation> updateOrdinaryAutomation({
+    ConfigurationSummary? target,
+    bool? autoLogin,
+    bool? autoReconnect,
+    bool allowInsecureStorage = false,
+  }) async {
+    final op = target != null
+        ? GuiOperation.selectConfiguration
+        : autoLogin != null
+        ? GuiOperation.autoLogin
+        : GuiOperation.autoReconnect;
+    reject(op, allowInsecureStorage, target?.id);
+    return super.updateOrdinaryAutomation(
+      target: target,
+      autoLogin: autoLogin,
+      autoReconnect: autoReconnect,
+      allowInsecureStorage: allowInsecureStorage,
+    );
+  }
+
+  @override
   Future<ConfigurationRemoveResult> configurationRemove(
     String configurationId, {
     required String expectedVersion,
@@ -162,6 +183,10 @@ Future<bool> invoke(
   GuiOperation.updatePassword => c.setPassword(
     configurationId: 'demo-config',
     password: 'fixture',
+    onInsecureStorageConfirmation: confirm,
+  ),
+  GuiOperation.selectConfiguration => c.setOrdinaryAutomation(
+    target: c.capabilities.selectedConfiguration,
     onInsecureStorageConfirmation: confirm,
   ),
   GuiOperation.autoLogin => c.setAutoLogin(
@@ -345,7 +370,14 @@ void main() {
           MaterialApp(home: SidraviaShell(controller: c)),
         );
         await tester.pumpAndSettle();
-        if (op == GuiOperation.autoLogin || op == GuiOperation.autoReconnect) {
+        if (op == GuiOperation.selectConfiguration) {
+          await tester.tap(find.byTooltip('设置'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('连接配置'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('吉林大学'));
+        } else if (op == GuiOperation.autoLogin ||
+            op == GuiOperation.autoReconnect) {
           await tester.tap(find.byTooltip('设置'));
           await tester.pumpAndSettle();
           await tester.tap(
@@ -395,7 +427,10 @@ void main() {
           confirm ? [false, true] : [false],
         );
         expect(client.refreshes, confirm ? 2 : 1);
-        if (confirm && op != GuiOperation.createConfiguration) {
+        if (confirm &&
+            op != GuiOperation.createConfiguration &&
+            op != GuiOperation.autoLogin &&
+            op != GuiOperation.autoReconnect) {
           expect(client.attempts.map((a) => a.$3), [
             'demo-config',
             'demo-config',

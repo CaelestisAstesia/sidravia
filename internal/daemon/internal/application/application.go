@@ -16,7 +16,7 @@ import (
 )
 
 type Application struct {
-	loginConflict          loginConflict
+	issues                 daemonIssues
 	maintenanceActive      atomic.Bool
 	catalog                *config.Catalog
 	profiles               *profilecatalog.ProfileCatalog

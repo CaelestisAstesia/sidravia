@@ -19,6 +19,7 @@ type ConfigurationIDPayload struct {
 	ConfigurationID string `json:"configurationId"`
 }
 type ConfigurationCreatePayload struct {
+	KeepOrdinarySelection   bool                 `json:"keepOrdinarySelection,omitempty"`
 	OverrideDocument        *string              `json:"overrideDocument,omitempty"`
 	ProtocolContextOverride json.RawMessage      `json:"protocolContextOverride,omitempty"`
 	NetworkBindingPolicy    NetworkBindingPolicy `json:"networkBindingPolicy"`
@@ -108,6 +109,7 @@ func DecodeConfigurationIDPayload(data []byte) (ConfigurationIDPayload, error) {
 }
 func DecodeConfigurationCreatePayload(data []byte) (ConfigurationCreatePayload, error) {
 	var wire struct {
+		KeepOrdinarySelection   bool                  `json:"keepOrdinarySelection"`
 		OverrideDocument        *string               `json:"overrideDocument"`
 		ProtocolContextOverride json.RawMessage       `json:"protocolContextOverride"`
 		NetworkBindingPolicy    *NetworkBindingPolicy `json:"networkBindingPolicy"`
@@ -121,7 +123,7 @@ func DecodeConfigurationCreatePayload(data []byte) (ConfigurationCreatePayload, 
 		AutoLogin               *bool                 `json:"autoLogin"`
 		AutoReconnect           *bool                 `json:"autoReconnect"`
 	}
-	if err := decodeRequestPayload(data, &wire, "overrideDocument", "protocolContextOverride", "networkBindingPolicy", "configurationId", "displayName", "institutionProfileId", "username", "password", "passwordStorage", "allowInsecureStorage", "autoLogin", "autoReconnect"); err != nil {
+	if err := decodeRequestPayload(data, &wire, "overrideDocument", "protocolContextOverride", "networkBindingPolicy", "configurationId", "displayName", "institutionProfileId", "username", "password", "passwordStorage", "allowInsecureStorage", "autoLogin", "autoReconnect", "keepOrdinarySelection"); err != nil {
 		return ConfigurationCreatePayload{}, err
 	}
 	var fields map[string]json.RawMessage
@@ -132,6 +134,9 @@ func DecodeConfigurationCreatePayload(data []byte) (ConfigurationCreatePayload, 
 		if raw, present := fields[name]; present && string(raw) == "null" {
 			return ConfigurationCreatePayload{}, fmt.Errorf("configuration create %s must be a string", name)
 		}
+	}
+	if err := rejectNullFields(data, "keepOrdinarySelection"); err != nil {
+		return ConfigurationCreatePayload{}, err
 	}
 	if !validPasswordStorage(wire.PasswordStorage) || wire.NetworkBindingPolicy == nil || wire.InstitutionProfileID == nil ||
 		wire.Username == nil || wire.Password == nil || wire.AllowInsecureStorage == nil || wire.AutoLogin == nil || wire.AutoReconnect == nil ||
@@ -150,6 +155,7 @@ func DecodeConfigurationCreatePayload(data []byte) (ConfigurationCreatePayload, 
 		}
 	}
 	value := ConfigurationCreatePayload{
+		KeepOrdinarySelection:   wire.KeepOrdinarySelection,
 		ProtocolContextOverride: override,
 		NetworkBindingPolicy:    *wire.NetworkBindingPolicy,
 		InstitutionProfileID:    *wire.InstitutionProfileID, Username: *wire.Username,
@@ -166,20 +172,21 @@ func DecodeConfigurationCreatePayload(data []byte) (ConfigurationCreatePayload, 
 }
 
 type ConfigurationRemovePayload struct {
-	ConfigurationID      string `json:"configurationId"`
-	ExpectedVersion      string `json:"expectedVersion"`
-	AllowInsecureStorage bool   `json:"allowInsecureStorage,omitempty"`
+	KeepOrdinarySelection bool   `json:"keepOrdinarySelection,omitempty"`
+	ConfigurationID       string `json:"configurationId"`
+	ExpectedVersion       string `json:"expectedVersion"`
+	AllowInsecureStorage  bool   `json:"allowInsecureStorage,omitempty"`
 }
 
 func DecodeConfigurationRemovePayload(data []byte) (ConfigurationRemovePayload, error) {
 	var value ConfigurationRemovePayload
-	if err := decodeRequestPayload(data, &value, "configurationId", "expectedVersion", "allowInsecureStorage"); err != nil {
+	if err := decodeRequestPayload(data, &value, "configurationId", "expectedVersion", "allowInsecureStorage", "keepOrdinarySelection"); err != nil {
 		return value, err
 	}
 	if value.ConfigurationID == "" || value.ExpectedVersion == "" {
 		return value, fmt.Errorf("missing configurationId or expectedVersion")
 	}
-	if err := rejectNullFields(data, "allowInsecureStorage"); err != nil {
+	if err := rejectNullFields(data, "allowInsecureStorage", "keepOrdinarySelection"); err != nil {
 		return value, err
 	}
 	return value, nil

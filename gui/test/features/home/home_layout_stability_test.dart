@@ -185,6 +185,7 @@ void main() {
                 ),
                 serverMessages: ServerMessagesPanel(
                   controller: controller.business,
+                  followsAnnouncement: true,
                 ),
                 information: ConnectionInformationView(
                   controller: controller.business,
@@ -207,6 +208,11 @@ void main() {
       expect(announcement.left, school.left);
       expect(messages.left, school.left);
       expect(announcement.top, lessThan(messages.top));
+      final messagesDivider = tester.getRect(
+        find.byKey(const ValueKey('home-messages-divider')),
+      );
+      expect(messagesDivider.top, greaterThan(announcement.bottom));
+      expect(messagesDivider.bottom, lessThan(messages.top));
       expect(divider.top, greaterThan(buttons.bottom));
       expect(divider.bottom, lessThan(announcement.top));
       expect(

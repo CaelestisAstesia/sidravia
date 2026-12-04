@@ -125,7 +125,7 @@ func (session *AuthenticationSession) handleProtocolRunFinished(event authentica
 			return
 		}
 		if !session.shuttingDown && session.currentSnapshot.Intent == MaintainAuthentication && session.hasDesiredBinding {
-			if !session.definition.AutoReconnect && cancellation.CleanupRequirement == protocol.TerminateWithoutLogout {
+			if !session.definition.automaticReconnectEnabled() && cancellation.CleanupRequirement == protocol.TerminateWithoutLogout {
 				session.blockForAutomaticReconnectDisabled(event.failure)
 				return
 			}

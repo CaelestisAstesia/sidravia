@@ -119,44 +119,123 @@ void main() {
       c.dispose();
     },
   );
-  testWidgets('server messages show latest first and expand older messages', (
+  testWidgets('server messages occupy space only with content or feedback', (
     tester,
   ) async {
     final c = BusinessController();
     final client = BusinessClient();
+    final at = DateTime.utc(2026, 11, 14, 1);
+    final panel = find.byType(ServerMessagesPanel);
+    final divider = find.byKey(const ValueKey('home-messages-divider'));
+    final heading = find.text('服务器消息');
+    final expand = find.text('查看其余 1 条消息');
+    final stats = find.text('余额 ·');
+    var revision = 0;
     c.update(
       connection: client,
       client: client,
       session: session(),
       visible: true,
     );
-    client.queries.single.done.complete(
-      decodeBusiness(
-        vector
-            .replaceFirst('9007199254740993', '1')
-            .replaceFirst('18446744073709551615', '2')
-            .replaceFirst(
-              '"text":"Hello"}',
-              '"text":"Hello"},{"id":"2","receivedAt":"2026-11-14T01:03:03Z","text":"Latest"}',
-            ),
-      ),
-    );
-    await tester.pump();
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: ServerMessagesPanel(controller: c)),
+        home: Scaffold(
+          body: Column(
+            children: [
+              ConnectionInformationView(controller: c),
+              ServerMessagesPanel(controller: c, followsAnnouncement: true),
+            ],
+          ),
+        ),
       ),
     );
-    await tester.pumpAndSettle();
+    Future<void> deliver({
+      List<ServerTextMessage> messages = const [],
+      bool textSupported = true,
+      bool statisticsSupported = true,
+    }) async {
+      if (revision != 0) await tester.pump(c.pollDelay);
+      client.queries.last.done.complete(
+        BusinessSnapshot(
+          sessionId: 's',
+          runGeneration: BigInt.one,
+          revision: BigInt.from(++revision),
+          current: true,
+          statisticsSupported: statisticsSupported,
+          textSupported: textSupported,
+          statistics: statisticsSupported ? AccountStatistics(at, 1, 2) : null,
+          messages: messages,
+          updatedAt: at,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    void expectEmptyPanel() {
+      expect(heading, findsNothing);
+      expect(divider, findsNothing);
+      expect(find.text('暂无消息'), findsNothing);
+      expect(tester.getSize(panel).height, 0);
+    }
+
+    expectEmptyPanel();
+    await deliver();
+    expectEmptyPanel();
+    expect(stats, findsOneWidget);
+    expect(find.text('历史计费流量 ·'), findsOneWidget);
+
+    final older = ServerTextMessage('1', at, 'Hello');
+    final latest = ServerTextMessage(
+      '2',
+      at.add(const Duration(minutes: 1)),
+      'Latest',
+    );
+    await deliver(messages: [latest]);
+    expect(heading, findsOneWidget);
+    expect(divider, findsOneWidget);
+    expect(find.text('Latest'), findsOneWidget);
+    expect(expand, findsNothing);
+
+    await deliver(messages: [older, latest]);
     expect(find.text('Latest'), findsOneWidget);
     expect(find.text('Hello'), findsNothing);
-    await tester.tap(find.text('查看其余 1 条消息'));
+    await tester.tap(expand);
     await tester.pumpAndSettle();
     expect(find.text('Hello'), findsOneWidget);
-    expect(find.text('Latest'), findsOneWidget);
-    await tester.tap(find.text('查看其余 1 条消息'));
-    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('Latest')).dy,
+      lessThan(tester.getTopLeft(find.text('Hello')).dy),
+    );
+
+    await deliver();
+    expectEmptyPanel();
     expect(find.text('Hello'), findsNothing);
+    expect(stats, findsOneWidget);
+    await deliver(textSupported: false);
+    expectEmptyPanel();
+    expect(stats, findsOneWidget);
+    await deliver(statisticsSupported: false);
+    expectEmptyPanel();
+    expect(stats, findsNothing);
+    await deliver(textSupported: false, statisticsSupported: false);
+    expectEmptyPanel();
+
+    await tester.pump(c.pollDelay);
+    client.queries.last.done.completeError(
+      const IpcRequestFailure('session_business_unavailable'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('业务数据暂未更新'), findsOneWidget);
+    expect(heading, findsNothing);
+    await tester.pump(c.pollDelay);
+    client.queries.last.done.completeError(
+      const IpcRequestFailure('unknown_method'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('当前后台不支持账户业务'), findsOneWidget);
+    expect(heading, findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await c.close();
     c.dispose();
   });
 

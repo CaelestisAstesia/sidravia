@@ -147,7 +147,7 @@ func TestCredentialCatalogSwitchKeepsOldReferenceUntilPublish(t *testing.T) {
 	}
 
 	backend.onDelete = func(ref credentialstore.Reference) {
-		records, cleanup, err := decodeCredentialCatalogDocument(store.data)
+		records, cleanup, _, err := decodeCatalog(store.data, true)
 		if err != nil || ref != oldRef || records["campus"].reference != "" ||
 			len(cleanup) != 1 || cleanup[0].Reference != oldRef {
 			t.Fatal("credential retirement preceded the durable plaintext commit")
@@ -179,7 +179,7 @@ func TestCredentialCatalogSwitchKeepsOldReferenceUntilPublish(t *testing.T) {
 func TestCredentialCatalogCommitFailureKeepsPlaintextAndRecoversNewKeyringEntry(t *testing.T) {
 	catalog, store, backend, path := newCredentialCatalogTest(t)
 	ctx := t.Context()
-	if _, err := catalog.CreateWithStorage(ctx, credentialConfig(), "original", false, StoragePlaintext); err != nil {
+	if _, err := catalog.CreateWithStorage(ctx, credentialConfig(), "original", CreateOptions{AllowInsecureStorage: false, StorageMode: StoragePlaintext}); err != nil {
 		t.Fatal(err)
 	}
 	expected := errors.New("atomic replace failed")
@@ -231,7 +231,7 @@ func TestCredentialCatalogFallsBackOnlyForUnspecifiedModeAndNoProvider(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			catalog, store, backend, _ := newCredentialCatalogTest(t)
 			backend.putErr = tc.putErr
-			if _, err := catalog.CreateWithStorage(t.Context(), credentialConfig(), "synthetic-secret", true, tc.mode); !errors.Is(err, tc.wantErr) {
+			if _, err := catalog.CreateWithStorage(t.Context(), credentialConfig(), "synthetic-secret", CreateOptions{AllowInsecureStorage: true, StorageMode: tc.mode}); !errors.Is(err, tc.wantErr) {
 				t.Fatalf("CreateWithStorage() = %v; want %v", err, tc.wantErr)
 			}
 			if store.allowedRelaxed {
@@ -275,7 +275,7 @@ func TestCredentialCatalogRetainsUncertainReferenceUntilLatePutCanBeDeleted(t *t
 func TestCredentialCatalogRejectsAlphaAndUnprotectedFiles(t *testing.T) {
 	catalog, store, backend, path := newCredentialCatalogTest(t)
 	store.unprotected = true
-	if _, err := catalog.CreateWithStorage(t.Context(), credentialConfig(), "synthetic-secret", true, StoragePlaintext); !credentialTestDocumentFailure(err, document.FailurePermissionDenied) {
+	if _, err := catalog.CreateWithStorage(t.Context(), credentialConfig(), "synthetic-secret", CreateOptions{AllowInsecureStorage: true, StorageMode: StoragePlaintext}); !credentialTestDocumentFailure(err, document.FailurePermissionDenied) {
 		t.Fatalf("plaintext commit = %v", err)
 	}
 	if store.replaceCalls != 0 {
@@ -344,7 +344,7 @@ func TestCredentialCatalogDeleteCommitsBeforeCredentialCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	backend.onDelete = func(deleteRef credentialstore.Reference) {
-		records, cleanup, err := decodeCredentialCatalogDocument(store.data)
+		records, cleanup, _, err := decodeCatalog(store.data, true)
 		if err != nil || deleteRef != ref || len(records) != 0 || len(cleanup) != 1 || cleanup[0].Reference != ref {
 			t.Fatal("wallet cleanup attempted before configuration deletion became durable")
 		}
@@ -384,7 +384,7 @@ func TestCredentialCatalogRejectsAmbiguousPrivateFields(t *testing.T) {
 		if bytes.Equal(value, store.data) {
 			t.Fatal("invalid test fixture")
 		}
-		if _, _, err := decodeCredentialCatalogDocument(value); !credentialTestDocumentFailure(err, document.FailureInvalidDocument) {
+		if _, _, _, err := decodeCatalog(value, true); !credentialTestDocumentFailure(err, document.FailureInvalidDocument) {
 			t.Fatalf("malformed credential catalog was accepted: %v", err)
 		}
 	}
@@ -398,11 +398,11 @@ func TestClearConfigurationsPersistsPendingReferencesBeforeWalletCleanup(t *test
 			t.Fatal(err)
 		}
 	}
-	if _, err := catalog.CreateWithStorage(ctx, catalogTestConfiguration("plain", "Plain"), "synthetic-plaintext", false, StoragePlaintext); err != nil {
+	if _, err := catalog.CreateWithStorage(ctx, catalogTestConfiguration("plain", "Plain"), "synthetic-plaintext", CreateOptions{AllowInsecureStorage: false, StorageMode: StoragePlaintext}); err != nil {
 		t.Fatal(err)
 	}
 	backend.onDelete = func(deleteRef credentialstore.Reference) {
-		records, pending, err := decodeCredentialCatalogDocument(store.data)
+		records, pending, _, err := decodeCatalog(store.data, true)
 		if err != nil || len(records) != 0 || len(pending) != 5 {
 			t.Fatal("wallet cleanup started before the cleared catalog and every pending reference were durable")
 		}
@@ -552,7 +552,7 @@ func TestCredentialCatalogBoundsUncertainWritesAndSignalsRecovery(t *testing.T) 
 	case <-time.After(time.Second):
 		t.Fatal("cleanup watcher held the catalog lock")
 	}
-	if _, err := reopened.CreateWithStorage(ctx, credentialConfig(), "synthetic-secret", false, StoragePlaintext); err != nil {
+	if _, err := reopened.CreateWithStorage(ctx, credentialConfig(), "synthetic-secret", CreateOptions{AllowInsecureStorage: false, StorageMode: StoragePlaintext}); err != nil {
 		t.Fatalf("protected plaintext while wallet recovery backlog is full: %v", err)
 	}
 }

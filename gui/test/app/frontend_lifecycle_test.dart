@@ -218,6 +218,8 @@ void main() {
       connected.complete(client);
       await started;
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(creating ? '添加配置' : '编辑 吉林大学'));
+      await tester.pumpAndSettle();
       expect(_selectedProfile(tester), 'jlu');
       expect(_username(tester), creating ? '' : 'student01');
       await tester.enterText(find.byType(TextField).first, 'edited-account');
@@ -230,7 +232,7 @@ void main() {
         await tester.pump();
       }
       await tester.pumpAndSettle();
-      expect(find.byType(HomePage), findsOneWidget);
+      expect(find.byType(HomePage), findsNothing);
       expect(
         controller.snapshot!.configurations.single.username,
         'edited-account',

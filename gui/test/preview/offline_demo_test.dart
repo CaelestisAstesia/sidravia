@@ -2,6 +2,8 @@ import '../support/announcement_shell_fixture.dart' as school_dispatch;
 
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:sidravia_gui/features/configuration/configuration_catalog_page.dart';
 import 'package:sidravia_gui/window/sidravia_window_frame.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
@@ -13,10 +15,394 @@ import 'package:sidravia_gui/features/home/home_page.dart';
 import 'package:sidravia_gui/features/settings/settings_page.dart';
 import 'package:sidravia_gui/app/sidravia_shell.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
+import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
 import '../support/offline_gui_controller.dart';
 
 void main() {
+  testWidgets('server message preview keeps the statistics when empty', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const OfflineDemoApp());
+    await tester.pumpAndSettle();
+
+    Future<void> choose(String label) async {
+      await tester.tap(find.byTooltip('演示场景'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('已连接 · 账户业务');
+    expect(find.text('服务器消息'), findsOneWidget);
+    expect(find.text('查看其余 1 条消息'), findsOneWidget);
+    await choose('已连接 · 一条服务器消息');
+    expect(find.text('服务器消息'), findsOneWidget);
+    expect(find.text('查看其余 1 条消息'), findsNothing);
+    await choose('已连接 · 无服务器消息');
+    expect(find.text('服务器消息'), findsNothing);
+    expect(find.text('暂无消息'), findsNothing);
+    expect(find.byKey(const ValueKey('home-messages-divider')), findsNothing);
+    expect(find.text('余额 ·'), findsOneWidget);
+    expect(find.text('历史计费流量 ·'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('startup notices use the real removable home pill', (
+    tester,
+  ) async {
+    const legacy = '旧版有多份配置启用了自动登录，请选好连接配置后重新开启';
+    const multi = '多会话模式正在运行，请使用命令行（sidraviactl）管理';
+    await tester.pumpWidget(const OfflineDemoApp());
+    await tester.pumpAndSettle();
+
+    Future<void> chooseScenario(String label) async {
+      await tester.tap(find.byTooltip('演示场景'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text(legacy), findsNothing);
+    await chooseScenario('旧版自动登录冲突');
+    expect(find.text(legacy), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭提示'));
+    await tester.pumpAndSettle();
+    expect(find.text(legacy), findsNothing);
+    await chooseScenario('旧版自动登录冲突');
+    expect(find.text(legacy), findsNothing);
+
+    await chooseScenario('多会话后台');
+    expect(find.text(multi), findsOneWidget);
+    expect(find.text(legacy), findsNothing);
+    await tester.tap(find.byTooltip('关闭提示'));
+    await tester.pumpAndSettle();
+    expect(find.text(multi), findsNothing);
+
+    await chooseScenario('多配置 · 未连接');
+    expect(find.text(legacy), findsNothing);
+    await chooseScenario('旧版自动登录冲突');
+    expect(find.text(legacy), findsOneWidget);
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('auto-login-switch')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.text(legacy), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('repair a missing saved password through the existing editor', (
+    tester,
+  ) async {
+    const missing = '找不到这份配置保存的密码，请编辑配置并重新输入密码';
+    const locked = '系统密钥环已锁定，请解锁后重试';
+    await tester.pumpWidget(const OfflineDemoApp());
+    await tester.pumpAndSettle();
+
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('演示场景'));
+    await tap(find.text('系统密钥环锁定'));
+    expect(find.text(locked), findsOneWidget);
+    expect(find.text(missing), findsNothing);
+    await tap(find.text('开始连接'));
+    expect(find.text(locked), findsOneWidget);
+
+    await tap(find.byTooltip('演示场景'));
+    await tap(find.text('已保存密码缺失'));
+    expect(find.text(missing), findsOneWidget);
+    await tap(find.text('开始连接'));
+    expect(find.text(missing), findsOneWidget);
+    await tap(find.text('更改配置'));
+    expect(find.text('student01'), findsOneWidget);
+    await tap(find.text('更改'));
+    final passwordField = find.descendant(
+      of: find.byWidgetPredicate(
+        (widget) => widget is DesignInputRow && widget.label == '密码',
+      ),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(passwordField, 'replacement-demo');
+    await tester.pump();
+    await tap(find.text('保存修改'));
+    await tap(find.widgetWithText(TextButton, '保存'));
+    expect(find.text(missing), findsNothing);
+    await tap(find.text('开始连接'));
+    expect(find.text('已连接'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('offline preview connects a selected configuration', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const OfflineDemoApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('演示场景'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('多配置 · 未连接'));
+    await tester.pumpAndSettle();
+    expect(find.text('连接配置'), findsOneWidget);
+    expect(find.text('选择用于本次连接的配置'), findsOneWidget);
+    await tester.tap(find.text('选择配置'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择配置'), findsWidgets);
+    await tester.tap(find.text('实验室有线'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('连接').last);
+    await tester.pumpAndSettle();
+    expect(find.text('断开连接'), findsOneWidget);
+    expect(find.textContaining('student02'), findsWidgets);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('large text at 320 keeps each catalog action within its row', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = OfflineCatalogDemoClient()
+      ..selectScenario('multiple_configurations');
+    final controller = offlineGuiController(client);
+    await controller.start();
+    String? edited;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: ConfigurationCatalogPage(
+            controller: controller,
+            onBack: () {},
+            onAdd: () {},
+            onEdit: (id) => edited = id,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('configuration-demo-lab'));
+    final edit = find.descendant(of: row, matching: find.text('编辑'));
+    final delete = find.descendant(of: row, matching: find.text('删除'));
+    final identity = find.text('吉林大学 · student02 · demo-lab');
+    for (final node in [identity, edit, delete]) {
+      final bounds = tester.getRect(node);
+      final rowBounds = tester.getRect(row);
+      expect(bounds.left, greaterThanOrEqualTo(rowBounds.left));
+      expect(bounds.right, lessThanOrEqualTo(rowBounds.right));
+    }
+    expect(
+      tester.getRect(edit).top,
+      greaterThan(tester.getRect(identity).bottom),
+    );
+    expect(tester.getRect(edit).right, lessThan(tester.getRect(delete).left));
+    expect(edit.hitTestable(), findsOneWidget);
+    expect(delete.hitTestable(), findsOneWidget);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    expect(edited, 'demo-lab');
+    expect(controller.capabilities.selectedConfiguration?.id, 'demo-config');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await controller.close();
+  });
+
+  for (final size in [const Size(320, 560), const Size(960, 700)]) {
+    testWidgets('catalog, keyboard and global switches at ${size.width}', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      Future<void> tabTo(Finder target) async {
+        for (var index = 0; index < 20; index++) {
+          if (Focus.of(tester.element(target)).hasPrimaryFocus) return;
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pumpAndSettle();
+        }
+        expect(
+          Focus.of(tester.element(target)).hasPrimaryFocus,
+          isTrue,
+          reason: 'Tab traversal must reach $target',
+        );
+      }
+
+      Future<void> activateSwitch(String key) async {
+        await tabTo(
+          find
+              .descendant(
+                of: find.byKey(ValueKey(key)),
+                matching: find.byType(Opacity),
+              )
+              .first,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+      }
+
+      final client = OfflineCatalogDemoClient()
+        ..selectScenario('multiple_configurations');
+      final controller = offlineGuiController(client);
+      await controller.start();
+      expect(
+        await controller.connectSelectedConfiguration(
+          controller.snapshot!.configurations.first,
+          generation: controller.connectionGeneration,
+        ),
+        isTrue,
+      );
+      final session = controller.snapshot!.sessions.single.id;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: size.width < 400 ? AppTheme.light() : AppTheme.dark(),
+          home: SidraviaShell(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('设置'));
+      await tester.pumpAndSettle();
+      await activateSwitch('auto-login-switch');
+      expect(controller.capabilities.ordinaryAutomation!.autoLogin, isTrue);
+      await tester.tap(find.text('连接配置'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('添加配置').hitTestable(), findsOneWidget);
+      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+
+      await tabTo(
+        find.descendant(
+          of: find.byTooltip('添加配置'),
+          matching: find.byIcon(Icons.add),
+        ),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(ConfigurationPage), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(ConfigurationCatalogPage), findsOneWidget);
+
+      final labName = find.text('实验室有线');
+      await tabTo(labName);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(controller.capabilities.selectedConfiguration?.id, 'demo-lab');
+      expect(controller.snapshot!.sessions.single.id, session);
+      expect(
+        controller.snapshot!.sessions.single.configurationId,
+        'demo-config',
+      );
+
+      await tester.tap(find.text('吉林大学'));
+      await tester.pumpAndSettle();
+      expect(controller.capabilities.selectedConfiguration?.id, 'demo-config');
+      expect(find.text('编辑'), findsNWidgets(2));
+      expect(find.text('删除'), findsNWidgets(2));
+      await tabTo(
+        find.descendant(
+          of: find.byTooltip('编辑 实验室有线'),
+          matching: find.text('编辑'),
+        ),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(ConfigurationPage), findsOneWidget);
+      expect(find.text('student02'), findsOneWidget);
+      expect(controller.capabilities.selectedConfiguration?.id, 'demo-config');
+      await tester.enterText(
+        find.descendant(
+          of: find.widgetWithText(DesignInputRow, '配置名称'),
+          matching: find.byType(TextField),
+        ),
+        '实验室备用',
+      );
+      await tester.pumpAndSettle();
+      final save = find.text('保存修改');
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ConfigurationCatalogPage), findsOneWidget);
+      expect(find.text('实验室备用'), findsOneWidget);
+      expect(controller.snapshot!.sessions.single.id, session);
+
+      final edit = find.descendant(
+        of: find.byTooltip('编辑 实验室备用'),
+        matching: find.text('编辑'),
+      );
+      final delete = find.descendant(
+        of: find.byTooltip('删除 实验室备用'),
+        matching: find.text('删除'),
+      );
+      expect(edit.hitTestable(), findsOneWidget);
+      expect(delete.hitTestable(), findsOneWidget);
+      await tabTo(edit);
+      if (size.width < 400) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      } else {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        try {
+          await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+        } finally {
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(Focus.of(tester.element(delete)).hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('删除登录配置？'), findsOneWidget);
+      expect(find.textContaining('实验室备用'), findsWidgets);
+      final beforeDelete = controller.capabilities.selectedConfiguration;
+      final operations = client.operations.length;
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.text('删除登录配置？'), findsNothing);
+      expect(controller.capabilities.selectedConfiguration, same(beforeDelete));
+      expect(controller.snapshot!.sessions.single.id, session);
+      expect(client.operations, hasLength(operations));
+      expect(find.text('实验室备用'), findsOneWidget);
+
+      await tester.tap(find.text('实验室备用'));
+      await tester.pumpAndSettle();
+      expect(controller.capabilities.selectedConfiguration?.id, 'demo-lab');
+      final deleteOperations = client.operations.length;
+      await tester.tap(delete);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('确认'));
+      await tester.pumpAndSettle();
+      expect(controller.capabilities.selectedConfiguration?.id, 'demo-config');
+      expect(controller.capabilities.ordinaryAutomation!.autoLogin, isTrue);
+      expect(client.operations.skip(deleteOperations), [
+        'configuration.remove',
+      ]);
+      expect(controller.snapshot!.sessions.single.id, session);
+      expect(find.text('实验室备用'), findsNothing);
+
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      expect(find.text('下次启动时使用「吉林大学」'), findsOneWidget);
+      await activateSwitch('auto-reconnect-switch');
+      expect(
+        controller.capabilities.ordinaryAutomation!.autoReconnect,
+        isFalse,
+      );
+      expect(controller.snapshot!.sessions.single.id, session);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await controller.close();
+    });
+  }
+
   testWidgets('native demo modal blocks window controls until dismissed', (
     tester,
   ) async {
@@ -215,16 +601,22 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('演示场景'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('等待重试').last);
+        await tester.tap(find.text('无可用网络').last);
+        await tester.pumpAndSettle();
+        expect(find.text('无可用网络'), findsOneWidget);
+        expect(find.text('暂无可用于认证的网络'), findsOneWidget);
+        expect(find.text('网络可用后自动继续认证'), findsOneWidget);
+        expect(find.text('取消等待'), findsOneWidget);
+        await tester.tap(find.byTooltip('演示场景'));
+        await tester.pumpAndSettle();
+        final retryScenario = find.text('等待重试').last;
+        await tester.ensureVisible(retryScenario);
+        await tester.pumpAndSettle();
+        await tester.tap(retryScenario);
         await tester.pumpAndSettle();
         expect(find.text('停止重试'), findsOneWidget);
-        await tester.tap(find.text('离线托盘预览'));
-        await tester.pumpAndSettle();
-        expect(find.text('等待重试'), findsNWidgets(2));
-        expect(find.text('显示主界面'), findsOneWidget);
-        expect(find.text('退出 Sidravia'), findsOneWidget);
-        await tester.tap(find.text('显示主界面'));
-        await tester.pumpAndSettle();
+        expect(find.text('等待重试'), findsOneWidget);
+        expect(find.text('离线托盘预览'), findsNothing);
         expect(find.byType(HomeAnnouncementEntryView), findsOneWidget);
         expect(find.byKey(const ValueKey('home-notice')), findsOneWidget);
         expect(find.text('公告'), findsOneWidget);
@@ -304,14 +696,17 @@ void main() {
       expect(find.byType(SettingsPage), findsOneWidget);
       await tester.tap(find.text('连接配置'));
       await tester.pumpAndSettle();
-      expect(find.byType(ConfigurationPage), findsOneWidget);
+      expect(find.byType(ConfigurationCatalogPage), findsOneWidget);
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
       expect(find.byType(SettingsPage), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('auto-login-switch')));
       await tester.pumpAndSettle();
-      expect(controller.capabilities.configuration!.autoLogin, isTrue);
-      expect(client.operations, contains('configuration.set_auto_login'));
+      expect(controller.capabilities.ordinaryAutomation!.autoLogin, isTrue);
+      expect(
+        client.operations,
+        contains('configuration.set_ordinary_automation'),
+      );
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
       expect(find.byType(HomePage), findsOneWidget);

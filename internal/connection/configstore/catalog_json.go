@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
-	"sort"
 
 	binding "sidravia/internal/connection/binding"
 	connectionconfig "sidravia/internal/connection/config"
@@ -16,15 +15,18 @@ import (
 	"sidravia/internal/document/jsondoc"
 )
 
+const ordinaryCredentialCatalogSchemaVersion uint64 = 7
+const ordinaryCatalogSchemaVersion uint64 = 6
 const credentialCatalogSchemaVersion uint64 = 5
 const catalogSchemaVersion uint64 = 4
 const catalogSchemaVersion3 uint64 = 3
 const catalogSchemaVersion2 uint64 = 2
 
 type catalogDocumentEnvelope struct {
-	SchemaVersion     *uint64              `json:"schemaVersion"`
-	Configurations    *[]json.RawMessage   `json:"configurations"`
-	CredentialCleanup *[]credentialCleanup `json:"credentialCleanup"`
+	OrdinaryAutomation json.RawMessage      `json:"ordinaryAutomation"`
+	SchemaVersion      *uint64              `json:"schemaVersion"`
+	Configurations     *[]json.RawMessage   `json:"configurations"`
+	CredentialCleanup  *[]credentialCleanup `json:"credentialCleanup"`
 }
 type persistentNetworkBindingPolicy struct {
 	Mode             *binding.Mode `json:"mode"`
@@ -61,8 +63,9 @@ type persistentConfigurationOutput struct {
 	AutoReconnect           bool                                 `json:"autoReconnect"`
 }
 type catalogDocumentOutput struct {
-	SchemaVersion  uint64                          `json:"schemaVersion"`
-	Configurations []persistentConfigurationOutput `json:"configurations"`
+	OrdinaryAutomation *OrdinaryAutomation             `json:"ordinaryAutomation,omitempty"`
+	SchemaVersion      uint64                          `json:"schemaVersion"`
+	Configurations     []persistentConfigurationOutput `json:"configurations"`
 }
 
 func (entry *credentialCleanup) UnmarshalJSON(data []byte) error {
@@ -106,28 +109,27 @@ func validCredentialReferences(records map[connectionconfig.ID]catalogRecord, cl
 	return true
 }
 
-func decodeCatalogDocument(data []byte) (map[connectionconfig.ID]catalogRecord, error) {
-	document, err := decodeCatalogEnvelope(data, false)
+func decodeCatalog(data []byte, withCredentials bool) (map[connectionconfig.ID]catalogRecord, []credentialCleanup, *OrdinaryAutomation, error) {
+	document, err := decodeCatalogEnvelope(data, withCredentials)
 	if err != nil {
-		return nil, err
-	}
-	return decodeCatalogConfigurations(*document.Configurations, *document.SchemaVersion)
-}
-
-func decodeCredentialCatalogDocument(data []byte) (map[connectionconfig.ID]catalogRecord, []credentialCleanup, error) {
-	document, err := decodeCatalogEnvelope(data, true)
-	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	records, err := decodeCatalogConfigurations(*document.Configurations, *document.SchemaVersion)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	cleanup := *document.CredentialCleanup
-	if !validCredentialReferences(records, cleanup) {
-		return nil, nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
+	ordinary, err := decodeOrdinaryAutomation(document.OrdinaryAutomation, records)
+	if err != nil {
+		return nil, nil, nil, err
 	}
-	return records, cleanup, nil
+	var cleanup []credentialCleanup
+	if withCredentials {
+		cleanup = *document.CredentialCleanup
+		if !validCredentialReferences(records, cleanup) {
+			return nil, nil, nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
+		}
+	}
+	return records, cleanup, ordinary, nil
 }
 
 func decodeCatalogEnvelope(data []byte, withCredentials bool) (catalogDocumentEnvelope, error) {
@@ -142,7 +144,7 @@ func decodeCatalogEnvelope(data []byte, withCredentials bool) (catalogDocumentEn
 	for i := range pointers {
 		pointers[i] = fmt.Sprintf("/configurations/%d/protocolContextOverride", i)
 	}
-	allowed := []string{"schemaVersion", "configurations"}
+	allowed := []string{"schemaVersion", "configurations", "ordinaryAutomation"}
 	if withCredentials {
 		allowed = append(allowed, "credentialCleanup")
 	}
@@ -154,11 +156,11 @@ func decodeCatalogEnvelope(data []byte, withCredentials bool) (catalogDocumentEn
 		return empty, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
 	}
 	switch *document.SchemaVersion {
-	case catalogSchemaVersion2, catalogSchemaVersion3, catalogSchemaVersion:
+	case catalogSchemaVersion2, catalogSchemaVersion3, catalogSchemaVersion, ordinaryCatalogSchemaVersion:
 		if withCredentials {
 			return empty, persistence.NewFailure(persistence.FailureUnsupportedSchemaVersion, nil)
 		}
-	case credentialCatalogSchemaVersion:
+	case credentialCatalogSchemaVersion, ordinaryCredentialCatalogSchemaVersion:
 		if !withCredentials {
 			return empty, persistence.NewFailure(persistence.FailureUnsupportedSchemaVersion, nil)
 		}
@@ -168,13 +170,17 @@ func decodeCatalogEnvelope(data []byte, withCredentials bool) (catalogDocumentEn
 	default:
 		return empty, persistence.NewFailure(persistence.FailureUnsupportedSchemaVersion, nil)
 	}
+	hasOrdinary := *document.SchemaVersion == ordinaryCatalogSchemaVersion || *document.SchemaVersion == ordinaryCredentialCatalogSchemaVersion
+	if hasOrdinary != (len(document.OrdinaryAutomation) > 0) {
+		return empty, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
+	}
 	return document, nil
 }
 
 func decodeCatalogConfigurations(rawConfigurations []json.RawMessage, schemaVersion uint64) (map[connectionconfig.ID]catalogRecord, error) {
 	result := make(map[connectionconfig.ID]catalogRecord, len(rawConfigurations))
 	allowed := []string{"configurationId", "displayName", "institutionProfileId", "username", "password", "networkBindingPolicy", "protocolContextOverride", "autoLogin", "autoReconnect"}
-	if schemaVersion == credentialCatalogSchemaVersion {
+	if schemaVersion == credentialCatalogSchemaVersion || schemaVersion == ordinaryCredentialCatalogSchemaVersion {
 		allowed = append(allowed, "credentialReference")
 	}
 	for _, raw := range rawConfigurations {
@@ -264,15 +270,19 @@ func decodeCatalogConfigurations(rawConfigurations []json.RawMessage, schemaVers
 	return result, nil
 }
 
-func encodeCatalogDocument(records map[connectionconfig.ID]catalogRecord) ([]byte, error) {
+func encodeCatalogDocument(records map[connectionconfig.ID]catalogRecord, ordinary *OrdinaryAutomation) ([]byte, error) {
 	configurations, err := encodeCatalogConfigurations(records)
 	if err != nil {
 		return nil, err
 	}
-	return jsondoc.MarshalDeterministic(catalogDocumentOutput{SchemaVersion: catalogSchemaVersion, Configurations: configurations})
+	version := catalogSchemaVersion
+	if ordinary != nil {
+		version = ordinaryCatalogSchemaVersion
+	}
+	return jsondoc.MarshalDeterministic(catalogDocumentOutput{SchemaVersion: version, Configurations: configurations, OrdinaryAutomation: ordinary})
 }
 
-func encodeCredentialCatalogDocument(records map[connectionconfig.ID]catalogRecord, cleanup []credentialCleanup) ([]byte, error) {
+func encodeCredentialCatalogDocument(records map[connectionconfig.ID]catalogRecord, cleanup []credentialCleanup, ordinary *OrdinaryAutomation) ([]byte, error) {
 	if !validCredentialReferences(records, cleanup) {
 		return nil, persistence.NewFailure(persistence.FailureInvalidArgument, nil)
 	}
@@ -283,21 +293,21 @@ func encodeCredentialCatalogDocument(records map[connectionconfig.ID]catalogReco
 	if cleanup == nil {
 		cleanup = []credentialCleanup{}
 	}
+	version := credentialCatalogSchemaVersion
+	if ordinary != nil {
+		version = ordinaryCredentialCatalogSchemaVersion
+	}
 	return jsondoc.MarshalDeterministic(struct {
 		catalogDocumentOutput
 		CredentialCleanup []credentialCleanup `json:"credentialCleanup"`
 	}{
-		catalogDocumentOutput{SchemaVersion: credentialCatalogSchemaVersion, Configurations: configurations},
+		catalogDocumentOutput{SchemaVersion: version, Configurations: configurations, OrdinaryAutomation: ordinary},
 		cleanup,
 	})
 }
 
 func encodeCatalogConfigurations(records map[connectionconfig.ID]catalogRecord) ([]persistentConfigurationOutput, error) {
-	ids := make([]connectionconfig.ID, 0, len(records))
-	for id := range records {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	ids := sortedConfigurationIDs(records)
 	out := make([]persistentConfigurationOutput, 0, len(ids))
 	for _, id := range ids {
 		record := records[id]

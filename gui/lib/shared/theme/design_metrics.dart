@@ -21,6 +21,7 @@ abstract final class DesignMetrics {
   static const choiceMaxWidth = 180.0;
   static const choiceMinHeight = 30.0;
   static const touchTarget = 48.0;
+  static const switchWidth = 38.0;
 
   static bool isTouchPlatform(TargetPlatform platform) =>
       platform == TargetPlatform.android || platform == TargetPlatform.iOS;

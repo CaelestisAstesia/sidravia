@@ -22,6 +22,13 @@ extension _ConfigurationFields on ConfigurationPageState {
         hint: '输入账号',
         error: _usernameError,
       ),
+      if (widget.fromCatalog && _supportsPasswordStorage)
+        DesignInputRow(
+          label: '配置名称',
+          controller: _displayName,
+          enabled: !_saving && !widget.controller.busy && _canSave,
+          hint: '选填',
+        ),
       ConfigurationPasswordRow(
         controller: _password,
         enabled: !_saving && !widget.controller.busy && _canSave,

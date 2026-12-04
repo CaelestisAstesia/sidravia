@@ -6,15 +6,23 @@ import (
 	"log/slog"
 	"slices"
 
+	"sidravia/internal/connection/configstore/credentialstore"
 	"sidravia/internal/ipc/contract"
 )
 
-// Accessed under operationMu. The catalog owns the persisted flags; this
-// projection tracks the lifetime of an actionable ordinary-start conflict.
-type loginConflict struct {
-	ids      []string
-	revision uint64
-	logger   *slog.Logger
+// Accessed under operationMu. The catalog owns the persisted flags and
+// credentials; these issue facts describe the outcomes of startup.
+type daemonIssues struct {
+	conflictIDs []string
+	credential  startupCredentialIssue
+	revision    uint64
+	logger      *slog.Logger
+}
+
+type startupCredentialIssue struct {
+	intent automaticLoginIntent
+	// An empty code with a current intent means a manual start consumed it.
+	code credentialstore.Code
 }
 
 func (app *Application) automaticLoginIDs(ctx context.Context) ([]string, error) {
@@ -31,6 +39,10 @@ func (app *Application) automaticLoginIDs(ctx context.Context) ([]string, error)
 	return ids, nil
 }
 func (app *Application) refreshLoginConflict(ctx context.Context) error {
+	if app.catalog.HasOrdinaryAutomation() {
+		app.setLoginConflict(nil)
+		return nil
+	}
 	ids, err := app.automaticLoginIDs(ctx)
 	if err != nil {
 		return err
@@ -38,34 +50,60 @@ func (app *Application) refreshLoginConflict(ctx context.Context) error {
 	if len(ids) < 2 {
 		ids = nil
 	}
-	c := &app.loginConflict
-	if slices.Equal(ids, c.ids) {
-		return nil
+	app.setLoginConflict(ids)
+	return nil
+}
+
+func (app *Application) setLoginConflict(ids []string) {
+	c := &app.issues
+	if slices.Equal(ids, c.conflictIDs) {
+		return
 	}
 	phase := "changed"
 	if len(ids) == 0 {
 		phase = "resolved"
-	} else if len(c.ids) == 0 {
+	} else if len(c.conflictIDs) == 0 {
 		phase = "opened"
 	}
-	c.ids = ids
+	c.conflictIDs = ids
 	c.revision++
 	if c.logger != nil {
 		c.logger.Info("自动登录配置冲突状态变化", "event", "configuration_issue_changed", "reason_code", contract.ErrorCodeConfigurationAutoLoginConflict, "phase", phase, "configuration_count", len(ids), "revision", c.revision)
 	}
-	return nil
 }
 
-func (app *Application) readIssues(payload json.RawMessage) (json.RawMessage, *contract.Error) {
+func (app *Application) setStartupCredentialIssue(issue startupCredentialIssue) {
+	if app.issues.credential != issue {
+		app.issues.credential = issue
+		app.issues.revision++
+	}
+}
+
+func (app *Application) readIssues(ctx context.Context, payload json.RawMessage) (json.RawMessage, *contract.Error) {
 	if contract.DecodeEmptyPayload(payload) != nil {
 		return nil, invalidArgumentError()
 	}
 	app.operationMu.Lock()
 	defer app.operationMu.Unlock()
-	c := app.loginConflict
+	if issue := app.issues.credential; issue.code != "" {
+		target, revision := app.catalog.AutomaticLoginTarget()
+		version, err := app.catalog.Version(ctx, issue.intent.id)
+		if ctx.Err() != nil {
+			return nil, sessionError(ctx.Err())
+		}
+		if err != nil || target != issue.intent.id || revision != issue.intent.policyRevision || version != issue.intent.version {
+			app.setStartupCredentialIssue(startupCredentialIssue{})
+		}
+	}
+	c := app.issues
 	result := contract.DaemonIssuesResult{Revision: c.revision, Issues: []contract.DaemonIssue{}}
-	if len(c.ids) > 0 {
-		result.Issues = append(result.Issues, contract.DaemonIssue{Code: contract.ErrorCodeConfigurationAutoLoginConflict, ConfigurationIDs: c.ids})
+	if len(c.conflictIDs) > 0 {
+		result.Issues = append(result.Issues, contract.DaemonIssue{Code: contract.ErrorCodeConfigurationAutoLoginConflict, ConfigurationIDs: c.conflictIDs})
+	}
+	if c.credential.code != "" {
+		result.Issues = append(result.Issues, contract.DaemonIssue{
+			Code: string(c.credential.code), ConfigurationIDs: []string{string(c.credential.intent.id)},
+		})
 	}
 	data, err := json.Marshal(result)
 	if err != nil {

@@ -88,33 +88,64 @@ DaemonStopResult decodeDaemonStop(String source) {
 }
 
 class DaemonIssues {
-  const DaemonIssues(this.revision, this.autoLoginConflict);
+  const DaemonIssues(
+    this.revision,
+    this.autoLoginConflict, {
+    this.startupCredentialCode,
+  });
   final BigInt revision;
   final List<String> autoLoginConflict;
+  final String? startupCredentialCode;
 }
 
 DaemonIssues decodeDaemonIssues(String source) => decodeDaemonIssuesValue(
   decodeBindingCheckedJson(source, preserveUnsignedRevision: true),
 );
 
-final _configurationIdPattern = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$');
+final _configurationIdPattern = RegExp(
+  r'^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$',
+);
 
 DaemonIssues decodeDaemonIssuesValue(Object? raw) {
   final value = decodeObjectValue(raw, {'revision', 'issues'});
   final revision = value['revision'];
   if (revision is! BigInt) throw const IpcProtocolException();
   var ids = const <String>[];
+  String? startupCredentialCode;
   for (final entry in _list(value['issues'])) {
     final issue = decodeObjectValue(entry, {'code', 'configurationIds'});
-    if (_text(issue['code']) != 'configuration_auto_login_conflict') continue;
-    final members = _list(issue['configurationIds']).map(_text).toList();
-    if (ids.isNotEmpty ||
-        members.length < 2 ||
-        members.any((id) => !_configurationIdPattern.hasMatch(id)) ||
-        members.toSet().length != members.length) {
-      throw const IpcProtocolException();
+    final code = _text(issue['code']);
+    switch (code) {
+      case 'configuration_auto_login_conflict':
+        final members = _list(issue['configurationIds']).map(_text).toList();
+        if (ids.isNotEmpty ||
+            members.length < 2 ||
+            members.any((id) => !_configurationIdPattern.hasMatch(id)) ||
+            members.toSet().length != members.length) {
+          throw const IpcProtocolException();
+        }
+        ids = List.unmodifiable(members);
+      case 'credential_missing' ||
+          'credential_locked' ||
+          'credential_store_unavailable' ||
+          'credential_store_no_provider' ||
+          'credential_store_timeout' ||
+          'credential_store_unsupported' ||
+          'credential_helper_failure' ||
+          'credential_insecure_transport' ||
+          'credential_store_failure':
+        final member = _list(issue['configurationIds']);
+        if (startupCredentialCode != null ||
+            member.length != 1 ||
+            !_configurationIdPattern.hasMatch(_text(member.single))) {
+          throw const IpcProtocolException();
+        }
+        startupCredentialCode = code;
     }
-    ids = List.unmodifiable(members);
   }
-  return DaemonIssues(revision, ids);
+  return DaemonIssues(
+    revision,
+    ids,
+    startupCredentialCode: startupCredentialCode,
+  );
 }

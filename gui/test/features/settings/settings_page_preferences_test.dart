@@ -120,17 +120,26 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('home-settings-button')));
       await tester.pumpAndSettle();
-      expect(find.text('启动Sidravia后自动开始认证'), findsOneWidget);
-      expect(find.textContaining('连接中断后自动尝试重新认证'), findsOneWidget);
+      expect(find.text('普通后台启动时使用选中的配置'), findsOneWidget);
+      expect(find.textContaining('普通连接意外断开时自动重试'), findsOneWidget);
       expect(find.textContaining('修改后从下次连接生效'), findsNothing);
       expect(find.text('核心、会话与故障信息'), findsOneWidget);
       expect(find.text('技术诊断'), findsNothing);
       final toggle = find.byKey(const ValueKey('auto-reconnect-switch'));
-      final old = controller.capabilities.configuration!;
+      final old = controller.capabilities.ordinaryAutomation!;
+      final configuration = controller.capabilities.configuration!;
       expect(
-        await controller.setAutoReconnect(
-          configurationId: 'wrong',
-          autoReconnect: false,
+        await controller.setOrdinaryAutomation(
+          target: const ConfigurationSummary(
+            id: 'wrong',
+            displayName: '',
+            institutionProfileId: '',
+            institutionDisplayName: '',
+            authenticationProtocolId: '',
+            username: '',
+            credentialStored: false,
+            storageProtection: 'protected',
+          ),
         ),
         false,
       );
@@ -141,7 +150,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.notice, isNotNull);
       expect(
-        controller.capabilities.configuration!.autoReconnect,
+        controller.capabilities.ordinaryAutomation!.autoReconnect,
         old.autoReconnect,
       );
       client.fail = false;
@@ -149,27 +158,26 @@ void main() {
         await tester.tap(toggle);
         await tester.pumpAndSettle();
         final c = controller.capabilities.configuration!;
-        expect(c.autoReconnect, value);
-        expect(c.id, old.id);
-        expect(c.username, old.username);
-        expect(c.autoLogin, old.autoLogin);
+        expect(
+          controller.capabilities.ordinaryAutomation!.autoReconnect,
+          value,
+        );
+        expect(c, same(configuration));
+        expect(
+          controller.capabilities.ordinaryAutomation!.autoLogin,
+          old.autoLogin,
+        );
         expect(controller.notice, isNull);
         expect(tester.widget<DesignSwitch>(toggle).value, value);
       }
       client.gate = Completer<void>();
-      final request = controller.setAutoReconnect(
-        configurationId: old.id,
-        autoReconnect: false,
-      );
+      final request = controller.setOrdinaryAutomation(autoReconnect: false);
       await tester.pump();
       expect(controller.busy, true);
       expect(tester.widget<DesignSwitch>(toggle).onChanged, isNull);
-      expect(find.text('正在处理操作，请稍后修改连接设置'), findsOneWidget);
+      expect(find.byTooltip('正在处理操作，请稍后修改连接设置'), findsNWidgets(2));
       expect(
-        await controller.setAutoReconnect(
-          configurationId: old.id,
-          autoReconnect: true,
-        ),
+        await controller.setOrdinaryAutomation(autoReconnect: true),
         false,
       );
       client.gate!.complete();
@@ -181,51 +189,45 @@ void main() {
       );
       final currentSession = (await client.sessionList()).single;
       expect(
-        await controller.setAutoReconnect(
-          configurationId: old.id,
-          autoReconnect: true,
-        ),
+        await controller.setOrdinaryAutomation(autoReconnect: true),
         isTrue,
       );
       expect((await client.sessionList()).single.id, currentSession.id);
-      final reconnected = await client.sessionRestart(currentSession.id);
-      expect(reconnected.id, isNot(currentSession.id));
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();
       client.dispose();
     },
   );
-  testWidgets(
-    'empty configuration reason remains separate from functional copy',
-    (tester) async {
-      final client = OfflineDemoClient()..selectScenario('empty');
-      final controller = offlineGuiController(client);
-      await controller.start();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: SettingsPage(
-            controller: controller,
-            onNavigate: (_) {},
-            onBack: () {},
-          ),
+  testWidgets('global switches are usable without a saved configuration', (
+    tester,
+  ) async {
+    final client = OfflineDemoClient()..selectScenario('empty');
+    final controller = offlineGuiController(client);
+    await controller.start();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SettingsPage(
+          controller: controller,
+          onNavigate: (_) {},
+          onBack: () {},
         ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('请先添加连接配置'), findsOneWidget);
-      expect(find.textContaining('连接中断后自动尝试重新认证'), findsOneWidget);
-      expect(
-        tester
-            .widget<DesignSwitch>(
-              find.byKey(const ValueKey('auto-reconnect-switch')),
-            )
-            .onChanged,
-        isNull,
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
-      controller.dispose();
-      client.dispose();
-    },
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('尚未选中配置'), findsOneWidget);
+    expect(find.textContaining('普通连接意外断开时自动重试'), findsOneWidget);
+    expect(
+      tester
+          .widget<DesignSwitch>(
+            find.byKey(const ValueKey('auto-reconnect-switch')),
+          )
+          .onChanged,
+      isNotNull,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+    client.dispose();
+  });
 }
 
 class ReconnectClient extends OfflineDemoClient {
@@ -233,16 +235,18 @@ class ReconnectClient extends OfflineDemoClient {
   int calls = 0;
   Completer<void>? gate;
   @override
-  Future<ConfigurationSummary> configurationSetAutoReconnect({
-    required String configurationId,
-    required bool autoReconnect,
+  Future<OrdinaryAutomation> updateOrdinaryAutomation({
+    ConfigurationSummary? target,
+    bool? autoLogin,
+    bool? autoReconnect,
     bool allowInsecureStorage = false,
   }) async {
     calls++;
     if (fail) throw const IpcRequestFailure('session_state_conflict');
     if (gate != null) await gate!.future;
-    return super.configurationSetAutoReconnect(
-      configurationId: configurationId,
+    return super.updateOrdinaryAutomation(
+      target: target,
+      autoLogin: autoLogin,
       autoReconnect: autoReconnect,
     );
   }

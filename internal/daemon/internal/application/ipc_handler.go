@@ -67,8 +67,10 @@ func (dispatcher *ipcDispatcher) dispatch(ctx context.Context, method string, pa
 		return dispatchBusiness(dispatcher.application, ctx, method, payload)
 	case contract.MethodDiagnosticsExport:
 		return dispatchDiagnosticsExport(dispatcher.application, dispatcher.productVersion, dispatcher.buildID, ctx, method, payload)
+	case contract.MethodOrdinaryAutomationGet, contract.MethodOrdinaryAutomationUpdate:
+		return dispatcher.application.handleOrdinaryAutomation(ctx, method, payload)
 	case contract.MethodDaemonIssues:
-		return dispatcher.application.readIssues(payload)
+		return dispatcher.application.readIssues(ctx, payload)
 	case contract.MethodDaemonStatus:
 		return dispatchStatus(dispatcher.productVersion, dispatcher.buildID, dispatcher.options, ctx, method, payload)
 	case contract.MethodDaemonStop:

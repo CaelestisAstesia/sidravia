@@ -69,6 +69,8 @@ var allowedMethods = map[string]struct{}{
 	contract.MethodSessionList:                   {},
 	contract.MethodProfileList:                   {},
 	contract.MethodConfigurationList:             {},
+	contract.MethodOrdinaryAutomationGet:         {},
+	contract.MethodOrdinaryAutomationUpdate:      {},
 	contract.MethodConfigurationGetOverride:      {},
 	contract.MethodConfigurationValidateOverride: {},
 	contract.MethodConfigurationGet:              {},

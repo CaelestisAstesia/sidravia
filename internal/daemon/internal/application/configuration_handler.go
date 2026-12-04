@@ -18,10 +18,10 @@ import (
 type configurationApplication interface {
 	ListConfigurations(context.Context) ([]ConfigurationResult, securefile.ProtectionStatus, error)
 	GetConfiguration(context.Context, connectionconfig.ID) (ConfigurationResult, error)
-	CreateConfigurationWithStorage(context.Context, connectionconfig.Configuration, string, bool, config.StorageMode) (ConfigurationResult, error)
+	CreateConfigurationWithStorage(context.Context, connectionconfig.Configuration, string, config.CreateOptions) (ConfigurationResult, error)
 	UpdateConfiguration(context.Context, connectionconfig.ID, config.Update) (ConfigurationResult, error)
 	SetConfigurationPasswordWithStorage(context.Context, connectionconfig.ID, string, bool, config.StorageMode) (ConfigurationResult, error)
-	RemoveConfiguration(context.Context, connectionconfig.ID, string, ...bool) error
+	RemoveConfiguration(context.Context, connectionconfig.ID, string, ...config.RemoveOptions) error
 }
 
 func dispatchConfiguration(application configurationApplication, ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
@@ -62,7 +62,10 @@ func dispatchConfiguration(application configurationApplication, ctx context.Con
 			ConfigurationID:         connectionconfig.ID(request.ConfigurationID),
 			DisplayName:             request.DisplayName, InstitutionProfileID: profilevalue.ID(request.InstitutionProfileID),
 			Username: request.Username, NetworkBindingPolicy: policy, AutoLogin: request.AutoLogin, AutoReconnect: request.AutoReconnect,
-		}, request.Password, request.AllowInsecureStorage, config.StorageMode(request.PasswordStorage))
+		}, request.Password, config.CreateOptions{
+			AllowInsecureStorage: request.AllowInsecureStorage, StorageMode: config.StorageMode(request.PasswordStorage),
+			KeepOrdinarySelection: request.KeepOrdinarySelection,
+		})
 		return encodeConfiguration(value, err)
 	case contract.MethodConfigurationUpdate:
 		request, err := contract.DecodeConfigurationUpdatePayload(payload)
@@ -113,7 +116,7 @@ func dispatchConfiguration(application configurationApplication, ctx context.Con
 		if !id.Valid() {
 			return nil, configurationInvalid()
 		}
-		if err := application.RemoveConfiguration(ctx, id, request.ExpectedVersion, request.AllowInsecureStorage); err != nil {
+		if err := application.RemoveConfiguration(ctx, id, request.ExpectedVersion, config.RemoveOptions{AllowInsecureStorage: request.AllowInsecureStorage, KeepOrdinarySelection: request.KeepOrdinarySelection}); err != nil {
 			return nil, configurationError(err)
 		}
 		result, err := contract.MarshalConfigurationRemoveResult(contract.ConfigurationRemoveResult{ConfigurationID: request.ConfigurationID, Status: "removed"})

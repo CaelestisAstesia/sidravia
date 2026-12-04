@@ -394,6 +394,8 @@ void main() {
           await tester.pump();
           await tester.tap(find.text('连接配置'));
           await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('编辑 吉林大学'));
+          await tester.pumpAndSettle();
           await tester.ensureVisible(find.text('保存修改'));
           await tester.pump();
           expect(tester.takeException(), isNull);

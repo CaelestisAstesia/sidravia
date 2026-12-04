@@ -24,6 +24,11 @@ extension _GuiStateSubscription on GuiController {
       if (!_canUseClient(generation, client)) return;
       final configurations = await client.configurationList();
       if (!_canUseClient(generation, client)) return;
+      final automation = client is SidraviaOrdinaryAutomationClient
+          ? await (client as SidraviaOrdinaryAutomationClient)
+                .ordinaryAutomation()
+          : null;
+      if (!_canUseClient(generation, client)) return;
       List<SessionSummary> sessions;
       NetworkInterfacesSnapshot? network;
       if (client is SidraviaStateClient) {
@@ -61,6 +66,7 @@ extension _GuiStateSubscription on GuiController {
         configurations: configurations,
         sessions: sessions,
         network: network,
+        ordinaryAutomation: automation,
       );
       if (_subscription != null && _events == null) {
         _events = _subscription!.events.listen(
@@ -168,6 +174,7 @@ extension _GuiStateSubscription on GuiController {
       configurations: previous.configurations,
       sessions: List.unmodifiable(sessions),
       network: network,
+      ordinaryAutomation: previous.ordinaryAutomation,
     );
     _notify();
   }

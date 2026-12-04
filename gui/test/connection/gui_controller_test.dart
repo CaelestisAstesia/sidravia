@@ -33,6 +33,7 @@ void main() {
         expect(client.calls, ['daemon']);
         expect(client.closed, isTrue);
         final issue = controller.connectionPresentation.actionError!;
+        expect(issue, '多会话模式正在运行，请使用命令行（sidraviactl）管理');
         controller.dismissNotice(issue);
         final duringRetry = <String?>[];
         void record() =>
