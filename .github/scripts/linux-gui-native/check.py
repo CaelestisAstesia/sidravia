@@ -87,8 +87,8 @@ def wait_for(action, reason, *, timeout=35):
 
 
 @contextmanager
-def child(argv, log, *, env=None, pass_fds=()):
-    with log.open('wb') as sink, subprocess.Popen(argv, env=env, pass_fds=pass_fds,
+def child(argv, log, *, env=None, pass_fds=(), cwd=None):
+    with log.open('wb') as sink, subprocess.Popen(argv, env=env, pass_fds=pass_fds, cwd=cwd,
                                                     stdout=sink, stderr=subprocess.STDOUT) as process:
         try:
             yield process
@@ -115,8 +115,12 @@ def window_for(pid, env):
     return None
 
 
-def check_desktop(kind):
+def check_desktop(kind, *, portable_root=None):
     require(os.getuid() != 0 and Path.home() == HOME, 'gui_requires_disposable_ordinary_guest_user')
+    product_root = portable_root or Path('/usr/lib64' if kind == 'rpm' else '/usr/lib') / 'sidravia'
+    launch_path = (portable_root or Path('/usr/bin')) / 'sidravia_gui'
+    ctl_path = (portable_root or Path('/usr/bin')) / 'sidraviactl'
+    runtime = portable_root / 'runtime' / 'runtime.json' if portable_root else RUNTIME
     env = dict(os.environ, GDK_BACKEND='x11', XDG_SESSION_TYPE='x11', LIBGL_ALWAYS_SOFTWARE='1',
                GSETTINGS_BACKEND='memory', NO_AT_BRIDGE='1', XDG_RUNTIME_DIR=str(HOME / 'run'))
     (HOME / 'run').mkdir(mode=0o700)
@@ -136,29 +140,29 @@ def check_desktop(kind):
                     info = command('xprop', '-root', '_NET_SUPPORTING_WM_CHECK', expected=None, env=env)
                     return wm.poll() is None and info.returncode == 0 and 'window id #' in info.stdout
                 wait_for(ewmh, 'private_window_manager_not_ready', timeout=12)
-                with child(['/usr/bin/sidravia_gui', '--skip-auto-login', '--start-visible'], HOME / 'gui.log', env=env) as gui:
+                with child([str(launch_path), '--skip-auto-login', '--start-visible'], HOME / 'gui.log',
+                           env=env, cwd=portable_root) as gui:
                     def launched():
                         require(gui.poll() is None, 'installed_gui_exited_before_window')
                         return window_for(gui.pid, env)
                     window = wait_for(launched, 'installed_gui_window_not_viewable', timeout=45)
-                    wait_for(RUNTIME.is_file, 'installed_gui_daemon_missing')
-                    info = json.loads(RUNTIME.read_bytes())
-                    home = Path('/usr/lib64' if kind == 'rpm' else '/usr/lib') / 'sidravia'
+                    wait_for(runtime.is_file, 'gui_daemon_missing')
+                    info = json.loads(runtime.read_bytes())
                     require((info['productVersion'], info['buildId']) == (VERSION, BUILD), 'installed_daemon_identity_mismatch')
-                    require(Path(f'/proc/{gui.pid}/exe').resolve(strict=True) == home / 'sidravia_gui'
-                            and Path(f'/proc/{info["pid"]}/exe').resolve(strict=True) == home / 'sidraviad',
+                    require(Path(f'/proc/{gui.pid}/exe').resolve(strict=True) == product_root / 'sidravia_gui'
+                            and Path(f'/proc/{info["pid"]}/exe').resolve(strict=True) == product_root / 'sidraviad',
                             'installed_runtime_executable_mismatch')
-                    status = command('sidraviactl', 'daemon', 'status', env=env).stdout
+                    status = command(str(ctl_path), 'daemon', 'status', env=env).stdout
                     require(all(token in status for token in ('desktop', VERSION, BUILD, str(info['pid']))),
                             'installed_gui_ipc_identity_mismatch')
                     handle = os.pidfd_open(info['pid'])
                     try:
                         command('wmctrl', '-i', '-c', window, env=env)
                         require(gui.wait(timeout=20) == 0, 'installed_gui_normal_exit_failed')
-                        require(select.select([handle], [], [], 14)[0] and not RUNTIME.exists(), 'owned_daemon_not_stopped')
+                        require(select.select([handle], [], [], 14)[0] and not runtime.exists(), 'owned_daemon_not_stopped')
                     finally:
                         os.close(handle)
-                    return {'windowViewable': True, 'launchPath': '/usr/bin/sidravia_gui', 'version': VERSION,
+                    return {'windowViewable': True, 'launchPath': str(launch_path), 'version': VERSION,
                             'buildId': BUILD, 'mode': 'desktop', 'daemonPid': info['pid'],
                             'ordinaryUser': True, 'nativeWindowClose': 'wmctrl', 'daemonExited': True}
     finally:
@@ -166,15 +170,19 @@ def check_desktop(kind):
         os.close(write_fd)
 
 
-def check_package(arch, kind, host_pid, host_net, report):
+def verify_guest_isolation(arch, host_pid, host_net):
     require((arch, platform.machine()) in (('amd64', 'x86_64'), ('arm64', 'aarch64')),
             'native_runner_architecture_mismatch')
     require(os.readlink('/proc/self/ns/pid') != host_pid and os.readlink('/proc/self/ns/net') != host_net,
             'guest_namespace_isolation_missing')
     require(not any(line.split()[1] == '00000000' for line in Path('/proc/net/route').read_text().splitlines()[1:]),
             'guest_external_default_route_present')
-    report['isolation'] = {'pidNamespace': 'private', 'networkNamespace': 'private', 'defaultRoute': False,
-                           'windowSystem': 'Xvfb', 'inheritsHostDisplay': False}
+    return {'pidNamespace': 'private', 'networkNamespace': 'private', 'defaultRoute': False,
+            'windowSystem': 'Xvfb', 'inheritsHostDisplay': False}
+
+
+def check_package(arch, kind, host_pid, host_net, report):
+    report['isolation'] = verify_guest_isolation(arch, host_pid, host_net)
     artifact, producer_sha, source = candidate(PAYLOAD, arch, kind)
     package_id = (source['debianVersion'] if kind == 'deb' else
                   command('rpm', '-qp', '--qf', '%{VERSION}-%{RELEASE}', artifact.as_posix()).stdout)

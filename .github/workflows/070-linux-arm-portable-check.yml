@@ -1,0 +1,112 @@
+name: 0.7.0-alpha.1 Linux ARM64 GUI portable acceptance
+
+on:
+  push:
+    branches: [codex/070-linux-arm-portable-check]
+    paths:
+      - .github/workflows/070-linux-arm-portable-check.yml
+      - .github/scripts/linux-arm-portable/**
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CANDIDATE_RUN: '47290629449'
+  CANDIDATE_SHA: 95653c2e0b0d2549ff71cae18ee1998705825811
+  ARCH: arm64
+  MACHINE: aarch64
+  DISTRIBUTION: fedora
+  BASE_IMAGE: registry.fedoraproject.org/fedora@sha256:c71bd77d592a811883422d5d794b5c00fc60525f1fcfab9226bd41a0a3d5f690
+  ARTIFACT: sidravia-v0.7.0-alpha.1-linux-arm64-portable
+
+jobs:
+  portable-gui:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the frozen Package producer and target artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(uname -m)" = "$MACHINE"
+          git diff --exit-code "$CANDIDATE_SHA" -- . ':(exclude).github/scripts/linux-arm-native/' \
+            ':(exclude).github/workflows/070-linux-arm-native-check.yml' ':(exclude)tools/developer/functional_linux_packages.py' \
+            ':(exclude).github/scripts/linux-gui-native/' ':(exclude).github/workflows/070-linux-gui-native-check.yml' \
+            ':(exclude).github/scripts/linux-arm-portable/' ':(exclude).github/workflows/070-linux-arm-portable-check.yml'
+          mkdir runner-provenance
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" | jq -e --arg sha "$CANDIDATE_SHA" \
+            '.head_sha == $sha and .path == ".github/workflows/package.yml" and .conclusion == "success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN/artifacts" | jq -e --arg name "$ARTIFACT" \
+            '[.artifacts[] | select(.name == $name and (.expired | not) and (.digest | test("^sha256:[0-9a-f]{64}$")))] |
+             if length == 1 then .[0] | {id,name,digest,size_in_bytes,workflow_run} else error("ambiguous package artifact") end' \
+            > runner-provenance/artifact.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: candidate
+          digest-mismatch: error
+          run-id: ${{ env.CANDIDATE_RUN }}
+          github-token: ${{ github.token }}
+      - name: Prepare the proved rootless Fedora display fixture
+        run: |
+          if ! command -v podman >/dev/null; then
+            sudo apt-get -o Acquire::Retries=1 update
+            sudo apt-get install -y --no-install-recommends podman uidmap slirp4netns fuse-overlayfs
+          fi
+          sudo loginctl enable-linger "$(id -un)"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+          mkdir "$RUNNER_TEMP/gui-image-context"
+          podman pull --arch "$ARCH" "$BASE_IMAGE"
+          podman build --arch "$ARCH" --pull=never --build-arg "BASE_IMAGE=$BASE_IMAGE" \
+            --tag localhost/sidravia-gui-fixture --file "$PWD/.github/scripts/linux-gui-native/Containerfile.$DISTRIBUTION" \
+            "$RUNNER_TEMP/gui-image-context"
+          podman image inspect --format '{{.Id}} {{.Architecture}}' localhost/sidravia-gui-fixture > runner-provenance/image.txt
+          printf '%s\n' "$BASE_IMAGE" > runner-provenance/base-image.txt
+      - name: Run the original Portable GUI and close its owned daemon in the isolated display
+        run: |
+          read -r image arch < runner-provenance/image.txt
+          test "$arch" = "$ARCH"
+          mkdir fixture native-evidence
+          cp candidate/verification.json candidate/gui/sidravia-v0.7.0-alpha.1-linux-arm64-gui-portable.tar.gz \
+            .github/scripts/linux-arm-portable/check-portable.py .github/scripts/linux-gui-native/{check.py,bus.conf} \
+            tools/developer/{functional_linux_packages,verify_distribution}.py fixture/
+          owner="sidravia-portable-$(cat /proc/sys/kernel/random/uuid)"
+          cleanup() {
+            set +e
+            if podman container exists "$owner"; then
+              label="$(podman inspect --format '{{index .Config.Labels "io.sidravia.acceptance.owner"}}' "$owner")"
+              if [[ "$label" == "$owner" ]]; then
+                timeout 20s podman rm --force "$owner"
+              fi
+            fi
+            podman container exists "$owner"
+            if [[ "$?" == 1 ]]; then
+              printf '{"containerRemoved":true}\n' > native-evidence/cleanup.json
+            else
+              printf '{"containerRemoved":false}\n' > native-evidence/cleanup.json
+              exit 1
+            fi
+          }
+          trap cleanup EXIT
+          trap 'exit 143' TERM
+          trap 'exit 130' INT
+          timeout 280s podman run --rm --init --pull=never --network none --pid private --cgroupns private \
+            --cap-add SYS_PTRACE --label "io.sidravia.acceptance.owner=$owner" --name "$owner" \
+            -v "$PWD/fixture:/fixture:ro,Z" -v "$PWD/native-evidence:/evidence:rw,Z" "$image" \
+            python3 /fixture/check-portable.py "$(readlink /proc/self/ns/pid)" "$(readlink /proc/self/ns/net)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: linux-arm64-native-gui-portable
+          path: |
+            runner-provenance/
+            native-evidence/
+          if-no-files-found: warn
+          retention-days: 14
