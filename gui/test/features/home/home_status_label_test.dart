@@ -88,10 +88,10 @@ void main() {
               );
               expect(label, findsOneWidget, reason: scenario);
               expect(symbol, findsOneWidget, reason: scenario);
-              expect(tester.widget<Text>(label).style?.fontSize, 24);
+              expect(tester.widget<Text>(label).style?.fontSize, 30);
               expect(tester.widget<Text>(label).style?.color, color);
               expect(tester.widget<Icon>(symbol).color, color);
-              expect(tester.widget<Icon>(symbol).size, 18 * scale);
+              expect(tester.widget<Icon>(symbol).size, 22 * scale);
               expect(
                 find.descendant(of: mark, matching: find.byType(DecoratedBox)),
                 findsNothing,
