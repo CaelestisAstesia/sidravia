@@ -19,20 +19,31 @@ public static class StockNativeMenu {
         public int Left, Top, Right, Bottom;
     }
 
-    public static IntPtr OwnedPopup(IntPtr owner, uint pid) {
+    public static IntPtr OwnedPopup(IntPtr owner, uint pid, out string evidence) {
         uint actual;
         uint thread = GetWindowThreadProcessId(owner, out actual);
-        if (thread == 0 || actual != pid) return IntPtr.Zero;
+        if (thread == 0 || actual != pid) {
+            evidence = "gui_owner_unavailable";
+            return IntPtr.Zero;
+        }
         Info state = new Info();
         state.Size = Marshal.SizeOf(typeof(Info));
-        if (!GetGUIThreadInfo(thread, ref state) || state.MenuOwner != owner || (state.Flags & 0x14) == 0)
-            return IntPtr.Zero;
+        bool stateKnown = GetGUIThreadInfo(thread, ref state);
+        int own = 0, other = 0;
+        IntPtr exact = IntPtr.Zero;
         for (IntPtr menu = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "#32768", null);
              menu != IntPtr.Zero; menu = FindWindowEx(IntPtr.Zero, menu, "#32768", null)) {
-            if (IsWindowVisible(menu) && GetWindowThreadProcessId(menu, out actual) == thread && actual == pid)
-                return menu;
+            if (!IsWindowVisible(menu)) continue;
+            if (GetWindowThreadProcessId(menu, out actual) == thread && actual == pid) {
+                own++;
+                if (stateKnown && state.MenuOwner == owner && (state.Flags & 0x14) != 0) exact = menu;
+            } else {
+                other++;
+            }
         }
-        return IntPtr.Zero;
+        evidence = String.Format("threadState={0} flags=0x{1:x} menuOwnerMatches={2} ownPopups={3} otherPopups={4}",
+                                 stateKnown, state.Flags, state.MenuOwner == owner, own, other);
+        return own == 1 ? exact : IntPtr.Zero;
     }
 }
 '@
@@ -41,16 +52,28 @@ function Invoke-StockTrayItem([string]$Item, [string]$EvidenceName) {
     $trace = Join-Path $PSScriptRoot "result/$EvidenceName.log"
     $request = Start-Process -FilePath (Join-Path $PSScriptRoot 'tray-menu.exe') -PassThru -WindowStyle Hidden -ArgumentList @($mainWindow.ToInt64(),$gui.Id,$taskbarPid) -RedirectStandardOutput $trace
     try {
-        # UIA can block while the app's modal native popup is open.
-        $observation = @{ hwnd=[IntPtr]::Zero }
-        Wait-Observed {
-            $observation.hwnd = [StockNativeMenu]::OwnedPopup($mainWindow, [uint32]$gui.Id)
-            if ($observation.hwnd -ne [IntPtr]::Zero) { return $true }
-            if ($request.HasExited -and $request.ExitCode -ne 0) {
-                throw ("stock_tray_context_request_failed: " + ((Get-Content -LiteralPath $trace) -join ' / '))
-            }
-            return $false
-        } 'stock_gui_owned_native_popup_not_observed' 8
+        # Hold a handle before the short-lived client exits; its accepted result
+        # does not establish that Explorer actually opened our application menu.
+        $null = $request.Handle
+        $observation = @{ hwnd=[IntPtr]::Zero; states=@(); clientExit=$null }
+        try {
+            Wait-Observed {
+                $diagnostic = ''
+                $observation.hwnd = [StockNativeMenu]::OwnedPopup($mainWindow, [uint32]$gui.Id, [ref]$diagnostic)
+                if ($observation.states -cnotcontains $diagnostic) { $observation.states += $diagnostic }
+                if ($observation.hwnd -ne [IntPtr]::Zero) { return $true }
+                if ($request.WaitForExit(0)) {
+                    $observation.clientExit = $request.ExitCode
+                    $accepted = (Get-Content -LiteralPath $trace) -ccontains 'explorer_show_context_menu_accepted'
+                    if ($null -ne $observation.clientExit -and $observation.clientExit -ne 0 -and !$accepted) {
+                        throw ("stock_tray_context_request_failed exit=" + $observation.clientExit + ": " + ((Get-Content -LiteralPath $trace) -join ' / '))
+                    }
+                }
+                return $false
+            } 'stock_gui_owned_native_popup_not_observed' 8
+        } finally {
+            $report.tray["${EvidenceName}MenuObservation"] = @{clientExit=$observation.clientExit; windowStates=$observation.states}
+        }
         $popup = [Windows.Automation.AutomationElement]::FromHandle($observation.hwnd)
         if (!$popup -or $popup.Current.ProcessId -ne $gui.Id) { throw 'stock_tray_popup_uia_owner_changed' }
         $items = $popup.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
