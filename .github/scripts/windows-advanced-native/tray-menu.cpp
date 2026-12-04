@@ -69,6 +69,45 @@ static ComPtr<IUIAutomationElement> FindIcon(IUIAutomation* automation, DWORD sh
     return match;
 }
 
+static ComPtr<IUIAutomationElement> FromOwnedRectangle(IUIAutomation* automation, const RECT& rect, DWORD shellPid) {
+    POINT center{rect.left + (rect.right - rect.left) / 2, rect.top + (rect.bottom - rect.top) / 2};
+    ComPtr<IUIAutomationElement> current;
+    ComPtr<IUIAutomationTreeWalker> walker;
+    if (FAILED(automation->ElementFromPoint(center, &current)) ||
+        FAILED(automation->get_RawViewWalker(&walker))) return nullptr;
+    for (int depth = 0; depth < 5 && current; ++depth) {
+        int process = 0;
+        CONTROLTYPEID type = 0;
+        BOOL hidden = TRUE;
+        BSTR id = nullptr, name = nullptr;
+        RECT area{};
+        current->get_CurrentProcessId(&process);
+        current->get_CurrentControlType(&type);
+        current->get_CurrentIsOffscreen(&hidden);
+        current->get_CurrentBoundingRectangle(&area);
+        current->get_CurrentAutomationId(&id);
+        current->get_CurrentName(&name);
+        const bool knownId = id && (wcscmp(id, L"NotifyItemIcon") == 0 || wcscmp(id, L"SystemTrayIcon") == 0);
+        const bool knownName = name && wcscmp(name, L"Sidravia") == 0;
+        SysFreeString(id);
+        SysFreeString(name);
+        const bool sameOwner = static_cast<DWORD>(process) == shellPid;
+        const LONG horizontal = (rect.right - rect.left) / 2 + 8;
+        const LONG vertical = (rect.bottom - rect.top) / 2 + 8;
+        const bool sameGeometry = !IsRectEmpty(&area) && PtInRect(&area, center) &&
+            std::abs(area.left - rect.left) <= horizontal && std::abs(area.right - rect.right) <= horizontal &&
+            std::abs(area.top - rect.top) <= vertical && std::abs(area.bottom - rect.bottom) <= vertical;
+        std::cout << "shell_icon_point_node depth=" << depth << " type=" << type << " sameOwner=" << sameOwner
+                  << " sameGeometry=" << sameGeometry << " knownId=" << knownId << " knownName=" << knownName << std::endl;
+        if (sameOwner && !hidden && sameGeometry && (knownId || knownName || type == UIA_ButtonControlTypeId))
+            return current;
+        ComPtr<IUIAutomationElement> parent;
+        if (FAILED(walker->GetParentElement(current.Get(), &parent))) return nullptr;
+        current = parent;
+    }
+    return nullptr;
+}
+
 static int Show(HWND window, DWORD guiPid, DWORD shellPid) {
     DWORD owner = 0, shell = 0;
     HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
@@ -111,7 +150,8 @@ static int Show(HWND window, DWORD guiPid, DWORD shellPid) {
 
     ComPtr<IUIAutomationElement> icon;
     for (int i = 0; i < 20 && !icon; ++i) {
-        icon = FindIcon(automation.Get(), shellPid);
+        if (status == S_OK) icon = FromOwnedRectangle(automation.Get(), rect, shellPid);
+        else icon = FindIcon(automation.Get(), shellPid);
         if (!icon) Sleep(100);
     }
     if (!icon) return Report("owned_explorer_icon_not_visible_or_not_unique", E_FAIL);
