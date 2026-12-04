@@ -34,13 +34,15 @@ function Read-LogoutOutcomes([string]$SessionId) {
 function Invoke-OwnedChoice([string]$Name, [bool]$Prefix = $false) {
     Wait-Observed {
         if ($gui.HasExited) { throw 'stock_gui_closed_before_accessibility_action' }
-        $report.ui.lastNames = @(Read-OwnedControls $gui | Select-Object -First 50 -ExpandProperty Name)
+        $report.ui.lastNames = @(Read-OwnedControls $gui | Where-Object { $_.Name -cnotmatch '"capturedAt"\s*:' } |
+            Select-Object -First 50 -ExpandProperty Name)
         [StockFlutterAccessibility]::InvokeNamed($gui.MainWindowHandle, [uint32]$gui.Id, $Name, $Prefix)
     } "stock_gui_accessibility_action_unavailable: $Name"
 }
 
 function Test-OwnedLabel([string]$Name) {
-    $report.ui.lastNames = @(Read-OwnedControls $gui | Select-Object -First 50 -ExpandProperty Name)
+    $report.ui.lastNames = @(Read-OwnedControls $gui | Where-Object { $_.Name -cnotmatch '"capturedAt"\s*:' } |
+            Select-Object -First 50 -ExpandProperty Name)
     @($report.ui.lastNames | Where-Object { $_.Contains($Name) }).Count -gt 0
 }
 
@@ -184,8 +186,17 @@ try {
         throw 'stock_fixture_sent_logout_ack_before_disconnect'
     }
 
+    if ($Mode -ceq 'diagnostics') {
+        . (Join-Path $PSScriptRoot 'check-diagnostics.ps1')
+        Open-DiagnosticsWithActiveSession
+    }
     $report.phase = 'stock-ui-disconnects-and-releases-selected-socket'
-    Invoke-OwnedChoice '断开连接'
+    if ($Mode -ceq 'diagnostics') {
+        & $ctl auth stop $connected.sessionId | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'stock_diagnostics_fixture_session_stop_failed' }
+    } else {
+        Invoke-OwnedChoice '断开连接'
+    }
     Wait-Observed {
         $list = Invoke-NativeAcceptanceIpc $info 'session.list'
         $list.sessions.Count -eq 1 -and $list.sessions[0].sessionId -ceq $connected.sessionId -and
@@ -193,10 +204,13 @@ try {
     } 'stock_selected_session_did_not_suspend'
     Wait-Observed { (Packet-Counts 'second').logout -eq 1 } 'selected_peer_did_not_observe_one_fixture_logout'
     Wait-Observed { !(Test-OwnedUdp $socketPort $daemon.Id) } 'stock_gui_disconnect_retained_udp_socket'
-    Wait-Observed { Test-OwnedLabel '未连接' } 'stock_gui_disconnected_status_not_visible'
+    if ($Mode -cne 'diagnostics') {
+        Wait-Observed { Test-OwnedLabel '未连接' } 'stock_gui_disconnected_status_not_visible'
+    }
     Assert-NoPackets 'first'
     Assert-OwnedGeneration $daemon $birth $runtimeSha $gui.Id
-    $report.disconnected = @{uiStatus='未连接'; sessionSuspended=$true; socketReleased=$true}
+    $report.disconnected = @{sessionSuspended=$true; socketReleased=$true}
+    if ($Mode -cne 'diagnostics') { $report.disconnected.uiStatus = '未连接' }
     $report.packets = @{selected=(Packet-Counts 'second'); unselected=(Packet-Counts 'first')}
 
     $report.phase = 'stock-daemon-accepts-selected-peer-logout-ack'
@@ -215,6 +229,7 @@ try {
         }).Count -eq 1
     } 'stock_daemon_logout_ack_not_accepted' 6
 
+    if ($Mode -ceq 'diagnostics') { Verify-StockDiagnostics }
     $report.phase = 'normal-close-cleans-up-gui-owned-daemon'
     if (!$gui.CloseMainWindow() -or !$gui.WaitForExit(12000) -or $gui.ExitCode -ne 0 -or !$daemon.WaitForExit(12000)) {
         throw 'stock_gui_normal_close_or_owned_daemon_exit_failed'

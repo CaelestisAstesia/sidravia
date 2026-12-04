@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory)][ValidateSet('gui','core','advanced','selection')][string]$Composition,
+    [Parameter(Mandatory)][ValidateSet('gui','core','advanced','selection','diagnostics')][string]$Composition,
     [Parameter(Mandatory)][string]$Fixtures,
     [Parameter(Mandatory)][string]$Evidence,
     [ValidateSet('ARM64','AMD64')][string]$Architecture = 'ARM64'
@@ -22,16 +22,20 @@ $process = $null
 try {
     Copy-Item -LiteralPath (Resolve-Path $Fixtures).Path -Destination (Join-Path $work 'fixtures') -Recurse
     $python = 'unused'
-    if ($Composition -in 'advanced','selection') {
+    if ($Composition -in 'advanced','selection','diagnostics') {
         $source = Join-Path $PSScriptRoot '../windows-advanced-native'
         Get-Content -LiteralPath (Join-Path $source 'check-advanced.ps1') -Raw -Encoding UTF8 |
             Set-Content -LiteralPath (Join-Path $work 'check-advanced.ps1') -Encoding utf8BOM
         Copy-Item -LiteralPath (Join-Path $source 'windows_native_ipc.ps1') -Destination $work
-        if ($Composition -ceq 'selection') {
+        if ($Composition -in 'selection','diagnostics') {
             Get-Content -LiteralPath (Join-Path $source 'check-selection.ps1') -Raw -Encoding UTF8 |
                 Set-Content -LiteralPath (Join-Path $work 'check-selection.ps1') -Encoding utf8BOM
             Copy-Item -LiteralPath "$source/stock-peer.py",
                 "$PSScriptRoot/../../../tools/developer/linux_desktop_fixture.py" -Destination $work
+            if ($Composition -ceq 'diagnostics') {
+                Get-Content -LiteralPath (Join-Path $source 'check-diagnostics.ps1') -Raw -Encoding UTF8 |
+                    Set-Content -LiteralPath (Join-Path $work 'check-diagnostics.ps1') -Encoding utf8BOM
+            }
             $python = (Get-Command python.exe).Source
         }
     } else {
@@ -80,7 +84,7 @@ Remove-Item Env:SIDRAVIA_NAMESPACE -ErrorAction SilentlyContinue
 $null = New-Item -ItemType Directory -Path $env:APPDATA,$env:TEMP -Force
 [pscustomobject]@{administrator=$admin; sid=$identity.User.Value; session=$session; desktop=$true; architecture=$env:PROCESSOR_ARCHITECTURE} |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'result/runner-context.json') -Encoding UTF8
-if ($Composition -in 'advanced','selection') {
+if ($Composition -in 'advanced','selection','diagnostics') {
     & (Join-Path $PSScriptRoot 'check-advanced.ps1') -Mode $Composition -Python $Python
     exit 0
 }

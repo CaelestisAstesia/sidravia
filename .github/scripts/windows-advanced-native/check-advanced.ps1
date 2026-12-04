@@ -1,4 +1,4 @@
-param([ValidateSet('advanced','selection')][string]$Mode = 'advanced', [string]$Python)
+param([ValidateSet('advanced','selection','diagnostics')][string]$Mode = 'advanced', [string]$Python)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows_native_ipc.ps1')
@@ -41,6 +41,14 @@ public static class StockFlutterAccessibility {
     }
 
     public static Control[] Read(IntPtr owner, uint expectedPid) {
+        return ReadCore(owner, expectedPid, false);
+    }
+
+    public static Control[] ReadDiagnosticSnapshot(IntPtr owner, uint expectedPid) {
+        return ReadCore(owner, expectedPid, true);
+    }
+
+    private static Control[] ReadCore(IntPtr owner, uint expectedPid, bool snapshotOnly) {
         IntPtr flutterView = FindWindowEx(owner, IntPtr.Zero, "FLUTTERVIEW", null);
         uint pid;
         if (flutterView == IntPtr.Zero || GetWindowThreadProcessId(flutterView, out pid) == 0 || pid != expectedPid) {
@@ -53,7 +61,7 @@ public static class StockFlutterAccessibility {
         }
         var controls = new List<Control>();
         int remaining = 512;
-        Walk(root, 0, controls, 0, ref remaining);
+        Walk(root, 0, controls, 0, ref remaining, snapshotOnly);
         return controls.ToArray();
     }
 
@@ -77,13 +85,22 @@ public static class StockFlutterAccessibility {
         return true;
     }
 
-    private static void Walk(IAccessible node, int childId, List<Control> controls, int depth, ref int remaining) {
+    private static bool IsSnapshot(string value) {
+        return !String.IsNullOrEmpty(value) && value.Contains("\"capturedAt\"") && value.Contains("\"sessions\"");
+    }
+
+    private static void Walk(IAccessible node, int childId, List<Control> controls, int depth, ref int remaining,
+                             bool snapshotOnly) {
         if (depth >= 32 || remaining-- <= 0) return;
         try {
             string label = node.get_accName(childId);
             object value = node.get_accState(childId);
             int state = value is int ? (int)value : 0;
-            if (!String.IsNullOrEmpty(label) && (state & (Invisible | Offscreen)) == 0) {
+            if (snapshotOnly && !IsSnapshot(label) && Object.Equals(node.get_accRole(childId), 0x2a)) {
+                label = node.get_accValue(childId);
+            }
+            if ((snapshotOnly ? IsSnapshot(label) : !String.IsNullOrEmpty(label)) &&
+                    (state & (Invisible | Offscreen)) == 0) {
                 controls.Add(new Control { Name = label, Enabled = (state & Unavailable) == 0, Element = node, ChildId = childId });
             }
         } catch (COMException) {
@@ -98,8 +115,8 @@ public static class StockFlutterAccessibility {
             if (AccessibleChildren(node, 0, limit, children, out count) < 0) return;
             for (int i = 0; i < count && remaining > 0; i++) {
                 var element = children[i] as IAccessible;
-                if (element != null) Walk(element, 0, controls, depth + 1, ref remaining);
-                else if (children[i] is int) Walk(node, (int)children[i], controls, depth + 1, ref remaining);
+                if (element != null) Walk(element, 0, controls, depth + 1, ref remaining, snapshotOnly);
+                else if (children[i] is int) Walk(node, (int)children[i], controls, depth + 1, ref remaining, snapshotOnly);
             }
         } catch (COMException) {
             // Unavailable nodes will be refreshed on the next observation.
@@ -244,7 +261,7 @@ try {
     '{"schemaVersion":3,"appearanceMode":"system","diagnosticsExpanded":false,"closeBehavior":"exit","startHidden":false}' |
         Set-Content -LiteralPath (Join-Path $state 'gui-settings.json') -Encoding ASCII
 
-    if ($Mode -ceq 'selection') {
+    if ($Mode -in 'selection','diagnostics') {
         . (Join-Path $PSScriptRoot 'check-selection.ps1')
         return
     }

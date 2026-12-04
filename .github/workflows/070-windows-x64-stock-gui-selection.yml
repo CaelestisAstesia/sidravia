@@ -1,8 +1,8 @@
-name: 0.7.0-alpha.1 Windows x64 stock GUI configuration selection
+name: 0.7.0-alpha.1 Windows x64 stock GUI diagnostics and suspended session removal
 
 on:
   push:
-    branches: [codex/070-windows-x64-selection-c84f7b8]
+    branches: [codex/070-windows-diagnostics-c84-stock]
     paths:
       - .github/workflows/070-windows-x64-stock-gui-selection.yml
       - .github/scripts/windows-advanced-native/**
@@ -19,7 +19,7 @@ env:
   ARCHIVE_NAME: sidravia-v0.7.0-alpha.1-windows-amd64-gui-portable.zip
 
 jobs:
-  ordinary-config-selection:
+  ordinary-gui-diagnostics:
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
@@ -79,11 +79,11 @@ jobs:
           $null = New-Item -ItemType Directory -Path fixtures
           Copy-Item -LiteralPath "candidate/gui/$env:ARCHIVE_NAME","candidate/verification.json",
             ".github/scripts/windows-advanced-native/pins.json" -Destination fixtures
-          .github/scripts/arm-native/run-standard-user.ps1 -Composition selection -Architecture AMD64 -Fixtures fixtures -Evidence native-evidence
+          .github/scripts/arm-native/run-standard-user.ps1 -Composition diagnostics -Architecture AMD64 -Fixtures fixtures -Evidence native-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: windows-amd64-native-stock-gui-selection
+          name: windows-amd64-native-stock-gui-diagnostics
           path: |
             runner-provenance/
             native-evidence/
