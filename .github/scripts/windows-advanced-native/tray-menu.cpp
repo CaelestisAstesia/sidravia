@@ -1,12 +1,10 @@
 #include <windows.h>
 #include <shellapi.h>
-#include <sddl.h>
 #include <uiautomation.h>
 #include <wrl/client.h>
 #include <cstdlib>
 #include <cwchar>
 #include <iostream>
-#include <string>
 
 using Microsoft::WRL::ComPtr;
 
@@ -127,71 +125,7 @@ static int Show(HWND window, DWORD guiPid, DWORD shellPid) {
     return 0;
 }
 
-static int RunRestrictedScript(const wchar_t* script) {
-    HANDLE raw = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT | TOKEN_ASSIGN_PRIMARY, &raw))
-        return Report("read_host_token_failed", HRESULT_FROM_WIN32(GetLastError()));
-    BYTE buffer[SECURITY_MAX_SID_SIZE];
-    DWORD size = sizeof(buffer);
-    SID_AND_ATTRIBUTES admin{buffer, 0};
-    if (!CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, admin.Sid, &size)) {
-        const auto error = GetLastError();
-        CloseHandle(raw);
-        return Report("administrators_sid_unavailable", HRESULT_FROM_WIN32(error));
-    }
-    HANDLE limited = nullptr;
-    BOOL restricted = CreateRestrictedToken(raw, DISABLE_MAX_PRIVILEGE, 1, &admin, 0, nullptr, 0, nullptr, &limited);
-    const auto restrictError = GetLastError();
-    CloseHandle(raw);
-    if (!restricted) return Report("create_restricted_token_failed", HRESULT_FROM_WIN32(restrictError));
-
-    TOKEN_MANDATORY_LABEL label{};
-    label.Label.Attributes = SE_GROUP_INTEGRITY;
-    if (!ConvertStringSidToSidW(L"S-1-16-8192", &label.Label.Sid)) {
-        const auto error = GetLastError();
-        CloseHandle(limited);
-        return Report("medium_integrity_sid_unavailable", HRESULT_FROM_WIN32(error));
-    }
-    BOOL lowered = SetTokenInformation(limited, TokenIntegrityLevel, &label,
-                                       sizeof(label) + GetLengthSid(label.Label.Sid));
-    const auto lowerError = GetLastError();
-    LocalFree(label.Label.Sid);
-    if (!lowered) {
-        CloseHandle(limited);
-        return Report("set_medium_integrity_failed", HRESULT_FROM_WIN32(lowerError));
-    }
-
-    wchar_t system[MAX_PATH];
-    if (!GetSystemDirectoryW(system, MAX_PATH)) {
-        const auto error = GetLastError();
-        CloseHandle(limited);
-        return Report("windows_powershell_path_unavailable", HRESULT_FROM_WIN32(error));
-    }
-    const std::wstring powershell = std::wstring(system) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
-    std::wstring command = L"\"" + powershell +
-        L"\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + L"\"";
-    wchar_t desktop[] = L"WinSta0\\Default";
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    startup.lpDesktop = desktop;
-    PROCESS_INFORMATION child{};
-    BOOL created = CreateProcessAsUserW(limited, powershell.c_str(), command.data(), nullptr, nullptr, FALSE,
-                                        CREATE_NO_WINDOW, nullptr, nullptr, &startup, &child);
-    const auto createError = GetLastError();
-    CloseHandle(limited);
-    if (!created) return Report("start_same_desktop_restricted_process_failed", HRESULT_FROM_WIN32(createError));
-    CloseHandle(child.hThread);
-    DWORD status = 1;
-    if (WaitForSingleObject(child.hProcess, 135000) == WAIT_OBJECT_0)
-        GetExitCodeProcess(child.hProcess, &status);
-    else
-        TerminateProcess(child.hProcess, 2);
-    CloseHandle(child.hProcess);
-    return static_cast<int>(status);
-}
-
 int wmain(int argc, wchar_t** argv) {
-    if (argc == 3 && wcscmp(argv[1], L"--restricted-script") == 0) return RunRestrictedScript(argv[2]);
     if (argc != 4) return 2;
     HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     if (FAILED(hr)) return Report("init_cannot_start_uia", hr);

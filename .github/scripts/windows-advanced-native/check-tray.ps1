@@ -73,13 +73,18 @@ function Invoke-StockTrayItem([string]$Item, [string]$EvidenceName) {
     }
 }
 
-$report.phase = 'same-account-limited-owned-explorer'
+$report.phase = 'same-account-high-owned-explorer'
 $contextFile = Join-Path $PSScriptRoot 'result/explorer-context.json'
 & (Join-Path $PSScriptRoot 'tray-preflight.ps1') -Output $contextFile
 $context = Get-Content -LiteralPath $contextFile -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($context.topology -cne 'owned_interactive_explorer' -or $context.administrator -or $context.integrityRid -ne 8192 -or !$context.taskbarAccessible) {
-    throw 'stock_tray_needs_limited_same_account_explorer'
+if ($context.topology -cne 'owned_interactive_explorer' -or !$context.administrator -or
+    $context.integrityRid -ne 12288 -or $context.explorerIntegrityRid -ne 12288 -or !$context.taskbarAccessible) {
+    throw 'stock_tray_needs_same_account_high_explorer'
 }
+$report.scope = 'dedicated_hosted_runner_same_account_high_explorer_interop'
+$report.integrityRid = $context.integrityRid
+$report.explorerIntegrityRid = $context.explorerIntegrityRid
+$report.independentOrdinaryAccount = $false
 $taskbarPid = [TrayPreflight]::WindowPid([TrayPreflight]::FindWindow('Shell_TrayWnd', $null))
 $report.tray = @{shellPid=$taskbarPid; noKeyboardOrPointerInput=$true}
 $report.phase = 'stock-ordinary-gui-and-daemon-visible'

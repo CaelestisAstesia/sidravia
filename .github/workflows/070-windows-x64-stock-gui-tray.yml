@@ -80,7 +80,7 @@ jobs:
           @(
             '@echo off'
             ('call "{0}\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1' -f $tools)
-            ('cl /nologo /EHsc /MT /std:c++17 .github\scripts\windows-advanced-native\tray-menu.cpp /Fo"{0}\tray-menu.obj" /Fe"{1}" /link user32.lib shell32.lib ole32.lib oleaut32.lib uiautomationcore.lib uuid.lib advapi32.lib' -f $env:RUNNER_TEMP,$probe)
+            ('cl /nologo /EHsc /MT /std:c++17 .github\scripts\windows-advanced-native\tray-menu.cpp /Fo"{0}\tray-menu.obj" /Fe"{1}" /link user32.lib shell32.lib ole32.lib oleaut32.lib uiautomationcore.lib uuid.lib' -f $env:RUNNER_TEMP,$probe)
           ) | Set-Content -LiteralPath $script -Encoding ASCII
           & $env:ComSpec /d /c $script
           if ($LASTEXITCODE -ne 0 -or !(Test-Path $probe)) { throw 'Windows SDK tray probe build failed.' }
@@ -90,7 +90,7 @@ jobs:
           $null = New-Item -ItemType Directory -Path fixtures
           Copy-Item -LiteralPath "candidate/gui/$env:ARCHIVE_NAME","candidate/verification.json",
             ".github/scripts/windows-advanced-native/pins.json" -Destination fixtures
-          .github/scripts/windows-advanced-native/run-tray-limited.ps1 -Fixtures fixtures -Probe "$env:RUNNER_TEMP/tray-menu.exe" -Evidence native-evidence
+          .github/scripts/windows-advanced-native/run-tray-hosted.ps1 -Fixtures fixtures -Probe "$env:RUNNER_TEMP/tray-menu.exe" -Evidence native-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

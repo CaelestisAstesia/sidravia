@@ -14,7 +14,7 @@ $names = @('Sidravia.exe','sidraviad.exe','sidraviactl.exe')
 $paths = @($names | ForEach-Object { Join-Path $work ("stock-portable/" + $_) })
 $paths += Join-Path $work 'tray-menu.exe'
 $paths = @($paths | ForEach-Object { [IO.Path]::GetFullPath($_).Replace('/','\') })
-$registered = $false
+$process = $null
 try {
     $null = New-Item -ItemType Directory -Path (Join-Path $work 'result')
     Copy-Item -LiteralPath (Resolve-Path $Fixtures).Path -Destination (Join-Path $work 'fixtures') -Recurse
@@ -44,32 +44,12 @@ try {
 '@
     $launcher = Join-Path $work 'run.ps1'
     $entry | Set-Content -LiteralPath $launcher -Encoding utf8BOM
-    $restrictedEntry = @'
-$ErrorActionPreference = 'Stop'
-$log = Join-Path $PSScriptRoot 'result/restricted-launch.log'
-& (Join-Path $PSScriptRoot 'tray-menu.exe') --restricted-script (Join-Path $PSScriptRoot 'run.ps1') *> $log
-exit $LASTEXITCODE
-'@
-    $restrictedLauncher = Join-Path $work 'launch-restricted.ps1'
-    $restrictedEntry | Set-Content -LiteralPath $restrictedLauncher -Encoding utf8BOM
     $powershell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-    $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $action = New-ScheduledTaskAction -Execute $powershell -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$restrictedLauncher`"" -WorkingDirectory $work
-    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 3)
-    $null = Register-ScheduledTask -TaskName $id -Action $action -Principal $principal -Settings $settings
-    $registered = $true
-    Start-ScheduledTask -TaskName $id
-    $deadline = [DateTime]::UtcNow.AddSeconds(145)
-    do {
-        $info = Get-ScheduledTaskInfo -TaskName $id
-        $state = (Get-ScheduledTask -TaskName $id).State
-        if ($state -ne 'Running' -and $info.LastRunTime.Year -ge 2020) { break }
-        Start-Sleep -Milliseconds 250
-    } while ([DateTime]::UtcNow -lt $deadline)
-    if ($state -eq 'Running' -or $info.LastRunTime.Year -lt 2020 -or $info.LastTaskResult -ne 0 -or
+    $arguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"' + $launcher + '"'))
+    $process = Start-Process -FilePath $powershell -ArgumentList $arguments -WorkingDirectory $work -PassThru -WindowStyle Hidden
+    if (!$process.WaitForExit(145000) -or $process.ExitCode -ne 0 -or
         !(Test-Path -LiteralPath (Join-Path $work 'result/receipt.json'))) {
-        throw "Stock tray limited desktop task failed or timed out: $($info.LastTaskResult)"
+        throw 'Stock tray dedicated hosted user task failed or timed out. See the native evidence.'
     }
 } finally {
     $failures = [Collections.Generic.List[string]]::new()
@@ -77,9 +57,9 @@ exit $LASTEXITCODE
         Copy-Item -Path "$work/result/*" -Destination $out -Recurse -Force
     } catch { $failures.Add($_.Exception.Message) }
     try {
-        if ($registered) {
-            Stop-ScheduledTask -TaskName $id
-            Unregister-ScheduledTask -TaskName $id -Confirm:$false
+        if ($process -and !$process.HasExited) {
+            $process.Kill()
+            $null = $process.WaitForExit(5000)
         }
         Get-CimInstance Win32_Process |
             Where-Object { $_.ExecutablePath -and $paths -contains $_.ExecutablePath } |
@@ -92,9 +72,10 @@ exit $LASTEXITCODE
     @{
         status=$(if ($failures.Count) { 'failed' } else { 'passed' })
         ownedWorkspaceAbsent=!(Test-Path -LiteralPath $work)
-        scheduledTaskAbsent=!(Get-ScheduledTask -TaskName $id -ErrorAction SilentlyContinue)
+        workerExited=(!$process -or $process.HasExited)
         firewallRulesAbsent=!(Get-NetFirewallRule -Group $id -ErrorAction SilentlyContinue)
         failures=@($failures.ToArray())
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'cleanup.json') -Encoding UTF8
+    if ($process) { $process.Dispose() }
     if ($failures.Count) { throw 'Failed to clean up the stock tray fixture.' }
 }
