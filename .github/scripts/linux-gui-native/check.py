@@ -184,10 +184,11 @@ def check_package(arch, kind, host_pid, host_net, report):
     command('useradd', '-m', USER)
     command(*ACCOUNT, 'mkdir', '-p', str(CONFIG))
     command(*ACCOUNT, 'sh', '-c', 'printf "owned synthetic user fixture\n" > "$1"', 'fixture', str(CONFIG / 'marker.txt'))
-    install = (['dnf', '-y', '--disable-repo=*', '--nogpgcheck', 'install'] if kind == 'rpm' else
-               ['apt-get', '-y', '--no-download', 'install'])
-    remove = (['dnf', '-y', '--disable-repo=*', 'remove'] if kind == 'rpm' else
-              ['apt-get', '-y', '--no-download', 'purge'])
+    apt = ['apt', '-y', '-o', 'Acquire::Retries=0', '-o', 'Acquire::http::Timeout=3',
+           '-o', 'Acquire::https::Timeout=3']
+    install = (['dnf', '-y', '--disable-repo=*', '--setopt=tsflags=', '--nogpgcheck', 'install'] if kind == 'rpm' else
+               [*apt, 'install'])
+    remove = (['dnf', '-y', '--disable-repo=*', 'remove'] if kind == 'rpm' else [*apt, 'purge'])
     try:
         command(*install, str(artifact), timeout=75)
         require(package_index(kind) == (package_id if kind == 'rpm' else f'ii  {package_id}'),
