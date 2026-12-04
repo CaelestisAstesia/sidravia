@@ -15,6 +15,7 @@ public static class StockFlutterAccessibility {
     private const int Unavailable = 0x1;
     private const int Invisible = 0x8000;
     private const int Offscreen = 0x10000;
+    private const int PushButton = 0x2b;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string windowClass, string title);
@@ -62,10 +63,12 @@ public static class StockFlutterAccessibility {
             bool named = prefix ? control.Name.StartsWith(name, StringComparison.Ordinal)
                 : String.Equals(control.Name, name, StringComparison.Ordinal);
             if (!control.Enabled || !named) continue;
-            string action;
-            try { action = control.Element.get_accDefaultAction(control.ChildId); }
+            object role;
+            try { role = control.Element.get_accRole(control.ChildId); }
             catch (COMException) { continue; }
-            if (String.IsNullOrEmpty(action)) continue;
+            // Flutter exports a push-button role and maps the default action to
+            // semantics tap. Its MSAA bridge does not supply a default verb.
+            if (!(role is int) || (int)role != PushButton) continue;
             if (match != null) throw new InvalidOperationException("Ambiguous owner control: " + name);
             match = control;
         }
