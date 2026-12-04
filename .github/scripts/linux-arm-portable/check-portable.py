@@ -12,9 +12,9 @@ from check import (ACCOUNT, BUILD, HOME, VERSION, check_desktop, command, requir
 from verify_distribution import matches_elf, validate_product_ownership
 
 ROOT_NAME = 'sidravia-v0.7.0-alpha.1-linux-arm64'
-ARCHIVE_NAME = ROOT_NAME + '-gui-portable.tar.xz'
-ARCHIVE_SHA = '6e075c00e210dad7b5d11ccbd1b4882d0c8022e2a10f0f58ff0acbf9728ce569'
-PRODUCER_SHA = 'b047651e76f344c3b6f9ddc57096785e2c245bf6061cae6efaf1e82880114541'
+ARCHIVE_NAME = ROOT_NAME + '-gui-portable.tar.gz'
+ARCHIVE_SHA = 'a040b727a8fbae2613eafc6b8742180415cfe6d449e13650959aab836f73528f'
+PRODUCER_SHA = 'fc3c57eb2d8c38332d91613df1f6adb14caf05e6baba2e44b2836b4622161426'
 FIXTURES = Path('/fixture')
 EVIDENCE = Path('/evidence')
 BUSINESS_OUTPUT = HOME / 'business'
@@ -34,7 +34,7 @@ def verify_input(directory):
 
 
 def unpack(archive, proof, directory):
-    with tarfile.open(archive, 'r:xz') as tar:
+    with tarfile.open(archive, 'r:gz') as tar:
         tar.extractall(directory, filter='data')
     root = directory / ROOT_NAME
     require(list(directory.iterdir()) == [root], 'unexpected_portable_top_level')

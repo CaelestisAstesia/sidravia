@@ -1,8 +1,8 @@
-name: 0.7.0-alpha.1 Linux ARM64 GUI XZ portable offline lifecycle and business acceptance
+name: 0.7.0-alpha.1 Linux ARM64 GUI gzip portable offline lifecycle and business acceptance
 
 on:
   push:
-    branches: [codex/070-linux-arm-portable-c84f7b8]
+    branches: [codex/070-linux-arm-portable-gzip-c84f7b8]
     paths:
       - .github/workflows/070-linux-arm-portable-check.yml
       - .github/scripts/linux-arm-portable/**
@@ -78,8 +78,8 @@ jobs:
           read -r image arch < runner-provenance/image.txt
           test "$arch" = "$ARCH"
           mkdir fixture native-evidence
-          cp candidate/gui-xz-verification.json fixture/verification.json
-          cp candidate/gui-xz/sidravia-v0.7.0-alpha.1-linux-arm64-gui-portable.tar.xz \
+          cp candidate/verification.json fixture/verification.json
+          cp candidate/gui/sidravia-v0.7.0-alpha.1-linux-arm64-gui-portable.tar.gz \
             .github/scripts/linux-arm-portable/check-portable.py .github/scripts/linux-gui-native/{check.py,bus.conf} \
             tools/developer/{functional_linux_packages,verify_distribution,linux_stock_portable_business,linux_desktop_fixture}.py fixture/
           run_mode() (
@@ -122,7 +122,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: linux-arm64-native-gui-portable-xz-final
+          name: linux-arm64-native-gui-portable-gzip-final
           path: |
             runner-provenance/
             native-evidence/
