@@ -223,6 +223,7 @@ static void desktop_call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
   } else if (g_str_equal(method, "destroy")) {
     reply(call);
     app_indicator_set_status(s->indicator, APP_INDICATOR_STATUS_PASSIVE);
+    g_cancellable_cancel(s->cancel);
     g_application_quit(G_APPLICATION(gtk_window_get_application(s->window)));
   } else if (g_str_equal(method, "publishTray")) {
     std::string label = std::string(text(field(args, "statusTitle"))) + " · " + text(field(args, "statusDetail"));
@@ -277,10 +278,30 @@ static void window_call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     else gtk_window_maximize(s->window);
     reply(call);
   } else if (g_str_equal(method, "openProjectPage")) {
-    g_autoptr(GError) error = nullptr;
-    if (!gtk_show_uri_on_window(s->window, "https://github.com/CaelestisAstesia/sidravia", GDK_CURRENT_TIME, &error))
-      fail(call, "无法打开浏览器");
-    else reply(call);
+    // On Wayland GTK's wrapper can return before GIO tries to open the URI.
+    g_autoptr(GdkAppLaunchContext) context =
+        gdk_display_get_app_launch_context(gtk_widget_get_display(GTK_WIDGET(s->window)));
+    gdk_app_launch_context_set_timestamp(context, gtk_get_current_event_time());
+    struct ProjectOpen {
+      FlMethodCall* call;
+      GCancellable* cancel;
+    };
+    g_app_info_launch_default_for_uri_async(
+        "https://github.com/CaelestisAstesia/sidravia", G_APP_LAUNCH_CONTEXT(context), s->cancel,
+        [](GObject*, GAsyncResult* result, gpointer data) {
+          auto* request = static_cast<ProjectOpen*>(data);
+          g_autoptr(FlMethodCall) call = request->call;
+          g_autoptr(GCancellable) cancel = request->cancel;
+          delete request;
+          const bool opened = g_app_info_launch_default_for_uri_finish(result, nullptr);
+          // Closing the shell cancels the request and tears down the Flutter view.
+          if (g_cancellable_is_cancelled(cancel)) return;
+          if (opened)
+            reply(call);
+          else
+            fail(call, "无法打开浏览器");
+        },
+        new ProjectOpen{FL_METHOD_CALL(g_object_ref(call)), G_CANCELLABLE(g_object_ref(s->cancel))});
   } else if (g_str_equal(method, "setDarkMode")) {
     s->dark = boolean(fl_method_call_get_args(call));
     g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", s->dark, nullptr);
