@@ -90,21 +90,7 @@ class HomeView extends StatelessWidget {
       const SizedBox(height: 10),
       if (data.announcement != null)
         HomeAnnouncementEntryView(entry: data.announcement!),
-      if (data.announcement != null) ...[
-        const SizedBox(height: 10),
-        SizedBox(
-          key: const ValueKey('home-messages-divider'),
-          height: 1,
-          child: ColoredBox(
-            color: Theme.of(context).colorScheme.outlineVariant,
-          ),
-        ),
-      ],
-      if (data.serverMessages != null)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: data.serverMessages!,
-        ),
+      ?data.serverMessages,
     ],
   );
 }

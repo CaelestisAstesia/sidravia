@@ -165,14 +165,19 @@ class OfflineDemoClient extends ChangeNotifier
   String _feedback = '模拟已连接；没有连接真实校园网';
   final List<String> _operations = [];
   bool _closed = false;
-  bool _businessEnabled = false;
+  int? _businessMessageCount;
 
   String get feedback => _feedback;
   List<String> get operations => List.unmodifiable(_operations);
   bool get closed => _closed;
 
   void selectScenario(String scenario) {
-    _businessEnabled = scenario == 'authenticated_business';
+    _businessMessageCount = switch (scenario) {
+      'authenticated_business' => 2,
+      'authenticated_business_one' => 1,
+      'authenticated_business_empty' => 0,
+      _ => null,
+    };
     final credentialCode = switch (scenario) {
       'missing_password' => 'credential_missing',
       'locked_keyring' => 'credential_locked',
@@ -180,7 +185,7 @@ class OfflineDemoClient extends ChangeNotifier
     };
     _demoCredentialFailure = credentialCode;
     _setStartupCredentialCode(credentialCode);
-    final state = _businessEnabled
+    final state = _businessMessageCount != null
         ? 'authenticated'
         : credentialCode != null
         ? 'suspended'
@@ -227,31 +232,32 @@ class OfflineDemoClient extends ChangeNotifier
   BusinessQuery queryBusiness(String sessionId) {
     final session = _requireSession(sessionId);
     final receivedAt = session.authenticationEstablishedAt ?? _now;
+    final count = _businessMessageCount;
     return _OfflineBusinessQuery(
       BusinessSnapshot(
         sessionId: session.id,
         runGeneration: session.protocolSocket.runGeneration,
         revision: session.revision,
         current: session.state == SessionState.authenticated,
-        statisticsSupported: _businessEnabled,
-        textSupported: _businessEnabled,
-        statistics: _businessEnabled
+        statisticsSupported: count != null,
+        textSupported: count != null,
+        statistics: count != null
             ? AccountStatistics(receivedAt, 126418944, 12345)
             : null,
-        messages: _businessEnabled
-            ? [
-                ServerTextMessage(
-                  '1',
-                  receivedAt,
-                  'Offline demo: campus maintenance at 22:00.',
-                ),
-                ServerTextMessage(
-                  '2',
-                  receivedAt,
-                  'Offline demo: campus network service is operating normally.',
-                ),
-              ]
-            : const [],
+        messages: [
+          if (count != null && count > 1)
+            ServerTextMessage(
+              '1',
+              receivedAt,
+              'Offline demo: campus maintenance at 22:00.',
+            ),
+          if (count != null && count > 0)
+            ServerTextMessage(
+              '2',
+              receivedAt,
+              'Offline demo: campus network service is operating normally.',
+            ),
+        ],
         updatedAt: receivedAt,
       ),
     );

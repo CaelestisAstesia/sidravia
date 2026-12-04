@@ -129,7 +129,10 @@ class HomePage extends StatelessWidget {
             configuration?.overrideState == 'unavailable' ||
             related?.any((s) => s.cleanupRequired) == true,
         announcement: announcement,
-        serverMessages: ServerMessagesPanel(controller: controller.business),
+        serverMessages: ServerMessagesPanel(
+          controller: controller.business,
+          followsAnnouncement: announcement != null,
+        ),
         information: ConnectionInformationView(
           controller: controller.business,
           contextText: p.statusContext,

@@ -20,6 +20,34 @@ import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 import '../support/offline_gui_controller.dart';
 
 void main() {
+  testWidgets('server message preview keeps the statistics when empty', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const OfflineDemoApp());
+    await tester.pumpAndSettle();
+
+    Future<void> choose(String label) async {
+      await tester.tap(find.byTooltip('演示场景'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('已连接 · 账户业务');
+    expect(find.text('服务器消息'), findsOneWidget);
+    expect(find.text('查看其余 1 条消息'), findsOneWidget);
+    await choose('已连接 · 一条服务器消息');
+    expect(find.text('服务器消息'), findsOneWidget);
+    expect(find.text('查看其余 1 条消息'), findsNothing);
+    await choose('已连接 · 无服务器消息');
+    expect(find.text('服务器消息'), findsNothing);
+    expect(find.text('暂无消息'), findsNothing);
+    expect(find.byKey(const ValueKey('home-messages-divider')), findsNothing);
+    expect(find.text('余额 ·'), findsOneWidget);
+    expect(find.text('历史计费流量 ·'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('startup notices use the real removable home pill', (
     tester,
   ) async {
@@ -581,7 +609,10 @@ void main() {
         expect(find.text('取消等待'), findsOneWidget);
         await tester.tap(find.byTooltip('演示场景'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('等待重试').last);
+        final retryScenario = find.text('等待重试').last;
+        await tester.ensureVisible(retryScenario);
+        await tester.pumpAndSettle();
+        await tester.tap(retryScenario);
         await tester.pumpAndSettle();
         expect(find.text('停止重试'), findsOneWidget);
         expect(find.text('等待重试'), findsOneWidget);

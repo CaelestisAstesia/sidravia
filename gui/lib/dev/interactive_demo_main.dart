@@ -321,6 +321,10 @@ class _OfflineDemoAppState extends State<OfflineDemoApp> {
                                               'authenticated': '已连接',
                                               'authenticated_business':
                                                   '已连接 · 账户业务',
+                                              'authenticated_business_one':
+                                                  '已连接 · 一条服务器消息',
+                                              'authenticated_business_empty':
+                                                  '已连接 · 无服务器消息',
                                               'suspended': '未连接',
                                               'multiple_configurations':
                                                   '多配置 · 未连接',
