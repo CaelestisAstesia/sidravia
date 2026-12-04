@@ -28,6 +28,7 @@ class HomeViewData {
     required this.onSettings,
     required this.onSecondary,
     required this.onPrimary,
+    this.authenticating = false,
     this.actionError,
     this.overrideStatus,
     this.overrideWarning = false,
@@ -41,7 +42,7 @@ class HomeViewData {
   final HomeTone tone;
   final String secondaryLabel, primaryLabel;
   final HomeButtonKind primaryKind;
-  final bool primaryEnabled;
+  final bool primaryEnabled, authenticating;
   final VoidCallback onHeader, onSettings;
   final VoidCallback? onSecondary;
   final VoidCallback? onPrimary;
@@ -401,15 +402,6 @@ class _StatusBlock extends StatelessWidget {
   final HomeViewData data;
   @override
   Widget build(BuildContext context) {
-    final color = switch (data.tone) {
-      HomeTone.success =>
-        Theme.of(context).brightness == Brightness.dark
-            ? AppColors.successDark
-            : AppColors.success,
-      HomeTone.warning => Theme.of(context).colorScheme.tertiary,
-      HomeTone.error => Theme.of(context).colorScheme.error,
-      HomeTone.idle => Theme.of(context).colorScheme.onSurfaceVariant,
-    };
     return ConstrainedBox(
       key: const ValueKey('home-status'),
       constraints: BoxConstraints(
@@ -420,7 +412,11 @@ class _StatusBlock extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _StatusLabel(title: data.state, color: color),
+            _StatusLabel(
+              title: data.state,
+              tone: data.tone,
+              authenticating: data.authenticating,
+            ),
             const SizedBox(height: 16),
             ConstrainedBox(
               constraints: BoxConstraints(
@@ -444,11 +440,17 @@ class _StatusBlock extends StatelessWidget {
   }
 }
 
-/// Every title gets the same measured bounds, including at enlarged text sizes.
+/// Reserve the same status slot across state changes, even when text wraps.
 class _StatusLabel extends StatelessWidget {
-  const _StatusLabel({required this.title, required this.color});
+  const _StatusLabel({
+    required this.title,
+    required this.tone,
+    required this.authenticating,
+  });
+
   final String title;
-  final Color color;
+  final HomeTone tone;
+  final bool authenticating;
   static const titles = [
     '未连接',
     '已连接',
@@ -462,56 +464,70 @@ class _StatusLabel extends StatelessWidget {
     '服务不可用',
     '服务失联',
     '平台暂不支持',
-    '检测到多个连接配置',
+    '旧会话待清理',
     '会话关系不明确',
+    '后台已停止',
   ];
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final dark = Theme.of(context).brightness == Brightness.dark;
-      final style = Theme.of(context).textTheme.titleLarge!.copyWith(
-        fontSize: 26,
-        height: 1.2,
+      final theme = Theme.of(context);
+      final scheme = theme.colorScheme;
+      final (icon, color) = authenticating
+          ? (Icons.autorenew_rounded, scheme.primary)
+          : switch (tone) {
+              HomeTone.success => (
+                Icons.check_circle_outline_rounded,
+                theme.brightness == Brightness.dark
+                    ? AppColors.successDark
+                    : AppColors.success,
+              ),
+              HomeTone.warning => (Icons.schedule_rounded, scheme.tertiary),
+              HomeTone.error => (Icons.error_outline_rounded, scheme.error),
+              HomeTone.idle => (Icons.circle_outlined, scheme.onSurfaceVariant),
+            };
+      final style = theme.textTheme.titleMedium!.copyWith(
+        fontSize: 18,
+        height: 1.25,
         fontWeight: FontWeight.w600,
-        color: dark ? Colors.white : Colors.black,
+        color: color,
       );
       final scaler = MediaQuery.textScalerOf(context);
+      final iconSize = scaler.scale(14);
+      const gap = 6.0;
       final labels = {...titles, title};
-      TextPainter measure(String label, double width) => TextPainter(
-        text: TextSpan(text: label, style: style),
-        textScaler: scaler,
-        textDirection: Directionality.of(context),
-      )..layout(maxWidth: width);
-      double width = 0;
+      final textWidth = (constraints.maxWidth - iconSize - gap).clamp(
+        1.0,
+        double.infinity,
+      );
+      double height = iconSize;
       for (final label in labels) {
-        final painter = measure(label, double.infinity);
-        if (painter.width > width) width = painter.width;
-        painter.dispose();
-      }
-      width = (width + 32).clamp(0, constraints.maxWidth);
-      double height = 0;
-      for (final label in labels) {
-        final painter = measure(label, (width - 32).clamp(1, double.infinity));
+        final painter = TextPainter(
+          text: TextSpan(text: label, style: style),
+          textScaler: scaler,
+          textDirection: Directionality.of(context),
+        )..layout(maxWidth: textWidth);
         if (painter.height > height) height = painter.height;
         painter.dispose();
       }
-      return Center(
-        child: Container(
-          key: const ValueKey('home-mark'),
-          width: width,
-          height: height + 22,
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-          decoration: BoxDecoration(
-            color: Color.lerp(
-              Theme.of(context).colorScheme.surface,
-              color,
-              dark ? .24 : .18,
-            ),
-            border: Border.all(color: color.withValues(alpha: .35)),
-            borderRadius: BorderRadius.circular(12),
+      return SizedBox(
+        key: const ValueKey('home-mark'),
+        width: constraints.maxWidth,
+        height: (height + 12).clamp(50.0, double.infinity),
+        child: Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ExcludeSemantics(
+                child: Icon(icon, color: color, size: iconSize),
+              ),
+              const SizedBox(width: gap),
+              Flexible(
+                child: Text(title, style: style, textAlign: TextAlign.center),
+              ),
+            ],
           ),
-          child: Text(title, style: style, textAlign: TextAlign.center),
         ),
       );
     },

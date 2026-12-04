@@ -56,6 +56,7 @@ class ConnectionPresentation {
     required this.primaryEnabled,
     required this.secondaryEnabled,
     required this.primaryKind,
+    this.authenticating = false,
     this.issue,
     this.actionError,
     this.networkBinding,
@@ -71,7 +72,7 @@ class ConnectionPresentation {
   final HomeTone tone;
   final String primaryLabel, secondaryLabel;
   final GuiConnectionAction primaryAction, secondaryAction;
-  final bool primaryEnabled, secondaryEnabled;
+  final bool primaryEnabled, secondaryEnabled, authenticating;
   final HomeButtonKind primaryKind;
   final SessionAuthenticationFailure? issue;
   final String? actionError, protocol;
@@ -101,6 +102,7 @@ class ConnectionPresentation {
     final multiple = topology == GuiCapabilityState.multipleConfigurations;
     var title = '未连接', detail = '准备就绪 · 可以开始连接', context = '', glyph = '—';
     var tone = HomeTone.idle;
+    var authenticating = false;
     var primaryLabel = '开始连接', secondaryLabel = '更改配置';
     var primary = GuiConnectionAction(
       GuiConnectionActionKind.start,
@@ -202,6 +204,7 @@ class ConnectionPresentation {
               tone = HomeTone.success;
               primaryLabel = '断开连接';
             case SessionState.authenticating:
+              authenticating = true;
               title = '正在认证';
               detail = '正在提交认证信息';
               context = '等待认证结果';
@@ -370,6 +373,7 @@ class ConnectionPresentation {
             _ => '配置状态暂不可用',
           },
       statusTitle: title,
+      authenticating: authenticating,
       statusDetail: detail,
       statusContext: context,
       glyph: glyph,

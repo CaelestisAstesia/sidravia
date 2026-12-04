@@ -94,6 +94,7 @@ class HomePage extends StatelessWidget {
         detail: p.statusDetail,
         context: p.statusContext,
         tone: p.tone,
+        authenticating: p.authenticating,
         secondaryLabel: p.secondaryLabel,
         primaryLabel: p.primaryLabel,
         primaryEnabled: p.primaryEnabled,
