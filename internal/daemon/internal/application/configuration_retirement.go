@@ -45,6 +45,7 @@ func (application *Application) RemoveConfiguration(ctx context.Context, id conn
 	if err := application.catalog.Delete(ctx, id, expectedVersion, allow...); err != nil {
 		return err
 	}
+	noteRecoveryChoice(ctx, id)
 	if len(application.loginConflict.ids) > 0 {
 		if err := application.refreshLoginConflict(context.WithoutCancel(ctx)); err != nil {
 			return err

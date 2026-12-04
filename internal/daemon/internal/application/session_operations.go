@@ -36,7 +36,11 @@ func (application *Application) StartConfigurationAuthentication(ctx context.Con
 			return SessionStartResult{}, config.ErrVersionConflict
 		}
 	}
-	return application.startConfigurationAuthentication(ctx, configurationID)
+	result, err := application.startConfigurationAuthentication(ctx, configurationID)
+	if err == nil {
+		noteRecoveryChoice(ctx, configurationID)
+	}
+	return result, err
 }
 
 // Caller holds the target gate through validation and start (operationMu in single mode).
@@ -123,6 +127,7 @@ func (application *Application) StartOneShotAuthentication(ctx context.Context, 
 		return SessionStartResult{}, err
 	}
 
+	noteRecoveryChoice(ctx, "")
 	// One-shot sessions have no Configuration owner and are intentionally not
 	// added to sessionsByConfig.
 	return SessionStartResult{SessionID: sessionID, Snapshot: snapshot, Outcome: SessionStartCreated}, nil
@@ -134,7 +139,11 @@ func (application *Application) StopSession(ctx context.Context, sessionID sessi
 		return session.Snapshot{}, err
 	}
 	defer unlock()
-	return application.supervisor.Stop(ctx, sessionID)
+	snapshot, err := application.supervisor.Stop(ctx, sessionID)
+	if err == nil {
+		application.noteSessionRecoveryChoice(ctx, snapshot.ConfigurationID)
+	}
+	return snapshot, err
 }
 
 func (application *Application) EnsureSessionRunning(ctx context.Context, sessionID session.AuthenticationSessionID) (SessionStartResult, error) {
@@ -158,7 +167,11 @@ func (application *Application) EnsureSessionRunning(ctx context.Context, sessio
 				return SessionStartResult{}, err
 			}
 			if changed {
-				return application.replaceConfigurationSession(ctx, configurationID, definition)
+				result, err := application.replaceConfigurationSession(ctx, configurationID, definition)
+				if err == nil {
+					noteRecoveryChoice(ctx, configurationID)
+				}
+				return result, err
 			}
 		}
 	}
@@ -170,6 +183,7 @@ func (application *Application) EnsureSessionRunning(ctx context.Context, sessio
 	if before.State == session.Suspended || before.State == session.Stopping {
 		outcome = SessionStartResumed
 	}
+	application.noteSessionRecoveryChoice(ctx, snapshot.ConfigurationID)
 	return SessionStartResult{SessionID: sessionID, Snapshot: snapshot, Outcome: outcome}, nil
 }
 
@@ -189,10 +203,17 @@ func (application *Application) RestartSession(ctx context.Context, sessionID se
 		}
 		if changed {
 			result, err := application.replaceConfigurationSession(ctx, configurationID, definition)
+			if err == nil {
+				noteRecoveryChoice(ctx, configurationID)
+			}
 			return result.Snapshot, err
 		}
 	}
-	return application.supervisor.Restart(ctx, sessionID)
+	snapshot, err := application.supervisor.Restart(ctx, sessionID)
+	if err == nil {
+		application.noteSessionRecoveryChoice(ctx, snapshot.ConfigurationID)
+	}
+	return snapshot, err
 }
 
 // configurationForSession resolves the persisted owner while operationMu is held.
@@ -246,6 +267,7 @@ func (application *Application) RemoveSession(ctx context.Context, sessionID ses
 		return err
 	}
 	defer unlock()
+	configurationID, _ := application.configurationForSession(sessionID)
 	if err := application.supervisor.Remove(ctx, sessionID); err != nil {
 		return err
 	}
@@ -258,6 +280,7 @@ func (application *Application) RemoveSession(ctx context.Context, sessionID ses
 		}
 	}
 	application.sessionIndexMu.Unlock()
+	application.noteSessionRecoveryChoice(ctx, configurationID)
 	return nil
 }
 

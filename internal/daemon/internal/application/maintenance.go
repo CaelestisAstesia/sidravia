@@ -8,7 +8,6 @@ import (
 
 	launchcontract "sidravia/internal/background/launch"
 	connectionconfig "sidravia/internal/connection/config"
-	"sidravia/internal/daemon/internal/session"
 	"sidravia/internal/document/jsondoc"
 	"sidravia/internal/installation/change"
 	"sidravia/internal/ipc/contract"
@@ -93,7 +92,8 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 		if (dispatcher.options.Mode == launchcontract.ModeSystemd && !input.ServiceSwitch && !input.ManagedGUIUpdate) ||
 			(input.ManagedGUIUpdate && (dispatcher.options.Mode != launchcontract.ModeSystemd || input.ServiceSwitch)) ||
 			(input.ServiceSwitch && (*input.Interactive || dispatcher.options.Namespace != "" || dispatcher.options.SessionMode == contract.SessionMulti)) ||
-			(input.InterruptOneShot && !input.ServiceSwitch) {
+			(input.InterruptOneShot && !input.ServiceSwitch) ||
+			(input.ConfirmTemporary && (dispatcher.options.Mode != launchcontract.ModeHeadless || dispatcher.options.SessionMode == contract.SessionMulti || input.ServiceSwitch || !*input.Interactive)) {
 			return maintenanceFailure(contract.ErrorCodeMaintenance)
 		}
 		live, close, err := dispatcher.open(input.CoordinatorPID)
@@ -143,7 +143,7 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 	}
 	if dispatcher.restoreAvailable {
 		ctx = context.WithValue(ctx, recoveryChoiceKey{}, recoveryChoice(
-			func(context.Context, connectionconfig.ID, session.AuthenticationSessionID) {
+			func(connectionconfig.ID) {
 				dispatcher.restoreAvailable = false
 			},
 		))

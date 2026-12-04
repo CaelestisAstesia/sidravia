@@ -30,6 +30,13 @@ const (
 func (app *Application) lockTarget(ctx context.Context, id connectionconfig.ID, sid session.AuthenticationSessionID, action targetAction) (context.Context, func(), error) {
 	if !app.multiSession {
 		app.operationMu.Lock()
+		if err := ctx.Err(); err != nil {
+			app.operationMu.Unlock()
+			return ctx, nil, err
+		}
+		if action == stopTarget && sid == "" {
+			noteRecoveryChoice(ctx, id)
+		}
 		return ctx, app.operationMu.Unlock, nil
 	}
 	if sid != "" {
@@ -59,6 +66,11 @@ func (app *Application) lockTarget(ctx context.Context, id connectionconfig.ID, 
 	}
 	queue := app.operations[key]
 	if action == stopTarget {
+		// Stopping a configuration accepts the intent even if no Session exists.
+		// Publish it before a queued recovery start observes its cancellation.
+		if sid == "" {
+			noteRecoveryChoice(ctx, id)
+		}
 		for _, prior := range queue {
 			if prior.cancelStart != nil {
 				prior.cancelStart()

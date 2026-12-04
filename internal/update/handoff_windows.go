@@ -78,7 +78,7 @@ func ownsInstalledProcess(process, self *winproc.Process, installation layout.La
 		strings.EqualFold(process.Path, filepath.Join(installation.ExecutableDirectory, name))
 }
 
-func quiesceInstallation(ctx context.Context, installation layout.Layout, identity daemonctl.Identity, self *winproc.Process, operation string, expected daemonctl.ProbeResult, beforeCommit func(maintenance.Intent) error) error {
+func quiesceInstallation(ctx context.Context, installation layout.Layout, identity daemonctl.Identity, self *winproc.Process, operation string, expected daemonctl.ProbeResult, guiCaller bool, beforeCommit func(maintenance.Intent) error) error {
 	namespace, err := layout.NewNamespace(os.Getenv(launch.EnvNamespace))
 	if err != nil {
 		return err
@@ -148,6 +148,7 @@ func quiesceInstallation(ctx context.Context, installation layout.Layout, identi
 	var state maintenance.View
 	if err := call(ctx, contract.MethodUpdatePrepare, contract.UpdatePreparePayload{
 		OperationID: operation, CoordinatorPID: self.PID, Interactive: &interactive,
+		ConfirmTemporary: guiCaller && probe.Status.Mode == "headless" && probe.Status.SessionMode != contract.SessionMulti,
 	}, &state); err != nil {
 		return err
 	}

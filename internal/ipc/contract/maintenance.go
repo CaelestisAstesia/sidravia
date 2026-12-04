@@ -18,6 +18,7 @@ type UpdatePreparePayload struct {
 	ManagedGUIUpdate bool   `json:"managedGuiUpdate,omitempty"`
 	ServiceSwitch    bool   `json:"serviceSwitch,omitempty"`
 	InterruptOneShot bool   `json:"interruptOneShot,omitempty"`
+	ConfirmTemporary bool   `json:"confirmTemporary,omitempty"`
 }
 type UpdateOperationPayload struct {
 	OperationID string `json:"operationId"`

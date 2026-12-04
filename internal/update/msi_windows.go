@@ -91,11 +91,13 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 			return nil, errOperation
 		}
 	}
+	guiCaller := false
 	if parent, err := winproc.ObserveParent(); err == nil {
 		defer parent.Close()
 		if ownsInstalledProcess(parent, self, installation, "sidraviactl.exe") {
 			op.Caller = parent.PID
 		}
+		guiCaller = parent.Running() && ownsInstalledProcess(parent, self, installation, "Sidravia.exe")
 	}
 
 	phase = "prepare_worker"
@@ -175,7 +177,7 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 	retainWorker = true
 	phase = "stop_application"
 	var interruptedOneShot int
-	if err := quiesceInstallation(wait, installation, id, self, op.Token, before, func(intent maintenance.Intent) error {
+	if err := quiesceInstallation(wait, installation, id, self, op.Token, before, guiCaller, func(intent maintenance.Intent) error {
 		if err := msi.BindRecoveryIntent(wait, op.Token, intent); err != nil {
 			return err
 		}

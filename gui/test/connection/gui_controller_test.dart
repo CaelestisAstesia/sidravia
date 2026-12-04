@@ -791,6 +791,48 @@ void main() {
       controller.dispose();
     },
   );
+  testWidgets(
+    'attached headless GUI acknowledges temporary consent without exiting',
+    (tester) async {
+      final client = _MaintenanceClient();
+      client.daemon = const DaemonStatus(
+        productVersion: 'fixture',
+        buildId: 'fixture',
+        pid: 1,
+        status: 'running',
+        mode: 'headless',
+      );
+      final controller = GuiController(
+        bootstrapper: _Bootstrapper(mode: 'headless'),
+        connector: (_) async => client,
+        pollDelay: const Duration(days: 1),
+      );
+      addTearDown(controller.dispose);
+      final prompts = <MaintenanceStatus>[];
+      controller.onMaintenancePrepare = (status) async {
+        prompts.add(status);
+        return (accepted: true, visible: true);
+      };
+      controller.onMaintenanceCommit = () async {
+        fail('attached GUI used the desktop owner exit path');
+      };
+      await controller.start();
+      expect(controller.attachedToHeadless, isTrue);
+      client.phase = 'requested';
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(prompts.single.interruptedOneShot, 2);
+      expect(client.phase, 'prepared');
+      client.phase = 'committed';
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(client.daemonStopCalls, 0);
+      final closing = controller.close();
+      await tester.pumpAndSettle();
+      await closing;
+    },
+  );
+
   testWidgets('rejected maintenance consent never dispatches exit', (
     tester,
   ) async {
@@ -830,6 +872,9 @@ GuiController _controller(_Client client) => GuiController(
 );
 
 class _Bootstrapper implements GuiBootstrapper {
+  _Bootstrapper({this.mode = 'desktop'});
+
+  final String mode;
   @override
   Future<GuiBootstrapResult> bootstrap() async => GuiBootstrapResult.success(
     GuiBootstrap(
@@ -838,7 +883,7 @@ class _Bootstrapper implements GuiBootstrapper {
       productVersion: 'fixture',
       buildId: 'fixture',
       daemonPid: 1,
-      mode: 'desktop',
+      mode: mode,
     ),
   );
 }

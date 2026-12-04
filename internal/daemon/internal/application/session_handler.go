@@ -70,7 +70,6 @@ func handleSessionStartConfiguration(ctx context.Context, application sessionApp
 	if err != nil || !id.Valid() {
 		return nil, invalidArgumentError()
 	}
-	noteRecoveryChoice(ctx, id, "")
 	return startConfigurationIPC(ctx, application, id, request.ExpectedVersion)
 }
 
@@ -87,7 +86,6 @@ func handleSessionEnsureRunning(ctx context.Context, application sessionApplicat
 	if err != nil {
 		return nil, invalidArgumentError()
 	}
-	noteRecoveryChoice(ctx, "", session.AuthenticationSessionID(request.SessionID))
 	result, err := application.EnsureSessionRunning(ctx, session.AuthenticationSessionID(request.SessionID))
 	if err != nil {
 		return nil, sessionError(err)
@@ -100,7 +98,6 @@ func handleSessionRestart(ctx context.Context, application sessionApplication, p
 	if err != nil {
 		return nil, invalidArgumentError()
 	}
-	noteRecoveryChoice(ctx, "", session.AuthenticationSessionID(request.SessionID))
 	snapshot, err := application.RestartSession(ctx, session.AuthenticationSessionID(request.SessionID))
 	if err != nil {
 		return nil, sessionError(err)
@@ -113,7 +110,6 @@ func handleSessionRemove(ctx context.Context, application sessionApplication, pa
 	if err != nil {
 		return nil, invalidArgumentError()
 	}
-	noteRecoveryChoice(ctx, "", session.AuthenticationSessionID(request.SessionID))
 	if err := application.RemoveSession(ctx, session.AuthenticationSessionID(request.SessionID)); err != nil {
 		return nil, sessionError(err)
 	}
@@ -167,7 +163,6 @@ func handleSessionStartOneShot(ctx context.Context, application sessionApplicati
 		NetworkBindingPolicy: policy,
 	}
 
-	noteRecoveryChoice(ctx, "", "")
 	result, err := application.StartOneShotAuthentication(ctx, input)
 	if err != nil {
 		return nil, sessionError(err)
@@ -180,7 +175,6 @@ func handleSessionStop(ctx context.Context, application sessionApplication, payl
 	if err != nil {
 		return nil, invalidArgumentError()
 	}
-	noteRecoveryChoice(ctx, "", session.AuthenticationSessionID(request.SessionID))
 	snapshot, err := application.StopSession(ctx, session.AuthenticationSessionID(request.SessionID))
 	if err != nil {
 		return nil, sessionError(err)

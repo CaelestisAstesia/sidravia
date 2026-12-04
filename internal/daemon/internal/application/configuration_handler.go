@@ -91,7 +91,6 @@ func dispatchConfiguration(application configurationApplication, ctx context.Con
 		if !id.Valid() {
 			return nil, configurationInvalid()
 		}
-		noteRecoveryChoice(ctx, id, "")
 		value, err := application.UpdateConfiguration(ctx, id, config.Update{Patch: connectionconfig.Patch{ProtocolContextOverride: override, NetworkBindingPolicy: policy, DisplayName: request.DisplayName, InstitutionProfileID: profile, Username: request.Username, AutoLogin: request.AutoLogin, AutoReconnect: request.AutoReconnect}, ExpectedVersion: request.ExpectedVersion, Password: request.Password, AllowInsecureStorage: request.AllowInsecureStorage, StorageMode: config.StorageMode(request.PasswordStorage)})
 		return encodeConfiguration(value, err)
 	case contract.MethodConfigurationSetPassword:
@@ -103,7 +102,6 @@ func dispatchConfiguration(application configurationApplication, ctx context.Con
 		if !id.Valid() {
 			return nil, configurationInvalid()
 		}
-		noteRecoveryChoice(ctx, id, "")
 		value, err := application.SetConfigurationPasswordWithStorage(ctx, id, request.Password, request.AllowInsecureStorage, config.StorageMode(request.PasswordStorage))
 		return encodeConfiguration(value, err)
 	case contract.MethodConfigurationRemove:
@@ -115,7 +113,6 @@ func dispatchConfiguration(application configurationApplication, ctx context.Con
 		if !id.Valid() {
 			return nil, configurationInvalid()
 		}
-		noteRecoveryChoice(ctx, id, "")
 		if err := application.RemoveConfiguration(ctx, id, request.ExpectedVersion, request.AllowInsecureStorage); err != nil {
 			return nil, configurationError(err)
 		}

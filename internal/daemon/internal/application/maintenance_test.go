@@ -74,7 +74,9 @@ func TestRecoveryIntentIsOnceAndUserMutationWins(t *testing.T) {
 		setup := newApplicationTestSetup(t)
 		handler := newIPCDispatcher(setup.application, "version", "build", launchcontract.Options{Mode: launchcontract.ModeHeadless, SkipAutoLogin: true}, nil).handle
 		if newChoice {
-			handler(context.Background(), contract.MethodSessionStop, json.RawMessage(`{"sessionId":"new-choice"}`))
+			if _, ipcErr := handler(context.Background(), contract.MethodSessionStopConfiguration, json.RawMessage(`{"configurationId":"configuration-1"}`)); ipcErr != nil {
+				t.Fatal(ipcErr)
+			}
 		}
 		data, _ := json.Marshal(contract.UpdateResumePayload{OperationID: "0123456789abcdef0123456789abcdef", ConfigurationID: "configuration-1"})
 		_, err := handler(context.Background(), contract.MethodUpdateResume, data)
@@ -294,7 +296,7 @@ func TestMaintenanceAllowsTemporaryAuthenticationWithoutRecordingIt(t *testing.T
 	}
 }
 
-func TestMalformedRequestsLeavePendingRecoveryIntact(t *testing.T) {
+func TestRejectedRequestsLeavePendingRecoveryIntact(t *testing.T) {
 	for _, advanced := range []bool{false, true} {
 		t.Run(map[bool]string{false: "ordinary", true: "advanced"}[advanced], func(t *testing.T) {
 			setup := newApplicationTestSetup(t)
@@ -316,6 +318,11 @@ func TestMalformedRequestsLeavePendingRecoveryIntact(t *testing.T) {
 				{contract.MethodSessionStopConfiguration, `{"configurationId":"configuration-1","extra":true}`, contract.ErrorCodeInvalidArgument},
 				{contract.MethodConfigurationSetPassword, `{"configurationId":"configuration-1"}`, contract.ErrorCodeInvalidArgument},
 				{contract.MethodDaemonStop, `{"extra":true}`, contract.ErrorCodeInvalidArgument},
+				{contract.MethodSessionStartConfiguration, `{"configurationId":"configuration-1","expectedVersion":"stale"}`, contract.ErrorCodeConfigurationVersionConflict},
+				{contract.MethodConfigurationUpdate, `{"configurationId":"configuration-1","expectedVersion":"stale","autoLogin":false}`, contract.ErrorCodeConfigurationVersionConflict},
+				{contract.MethodConfigurationUpdate, `{"configurationId":"configuration-1","expectedVersion":"stale","displayName":"new"}`, contract.ErrorCodeConfigurationVersionConflict},
+				{contract.MethodConfigurationRemove, `{"configurationId":"configuration-1","expectedVersion":"stale"}`, contract.ErrorCodeConfigurationVersionConflict},
+				{contract.MethodSessionRemove, `{"sessionId":"not-found"}`, contract.ErrorCodeSessionNotFound},
 			} {
 				_, ipcErr := dispatcher.handle(t.Context(), input.method, json.RawMessage(input.body))
 				if ipcErr == nil || ipcErr.Code != input.code {
@@ -333,10 +340,83 @@ func TestMalformedRequestsLeavePendingRecoveryIntact(t *testing.T) {
 			if advanced {
 				var result contract.UpdateSessionRecoveryResult
 				if err := json.Unmarshal(raw, &result); err != nil || len(result.Sessions) != 1 || result.Sessions[0].SessionID == "" {
-					t.Fatalf("malformed request superseded valid recovery: %s (%v)", raw, err)
+					t.Fatalf("rejected request superseded valid recovery: %s (%v)", raw, err)
 				}
 			} else if result, err := contract.DecodeSessionStartResult(raw); err != nil || result.Session.ConfigurationID != "configuration-1" {
 				t.Fatalf("ordinary recovery: %s (%v)", raw, err)
+			}
+		})
+	}
+}
+
+func TestOrdinaryHeadlessTemporaryConsentPrecedesCommit(t *testing.T) {
+	setup := newApplicationTestSetup(t)
+	defer setup.cleanup()
+	dispatcher := newIPCDispatcher(setup.application, "version", "build", launchcontract.Headless(),
+		func(uint32) (func() bool, func(), error) { return func() bool { return true }, func() {}, nil })
+	defer dispatcher.close()
+
+	const operation = "0123456789abcdef0123456789abcdef"
+	step := func(method, body string, phase string, interrupted int) {
+		t.Helper()
+		raw, ipcErr := dispatcher.handle(t.Context(), method, json.RawMessage(body))
+		var view maintenance.View
+		if err := json.Unmarshal(raw, &view); ipcErr != nil || err != nil || view.Phase != phase ||
+			view.Intent.InterruptedOneShot != interrupted || view.Intent.Visible || view.Intent.Maintain {
+			t.Fatalf("%s: %s (decode %v, IPC %v)", method, raw, err, ipcErr)
+		}
+	}
+	prepare := `{"operationId":"` + operation + `","coordinatorPid":1,"interactive":true,"confirmTemporary":true}`
+	id := `{"operationId":"` + operation + `"}`
+	step(contract.MethodUpdatePrepare, prepare, "prepared", 0)
+	step(contract.MethodUpdateAbort, id, "idle", 0)
+	if _, ipcErr := dispatcher.handle(t.Context(), contract.MethodSessionStartOneShot, validStartPayload()); ipcErr != nil {
+		t.Fatal(ipcErr)
+	}
+	step(contract.MethodUpdatePrepare, prepare, "requested", 1)
+	if _, ipcErr := dispatcher.handle(t.Context(), contract.MethodUpdateCommit, json.RawMessage(id)); ipcErr == nil {
+		t.Fatal("commit crossed the required pre-commit consent")
+	}
+	step(contract.MethodUpdateAcknowledge, `{"operationId":"`+operation+`","accepted":false,"visible":true}`, "rejected", 1)
+	step(contract.MethodUpdateAbort, id, "idle", 0)
+	step(contract.MethodUpdatePrepare, prepare, "requested", 1)
+	step(contract.MethodUpdateAcknowledge, `{"operationId":"`+operation+`","accepted":true,"visible":true}`, "prepared", 1)
+	step(contract.MethodUpdateCommit, id, "committed", 1)
+}
+
+func TestCommittedConfigurationWriteSupersedesPendingRecovery(t *testing.T) {
+	for _, advanced := range []bool{false, true} {
+		t.Run(map[bool]string{false: "ordinary", true: "advanced"}[advanced], func(t *testing.T) {
+			setup := newApplicationTestSetup(t)
+			defer setup.cleanup()
+			app := setup.application
+			app.multiSession = advanced
+			options := launchcontract.Headless()
+			options.SkipAutoLogin = true
+			resume := `{"operationId":"0123456789abcdef0123456789abcdef","configurationId":"configuration-1"}`
+			if advanced {
+				options.SessionMode = contract.SessionMulti
+				resume = `{"operationId":"0123456789abcdef0123456789abcdef","configurationIds":["configuration-1"]}`
+			}
+			dispatcher := newIPCDispatcher(app, "version", "build", options, nil)
+			defer dispatcher.close()
+			version, err := app.catalog.Version(t.Context(), "configuration-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			patch := `{"configurationId":"configuration-1","expectedVersion":"` + version + `","displayName":"renamed"}`
+			if _, ipcErr := dispatcher.handle(t.Context(), contract.MethodConfigurationUpdate, json.RawMessage(patch)); ipcErr != nil {
+				t.Fatal(ipcErr)
+			}
+			raw, ipcErr := dispatcher.handle(t.Context(), contract.MethodUpdateResume, json.RawMessage(resume))
+			if advanced {
+				var result contract.UpdateSessionRecoveryResult
+				if err := json.Unmarshal(raw, &result); ipcErr != nil || err != nil ||
+					len(result.Sessions) != 1 || result.Sessions[0].ErrorCode != contract.ErrorCodeRecoverySuperseded {
+					t.Fatalf("advanced recovery: %s (decode %v, IPC %v)", raw, err, ipcErr)
+				}
+			} else if ipcErr == nil || ipcErr.Code != contract.ErrorCodeMaintenance {
+				t.Fatalf("ordinary recovery: %s (IPC %v)", raw, ipcErr)
 			}
 		})
 	}

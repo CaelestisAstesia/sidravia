@@ -34,8 +34,7 @@ extension _MaintenancePolling on GuiController {
         _maintenanceOperation = null;
         _maintenanceCommitDispatched = null;
       }
-      if (!attachedToHeadless &&
-          view.phase == 'requested' &&
+      if (view.phase == 'requested' &&
           _maintenanceOperation != view.operationId) {
         _maintenanceOperation = view.operationId;
         final consent =
@@ -49,6 +48,7 @@ extension _MaintenancePolling on GuiController {
         );
       }
       commit =
+          !attachedToHeadless &&
           view.phase == 'committed' &&
           _maintenanceOperation == view.operationId;
     } on Object catch (error) {

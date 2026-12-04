@@ -74,7 +74,7 @@ func (dispatcher *ipcDispatcher) dispatch(ctx context.Context, method string, pa
 	case contract.MethodDaemonStop:
 		data, err := dispatchDaemon(ctx, method, payload)
 		if err == nil {
-			noteRecoveryChoice(ctx, "", "")
+			noteRecoveryChoice(ctx, "")
 		}
 		return data, err
 	case contract.MethodSessionForConfiguration:
@@ -94,7 +94,6 @@ func (dispatcher *ipcDispatcher) dispatch(ctx context.Context, method string, pa
 			return nil, invalidArgumentError()
 		}
 		id := connectionconfig.ID(request.ConfigurationID)
-		noteRecoveryChoice(ctx, id, "")
 		result, err := dispatcher.application.stopConfiguration(ctx, id)
 		if err != nil {
 			return nil, sessionError(err)

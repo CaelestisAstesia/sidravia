@@ -327,7 +327,15 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     }
     final visible = await desktop.refreshMainWindowVisibility();
     if (!mounted) return (accepted: false, visible: false);
+    final attached = widget.controller.attachedToHeadless;
+    if (attached &&
+        (visible != true ||
+            !status.interactive ||
+            status.interruptedOneShot == 0)) {
+      return (accepted: false, visible: visible ?? false);
+    }
     final approved =
+        attached ||
         shell.canExitWithoutPrompt ||
         (status.interactive && visible == true && await shell.mayExit());
     if (!approved || !mounted) {

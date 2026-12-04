@@ -55,7 +55,7 @@ func (application *Application) prepareMaintenance(ctx context.Context, options 
 		if input.ServiceSwitch {
 			err = state.PrepareServiceSwitch(input.OperationID, intent, time.Now())
 		} else {
-			err = state.Prepare(input.OperationID, *input.Interactive, intent, time.Now())
+			err = state.Prepare(input.OperationID, *input.Interactive, intent, time.Now(), input.ConfirmTemporary)
 		}
 	}
 	if err == nil {

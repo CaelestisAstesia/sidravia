@@ -7,7 +7,6 @@ import (
 
 	"sidravia/internal/background/maintenance"
 	connectionconfig "sidravia/internal/connection/config"
-	"sidravia/internal/daemon/internal/session"
 	"sidravia/internal/document/jsondoc"
 	"sidravia/internal/installation/change"
 	"sidravia/internal/ipc/contract"
@@ -20,24 +19,24 @@ type advancedRecoveryChoices struct {
 	excluded map[connectionconfig.ID]bool
 }
 
-// A handler observes a user's choice only after validating the request.
+// The owner records accepted choices before releasing the relevant application or target lock.
 type recoveryChoiceKey struct{}
-type recoveryChoice func(context.Context, connectionconfig.ID, session.AuthenticationSessionID)
+type recoveryChoice func(connectionconfig.ID)
 
-func noteRecoveryChoice(ctx context.Context, id connectionconfig.ID, sessionID session.AuthenticationSessionID) {
+func noteRecoveryChoice(ctx context.Context, id connectionconfig.ID) {
 	if observe, ok := ctx.Value(recoveryChoiceKey{}).(recoveryChoice); ok {
-		observe(ctx, id, sessionID)
+		observe(id)
 	}
 }
 
-func (dispatcher *ipcDispatcher) observeAdvancedRecoveryChoice(ctx context.Context, id connectionconfig.ID, sessionID session.AuthenticationSessionID) {
-	if sessionID != "" {
-		snapshot, err := dispatcher.application.supervisor.Get(ctx, sessionID)
-		if err != nil || !snapshot.ConfigurationID.Valid() {
-			return
-		}
-		id = snapshot.ConfigurationID
+// An advanced one-shot has no saved target in the recovery set.
+func (app *Application) noteSessionRecoveryChoice(ctx context.Context, id connectionconfig.ID) {
+	if !app.multiSession || id != "" {
+		noteRecoveryChoice(ctx, id)
 	}
+}
+
+func (dispatcher *ipcDispatcher) observeAdvancedRecoveryChoice(id connectionconfig.ID) {
 	choices := &dispatcher.advancedRecovery
 	choices.mu.Lock()
 	defer choices.mu.Unlock()
