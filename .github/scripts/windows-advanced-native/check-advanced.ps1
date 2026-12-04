@@ -1,3 +1,5 @@
+param([ValidateSet('advanced','selection')][string]$Mode = 'advanced', [string]$Python)
+
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows_native_ipc.ps1')
 Add-Type -AssemblyName Accessibility, System.IO.Compression.FileSystem
@@ -33,6 +35,8 @@ public static class StockFlutterAccessibility {
     public sealed class Control {
         public string Name;
         public bool Enabled;
+        internal IAccessible Element;
+        internal int ChildId;
     }
 
     public static Control[] Read(IntPtr owner, uint expectedPid) {
@@ -52,6 +56,24 @@ public static class StockFlutterAccessibility {
         return controls.ToArray();
     }
 
+    public static bool InvokeNamed(IntPtr owner, uint expectedPid, string name, bool prefix) {
+        Control match = null;
+        foreach (Control control in Read(owner, expectedPid)) {
+            bool named = prefix ? control.Name.StartsWith(name, StringComparison.Ordinal)
+                : String.Equals(control.Name, name, StringComparison.Ordinal);
+            if (!control.Enabled || !named) continue;
+            string action;
+            try { action = control.Element.get_accDefaultAction(control.ChildId); }
+            catch (COMException) { continue; }
+            if (String.IsNullOrEmpty(action)) continue;
+            if (match != null) throw new InvalidOperationException("Ambiguous owner control: " + name);
+            match = control;
+        }
+        if (match == null) return false;
+        match.Element.accDoDefaultAction(match.ChildId);
+        return true;
+    }
+
     private static void Walk(IAccessible node, int childId, List<Control> controls, int depth, ref int remaining) {
         if (depth >= 32 || remaining-- <= 0) return;
         try {
@@ -59,7 +81,7 @@ public static class StockFlutterAccessibility {
             object value = node.get_accState(childId);
             int state = value is int ? (int)value : 0;
             if (!String.IsNullOrEmpty(label) && (state & (Invisible | Offscreen)) == 0) {
-                controls.Add(new Control { Name = label, Enabled = (state & Unavailable) == 0 });
+                controls.Add(new Control { Name = label, Enabled = (state & Unavailable) == 0, Element = node, ChildId = childId });
             }
         } catch (COMException) {
             // A frame may have rebuilt the node. Subsequent observations remain bounded.
@@ -211,13 +233,18 @@ try {
     $daemonPath = Join-Path $bundle 'sidraviad.exe'
     $ctl = Join-Path $bundle 'sidraviactl.exe'
     $app = Join-Path $bundle 'Sidravia.exe'
-    $env:SIDRAVIA_NAMESPACE = 'stock-advanced-gui-proof'
+    $env:SIDRAVIA_NAMESPACE = "stock-$Mode-gui-proof"
     $state = Join-Path $bundle ('namespaces/' + $env:SIDRAVIA_NAMESPACE)
     $runtime = Join-Path $state 'runtime.json'
     $null = New-Item -ItemType Directory -Path (Join-Path $state 'institution-profiles') -Force
     Copy-Item -Path (Join-Path $bundle 'institution-profiles/*.json') -Destination (Join-Path $state 'institution-profiles')
     '{"schemaVersion":3,"appearanceMode":"system","diagnosticsExpanded":false,"closeBehavior":"exit","startHidden":false}' |
         Set-Content -LiteralPath (Join-Path $state 'gui-settings.json') -Encoding ASCII
+
+    if ($Mode -ceq 'selection') {
+        . (Join-Path $PSScriptRoot 'check-selection.ps1')
+        return
+    }
 
     $report.phase = 'owned-headless-multi-before-gui'
     & $ctl daemon start --multi-session --log-level debug | Out-Null
