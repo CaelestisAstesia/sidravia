@@ -217,28 +217,30 @@ GuiBootstrapFailure decodeGuiBootstrapFailure(String source, int exitCode) {
     final value = jsonDecode(source);
     if (value is! Map<String, dynamic> ||
         !_hasExactKeys(value, const {'schemaVersion', 'error'}) ||
-        value['schemaVersion'] != 1 ||
+        value['schemaVersion'] is! int ||
+        value['schemaVersion'] != _bootstrapSchemaVersion ||
         value['error'] is! Map<String, dynamic>) {
       return GuiBootstrapFailure.failed;
     }
     final error = value['error'] as Map<String, dynamic>;
+    final code = error['code'];
+    final message = error['message'];
     if (!_hasExactKeys(error, const {'code', 'message'}) ||
-        error['code'] is! String ||
-        error['message'] is! String) {
+        code is! String ||
+        message is! String ||
+        message.trim().isEmpty) {
       return GuiBootstrapFailure.failed;
     }
-    if (error['code'] == 'service_restart_unconfirmed' && exitCode == 17) {
-      final message = error['message'] as String;
+    if (code == 'service_restart_unconfirmed' && exitCode == 17) {
       if (RegExp(
         r'^用户服务日志等级未确认。已保存等级为 (info|debug|trace|未知)，实际运行等级为 (info|debug|trace|未知|后台已停止)。请检查用户服务状态后重试。$',
       ).hasMatch(message)) {
         return GuiBootstrapFailure('service_restart_unconfirmed', message);
       }
     }
-    final code = error['code'] as String;
     const layoutMessage = '无法确认程序布局，请检查安装是否完整。';
     if (exitCode == 15 &&
-        error['message'] == layoutMessage &&
+        message == layoutMessage &&
         const {
           'layout_missing',
           'layout_invalid',
@@ -248,10 +250,10 @@ GuiBootstrapFailure decodeGuiBootstrapFailure(String source, int exitCode) {
         }.contains(code)) {
       return GuiBootstrapFailure(code, layoutMessage);
     }
+    // The stable code and exit status identify fixed errors. The GUI owns
+    // their presentation, which may differ from the helper's diagnostic text.
     final mapped = guiBootstrapFailures[code];
-    if (mapped == null ||
-        mapped.message != error['message'] ||
-        _exitFor(mapped.code) != exitCode) {
+    if (mapped == null || _exitFor(code) != exitCode) {
       return GuiBootstrapFailure.failed;
     }
     return mapped;

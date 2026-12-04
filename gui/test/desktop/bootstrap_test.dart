@@ -63,6 +63,60 @@ void main() {
     );
   });
 
+  test('uses local guidance for the real multi-session helper failure', () {
+    const producedByDaemon =
+        '{"schemaVersion":1,"error":{"code":"multi_session",'
+        '"message":"多 Session 后台正在运行，请通过 CTL 管理"}}';
+
+    for (final source in [
+      producedByDaemon,
+      producedByDaemon.replaceFirst(
+        '多 Session 后台正在运行，请通过 CTL 管理',
+        'Unrelated helper diagnostic',
+      ),
+    ]) {
+      expect(
+        decodeGuiBootstrapFailure(source, 21),
+        same(guiBootstrapFailures['multi_session']),
+      );
+    }
+  });
+
+  test('rejects unsupported bootstrap failure identities and messages', () {
+    String document({
+      Object schema = 1,
+      Object code = 'multi_session',
+      Object? message = 'helper message',
+    }) => jsonEncode({
+      'schemaVersion': schema,
+      'error': {'code': code, 'message': message},
+    });
+
+    for (final source in [
+      document(schema: 2),
+      document(schema: '1'),
+      document(schema: 1.0),
+      document(code: 'unrecognized_error'),
+      document(code: 'installation_mismatch'),
+      document(code: 21),
+      document(message: ''),
+      document(message: ' \n\t'),
+      document(message: null),
+      document(message: 21),
+      document().replaceFirst('}}', ',"extra":true}}'),
+    ]) {
+      expect(
+        decodeGuiBootstrapFailure(source, 21),
+        same(GuiBootstrapFailure.failed),
+        reason: source,
+      );
+    }
+    expect(
+      decodeGuiBootstrapFailure(document(), 20),
+      same(GuiBootstrapFailure.failed),
+    );
+  });
+
   test('accepts only the confirmed layout error envelope', () {
     String document(String code, String message) => jsonEncode({
       'schemaVersion': 1,
