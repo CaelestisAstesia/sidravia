@@ -171,14 +171,18 @@ if ($Mode -eq 'set') {
       );
       expect(await File(path).readAsString(), original);
       expect(backups().length, 2);
+      // The directory listing can use different path separators on Windows.
       final retained = backups().singleWhere(
-        (file) => file.path != historical.path,
+        (file) => !FileSystemEntity.identicalSync(file.path, historical.path),
       );
       expect(await retained.readAsString(), original);
 
       fail = false;
       await store.save(settings);
-      expect(backups().single.path, historical.path);
+      expect(
+        FileSystemEntity.identicalSync(backups().single.path, historical.path),
+        isTrue,
+      );
       expect(await historical.readAsString(), 'historical');
       expect((await store.read())?.appearanceMode, GuiAppearanceMode.dark);
       expect(jsonDecode(await File(path).readAsString())['schemaVersion'], 6);
