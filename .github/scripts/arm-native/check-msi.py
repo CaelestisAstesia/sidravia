@@ -1,4 +1,5 @@
 """Run the two exact, unmodified setup packages in one isolated Windows user profile."""
+from contextlib import ExitStack
 from pathlib import Path
 import ctypes
 from ctypes import wintypes
@@ -8,10 +9,10 @@ import os
 import re
 import subprocess
 import sys
-import time
 import uuid
 
-from windows_arm64_smoke import WindowsProcesses, wait_runtime, require
+from verify_distribution import require, validate_product_ownership
+from windows_arm64_smoke import WindowsProcesses, wait_runtime
 
 ROOT = Path(__file__).resolve().parent
 FIXTURES = ROOT / 'fixtures'
@@ -25,6 +26,7 @@ POWERSHELL = SYSTEM / 'WindowsPowerShell' / 'v1.0' / 'powershell.exe'
 OLD_VERSION = '0.6.0-alpha.1'
 OLD_SHA = 'dd44ed62539217439f60060856c2e82dccfe429c7e252c3a6b8c69a714db7627'
 VERSION = '0.7.0-alpha.1'
+MSI_VERSION = '0.7.2'
 CANDIDATE_SHA = 'aa1b43b8424ba56a9d1cff761043d06e84cc9eb4a77b32f7f4b56411270dc069'
 BUILD = '95653c2e0b0d2549ff71cae18ee1998705825811'
 FIXTURE_NAME = 'ARM64 offline fixture'
@@ -91,56 +93,80 @@ def ctl(*arguments, secret=None):
 def active_receipt(desktop):
     mode = 'desktop' if desktop else 'headless'
     processes = WindowsProcesses()
-    ctl_exe = INSTALL / 'sidraviactl.exe'
     daemon_exe = INSTALL / 'sidraviad.exe'
     gui_exe = INSTALL / 'Sidravia.exe'
     child = None
-    try:
-        if desktop:
-            child = subprocess.Popen([str(gui_exe), '--skip-auto-login', '--start-visible'],
-                                     cwd=INSTALL, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-            gui = processes.inspect(child.pid, gui_exe)
-        else:
-            gui = None
-            ctl('daemon', 'start')
-        runtime = wait_runtime(RUNTIME, child)
-        require(runtime.get('buildId') == BUILD and runtime.get('productVersion') == VERSION,
-                'installed_daemon_runtime_identity_mismatch')
-        daemon = processes.inspect(runtime['pid'], daemon_exe)
-        require(all(token in ctl('daemon', 'status') for token in (mode, VERSION, BUILD)),
-                'installed_ipc_identity_mismatch')
-        check = json.loads(ctl('update', 'version'))
-        require(check['ok'] and check['result']['buildId'] == BUILD and
-                check['result']['productVersion'] == VERSION, 'installed_ctl_identity_mismatch')
-        return dict(mode=mode, daemon=daemon, gui=gui, version=VERSION, buildId=BUILD)
-    finally:
-        if child is not None and child.poll() is None:
-            child.terminate()
-            child.wait(timeout=12)
-        with_daemon = RUNTIME.exists()
-        if desktop and with_daemon:
-            deadline = time.monotonic() + 16
-            while time.monotonic() < deadline and RUNTIME.exists():
-                time.sleep(.2)
-        if not desktop:
-            ctl('daemon', 'stop')
-        require(not RUNTIME.exists(), 'daemon_remained_after_owner_stop')
+    daemon_handle = None
+    with ExitStack() as handles:
+        try:
+            if desktop:
+                child = subprocess.Popen([str(gui_exe), '--skip-auto-login', '--start-visible'],
+                                         cwd=INSTALL, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+                gui = processes.inspect(child.pid, gui_exe)
+            else:
+                gui = None
+                ctl('daemon', 'start')
+            runtime = wait_runtime(RUNTIME, child)
+            require(runtime.get('buildId') == BUILD and runtime.get('productVersion') == VERSION,
+                    'installed_daemon_runtime_identity_mismatch')
+            if desktop:
+                daemon_handle = handles.enter_context(processes.process_handle(runtime['pid'], synchronized=True))
+                daemon = processes.inspect_handle(daemon_handle, runtime['pid'], daemon_exe)
+            else:
+                daemon = processes.inspect(runtime['pid'], daemon_exe)
+            require(all(token in ctl('daemon', 'status') for token in (mode, VERSION, BUILD)),
+                    'installed_ipc_identity_mismatch')
+            check = json.loads(ctl('update', 'version'))
+            require(check['ok'] and check['result']['buildId'] == BUILD and
+                    check['result']['productVersion'] == VERSION, 'installed_ctl_identity_mismatch')
+            return dict(mode=mode, daemon=daemon, gui=gui, version=VERSION, buildId=BUILD)
+        finally:
+            if child is not None and child.poll() is None:
+                child.terminate()
+                child.wait(timeout=12)
+            if daemon_handle is not None:
+                processes.wait_for_exit(daemon_handle)
+            if not desktop:
+                ctl('daemon', 'stop')
+            require(not RUNTIME.exists(), 'daemon_remained_after_owner_stop')
 
 
 def verify_installed_payload(producer, desktop):
     index = INSTALL / 'sidravia-files.json'
     require(sha(index) == producer['filesSha256'], 'installed_index_does_not_match_exact_msi_receipt')
     ownership = json.loads(index.read_bytes())
-    matched = []
-    for name in ('sidraviactl.exe', 'sidraviad.exe', 'Sidravia.exe'):
+    validate_product_ownership(ownership)
+    require((ownership['os'], ownership['arch'], ownership['buildId'], ownership['version'], ownership['payloadKind']) ==
+            ('windows', 'arm64', BUILD, VERSION, 'gui'), 'installed_ownership_identity_mismatch')
+    desktop_files = set(ownership['desktopFiles'])
+    installed = []
+    omitted = []
+    for row in ownership['files']:
+        name = row['path']
         installed_path = INSTALL / name
-        if name == 'Sidravia.exe' and not desktop:
-            require(not installed_path.exists(), 'desktop_feature_installed_in_core_only_mode')
-            continue
-        (row,) = [entry for entry in ownership['files'] if entry['path'] == name]
-        require(sha(installed_path) == row['sha256'], 'installed_program_mismatch')
-        matched.append(name)
-    return matched
+        if name in desktop_files and not desktop:
+            require(not installed_path.exists(), f'optional_desktop_file_installed:{name}')
+            omitted.append(name)
+        else:
+            require((installed_path.stat().st_size, sha(installed_path)) == (row['size'], row['sha256']),
+                    f'installed_owned_file_mismatch:{name}')
+            installed.append(name)
+    return installed + [index.name], omitted
+
+
+def user_data_hashes():
+    return {path.relative_to(CONFIG).as_posix(): sha(path) for path in sorted(CONFIG.rglob('*')) if path.is_file()}
+
+
+def verify_candidate(candidate, producer):
+    require(candidate.stat().st_size == 33744896 and sha(candidate) == CANDIDATE_SHA,
+            'candidate_msi_pinned_size_or_sha256_mismatch')
+    require((producer['schemaVersion'], producer['version'], producer['productVersion'],
+             producer['target'], producer['buildId'], producer['name'],
+             producer['size'], producer['sha256']) ==
+            (1, VERSION, MSI_VERSION, 'windows-arm64', BUILD, candidate.name,
+             candidate.stat().st_size, CANDIDATE_SHA), 'candidate_producer_identity_mismatch')
+    require(re.fullmatch(r'[0-9a-f]{64}', producer['filesSha256']), 'candidate_producer_file_index_digest_invalid')
 
 
 def exercise(composition, result):
@@ -150,15 +176,11 @@ def exercise(composition, result):
     producer_path = candidate.with_name(candidate.name + '.json')
     producer = json.loads(producer_path.read_bytes())
     require(sha(old) == OLD_SHA, 'legacy_public_asset_sha256_mismatch')
-    require(candidate.stat().st_size == 33744896 and sha(candidate) == CANDIDATE_SHA,
-            'candidate_msi_pinned_size_or_sha256_mismatch')
-    require((producer['productVersion'], producer['target'], producer['buildId'], producer['name'],
-             producer['size'], producer['sha256']) ==
-            (VERSION, 'windows-arm64', BUILD, candidate.name, candidate.stat().st_size, CANDIDATE_SHA),
-            'candidate_producer_identity_mismatch')
+    verify_candidate(candidate, producer)
     old_code, new_code = product_code(old), product_code(candidate)
     result['inputs'] = {'legacy': {'version': OLD_VERSION, 'sha256': OLD_SHA, 'productCode': old_code},
-                        'candidate': {'version': VERSION, 'sha256': producer['sha256'], 'productCode': new_code,
+                        'candidate': {'version': VERSION, 'msiVersion': MSI_VERSION, 'sha256': producer['sha256'],
+                                      'productCode': new_code,
                                       'producerSha256': sha(producer_path), 'buildId': BUILD}}
     require(old_code != new_code and not installed(old_code) and not installed(new_code) and not INSTALL.exists(),
             'installer_fixture_not_empty')
@@ -181,7 +203,9 @@ def exercise(composition, result):
 
         msi_operation('/i', candidate, 'forward-upgrade')
         require(not installed(old_code) and installed(new_code), 'forward_upgrade_registration_did_not_replace_old')
-        result['installedPrograms'] = verify_installed_payload(producer, desktop)
+        owned, omitted = verify_installed_payload(producer, desktop)
+        result['installedOwnedFiles'] = len(owned)
+        result['omittedDesktopFiles'] = len(omitted)
         result['native'] = active_receipt(desktop)
         ctl('daemon', 'start')
         try:
@@ -192,13 +216,13 @@ def exercise(composition, result):
                 'readonly_migration_modified_original_configuration')
         result['legacyConfigurationReadable'] = True
 
+        before_uninstall = user_data_hashes()
         msi_operation('/x', new_code, 'uninstall')
         require(not installed(old_code) and not installed(new_code), 'product_registration_remained_after_uninstall')
-        require(not (INSTALL / 'Sidravia.exe').exists() and not (INSTALL / 'sidraviactl.exe').exists()
-                and not (INSTALL / 'sidraviad.exe').exists(), 'owned_program_remained_after_uninstall')
-        require(all(sha(CONFIG / name) == digest for name, digest in original.items()),
-                'uninstall_changed_user_configuration')
+        require(not any((INSTALL / name).exists() for name in owned + omitted), 'owned_file_remained_after_uninstall')
+        require(before_uninstall == user_data_hashes(), 'uninstall_changed_user_configuration_directory')
         result['uninstalledPreservingUserData'] = True
+        result['preservedUserFiles'] = len(before_uninstall)
     finally:
         if RUNTIME.exists() and (INSTALL / 'sidraviactl.exe').exists():
             ctl('daemon', 'stop')

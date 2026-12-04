@@ -16,6 +16,7 @@ $work = (New-Item -ItemType Directory -Path (Join-Path $env:PUBLIC "Sidravia-$id
 $out = (New-Item -ItemType Directory -Path $Evidence).FullName
 $rule = "Sidravia-MSI-fixture-$id"
 $account = $null
+$sid = $null
 $process = $null
 try {
     Copy-Item -LiteralPath (Resolve-Path $Fixtures).Path -Destination (Join-Path $work 'fixtures') -Recurse
@@ -31,7 +32,7 @@ try {
 
     $null = New-NetFirewallRule -Name $rule -DisplayName $rule -Direction Outbound -Action Block -Profile Any `
         -LocalUser "D:(A;;CC;;;$sid)" `
-        -RemoteAddress @('0.0.0.0-126.255.255.255','128.0.0.0-255.255.255.255','::2-ffff:ffff:ffff:ffff:ffff:ffff')
+        -RemoteAddress @('0.0.0.0-126.255.255.255','128.0.0.0-255.255.255.255', '::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff')
     $active = Get-NetFirewallRule -PolicyStore ActiveStore -Name $rule
     $filter = $active | Get-NetFirewallSecurityFilter
     if ($active.Enabled -ne 'True' -or $active.Action -ne 'Block' -or $filter.LocalUser -notlike "*$sid*") {
@@ -39,7 +40,7 @@ try {
     }
 
     $inner = @'
-param($Python, $Composition)
+param($Python, $Composition, $ExpectedSid)
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -48,7 +49,7 @@ $session = (Get-Process -Id $PID).SessionId
 Add-Type -AssemblyName System.Windows.Forms
 $form = [Windows.Forms.Form]::new()
 try { $null = $form.Handle } finally { $form.Dispose() }
-if ($admin -or $session -eq 0 -or $env:PROCESSOR_ARCHITECTURE -cne 'ARM64') {
+if ($identity.User.Value -cne $ExpectedSid -or $admin -or $session -eq 0 -or $env:PROCESSOR_ARCHITECTURE -cne 'ARM64') {
     throw 'A native, ordinary-user desktop is required.'
 }
 $homePath = [Environment]::ExpandEnvironmentVariables(
@@ -61,7 +62,7 @@ $env:TMP = $env:TEMP
 $env:PYTHONUTF8 = '1'
 Remove-Item Env:SIDRAVIA_NAMESPACE -ErrorAction SilentlyContinue
 $null = New-Item -ItemType Directory -Path $env:APPDATA,$env:TEMP -Force
-[pscustomobject]@{administrator=$admin; session=$session; desktop=$true; architecture=$env:PROCESSOR_ARCHITECTURE} |
+[pscustomobject]@{administrator=$admin; sid=$identity.User.Value; session=$session; desktop=$true; architecture=$env:PROCESSOR_ARCHITECTURE} |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'result/runner-context.json') -Encoding UTF8
 & $Python (Join-Path $PSScriptRoot 'check-msi.py') $Composition
 exit $LASTEXITCODE
@@ -70,7 +71,7 @@ exit $LASTEXITCODE
     $inner | Set-Content -LiteralPath $innerPath -Encoding utf8BOM
     $null = New-Item -ItemType Directory -Path (Join-Path $work 'result')
     $credential = [PSCredential]::new("$env:COMPUTERNAME\$userName",$password)
-    $arguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"' + $innerPath + '"'),('"' + $python + '"'),$Composition)
+    $arguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"' + $innerPath + '"'),('"' + $python + '"'),$Composition,$sid)
     $process = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
         -ArgumentList $arguments -WorkingDirectory $work -Credential $credential -LoadUserProfile -PassThru `
         -RedirectStandardOutput (Join-Path $work 'result/runner.stdout') `
@@ -85,11 +86,13 @@ exit $LASTEXITCODE
     }
 } finally {
     if ($process) { $process.Dispose() }
-    $result = Join-Path $work 'result'
-    if (Test-Path -LiteralPath $result) {
-        Copy-Item -Path "$result/*" -Destination $out -Recurse -Force
-    }
     $cleanupFailures = [Collections.Generic.List[string]]::new()
+    try {
+        $result = Join-Path $work 'result'
+        if (Test-Path -LiteralPath $result) {
+            Copy-Item -Path "$result/*" -Destination $out -Recurse -Force
+        }
+    } catch { $cleanupFailures.Add($_.Exception.Message) }
     try {
         if ($account) {
             # Kill only fixture-owned processes before deleting the temporary profile.
@@ -123,10 +126,11 @@ exit $LASTEXITCODE
     try {
         Remove-Item -LiteralPath $work -Recurse -Force
     } catch { $cleanupFailures.Add($_.Exception.Message) }
-    $cleanup = @{accountAbsent=!(Get-LocalUser -Name $userName -ErrorAction SilentlyContinue)
+    $profileAbsent = !$sid -or !(Get-CimInstance Win32_UserProfile -Filter "SID='$sid'")
+    $cleanup = @{profileAbsent=$profileAbsent; accountAbsent=!(Get-LocalUser -Name $userName -ErrorAction SilentlyContinue)
         firewallAbsent=!(Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue)
         workspaceAbsent=!(Test-Path -LiteralPath $work); failures=$cleanupFailures}
-    $cleanup.status = if ($cleanup.accountAbsent -and $cleanup.firewallAbsent -and $cleanup.workspaceAbsent -and !$cleanupFailures.Count) {
+    $cleanup.status = if ($cleanup.profileAbsent -and $cleanup.accountAbsent -and $cleanup.firewallAbsent -and $cleanup.workspaceAbsent -and !$cleanupFailures.Count) {
         'passed'
     } else { 'failed' }
     $cleanup | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'cleanup.json') -Encoding UTF8
