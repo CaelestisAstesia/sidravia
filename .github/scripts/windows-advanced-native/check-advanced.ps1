@@ -1,4 +1,4 @@
-param([ValidateSet('advanced','selection')][string]$Mode = 'advanced', [string]$Python)
+param([ValidateSet('advanced','selection','tray')][string]$Mode = 'advanced', [string]$Python)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows_native_ipc.ps1')
@@ -241,8 +241,14 @@ try {
     $runtime = Join-Path $state 'runtime.json'
     $null = New-Item -ItemType Directory -Path (Join-Path $state 'institution-profiles') -Force
     Copy-Item -Path (Join-Path $bundle 'institution-profiles/*.json') -Destination (Join-Path $state 'institution-profiles')
-    '{"schemaVersion":3,"appearanceMode":"system","diagnosticsExpanded":false,"closeBehavior":"exit","startHidden":false}' |
-        Set-Content -LiteralPath (Join-Path $state 'gui-settings.json') -Encoding ASCII
+    $closeBehavior = if ($Mode -ceq 'tray') { 'hideToTray' } else { 'exit' }
+    @{schemaVersion=3; appearanceMode='system'; diagnosticsExpanded=$false; closeBehavior=$closeBehavior; startHidden=$false} |
+        ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $state 'gui-settings.json') -Encoding ASCII
+
+    if ($Mode -ceq 'tray') {
+        . (Join-Path $PSScriptRoot 'check-tray.ps1')
+        return
+    }
 
     if ($Mode -ceq 'selection') {
         . (Join-Path $PSScriptRoot 'check-selection.ps1')
