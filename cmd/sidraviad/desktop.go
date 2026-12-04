@@ -75,6 +75,7 @@ func desktopRequest(args []string) (string, error) {
 	}
 	level := flags.String("log-level", defaultLevel, "")
 	skip := flags.Bool("skip-auto-login", false, "")
+	recovery := flags.String("msi-recovery-operation", "", "")
 	service := flags.Bool("systemd-only", false, "")
 	observe := flags.Bool("observe-only", false, "")
 	external := flags.Bool("headless-only", false, "")
@@ -96,6 +97,12 @@ func desktopRequest(args []string) (string, error) {
 	}
 	var result daemonctl.DesktopBootstrapResult
 	switch {
+	case *recovery != "":
+		if !*skip || *observe || *service || *external || args[0] != "bootstrap" ||
+			(*level != "" && *level != "debug" && *level != "trace" && *level != "info") {
+			return "invalid_arguments", invalid
+		}
+		result, err = daemonctl.OpenGUIForMSIRecovery(id, *owner, *level, *recovery)
 	case *observe:
 		result, err = daemonctl.ObserveGUI(id, *owner, generation)
 	case args[0] == "restart":

@@ -15,7 +15,9 @@ import (
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/launch"
 	"sidravia/internal/background/maintenance"
+	"sidravia/internal/installation/layout"
 	msiinstall "sidravia/internal/installation/msi"
+	"sidravia/internal/installation/startgate"
 	"sidravia/internal/ipc/contract"
 	"sidravia/internal/release"
 )
@@ -141,6 +143,29 @@ func (op *Upgrade) Apply(logger *slog.Logger, installationLog, cleanupLog string
 		logger.Info("Windows Installer 已返回安装结果", fields...)
 	}
 	return resultErr
+}
+
+// ArmSessionRecovery runs before releasing the installation gate. Explicit
+// status or recovery calls never re-arm a consumed or unavailable permit.
+func (op *Upgrade) ArmSessionRecovery() error {
+	tx := &op.tx
+	if tx.RecoveryIntent == nil || tx.Outcome.State == msiUnconfirmed ||
+		tx.Outcome.needsReboot() || tx.Outcome.Recovery == "not_requested" {
+		return nil
+	}
+	ns, err := layout.NewNamespace(tx.Namespace)
+	if err != nil {
+		return err
+	}
+	target, err := layout.ResolveTarget(op.plan.Installation, ns)
+	if err != nil {
+		return err
+	}
+	if err := startgate.ArmSessionRecovery(context.Background(), target, tx.Token); err != nil {
+		tx.Outcome.Recovery = recoverySessionsUnconfirmed
+		return errors.Join(err, saveMSIRecovery(*tx))
+	}
+	return nil
 }
 
 // Restore resumes the observed application mode after releasing the installation gate.

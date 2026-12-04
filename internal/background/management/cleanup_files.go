@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 
 	productlayout "sidravia/internal/installation/layout"
@@ -53,10 +54,16 @@ func inspectCleanup(layout productlayout.Layout) (cleanupSnapshot, error) {
 			result.catalogs = append(result.catalogs, path)
 		}
 	}
-	if info, err := cleanupFileInfo(layout.RuntimeInfoPath); err != nil {
-		return result, err
-	} else if info != nil {
-		result.runtimeFiles = []string{layout.RuntimeInfoPath}
+	runtimePaths := []string{layout.RuntimeInfoPath}
+	if runtime.GOOS == "windows" && layout.Mode == productlayout.ModeInstalled {
+		runtimePaths = append(runtimePaths, layout.SessionRecoveryPath())
+	}
+	for _, path := range runtimePaths {
+		if info, err := cleanupFileInfo(path); err != nil {
+			return result, err
+		} else if info != nil {
+			result.runtimeFiles = append(result.runtimeFiles, path)
+		}
 	}
 	if exists, err := cleanupDirectory(logRoot); err != nil {
 		return result, err

@@ -144,6 +144,7 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 	}
 	launchOptions.SessionMode = contract.SessionMode(os.Getenv(launchcontract.EnvSessionMode))
 	launchOptions.SkipAutoLogin = os.Getenv(launchcontract.EnvSkipAutoLogin) == "1"
+	launchOptions.MSIRecoveryOperation = os.Getenv(launchcontract.EnvMSIRecoveryOperation)
 	if launchOptions.Mode == launchcontract.ModeDesktop {
 		launchOptions.DesktopOwnerStart = os.Getenv(launchcontract.EnvDesktopOwnerStart)
 	}

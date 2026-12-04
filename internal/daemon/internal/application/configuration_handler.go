@@ -87,21 +87,36 @@ func dispatchConfiguration(application configurationApplication, ctx context.Con
 			}
 			override = &converted
 		}
-		value, err := application.UpdateConfiguration(ctx, connectionconfig.ID(request.ConfigurationID), config.Update{Patch: connectionconfig.Patch{ProtocolContextOverride: override, NetworkBindingPolicy: policy, DisplayName: request.DisplayName, InstitutionProfileID: profile, Username: request.Username, AutoLogin: request.AutoLogin, AutoReconnect: request.AutoReconnect}, ExpectedVersion: request.ExpectedVersion, Password: request.Password, AllowInsecureStorage: request.AllowInsecureStorage, StorageMode: config.StorageMode(request.PasswordStorage)})
+		id := connectionconfig.ID(request.ConfigurationID)
+		if !id.Valid() {
+			return nil, configurationInvalid()
+		}
+		noteRecoveryChoice(ctx, id, "")
+		value, err := application.UpdateConfiguration(ctx, id, config.Update{Patch: connectionconfig.Patch{ProtocolContextOverride: override, NetworkBindingPolicy: policy, DisplayName: request.DisplayName, InstitutionProfileID: profile, Username: request.Username, AutoLogin: request.AutoLogin, AutoReconnect: request.AutoReconnect}, ExpectedVersion: request.ExpectedVersion, Password: request.Password, AllowInsecureStorage: request.AllowInsecureStorage, StorageMode: config.StorageMode(request.PasswordStorage)})
 		return encodeConfiguration(value, err)
 	case contract.MethodConfigurationSetPassword:
 		request, err := contract.DecodeConfigurationSetPasswordPayload(payload)
 		if err != nil {
 			return nil, configurationInvalid()
 		}
-		value, err := application.SetConfigurationPasswordWithStorage(ctx, connectionconfig.ID(request.ConfigurationID), request.Password, request.AllowInsecureStorage, config.StorageMode(request.PasswordStorage))
+		id := connectionconfig.ID(request.ConfigurationID)
+		if !id.Valid() {
+			return nil, configurationInvalid()
+		}
+		noteRecoveryChoice(ctx, id, "")
+		value, err := application.SetConfigurationPasswordWithStorage(ctx, id, request.Password, request.AllowInsecureStorage, config.StorageMode(request.PasswordStorage))
 		return encodeConfiguration(value, err)
 	case contract.MethodConfigurationRemove:
 		request, err := contract.DecodeConfigurationRemovePayload(payload)
 		if err != nil {
 			return nil, configurationInvalid()
 		}
-		if err := application.RemoveConfiguration(ctx, connectionconfig.ID(request.ConfigurationID), request.ExpectedVersion, request.AllowInsecureStorage); err != nil {
+		id := connectionconfig.ID(request.ConfigurationID)
+		if !id.Valid() {
+			return nil, configurationInvalid()
+		}
+		noteRecoveryChoice(ctx, id, "")
+		if err := application.RemoveConfiguration(ctx, id, request.ExpectedVersion, request.AllowInsecureStorage); err != nil {
 			return nil, configurationError(err)
 		}
 		result, err := contract.MarshalConfigurationRemoveResult(contract.ConfigurationRemoveResult{ConfigurationID: request.ConfigurationID, Status: "removed"})

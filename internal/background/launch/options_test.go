@@ -136,14 +136,14 @@ func TestOmittedLogLevelDefaultsToDebugWithoutInheritingTrace(t *testing.T) {
 }
 
 func TestChildEnvironmentDiscardsRetiredUpdateState(t *testing.T) {
-	parent := []string{EnvRecoveryOperation + "=" + strings.Repeat("a", 32), EnvRecoveryToken + "=" + strings.Repeat("b", 32), EnvRecoveryConfiguration + "=old-config"}
+	parent := []string{EnvMSIRecoveryOperation + "=" + strings.Repeat("a", 32), EnvRecoveryOperation + "=" + strings.Repeat("a", 32), EnvRecoveryToken + "=" + strings.Repeat("b", 32), EnvRecoveryConfiguration + "=old-config"}
 	normal := Options{Mode: ModeDesktop, DesktopOwnerPID: 123, SkipAutoLogin: true}
 	env, err := ChildEnvironment(parent, normal, "info")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, entry := range env {
-		if strings.HasPrefix(entry, "SIDRAVIA_UPDATE_") {
+		if strings.HasPrefix(entry, "SIDRAVIA_UPDATE_") || strings.HasPrefix(entry, EnvMSIRecoveryOperation+"=") {
 			t.Fatal("restart revived stale recovery", entry)
 		}
 	}

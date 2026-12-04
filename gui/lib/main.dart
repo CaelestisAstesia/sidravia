@@ -58,6 +58,14 @@ Future<void> main([List<String> args = const []]) async {
         (args.contains('--start-hidden') || appearance.startHidden),
   );
   registerBundledFontLicenses();
+  final skipAutoLogin = args.contains('--skip-auto-login');
+  final recoveryOperation =
+      Platform.environment['SIDRAVIA_MSI_RECOVERY_OPERATION'];
+  final resumeBackend =
+      Platform.isWindows &&
+      skipAutoLogin &&
+      recoveryOperation != null &&
+      RegExp(r'^[0-9a-f]{32}$').hasMatch(recoveryOperation);
   final startedAt = DateTime.now();
   final notifications = SystemNotifications();
   runApp(
@@ -67,7 +75,8 @@ Future<void> main([List<String> args = const []]) async {
             ? ProcessGuiBootstrap(
                 logLevel: () => appearance.logLevel,
                 startOnOpen: appearance.startBackend,
-                skipAutoLogin: args.contains('--skip-auto-login'),
+                skipAutoLogin: skipAutoLogin && !resumeBackend,
+                msiRecoveryOperation: resumeBackend ? recoveryOperation : null,
               )
             : platform.bootstrapper,
       ),

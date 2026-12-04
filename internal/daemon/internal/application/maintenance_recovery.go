@@ -20,51 +20,37 @@ type advancedRecoveryChoices struct {
 	excluded map[connectionconfig.ID]bool
 }
 
-func (dispatcher *ipcDispatcher) noteAdvancedRecoveryChoice(ctx context.Context, method string, payload json.RawMessage) {
-	if !dispatcher.options.SkipAutoLogin {
-		return
+// A handler observes a user's choice only after validating the request.
+type recoveryChoiceKey struct{}
+type recoveryChoice func(context.Context, connectionconfig.ID, session.AuthenticationSessionID)
+
+func noteRecoveryChoice(ctx context.Context, id connectionconfig.ID, sessionID session.AuthenticationSessionID) {
+	if observe, ok := ctx.Value(recoveryChoiceKey{}).(recoveryChoice); ok {
+		observe(ctx, id, sessionID)
 	}
-	var target struct {
-		ConfigurationID connectionconfig.ID             `json:"configurationId"`
-		SessionID       session.AuthenticationSessionID `json:"sessionId"`
-	}
-	switch method {
-	case contract.MethodDaemonStop:
-		if contract.DecodeEmptyPayload(payload) != nil {
+}
+
+func (dispatcher *ipcDispatcher) observeAdvancedRecoveryChoice(ctx context.Context, id connectionconfig.ID, sessionID session.AuthenticationSessionID) {
+	if sessionID != "" {
+		snapshot, err := dispatcher.application.supervisor.Get(ctx, sessionID)
+		if err != nil || !snapshot.ConfigurationID.Valid() {
 			return
 		}
-	case contract.MethodSessionStartConfiguration, contract.MethodSessionStopConfiguration,
-		contract.MethodConfigurationUpdate, contract.MethodConfigurationSetPassword, contract.MethodConfigurationRemove:
-		if json.Unmarshal(payload, &target) != nil || !target.ConfigurationID.Valid() {
-			return
-		}
-	case contract.MethodSessionStop, contract.MethodSessionEnsureRunning, contract.MethodSessionRestart, contract.MethodSessionRemove:
-		if json.Unmarshal(payload, &target) != nil || target.SessionID == "" {
-			return
-		}
-		snapshot, err := dispatcher.application.supervisor.Get(ctx, target.SessionID)
-		if err != nil {
-			return
-		}
-		target.ConfigurationID = snapshot.ConfigurationID
-		if !target.ConfigurationID.Valid() {
-			return
-		}
-	default:
-		return
+		id = snapshot.ConfigurationID
 	}
 	choices := &dispatcher.advancedRecovery
 	choices.mu.Lock()
 	defer choices.mu.Unlock()
 	if choices.excluded != nil {
-		choices.excluded[target.ConfigurationID] = true
+		choices.excluded[id] = true
 	}
 }
 
 func (dispatcher *ipcDispatcher) resumeAdvancedSessions(ctx context.Context, payload json.RawMessage) (json.RawMessage, *contract.Error) {
 	var input contract.UpdateResumePayload
 	if jsondoc.DecodeStrict(payload, &input) != nil || !change.ValidID(input.OperationID) ||
-		input.ConfigurationID != "" || len(input.ConfigurationIDs) == 0 || !maintenance.ValidConfigurationIDs(input.ConfigurationIDs) {
+		input.ConfigurationID != "" || len(input.ConfigurationIDs) == 0 || !maintenance.ValidConfigurationIDs(input.ConfigurationIDs) ||
+		(dispatcher.options.MSIRecoveryOperation != "" && input.OperationID != dispatcher.options.MSIRecoveryOperation) {
 		return maintenanceFailure(contract.ErrorCodeMaintenance)
 	}
 	dispatcher.mu.Lock()

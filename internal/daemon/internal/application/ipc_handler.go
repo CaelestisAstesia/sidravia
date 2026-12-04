@@ -3,11 +3,11 @@ package application
 import (
 	"context"
 	"encoding/json"
-	connectionconfig "sidravia/internal/connection/config"
 	"sync"
 	"time"
 
 	launchcontract "sidravia/internal/background/launch"
+	connectionconfig "sidravia/internal/connection/config"
 	"sidravia/internal/ipc/contract"
 )
 
@@ -72,7 +72,11 @@ func (dispatcher *ipcDispatcher) dispatch(ctx context.Context, method string, pa
 	case contract.MethodDaemonStatus:
 		return dispatchStatus(dispatcher.productVersion, dispatcher.buildID, dispatcher.options, ctx, method, payload)
 	case contract.MethodDaemonStop:
-		return dispatchDaemon(ctx, method, payload)
+		data, err := dispatchDaemon(ctx, method, payload)
+		if err == nil {
+			noteRecoveryChoice(ctx, "", "")
+		}
+		return data, err
 	case contract.MethodSessionForConfiguration:
 		req, err := contract.DecodeConfigurationIDPayload(payload)
 		id := connectionconfig.ID(req.ConfigurationID)
@@ -89,7 +93,9 @@ func (dispatcher *ipcDispatcher) dispatch(ctx context.Context, method string, pa
 		if err != nil || !connectionconfig.ID(request.ConfigurationID).Valid() {
 			return nil, invalidArgumentError()
 		}
-		result, err := dispatcher.application.stopConfiguration(ctx, connectionconfig.ID(request.ConfigurationID))
+		id := connectionconfig.ID(request.ConfigurationID)
+		noteRecoveryChoice(ctx, id, "")
+		result, err := dispatcher.application.stopConfiguration(ctx, id)
 		if err != nil {
 			return nil, sessionError(err)
 		}

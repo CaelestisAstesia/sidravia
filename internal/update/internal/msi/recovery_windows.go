@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -36,7 +37,7 @@ func saveMSIRecovery(tx msiTransaction) error {
 	return current.save()
 }
 
-func restartMSI(directory, mode, level string, skipAutoLogin, visible bool, outcome *msiOutcome) error {
+func restartMSI(directory, mode, level string, recoveryOperation string, visible bool, outcome *msiOutcome) error {
 	var executable string
 	var args []string
 	switch mode {
@@ -48,7 +49,7 @@ func restartMSI(directory, mode, level string, skipAutoLogin, visible bool, outc
 		if !visible {
 			args[0] = "--start-hidden"
 		}
-		if skipAutoLogin {
+		if recoveryOperation != "" {
 			args = append(args, "--skip-auto-login")
 		}
 	case "headless":
@@ -61,6 +62,15 @@ func restartMSI(directory, mode, level string, skipAutoLogin, visible bool, outc
 	}
 	child := exec.Command(filepath.Join(directory, executable), args...)
 	child.Dir = directory
+	if recoveryOperation != "" {
+		for _, entry := range os.Environ() {
+			name, _, _ := strings.Cut(entry, "=")
+			if !strings.EqualFold(name, launch.EnvMSIRecoveryOperation) {
+				child.Env = append(child.Env, entry)
+			}
+		}
+		child.Env = append(child.Env, launch.EnvMSIRecoveryOperation+"="+recoveryOperation)
+	}
 	if mode == "headless" {
 		child.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	}
@@ -123,7 +133,7 @@ func (tx *msiTransaction) resume(directory string) error {
 	if probe.State != daemonctl.ProbeStopped && probe.State != daemonctl.ProbeUnreachable {
 		return errors.New("background mode or generation changed before MSI recovery")
 	}
-	return restartMSI(directory, tx.RestartMode, tx.LogLevel, false, true, &tx.Outcome)
+	return restartMSI(directory, tx.RestartMode, tx.LogLevel, "", true, &tx.Outcome)
 }
 
 func Recover(ctx context.Context, directory string) (any, error) {

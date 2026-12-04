@@ -70,6 +70,10 @@ func invokeUpdater(ctx context.Context, args []string, identity daemonctl.Identi
 	var output updateOutput
 	cmd.Stdout = &output
 	cmd.Stderr = io.Discard
+	if len(args) > 0 && args[0] == "apply" {
+		// The updater reports pre-commit warnings independently of its JSON receipt.
+		cmd.Stderr = os.Stderr
+	}
 	cmd.WaitDelay = time.Second
 	err = cmd.Run()
 	if ctx.Err() != nil {

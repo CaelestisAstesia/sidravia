@@ -43,11 +43,13 @@ Future<(GuiController, ExitClient, DesktopPresence)> mount(
   String scenario = 'authenticated',
   bool failBegin = false,
   bool failStop = false,
+  bool visible = false,
 }) async {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(channel, (call) async {
     if (call.method == 'initialize') return 'primary';
+    if (call.method == 'getVisibility' && visible) return true;
     if (call.method == 'beginExit' ||
         call.method == 'cancelExit' ||
         call.method == 'destroy') {
@@ -88,6 +90,33 @@ Future<void> cleanup(
 }
 
 void main() {
+  testWidgets('temporary connection warning precedes maintenance consent', (
+    tester,
+  ) async {
+    final events = <String>[];
+    final (controller, client, _) = await mount(tester, events, visible: true);
+    const status = MaintenanceStatus(
+      '0123456789abcdef0123456789abcdef',
+      'requested',
+      true,
+      interruptedOneShot: 2,
+    );
+    final cancelled = controller.onMaintenancePrepare!(status);
+    await tester.pumpAndSettle();
+    expect(find.text('本次更新将断开 2 条临时连接，更新完成后不会恢复。'), findsOneWidget);
+    expect(events, isEmpty);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(await cancelled, (accepted: false, visible: true));
+    final confirmed = controller.onMaintenancePrepare!(status);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认'));
+    await tester.pumpAndSettle();
+    expect(await confirmed, (accepted: true, visible: true));
+    expect(events, isEmpty);
+    await cleanup(tester, controller, client);
+  });
+
   for (final scenario in [
     'authenticated',
     'authenticating',

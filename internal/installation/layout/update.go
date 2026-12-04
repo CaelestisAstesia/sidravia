@@ -14,3 +14,9 @@ func UpdateCacheRoot() (string, error) {
 	}
 	return filepath.Join(root, "Sidravia", "updates"), nil
 }
+
+// SessionRecoveryPath locates the installed updater's one-use daemon start grant
+// next to the runtime registration for the same namespace.
+func (target Layout) SessionRecoveryPath() string {
+	return filepath.Join(filepath.Dir(target.RuntimeInfoPath), "update-session-start.json")
+}

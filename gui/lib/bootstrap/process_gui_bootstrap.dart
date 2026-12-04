@@ -23,6 +23,7 @@ class ProcessGuiBootstrap
     this.logLevel,
     this.skipAutoLogin = false,
     this.startOnOpen = true,
+    this.msiRecoveryOperation,
     this.timeout = const Duration(seconds: 145),
     this.maximumOutputBytes = 64 * 1024,
     bool Function()? isWindows,
@@ -40,6 +41,7 @@ class ProcessGuiBootstrap
   final Duration timeout;
   final bool skipAutoLogin;
   final bool startOnOpen;
+  final String? msiRecoveryOperation;
   bool _opened = false;
 
   @override
@@ -68,10 +70,11 @@ class ProcessGuiBootstrap
 
   @override
   Future<GuiBootstrapResult> bootstrap() {
-    final start = !_opened && startOnOpen;
+    final recovery = _opened ? null : msiRecoveryOperation;
+    final start = !_opened && (startOnOpen || recovery != null);
     _opened = true;
     return start
-        ? startExplicitly()
+        ? _run('bootstrap', logLevel?.call(), recoveryOperation: recovery)
         : _run('bootstrap', null, observeOnly: true);
   }
 
@@ -90,6 +93,7 @@ class ProcessGuiBootstrap
     bool observeOnly = false,
     bool systemdOnly = false,
     bool headlessOnly = false,
+    String? recoveryOperation,
   }) async {
     if (!_isWindows() && !_isLinux()) {
       return const GuiBootstrapResult.failure(
@@ -116,9 +120,13 @@ class ProcessGuiBootstrap
         if (!observeOnly &&
             !systemdOnly &&
             !headlessOnly &&
-            skipAutoLogin &&
+            (skipAutoLogin || recoveryOperation != null) &&
             operation == 'bootstrap')
           '--skip-auto-login',
+        if (recoveryOperation != null) ...[
+          '--msi-recovery-operation',
+          recoveryOperation,
+        ],
         if (level != null) ...['--log-level', level],
         '--owner-pid',
         '${owner.pid}',

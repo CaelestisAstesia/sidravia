@@ -19,10 +19,12 @@ import (
 // Run checks installation admission before attempting the user instance lock.
 // An acquired lock stays owned through runtime shutdown and log-sink close.
 func Run(productVersion, buildID string) (code int) {
-	releaseStart, startErr := startgate.AcquireRun()
+	releaseStart, startErr := startgate.AcquireDaemonRun()
 	if startErr != nil {
 		if code := productlayout.Diagnostic(startErr); code != "" {
 			fmt.Fprintf(os.Stderr, "无法确认程序布局（%s）。请检查安装是否完整。\n", code)
+		} else if errors.Is(startErr, startgate.ErrSessionRecoverySuperseded) {
+			fmt.Fprintln(os.Stderr, "更新会话恢复已失效，后台未启动。")
 		} else {
 			fmt.Fprintln(os.Stderr, "安装或更新正在进行，后台未启动。")
 		}

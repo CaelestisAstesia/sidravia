@@ -8,6 +8,7 @@ import (
 
 	launchcontract "sidravia/internal/background/launch"
 	connectionconfig "sidravia/internal/connection/config"
+	"sidravia/internal/daemon/internal/session"
 	"sidravia/internal/document/jsondoc"
 	"sidravia/internal/installation/change"
 	"sidravia/internal/ipc/contract"
@@ -137,13 +138,15 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 			return maintenanceFailure(contract.ErrorCodeMaintenance)
 		}
 	}
-	switch method {
-	case contract.MethodDaemonIssues, contract.MethodDaemonStatus, contract.MethodProfileList, contract.MethodConfigurationList, contract.MethodConfigurationGet, contract.MethodConfigurationGetOverride, contract.MethodConfigurationValidateOverride, contract.MethodSessionList, contract.MethodSessionGet, contract.MethodSessionForConfiguration, contract.MethodSessionBusinessGet, contract.MethodNetworkInterfaces, contract.MethodDiagnosticsExport:
-	default:
-		dispatcher.restoreAvailable = false
-	}
 	if dispatcher.options.SessionMode == contract.SessionMulti {
 		return dispatcher.dispatchAdvanced(ctx, method, payload)
+	}
+	if dispatcher.restoreAvailable {
+		ctx = context.WithValue(ctx, recoveryChoiceKey{}, recoveryChoice(
+			func(context.Context, connectionconfig.ID, session.AuthenticationSessionID) {
+				dispatcher.restoreAvailable = false
+			},
+		))
 	}
 	return dispatcher.dispatch(ctx, method, payload)
 }
@@ -155,20 +158,29 @@ func (dispatcher *ipcDispatcher) dispatchAdvanced(ctx context.Context, method st
 	if err := ctx.Err(); err != nil {
 		return nil, sessionError(err)
 	}
-	dispatcher.noteAdvancedRecoveryChoice(ctx, method, payload)
 	switch method {
+	case contract.MethodSessionStartOneShot:
+		return dispatcher.dispatch(ctx, method, payload)
 	case contract.MethodSessionStartConfiguration, contract.MethodSessionStopConfiguration:
 		operation, cancel := dispatcher.memberOperation()
 		defer cancel()
-		return dispatcher.dispatch(operation, method, payload)
+		return dispatcher.dispatch(dispatcher.observeAdvancedRecovery(operation), method, payload)
 	}
-	return dispatcher.dispatch(ctx, method, payload)
+	return dispatcher.dispatch(dispatcher.observeAdvancedRecovery(ctx), method, payload)
+}
+
+func (dispatcher *ipcDispatcher) observeAdvancedRecovery(ctx context.Context) context.Context {
+	if !dispatcher.options.SkipAutoLogin {
+		return ctx
+	}
+	return context.WithValue(ctx, recoveryChoiceKey{}, recoveryChoice(dispatcher.observeAdvancedRecoveryChoice))
 }
 
 func (dispatcher *ipcDispatcher) resumeSessions(ctx context.Context, payload json.RawMessage) (json.RawMessage, *contract.Error) {
 	var input contract.UpdateResumePayload
 	if jsondoc.DecodeStrict(payload, &input) != nil || !change.ValidID(input.OperationID) ||
-		!dispatcher.restoreAvailable || dispatcher.state.Status().Phase != "idle" {
+		!dispatcher.restoreAvailable || dispatcher.state.Status().Phase != "idle" ||
+		(dispatcher.options.MSIRecoveryOperation != "" && input.OperationID != dispatcher.options.MSIRecoveryOperation) {
 		return maintenanceFailure(contract.ErrorCodeMaintenance)
 	}
 	if input.ConfigurationID == "" || len(input.ConfigurationIDs) != 0 ||

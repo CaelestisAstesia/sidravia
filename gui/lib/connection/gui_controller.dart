@@ -53,7 +53,7 @@ class GuiController extends ChangeNotifier {
   bool _maintenanceFrozen = false;
   String? _maintenanceOperation;
   String? _maintenanceCommitDispatched;
-  Future<({bool accepted, bool visible})> Function(bool interactive)?
+  Future<({bool accepted, bool visible})> Function(MaintenanceStatus status)?
   onMaintenancePrepare;
   Future<void> Function()? onMaintenanceCommit;
   bool get maintenanceFrozen => _maintenanceFrozen;

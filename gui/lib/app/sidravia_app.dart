@@ -318,7 +318,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
   }
 
   Future<({bool accepted, bool visible})> _prepareMaintenance(
-    bool interactive,
+    MaintenanceStatus status,
   ) async {
     final desktop = widget.desktopPresence;
     final shell = _shellKey.currentState;
@@ -329,8 +329,21 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     if (!mounted) return (accepted: false, visible: false);
     final approved =
         shell.canExitWithoutPrompt ||
-        (interactive && visible == true && await shell.mayExit());
-    return (accepted: approved && mounted, visible: visible ?? false);
+        (status.interactive && visible == true && await shell.mayExit());
+    if (!approved || !mounted) {
+      return (accepted: false, visible: visible ?? false);
+    }
+    if (status.interactive &&
+        visible == true &&
+        status.interruptedOneShot > 0) {
+      final accepted = await showDesignConfirmation(
+        shell.context,
+        title: const Text('继续更新？'),
+        content: Text('本次更新将断开 ${status.interruptedOneShot} 条临时连接，更新完成后不会恢复。'),
+      );
+      return (accepted: accepted == true && mounted, visible: true);
+    }
+    return (accepted: true, visible: visible ?? false);
   }
 
   Future<void> _closeInstallation() async {

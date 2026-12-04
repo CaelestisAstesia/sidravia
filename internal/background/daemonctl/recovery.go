@@ -15,10 +15,10 @@ func StartHeadlessForRecovery(identity Identity, logLevel string) (contract.Runt
 	return startHeadlessForRecovery(identity, logLevel, defaultDependencies())
 }
 func startHeadlessForRecovery(identity Identity, level string, deps dependencies) (contract.RuntimeInfo, error) {
-	return launchHeadlessRecovery(context.Background(), identity, level, "", deps)
+	return launchHeadlessRecovery(context.Background(), identity, level, "", "", deps)
 }
 
-func launchHeadlessRecovery(ctx context.Context, identity Identity, level string, mode contract.SessionMode, deps dependencies) (contract.RuntimeInfo, error) {
+func launchHeadlessRecovery(ctx context.Context, identity Identity, level string, mode contract.SessionMode, operation string, deps dependencies) (contract.RuntimeInfo, error) {
 	ns, err := deps.namespace()
 	if err != nil {
 		return contract.RuntimeInfo{}, err
@@ -33,6 +33,7 @@ func launchHeadlessRecovery(ctx context.Context, identity Identity, level string
 	options := headlessOptions(ns)
 	options.SkipAutoLogin = true
 	options.SessionMode = mode
+	options.MSIRecoveryOperation = operation
 	if err := options.Validate(); err != nil {
 		return contract.RuntimeInfo{}, err
 	}

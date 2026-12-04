@@ -35,7 +35,8 @@ void main() {
         final issue = controller.connectionPresentation.actionError!;
         controller.dismissNotice(issue);
         final duringRetry = <String?>[];
-        void record() => duringRetry.add(controller.connectionPresentation.actionError);
+        void record() =>
+            duringRetry.add(controller.connectionPresentation.actionError);
         controller.addListener(record);
         await controller.retry();
         controller.removeListener(record);
@@ -748,9 +749,10 @@ void main() {
       final client = _MaintenanceClient();
       final controller = _controller(client);
       addTearDown(controller.dispose);
-      var prepared = 0, committed = 0;
-      controller.onMaintenancePrepare = (interactive) async {
-        prepared++;
+      var committed = 0;
+      final prepared = <MaintenanceStatus>[];
+      controller.onMaintenancePrepare = (status) async {
+        prepared.add(status);
         return (accepted: true, visible: false);
       };
       controller.onMaintenanceCommit = () async {
@@ -760,7 +762,8 @@ void main() {
       client.phase = 'requested';
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
-      expect(prepared, 1);
+      expect(prepared, hasLength(1), reason: client.updates.toString());
+      expect(prepared.single.interruptedOneShot, 2);
       expect(controller.maintenanceFrozen, isTrue);
       final calls = client.calls.length;
       expect(await controller.startConfiguration('cfg-a'), isFalse);
@@ -1173,7 +1176,12 @@ class _MaintenanceClient extends _Client implements SidraviaMaintenanceClient {
   @override
   Future<MaintenanceStatus> updateStatus() async {
     updates.add('status $phase');
-    return MaintenanceStatus(phase == 'idle' ? null : operation, phase, false);
+    return MaintenanceStatus(
+      phase == 'idle' ? null : operation,
+      phase,
+      false,
+      interruptedOneShot: phase == 'requested' ? 2 : 0,
+    );
   }
 
   @override

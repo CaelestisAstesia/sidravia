@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"sidravia/internal/installation/change"
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/ipc/contract"
 )
@@ -25,6 +26,7 @@ const (
 	EnvLogLevel              = "SIDRAVIA_LOG_LEVEL"
 	EnvSkipAutoLogin         = "SIDRAVIA_SKIP_AUTO_LOGIN"
 	EnvNamespace             = "SIDRAVIA_NAMESPACE"
+	EnvMSIRecoveryOperation  = "SIDRAVIA_MSI_RECOVERY_OPERATION"
 	EnvRecoveryOperation     = "SIDRAVIA_UPDATE_OPERATION"
 	EnvRecoveryToken         = "SIDRAVIA_UPDATE_TOKEN"
 	EnvRecoveryConfiguration = "SIDRAVIA_UPDATE_CONFIGURATION"
@@ -46,15 +48,16 @@ var ErrInvalidOptions = errors.New("invalid daemon launch options")
 // Options is immutable launch input. DesktopOwnerPID is present only for a
 // desktop daemon and is deliberately not a command-line argument.
 type Options struct {
-	SessionMode         contract.SessionMode
-	Mode                Mode
-	DesktopOwnerPID     int
-	DesktopOwnerStart   string
-	Namespace           string
-	SkipAutoLogin       bool
-	SwitchOperation     string
-	SwitchConfiguration string
-	LogLevel            string
+	SessionMode          contract.SessionMode
+	Mode                 Mode
+	DesktopOwnerPID      int
+	DesktopOwnerStart    string
+	Namespace            string
+	SkipAutoLogin        bool
+	MSIRecoveryOperation string
+	SwitchOperation      string
+	SwitchConfiguration  string
+	LogLevel             string
 }
 
 func Headless() Options { return Options{Mode: ModeHeadless} }
@@ -91,6 +94,10 @@ func New(mode Mode, ownerPID int, namespace string) (Options, error) {
 }
 
 func (o Options) Validate() error {
+	if o.MSIRecoveryOperation != "" && (runtime.GOOS != "windows" || !o.SkipAutoLogin ||
+		!change.ValidID(o.MSIRecoveryOperation) || o.Mode == ModeSystemd) {
+		return ErrInvalidOptions
+	}
 	if o.SessionMode != "" && (o.Mode != ModeHeadless || o.SessionMode != contract.SessionMulti) {
 		return ErrInvalidOptions
 	}
@@ -129,7 +136,7 @@ func ChildEnvironment(parent []string, options Options, logLevel string) ([]stri
 	result := make([]string, 0, len(parent)+4)
 	for _, entry := range parent {
 		name, _, _ := strings.Cut(entry, "=")
-		if strings.EqualFold(name, EnvSessionMode) || strings.EqualFold(name, EnvDesktopOwnerStart) || strings.EqualFold(name, EnvManagedLog) || strings.EqualFold(name, EnvMode) || strings.EqualFold(name, EnvDesktopOwnerPID) || strings.EqualFold(name, EnvLogLevel) || strings.EqualFold(name, EnvNamespace) || strings.EqualFold(name, EnvSkipAutoLogin) || strings.EqualFold(name, EnvRecoveryOperation) || strings.EqualFold(name, EnvRecoveryToken) || strings.EqualFold(name, EnvRecoveryConfiguration) {
+		if strings.EqualFold(name, EnvSessionMode) || strings.EqualFold(name, EnvDesktopOwnerStart) || strings.EqualFold(name, EnvManagedLog) || strings.EqualFold(name, EnvMode) || strings.EqualFold(name, EnvDesktopOwnerPID) || strings.EqualFold(name, EnvLogLevel) || strings.EqualFold(name, EnvNamespace) || strings.EqualFold(name, EnvSkipAutoLogin) || strings.EqualFold(name, EnvMSIRecoveryOperation) || strings.EqualFold(name, EnvRecoveryOperation) || strings.EqualFold(name, EnvRecoveryToken) || strings.EqualFold(name, EnvRecoveryConfiguration) {
 			continue
 		}
 		result = append(result, entry)
@@ -140,6 +147,9 @@ func ChildEnvironment(parent []string, options Options, logLevel string) ([]stri
 	}
 	if options.SkipAutoLogin {
 		result = append(result, EnvSkipAutoLogin+"=1")
+	}
+	if options.MSIRecoveryOperation != "" {
+		result = append(result, EnvMSIRecoveryOperation+"="+options.MSIRecoveryOperation)
 	}
 	if options.Namespace != "" {
 		result = append(result, EnvNamespace+"="+options.Namespace)

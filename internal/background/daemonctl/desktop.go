@@ -165,6 +165,27 @@ func bootstrapForOwner(identity Identity, ownerPID int, level string, skipAutoLo
 	return bootstrapDesktop(identity, options, deps)
 }
 
+// OpenGUIForMSIRecovery starts an owned desktop generation with the one-use
+// installer permission. It must not attach to a different user's generation.
+func OpenGUIForMSIRecovery(identity Identity, ownerPID int, level, operation string) (DesktopBootstrapResult, error) {
+	deps := defaultDependencies()
+	ns, err := deps.namespace()
+	if err != nil {
+		return DesktopBootstrapResult{}, err
+	}
+	options, err := desktopOptionsFromCaller(ownerPID, ns)
+	if err != nil {
+		return DesktopBootstrapResult{}, err
+	}
+	options.SkipAutoLogin = true
+	options.LogLevel = level
+	options.MSIRecoveryOperation = operation
+	if operation == "" || options.Validate() != nil {
+		return DesktopBootstrapResult{}, launchcontract.ErrInvalidOptions
+	}
+	return bootstrapDesktop(identity, options, deps)
+}
+
 // BootstrapDesktopForServiceSwitch starts a desktop generation for the exact
 // owner observed by an in-progress registration switch.
 func BootstrapDesktopForServiceSwitch(identity Identity, owner int, ns productlayout.Namespace, ownerStart, level string) (DesktopBootstrapResult, error) {

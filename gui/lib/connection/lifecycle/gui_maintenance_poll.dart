@@ -34,11 +34,12 @@ extension _MaintenancePolling on GuiController {
         _maintenanceOperation = null;
         _maintenanceCommitDispatched = null;
       }
-      if (!attachedToHeadless && view.phase == 'requested' &&
+      if (!attachedToHeadless &&
+          view.phase == 'requested' &&
           _maintenanceOperation != view.operationId) {
         _maintenanceOperation = view.operationId;
         final consent =
-            await onMaintenancePrepare?.call(view.interactive) ??
+            await onMaintenancePrepare?.call(view) ??
             (accepted: false, visible: false);
         if (!_canUseClient(generation, client)) return;
         await maintenance.updateAcknowledge(

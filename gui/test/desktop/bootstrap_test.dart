@@ -111,6 +111,39 @@ void main() {
     expect(arguments, ['gui', 'bootstrap', '--owner-pid', '77']);
   });
 
+  test('MSI recovery overrides startup preference only once', () async {
+    final launches = <List<String>>[];
+    const operation = '0123456789abcdef0123456789abcdef';
+    final bootstrap = ProcessGuiBootstrap(
+      ownerIdentity: _owner,
+      isWindows: () => true,
+      startOnOpen: false,
+      msiRecoveryOperation: operation,
+      resolvedExecutable: () =>
+          '${Platform.pathSeparator}fixture${Platform.pathSeparator}Sidravia.exe',
+      launch: (_, args, _) async {
+        launches.add(args);
+        return _Process.completed(0, stdout: utf8.encode(valid));
+      },
+    );
+    expect((await bootstrap.bootstrap()).isSuccess, isTrue);
+    expect((await bootstrap.bootstrap()).isSuccess, isTrue);
+    expect((await bootstrap.startExplicitly()).isSuccess, isTrue);
+    expect(launches, [
+      [
+        'gui',
+        'bootstrap',
+        '--skip-auto-login',
+        '--msi-recovery-operation',
+        operation,
+        '--owner-pid',
+        '77',
+      ],
+      ['gui', 'bootstrap', '--observe-only', '--owner-pid', '77'],
+      ['gui', 'bootstrap', '--owner-pid', '77'],
+    ]);
+  });
+
   test(
     'native identity channel transports an exact integer generation',
     () async {

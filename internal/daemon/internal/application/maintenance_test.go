@@ -293,3 +293,51 @@ func TestMaintenanceAllowsTemporaryAuthenticationWithoutRecordingIt(t *testing.T
 		t.Fatalf("prepare: %+v %s %v", view, raw, ipcErr)
 	}
 }
+
+func TestMalformedRequestsLeavePendingRecoveryIntact(t *testing.T) {
+	for _, advanced := range []bool{false, true} {
+		t.Run(map[bool]string{false: "ordinary", true: "advanced"}[advanced], func(t *testing.T) {
+			setup := newApplicationTestSetup(t)
+			defer setup.cleanup()
+			app := setup.application
+			app.multiSession = advanced
+			options := launchcontract.Headless()
+			options.SkipAutoLogin = true
+			resume := contract.UpdateResumePayload{OperationID: "0123456789abcdef0123456789abcdef", ConfigurationID: "configuration-1"}
+			if advanced {
+				options.SessionMode = contract.SessionMulti
+				resume.ConfigurationID, resume.ConfigurationIDs = "", []string{"configuration-1"}
+			}
+			dispatcher := newIPCDispatcher(app, "version", "build", options, nil)
+			defer dispatcher.close()
+			for _, input := range []struct{ method, body, code string }{
+				{"unauthorized.mutation", "{}", contract.ErrorCodeUnknownMethod},
+				{contract.MethodSessionStartConfiguration, `{"configurationId":"configuration-1","extra":true}`, contract.ErrorCodeInvalidArgument},
+				{contract.MethodSessionStopConfiguration, `{"configurationId":"configuration-1","extra":true}`, contract.ErrorCodeInvalidArgument},
+				{contract.MethodConfigurationSetPassword, `{"configurationId":"configuration-1"}`, contract.ErrorCodeInvalidArgument},
+				{contract.MethodDaemonStop, `{"extra":true}`, contract.ErrorCodeInvalidArgument},
+			} {
+				_, ipcErr := dispatcher.handle(t.Context(), input.method, json.RawMessage(input.body))
+				if ipcErr == nil || ipcErr.Code != input.code {
+					t.Fatalf("%s: %v", input.method, ipcErr)
+				}
+			}
+			body, err := json.Marshal(resume)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, ipcErr := dispatcher.handle(t.Context(), contract.MethodUpdateResume, body)
+			if ipcErr != nil {
+				t.Fatal(ipcErr)
+			}
+			if advanced {
+				var result contract.UpdateSessionRecoveryResult
+				if err := json.Unmarshal(raw, &result); err != nil || len(result.Sessions) != 1 || result.Sessions[0].SessionID == "" {
+					t.Fatalf("malformed request superseded valid recovery: %s (%v)", raw, err)
+				}
+			} else if result, err := contract.DecodeSessionStartResult(raw); err != nil || result.Session.ConfigurationID != "configuration-1" {
+				t.Fatalf("ordinary recovery: %s (%v)", raw, err)
+			}
+		})
+	}
+}

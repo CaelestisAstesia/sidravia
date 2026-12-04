@@ -11,6 +11,7 @@ import (
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/document/jsondoc"
 	"sidravia/internal/installation/layout"
+	"sidravia/internal/installation/startgate"
 	"sidravia/internal/ipc/contract"
 	"sidravia/internal/release"
 )
@@ -52,6 +53,10 @@ func (tx *msiTransaction) resumeSavedSessions(identity daemonctl.Identity, targe
 		}
 		return errors.New("another daemon generation took ownership before MSI session recovery")
 	}
+	if err := startgate.CheckSessionRecovery(ctx, target, tx.Token); err != nil {
+		tx.Outcome.Recovery = recoverySessionsUnconfirmed
+		return err
+	}
 	tx.Outcome.Recovery = recoverySessionsClaimed
 	if err := saveMSIRecovery(*tx); err != nil {
 		tx.Outcome.Recovery = recoverySessionsUnconfirmed
@@ -83,13 +88,13 @@ func (tx *msiTransaction) resumeSavedSessions(identity daemonctl.Identity, targe
 func (tx *msiTransaction) startRecoveryDaemon(ctx context.Context, identity daemonctl.Identity, target layout.Layout) (contract.RuntimeInfo, error) {
 	if tx.RestartMode == "headless" {
 		tx.Outcome.RestartRequestedAt = time.Now().UTC()
-		info, err := daemonctl.StartInstalledHeadlessForRecovery(ctx, identity, tx.LogLevel, tx.RecoveryIntent.SessionMode, target)
+		info, err := daemonctl.StartInstalledHeadlessForRecovery(ctx, identity, tx.LogLevel, tx.RecoveryIntent.SessionMode, tx.Token, target)
 		if err == nil {
 			tx.Outcome.RestartPID = info.PID
 		}
 		return info, err
 	}
-	if err := restartMSI(target.ExecutableDirectory, tx.RestartMode, tx.LogLevel, true, tx.RecoveryIntent.Visible, &tx.Outcome); err != nil {
+	if err := restartMSI(target.ExecutableDirectory, tx.RestartMode, tx.LogLevel, tx.Token, tx.RecoveryIntent.Visible, &tx.Outcome); err != nil {
 		return contract.RuntimeInfo{}, err
 	}
 	// A desktop bootstrap may hand control to an already launched user

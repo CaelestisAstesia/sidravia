@@ -181,6 +181,7 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 		}
 		interruptedOneShot = intent.InterruptedOneShot
 		if interruptedOneShot > 0 {
+			fmt.Fprintf(os.Stderr, "本次更新将断开 %d 条临时连接，更新完成后不会恢复。\n", interruptedOneShot)
 			logging.Process(wait).Warn("临时连接将在更新时断开，更新后不会恢复", "event", "msi_one_shot_interrupted", "count", intent.InterruptedOneShot)
 		}
 		return windows.SetEvent(stopping)
@@ -373,9 +374,14 @@ func installMSI(ctx context.Context, spec string) (err error) {
 	}
 	phase = "execute_installation"
 	installationOp, installErr := executeMSI(logger, spec, ready, proceed, abort, stopping, parent, caller, oldProcesses, op, proof, pin)
-	releaseGate()
 	if installationOp == nil {
+		releaseGate()
 		return installErr
+	}
+	armErr := installationOp.ArmSessionRecovery()
+	releaseGate()
+	if armErr != nil {
+		return errors.Join(installErr, armErr)
 	}
 	return errors.Join(installErr, installationOp.Restore(logger))
 }
