@@ -12,8 +12,10 @@
 
 Windows GUI 需要匹配架构的 Microsoft Visual C++ 运行库，例如 [x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。内嵌公告需要系统的 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。内嵌打不开时可以改用浏览器。
 
-- **安装版**（`…-windows-<架构>-setup.msi`）用日常 Windows 账户打开。默认装核心和图形界面，可勾选只装核心。已经安装旧版时，先按[旧版替换步骤](guide.md#更新移动与卸载)卸载旧程序。
+- **安装版**（`…-windows-<架构>-setup.msi`）用日常 Windows 账户打开。阅读并接受许可证后，在组件页选择是否安装图形界面。核心必装，图形界面默认勾选。接着可设置 Windows 登录时启动、加入当前用户的 PATH，以及创建桌面和开始菜单快捷方式。只安装核心时，登录自启会启动后台。装有图形界面时，可在完成页直接打开 Sidravia。已经安装旧版时，先按[旧版替换步骤](guide.md#更新移动与卸载)卸载旧程序。
 - **GUI 便携版**（`…-windows-<架构>-gui-portable.zip`）：完整解压到固定、可写的目录，运行 `Sidravia.exe`。保留 `sidravia.layout` 及其他随包文件，不要在 ZIP 内运行或只复制 EXE。
+
+如果登录自启或 PATH 设置未生效，可在安装目录中打开新的 PowerShell，按[系统集成指引](advance.md#windows-自启与-path)查看状态并重试。
 
 安装版将账号配置保存在 `%APPDATA%\Sidravia`，便携版保存在程序目录下的 `config` 文件夹，两者不会自动迁移数据。不要把安装版覆盖到便携目录。完整数据位置见[数据与隐私](privacy.md#数据位置)；从旧版本升级时，请先阅读对应版本的发行说明并备份配置。
 

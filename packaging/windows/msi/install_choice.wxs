@@ -2,21 +2,120 @@
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
     <Fragment>
         <UI Id="SidraviaFirstInstall">
-            <Dialog Id="SidraviaInstallChoice" Width="320" Height="116" Title="[ProductName] Setup">
-                <Control Id="Description" Type="Text" X="18" Y="15" Width="284" Height="24"
-                         Text="The standard installation includes the desktop app and Core." />
-                <Control Id="CoreOnly" Type="CheckBox" X="18" Y="46" Width="284" Height="18"
-                         Property="SIDRAVIACOREONLY" CheckBoxValue="1" Text="Install &amp;Core only" />
-                <Control Id="Install" Type="PushButton" X="175" Y="81" Width="62" Height="19" Default="yes" Text="&amp;Install">
-                    <Publish Event="EndDialog" Value="Return">1</Publish>
+            <TextStyle Id="SidraviaBody" FaceName="Segoe UI" Size="9" />
+            <TextStyle Id="SidraviaHeading" FaceName="Segoe UI" Size="15" Bold="yes" />
+            <Property Id="DefaultUIFont" Value="SidraviaBody" />
+
+            <Dialog Id="SidraviaLicense" Width="390" Height="252" Title="[ProductName] Setup">
+                <Control Id="Heading" Type="Text" X="20" Y="15" Width="350" Height="26"
+                         Text="{\SidraviaHeading}License agreement" />
+                <Control Id="Description" Type="Text" X="20" Y="44" Width="350" Height="16"
+                         Text="Read and accept the GNU Affero General Public License to continue." />
+                <Control Id="License" Type="ScrollableText" X="20" Y="64" Width="350" Height="116" TabSkip="no">
+                    <Text SourceFile="sidravia-license.rtf" />
                 </Control>
-                <Control Id="Cancel" Type="PushButton" X="243" Y="81" Width="62" Height="19" Cancel="yes" Text="Cancel">
+                <Control Id="Accept" Type="CheckBox" X="20" Y="187" Width="350" Height="17"
+                         Property="SidraviaAcceptLicense" CheckBoxValue="1" Text="I &amp;accept the license agreement" />
+                <Control Id="Divider" Type="Line" X="0" Y="214" Width="390" Height="1" />
+                <Control Id="Next" Type="PushButton" X="230" Y="225" Width="65" Height="19" Default="yes" Text="&amp;Next"
+                         DisableCondition="NOT SidraviaAcceptLicense" EnableCondition="SidraviaAcceptLicense = &quot;1&quot;">
+                    <Publish Event="NewDialog" Value="SidraviaComponents" Condition="SidraviaAcceptLicense = &quot;1&quot;" />
+                </Control>
+                <Control Id="Cancel" Type="PushButton" X="305" Y="225" Width="65" Height="19" Cancel="yes" Text="Cancel">
                     <Publish Event="EndDialog" Value="Exit">1</Publish>
                 </Control>
             </Dialog>
+
+            <Dialog Id="SidraviaComponents" Width="390" Height="252" Title="[ProductName] Setup">
+                <Control Id="Heading" Type="Text" X="20" Y="15" Width="350" Height="26"
+                         Text="{\SidraviaHeading}Choose components" />
+                <Control Id="Core" Type="Text" X="22" Y="59" Width="346" Height="16" Text="Sidravia Core (required)" />
+                <Control Id="CoreDescription" Type="Text" X="22" Y="78" Width="346" Height="24"
+                         Text="Authentication daemon and command-line tools" />
+                <Control Id="GUI" Type="CheckBox" X="22" Y="115" Width="346" Height="18"
+                         Property="SidraviaInstallGUI" CheckBoxValue="1" Text="&amp;Sidravia desktop app" />
+                <Control Id="GUIDescription" Type="Text" X="34" Y="137" Width="334" Height="24"
+                         Text="Graphical interface for connecting and managing configurations" />
+                <Control Id="Divider" Type="Line" X="0" Y="214" Width="390" Height="1" />
+                <Control Id="Back" Type="PushButton" X="158" Y="225" Width="65" Height="19" Text="&amp;Back">
+                    <Publish Event="NewDialog" Value="SidraviaLicense">1</Publish>
+                </Control>
+                <Control Id="Next" Type="PushButton" X="230" Y="225" Width="65" Height="19" Default="yes" Text="&amp;Next">
+                    <Publish Event="NewDialog" Value="SidraviaIntegration">1</Publish>
+                </Control>
+                <Control Id="Cancel" Type="PushButton" X="305" Y="225" Width="65" Height="19" Cancel="yes" Text="Cancel">
+                    <Publish Event="EndDialog" Value="Exit">1</Publish>
+                </Control>
+            </Dialog>
+
+            <Dialog Id="SidraviaIntegration" Width="390" Height="252" Title="[ProductName] Setup">
+                <Control Id="Heading" Type="Text" X="20" Y="15" Width="350" Height="26"
+                         Text="{\SidraviaHeading}Windows integration" />
+                <Control Id="Description" Type="Text" X="20" Y="45" Width="350" Height="16"
+                         Text="These settings apply to your Windows account." />
+                <Control Id="Autostart" Type="CheckBox" X="22" Y="70" Width="346" Height="18"
+                         Property="SIDRAVIAAUTOSTART" CheckBoxValue="1" Text="Start Sidravia when I sign &amp;in" />
+                <Control Id="Path" Type="CheckBox" X="22" Y="96" Width="346" Height="18"
+                         Property="SIDRAVIAUSERPATH" CheckBoxValue="1" Text="Add Sidravia to my &amp;PATH" />
+                <Control Id="DesktopShortcut" Type="CheckBox" X="22" Y="122" Width="346" Height="18"
+                         Property="SIDRAVIADESKTOPSHORTCUT" CheckBoxValue="1" Text="Create a &amp;desktop shortcut"
+                         DisableCondition="NOT SidraviaInstallGUI" EnableCondition="SidraviaInstallGUI = &quot;1&quot;" />
+                <Control Id="StartMenuShortcut" Type="CheckBox" X="22" Y="148" Width="346" Height="18"
+                         Property="SidraviaCreateStartMenu" CheckBoxValue="1" Text="Create a Start &amp;menu shortcut"
+                         DisableCondition="NOT SidraviaInstallGUI" EnableCondition="SidraviaInstallGUI = &quot;1&quot;" />
+                <Control Id="Divider" Type="Line" X="0" Y="214" Width="390" Height="1" />
+                <Control Id="Back" Type="PushButton" X="158" Y="225" Width="65" Height="19" Text="&amp;Back">
+                    <Publish Event="NewDialog" Value="SidraviaComponents">1</Publish>
+                </Control>
+                <Control Id="Install" Type="PushButton" X="230" Y="225" Width="65" Height="19" Default="yes" Text="&amp;Install">
+                    <Publish Property="SIDRAVIACOREONLY" Value="{}" Condition="SidraviaInstallGUI = &quot;1&quot;" />
+                    <Publish Property="SIDRAVIACOREONLY" Value="1" Condition="NOT SidraviaInstallGUI" />
+                    <Publish Property="SIDRAVIANOSTARTMENU" Value="{}" Condition="SidraviaCreateStartMenu = &quot;1&quot;" />
+                    <Publish Property="SIDRAVIANOSTARTMENU" Value="1" Condition="NOT SidraviaCreateStartMenu" />
+                    <Publish Property="SidraviaFirstInstallAccepted" Value="1" Condition="SidraviaAcceptLicense = &quot;1&quot;" />
+                    <Publish Event="EndDialog" Value="Return" Condition="SidraviaAcceptLicense = &quot;1&quot;" />
+                </Control>
+                <Control Id="Cancel" Type="PushButton" X="305" Y="225" Width="65" Height="19" Cancel="yes" Text="Cancel">
+                    <Publish Event="EndDialog" Value="Exit">1</Publish>
+                </Control>
+            </Dialog>
+
+            <Dialog Id="SidraviaSetupComplete" Width="390" Height="252" Title="[ProductName] Setup">
+                <Control Id="InstalledHeading" Type="Text" X="20" Y="15" Width="350" Height="26"
+                         Text="{\SidraviaHeading}Installation complete"
+                         HideCondition="NOT SidraviaFirstInstallAccepted" ShowCondition="SidraviaFirstInstallAccepted" />
+                <Control Id="Description" Type="Text" X="20" Y="55" Width="350" Height="28"
+                         Text="Sidravia is ready to use."
+                         HideCondition="NOT SidraviaFirstInstallAccepted" ShowCondition="SidraviaFirstInstallAccepted" />
+                <Control Id="Launch" Type="CheckBox" X="20" Y="96" Width="350" Height="18"
+                         Property="SidraviaLaunchAfterInstall" CheckBoxValue="1" Text="&amp;Open Sidravia"
+                         Hidden="yes" Disabled="yes"
+                         HideCondition="NOT SidraviaFirstInstallAccepted OR SIDRAVIACOREONLY"
+                         ShowCondition="SidraviaFirstInstallAccepted AND NOT SIDRAVIACOREONLY"
+                         DisableCondition="NOT SidraviaFirstInstallAccepted OR SIDRAVIACOREONLY"
+                         EnableCondition="SidraviaFirstInstallAccepted AND NOT SIDRAVIACOREONLY" />
+                <Control Id="IntegrationHelp" Type="Text" X="20" Y="128" Width="350" Height="43" Hidden="yes"
+                         Text="To check your sign-in startup and PATH settings, open PowerShell in the installation folder and run .\sidraviactl.exe integration status."
+                         ShowCondition="SidraviaFirstInstallAccepted AND (SIDRAVIAAUTOSTART = &quot;1&quot; OR SIDRAVIAUSERPATH = &quot;1&quot;)" />
+                <Control Id="UninstalledHeading" Type="Text" X="20" Y="15" Width="350" Height="26"
+                         Text="{\SidraviaHeading}Sidravia uninstalled"
+                         HideCondition="SidraviaFirstInstallAccepted" ShowCondition="NOT SidraviaFirstInstallAccepted" />
+                <Control Id="CleanupDescription" Type="Text" X="20" Y="55" Width="350" Height="74"
+                         Text="Sidravia was uninstalled. Check the cleanup record in Local AppData\Sidravia-uninstall. It must show request [SIDRAVIACLEANUPREQUEST]. If this request has no result or is pending, reinstall and retry with sidraviactl cleanup."
+                         HideCondition="SidraviaFirstInstallAccepted" ShowCondition="NOT SidraviaFirstInstallAccepted" />
+                <Control Id="Divider" Type="Line" X="0" Y="214" Width="390" Height="1" />
+                <Control Id="Finish" Type="PushButton" X="305" Y="225" Width="65" Height="19" Default="yes" Text="&amp;Finish">
+                    <Publish Event="DoAction" Value="LaunchSidravia"
+                             Condition="SidraviaFirstInstallAccepted AND NOT SIDRAVIACOREONLY AND SidraviaLaunchAfterInstall = &quot;1&quot;" />
+                    <Publish Event="EndDialog" Value="Return">1</Publish>
+                </Control>
+            </Dialog>
+
             <InstallUISequence>
-                <Show Dialog="SidraviaInstallChoice" Sequence="750"
+                <Show Dialog="SidraviaLicense" Sequence="750"
                       Condition="UILevel &gt;= 5 AND NOT Installed AND NOT SIDRAVIA_REPLACED_PRODUCTS AND NOT Preselected" />
+                <Show Dialog="SidraviaSetupComplete" OnExit="success"
+                      Condition="SidraviaFirstInstallAccepted OR (SIDRAVIACLEANUPREQUEST AND SIDRAVIACLEANUPACCEPTED = &quot;1&quot; AND SidraviaCleanData = &quot;1&quot;)" />
             </InstallUISequence>
         </UI>
     </Fragment>

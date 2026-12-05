@@ -38,6 +38,18 @@ CLEANUP_CONDITION = (UNINSTALL_CONDITION + ' AND UILevel >= 5'
                      ' AND SIDRAVIACLEANUPACCEPTED="1" AND NOT RollbackDisabled AND SIDRAVIACLEANUPREQUEST')
 CLEANUP_ACTION_SEQUENCE = 1503
 
+FIRST_INSTALL = "NOT Installed AND NOT SIDRAVIA_REPLACED_PRODUCTS"
+FIRST_INSTALL_UI = f"UILevel >= 5 AND {FIRST_INSTALL} AND NOT Preselected"
+INTEGRATION_ACTIONS = (
+    ("EnableUserPath", "path enable", 'SIDRAVIAUSERPATH = "1"'),
+    ("EnableGUIAutostart", "autostart set gui", 'SIDRAVIAAUTOSTART = "1" AND &Desktop = 3'),
+    ("EnableCoreAutostart", "autostart set daemon", 'SIDRAVIAAUTOSTART = "1" AND &Desktop <> 3'),
+)
+SECURE_INSTALL_OPTIONS = (
+    "SIDRAVIADESKTOPSHORTCUT", "SIDRAVIANOSTARTMENU", "SIDRAVIAAUTOSTART", "SIDRAVIAUSERPATH",
+)
+LICENSE_TEXT = Path(__file__).resolve().parents[3] / "LICENSE"
+
 ET.register_namespace("", NAMESPACE)
 
 
@@ -52,6 +64,12 @@ def element(parent, tag, **attributes):
 
 def component_id(relative):
     return uuid.uuid5(UPGRADE, relative.casefold()).hex
+
+
+def license_rtf():
+    lines = LICENSE_TEXT.read_text(encoding="ascii").splitlines()
+    escaped = (line.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}") for line in lines)
+    return r"{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}\fs18 " + r"\par ".join(escaped) + "}"
 
 
 def author(payload, inputs, desktop_paths, work):
@@ -74,6 +92,9 @@ def author(payload, inputs, desktop_paths, work):
     element(product, "Condition", Message="A later Sidravia version is already installed.").text = "Installed OR NOT SIDRAVIA_NEWER_PRODUCTS"
     element(product, "Property", Id="ARPNOMODIFY", Value="1")
     element(product, "Property", Id="SIDRAVIACOREONLY", Secure="yes")
+    for option in SECURE_INSTALL_OPTIONS:
+        element(product, "Property", Id=option, Secure="yes")
+    element(product, "Property", Id="SidraviaLaunchAfterInstall", Value="1")
     element(product, "Property", Id=GENERATION_PROPERTY, Value="manual", Secure="yes")
     element(product, "Property", Id="SIDRAVIAPRESERVEUSERINTEGRATION", Secure="yes")
     # ExecuteAction forwards feature values produced by the native UI costing
@@ -100,6 +121,21 @@ def author(payload, inputs, desktop_paths, work):
     element(product, "CustomAction", Id="SetInstallLocation", Property="ARPINSTALLLOCATION", Value=f"[{INSTALL_DIRECTORY}]")
     element(sequence, "Custom", Action="SetInstallLocation", After="CostFinalize")
     element(sequence, "RemoveExistingProducts", After="InstallFinalize")
+    for offset, (action, choice, condition) in enumerate((
+            ("DefaultDesktopChoice", "SidraviaInstallGUI", "NOT SIDRAVIACOREONLY"),
+            ("DefaultStartMenuChoice", "SidraviaCreateStartMenu", 'SIDRAVIANOSTARTMENU <> "1"'))):
+        element(product, "CustomAction", Id=action, Property=choice, Value="1")
+        element(ui_sequence, "Custom", Action=action, Sequence=str(748 + offset)).text = (
+            f"{FIRST_INSTALL_UI} AND {condition}"
+        )
+    element(product, "CustomAction", Id="LaunchSidravia", FileKey="f" + component_id("Sidravia.exe"),
+            ExeCommand="", Return="asyncNoWait")
+    previous = "RemoveExistingProducts"
+    for action, command, condition in INTEGRATION_ACTIONS:
+        element(product, "CustomAction", Id=action, FileKey="f" + component_id("sidraviamanager.exe"),
+                ExeCommand=command, Return="ignore")
+        element(sequence, "Custom", Action=action, After=previous).text = f'{FIRST_INSTALL} AND {condition}'
+        previous = action
     element(product, "Binary", Id=UNINSTALL_MANAGER, SourceFile="payload/sidraviamanager.exe")
     element(product, "CustomAction", Id=CLEANUP_STAMP, Property="SIDRAVIACLEANUPREQUEST", Value=CLEANUP_STAMP_VALUE)
     element(ui_sequence, "Custom", Action=CLEANUP_STAMP, Sequence=str(CLEANUP_STAMP_SEQUENCE)).text = (
@@ -112,6 +148,7 @@ def author(payload, inputs, desktop_paths, work):
     install = element(programs, "Directory", Id=INSTALL_DIRECTORY, Name="Sidravia")
     menu = element(target, "Directory", Id="ProgramMenuFolder")
     menu = element(menu, "Directory", Id="SidraviaProgramMenu", Name="Sidravia")
+    desktop_folder = element(target, "Directory", Id="DesktopFolder")
     core = element(product, "Feature", Id="Core", Title="Sidravia Core", Level="1")
     # Unlike the shared payload components, these registrations belong to one
     # ProductCode, so two versions can remain active after a failed removal.
@@ -123,8 +160,27 @@ def author(payload, inputs, desktop_paths, work):
     element(core, "ComponentRef", Id="c" + registry_id)
     desktop = element(product, "Feature", Id="Desktop", Title="Sidravia Desktop", Level="1")
     element(desktop, "Condition", Level="200").text = (
-        "SIDRAVIACOREONLY AND NOT Installed AND NOT SIDRAVIA_REPLACED_PRODUCTS"
+        f"SIDRAVIACOREONLY AND {FIRST_INSTALL}"
     )
+    shortcuts = (
+        (menu, "SidraviaStartMenu", "StartMenuShortcut", "StartMenu", "1",
+         f'(SIDRAVIACOREONLY OR SIDRAVIANOSTARTMENU = "1") AND {FIRST_INSTALL}'),
+        (desktop_folder, "SidraviaDesktopShortcut", "DesktopShortcut", "Desktop", "200",
+         f'(NOT SIDRAVIACOREONLY AND SIDRAVIADESKTOPSHORTCUT = "1") AND {FIRST_INSTALL}'),
+    )
+    for folder, shortcut_name, feature_name, identity, default_level, condition in shortcuts:
+        feature = element(desktop, "Feature", Id=feature_name, Level=default_level)
+        element(feature, "Condition", Level="200" if default_level == "1" else "1").text = condition
+        shortcut_id = component_id(f"{identity}/Sidravia.lnk")
+        shortcut = element(folder, "Component", Id="c" + shortcut_id,
+                           Guid=guid(uuid.UUID(shortcut_id)), Win64="yes")
+        element(shortcut, "RegistryValue", Root="HKCU", Key=r"Software\Sidravia\Installer\Files",
+                Name=shortcut_id, Type="string", Value="1", KeyPath="yes")
+        element(shortcut, "Shortcut", Id=shortcut_name, Name="Sidravia",
+                Target=f"[#f{component_id('Sidravia.exe')}]", WorkingDirectory=INSTALL_DIRECTORY)
+        if folder is menu:
+            element(shortcut, "RemoveFolder", Id="RemoveSidraviaProgramMenu", On="uninstall")
+        element(feature, "ComponentRef", Id="c" + shortcut_id)
 
     directories = {Path("."): install}
     for path in sorted(payload.rglob("*")):
@@ -144,16 +200,6 @@ def author(payload, inputs, desktop_paths, work):
                     Name=stable_id, Type="string", Value="1", KeyPath="yes")
             feature = desktop if relative.as_posix() in desktop_paths else core
             element(feature, "ComponentRef", Id="c" + stable_id)
-            if relative.as_posix() == "Sidravia.exe":
-                menu_id = component_id("StartMenu/Sidravia.lnk")
-                shortcut = element(menu, "Component", Id="c" + menu_id,
-                                   Guid=guid(uuid.UUID(menu_id)), Win64="yes")
-                element(shortcut, "RegistryValue", Root="HKCU", Key=r"Software\Sidravia\Installer\Files",
-                        Name=menu_id, Type="string", Value="1", KeyPath="yes")
-                element(shortcut, "Shortcut", Id="SidraviaStartMenu", Name="Sidravia",
-                        Target=f"[#f{stable_id}]", WorkingDirectory=INSTALL_DIRECTORY)
-                element(shortcut, "RemoveFolder", Id="RemoveSidraviaProgramMenu", On="uninstall")
-                element(desktop, "ComponentRef", Id="c" + menu_id)
     tree = ET.ElementTree(root)
     tree.write(work / "package.wxs", encoding="utf-8", xml_declaration=True)
 
@@ -187,6 +233,42 @@ def msi_table(msiinfo, package, table):
     return [row.split("\t") for row in data.splitlines()[3:]]
 
 
+def verify_wizard(msiinfo, package):
+    ui = {row[0]: row[1:] for row in msi_table(msiinfo, package, "InstallUISequence")}
+    execute = {row[0]: row[1:] for row in msi_table(msiinfo, package, "InstallExecuteSequence")}
+    actions = {row[0]: row[1:4] for row in msi_table(msiinfo, package, "CustomAction")}
+    controls = {(row[0], row[1]): row for row in msi_table(msiinfo, package, "Control")}
+    events = {tuple(row) for row in msi_table(msiinfo, package, "ControlEvent")}
+    license_control = controls["SidraviaLicense", "License"]
+    if license_control[2] != "ScrollableText" or license_control[9] != license_rtf():
+        raise ValueError("MSI must contain the complete license in a scrollable control")
+    for action, choice in (("DefaultDesktopChoice", "SidraviaInstallGUI"),
+                           ("DefaultStartMenuChoice", "SidraviaCreateStartMenu")):
+        if actions[action] != ["51", choice, "1"] or not (
+                int(ui["LaunchConditions"][1]) < int(ui[action][1]) < int(ui["SidraviaLicense"][1])):
+            raise ValueError("MSI must establish the component and shortcut defaults before the wizard")
+    if not {("SidraviaLicense", "Next", "NewDialog", "SidraviaComponents", 'SidraviaAcceptLicense = "1"', "1"),
+            ("SidraviaComponents", "Next", "NewDialog", "SidraviaIntegration", "1", "1"),
+            ("SidraviaIntegration", "Install", "EndDialog", "Return", 'SidraviaAcceptLicense = "1"', "6"),
+            ("SidraviaSetupComplete", "Finish", "DoAction", "LaunchSidravia",
+             'SidraviaFirstInstallAccepted AND NOT SIDRAVIACOREONLY AND SidraviaLaunchAfterInstall = "1"', "1"),
+            ("SidraviaSetupComplete", "Finish", "EndDialog", "Return", "1", "2")} <= events:
+        raise ValueError("MSI must enforce license acceptance and offer launch only from the completion page")
+    if [name for name, row in ui.items() if row[1] == "-1"] != ["SidraviaSetupComplete"] or (
+            actions["LaunchSidravia"] != ["210", "f" + component_id("Sidravia.exe"), ""]
+            or "LaunchSidravia" in execute):
+        raise ValueError("MSI launch must be asynchronous and run only after a successful interactive installation")
+    manager = "f" + component_id("sidraviamanager.exe")
+    for action, command, condition in INTEGRATION_ACTIONS:
+        if actions[action] != ["82", manager, command] or execute[action][0] != f"{FIRST_INSTALL} AND {condition}" or (
+                int(execute[action][1]) <= int(execute["InstallFinalize"][1])):
+            raise ValueError("MSI must run user integration only after committing a first installation")
+    features = {row[0]: row for row in msi_table(msiinfo, package, "Feature")}
+    if any(features[name][1] != "Desktop" or features[name][5] != level
+           for name, level in (("StartMenuShortcut", "1"), ("DesktopShortcut", "200"))):
+        raise ValueError("MSI shortcut choices must be optional children of the desktop feature")
+
+
 def verify_tables(msiinfo, package, inputs, payload):
     files = {row[0]: row for row in msi_table(msiinfo, package, "File")}
     hashed = {row[0] for row in msi_table(msiinfo, package, "MsiFileHash")}
@@ -203,7 +285,7 @@ def verify_tables(msiinfo, package, inputs, payload):
     if desktop[4] != exact_version or desktop[5] != "1033":
         raise ValueError(f"native Sidravia PE version/language must be {exact_version}/1033, got {desktop[4:6]}")
     ui_actions = {row[0]: int(row[2]) for row in msi_table(msiinfo, package, "InstallUISequence")}
-    if not ui_actions["FindRelatedProducts"] < ui_actions["AppSearch"] < ui_actions["LaunchConditions"] < ui_actions["SidraviaInstallChoice"] < ui_actions["CostInitialize"]:
+    if not ui_actions["FindRelatedProducts"] < ui_actions["AppSearch"] < ui_actions["LaunchConditions"] < ui_actions["SidraviaLicense"] < ui_actions["CostInitialize"]:
         raise ValueError("MSI must check local ownership before showing the first-install choice")
     execute_actions = {row[0]: int(row[2]) for row in msi_table(msiinfo, package, "InstallExecuteSequence")}
     if not execute_actions["FindRelatedProducts"] < execute_actions["AppSearch"] < execute_actions["LaunchConditions"]:
@@ -251,13 +333,15 @@ def verify_tables(msiinfo, package, inputs, payload):
     directory = next(row for row in msi_table(msiinfo, package, "Directory") if row[0] == INSTALL_DIRECTORY)
     if directory[1:] != ["UserPrograms", "Sidravia"] or INSTALL_DIRECTORY.isupper():
         raise ValueError("MSI installation directory must be fixed and private")
-    menu = msi_table(msiinfo, package, "Shortcut")
-    if len(menu) != 1 or menu[0][4] != "[#f" + component_id("Sidravia.exe") + "]":
-        raise ValueError("MSI Start menu shortcut must start the installed desktop directly")
+    shortcuts = {row[0]: row for row in msi_table(msiinfo, package, "Shortcut")}
+    if set(shortcuts) != {"SidraviaStartMenu", "SidraviaDesktopShortcut"} or any(
+            row[4] != f"[#f{component_id('Sidravia.exe')}]" for row in shortcuts.values()):
+        raise ValueError("MSI shortcuts must start the installed desktop directly")
     if ["SIDRAVIAEXISTINGFILES", "ExistingSidraviaFiles"] not in msi_table(msiinfo, package, "AppSearch"):
         raise ValueError("MSI is missing the preexisting installation search")
     if not any(row[0:2] == ["ExistingSidraviaFiles", "sidraviactl.exe"] for row in msi_table(msiinfo, package, "Signature")):
         raise ValueError("MSI is missing the file signature for the existing installation search")
+    verify_wizard(msiinfo, package)
 
 
 def main():
@@ -290,6 +374,7 @@ def main():
         (work / "payload").symlink_to(payload, target_is_directory=True)
         desktop = validate_payload(payload, inputs, args.build_id)
         author(payload, inputs, desktop, work)
+        (work / "sidravia-license.rtf").write_text(license_rtf(), encoding="ascii")
         package = work / "candidate.msi"
         subprocess.run([args.wixl.resolve(), "-a", target, "--ext", "ui", "--extdir",
                         args.wixl_extensions.resolve(), "-o", package, "package.wxs", authoring / "install_choice.wxs",
