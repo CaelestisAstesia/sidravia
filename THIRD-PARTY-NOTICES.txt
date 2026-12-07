@@ -650,6 +650,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ===============================================================================
 
 Module: golang.org/x/crypto@v0.52.0
+Module: golang.org/x/net@v0.54.0
 Module: golang.org/x/sys@v0.47.0
 Module: golang.org/x/text@v0.38.0
 
