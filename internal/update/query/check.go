@@ -40,6 +40,9 @@ func Run(ctx context.Context, args []string, version string, out io.Writer) int 
 	}
 	selection := release.Selection{OS: runtime.GOOS, Arch: runtime.GOARCH, Kind: kind, Channel: options.Channel, CurrentVersion: version}
 	source := github.NewGitHub(nil)
+	if systemManaged {
+		source = github.NewSystemPackageGitHub()
+	}
 	if layout.Mode == productlayout.ModePortable {
 		// A version hint neither reads nor reconciles old deployment cache.
 		state, err := discover(ctx, source, selection)

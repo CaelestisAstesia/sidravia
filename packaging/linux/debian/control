@@ -12,6 +12,7 @@ Architecture: amd64 arm64
 Build-Profiles: <!pkg.sidravia.core-only>
 Pre-Depends: python3 (>= 3.11)
 Depends: ${shlibs:Depends}, ${misc:Depends}, ca-certificates, hicolor-icon-theme, xdg-utils
+Recommends: libproxy-tools
 Conflicts: sidravia-core
 Description: Campus network authentication desktop client
  Flutter desktop client, command line tools, per-user daemon, and read-only
