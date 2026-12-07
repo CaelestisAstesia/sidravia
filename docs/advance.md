@@ -1,14 +1,12 @@
 # 命令行高级使用
 
-本文介绍当前开发版。[0.5.0-alpha.2 对应文档](https://github.com/CaelestisAstesia/sidravia/blob/v0.5.0-alpha.2/docs/advance.md)。
-
 `sidraviactl`（下文简称 **CTL**）提供一次性认证、保存配置、多配置管理、独立后台、网卡查询与诊断导出等功能。日常使用 GUI 连接网络，可直接阅读[快速开始](quick-start.md)和[使用指南](guide.md)。
 
 版本变化见[变更日志](../CHANGELOG.md)。预发布版本可能调整命令和参数，使用其他版本时，请同时核对对应发行说明及命令的 `--help`。
 
 Windows 示例使用 PowerShell，假定当前目录为完整解压或安装后的程序目录，以 `.\sidraviactl.exe` 运行。已加入用户 PATH 时，可直接输入 `sidraviactl`。Linux 便携包使用 `./sidraviactl`，RPM 和 DEB 安装后可直接使用 `sidraviactl`。Linux GUI 的自启和 PATH 设置见[便携版说明](linux-portable.md)，Linux 使用 `integration service` 管理 systemd 用户服务。PATH 和桌面自启的 CTL 命令仅供 Windows 使用。
 
-`<configuration-id>`、`<session-id>` 和 `<账号>` 等表示需要替换的内容，实际输入时不保留尖括号。交互式输入密码时不会回显；不要把密码直接写进命令行参数。
+`CONFIGURATION_ID`、`SESSION_ID`、`USER`、`NEW_USER`、`INTERFACE_ID` 和 `LOCAL_IPV4` 是示例中的占位值。分别换成实际配置 ID、会话 ID、校园账号、修改后的账号、网卡 ID、本地 IPv4 地址。交互式输入密码时不会回显；不要把密码直接写进命令行参数。
 
 [后台与命令副作用](#后台与命令副作用) · [认证参数](#认证启动参数) · [配置参数](#更新密码与删除参数) · [MGR 完整参考](manager.md) · [协议覆写](override.md)
 
@@ -22,14 +20,9 @@ Sidravia 支持以下认证后台模式。
 | `headless` | CTL | 独立运行；单条 CTL 命令执行结束后，后台及认证可以继续运行 |
 | `systemd` | Linux GUI 与 CTL | 由用户服务管理器托管，退出 GUI 后后台与认证继续运行 |
 
-在应用管理模式下，按下列步骤在 GUI 和 CTL 之间切换。systemd 托管模式允许两个前端同时连接同一后台。
+普通独立后台可供同一安装的 GUI 和 CTL 使用。打开 GUI 会连接既有后台；退出 GUI 不会停止它。对由 GUI 启动的后台，配套 CTL 也可以查看配置、会话、网络和诊断，并通过普通配置及认证命令操作同一份状态。后台启停仍由启动方负责，系统托管后台用 `integration service` 管理。退出 GUI 可能结束它拥有的后台，旧 Session ID 随后台结束而失效。
 
-- **GUI → CTL**：从托盘菜单选择「退出 Sidravia」，再执行 `.\sidraviactl.exe daemon start`。
-- **CTL → GUI**：执行 `.\sidraviactl.exe daemon stop`，再打开 GUI。
-
-切换会断开当前连接，原 Session ID 也会失效。GUI 运行期间，CTL 仅允许通过 `daemon status` 跨模式查询后台状态，其他认证和配置操作应先切换模式。
-
-GUI 目前只管理一份保存的连接配置。使用 CTL 保存多份配置后，如需返回 GUI，请先备份并确认要保留哪份，再决定是否删除其他配置；删除配置会同时删除其中保存的账号与密码。
+多会话后台仅由 CTL 管理。GUI 即使在会话为空时也会提示使用 CTL。需要改回 GUI 时，请先显式停止该后台，再打开 GUI。
 
 GUI 和 CTL 编辑的是同一份持久协议上报覆写。修改或清除方式见[协议上报覆写](override.md)。
 
@@ -60,24 +53,55 @@ GUI 和 CTL 编辑的是同一份持久协议上报覆写。修改或清除方�
 .\sidraviactl.exe daemon restart
 ```
 
-重启会中断当前连接，使旧 Session ID 失效；开启自动登录的配置可能随后重新发起认证。停止独立后台请执行 `daemon stop`。
+普通后台重启会中断当前连接，使旧 Session ID 失效。保存的普通模式自动登录策略可能随后发起认证，临时认证仍需手动重开。多会话后台不接受 `daemon restart`，请先 `daemon stop`，再按下节显式启动。
+
+## 多会话与组合清单
+
+多会话只用于 CTL 独立后台。启动后即使已有自动登录配置也会保持空闲，需显式指定要启动的配置或会话。每路须同时绑定实际网卡 ID 与本地 IPv4；`network interfaces` 可查看候选。已绑定的网卡或地址暂不可用时会等待原目标恢复。报文中的协议覆写值不能替代实际绑定。
+
+下面以 `campus-wired` 和 `campus-lab` 代表两份已有配置的 ID。先用 `config list` 核对实际 ID，并用[指定网卡的步骤](#指定网卡)保存各自的绑定。在工作目录创建 UTF-8 文本 `campus-sessions.json`，清单只允许一个非空的 `configurations` 数组，ID 不可重复。清单不保存凭据，也无需放在程序目录；相对路径按终端的当前目录解释。
+
+```json
+{
+  "configurations": ["campus-wired", "campus-lab"]
+}
+```
+
+在清单所在目录打开 PowerShell，并确保配套的 CTL 在 PATH 中。也可将命令名替换为完整的可执行文件路径。
+
+```powershell
+sidraviactl daemon start --multi-session
+sidraviactl compose up --file .\campus-sessions.json
+sidraviactl auth list
+```
+
+如果尚无后台，`compose up` 可以直接启动多会话后台；如果普通后台正在运行或登记了 systemd 托管，则先处理模式冲突。也可以用 `auth start --config ID` 单独拉起某份配置。
+
+在同一目录执行以下命令，停止清单内的全部会话，包括此前单独启动的对应配置；清单外会话继续运行。无后台时 `down` 不会启动后台，确认为已停止时返回成功。
+
+```powershell
+sidraviactl compose down --file .\campus-sessions.json
+```
+
+进入逐项处理后，标准输出是一个 JSON 对象，含按清单顺序的 `results` 以及 `succeeded`、`failed` 数量。某项请求失败时其他成员仍可继续，整体退出码为非零。清单无效或启动时遇到模式冲突等错误可能在生成报告之前返回；脚本应同时检查退出码及报告是否完整。收到启动回执后用 `auth list` 或 `auth watch` 确认认证状态。遇到 `explicit_binding_required`，检查该配置是否显式绑定；遇到 `local_endpoint_in_use`，检查网卡地址和本地端口是否为其他会话所用。
 
 ## 后台与命令副作用
 
 | 命令 | 后台不存在时 | 主要行为与影响 |
 | --- | --- | --- |
 | `daemon status` | 查询，不启动 | 可跨模式查询；执行成功不表示后台在线或认证成功 |
-| `daemon start [--log-level LEVEL]` | 启动独立后台 | 复用已有兼容后台；不会热更新其日志等级；可能触发配置的自动登录 |
+| `daemon start [--multi-session] [--log-level LEVEL]` | 启动独立后台 | 复用同模式兼容后台；普通模式可能触发自动登录，多会话等待显式启动 |
 | `daemon stop` | 已停止也可成功 | 停止独立后台及其认证会话 |
 | `daemon restart [--log-level LEVEL]` | 启动独立后台 | 中断已有连接，旧 Session ID 失效；可能重新触发自动登录 |
 | `profile list`、`auth list/status/watch`、`config list/show`、`network interfaces` | 报告无法连接，不启动 | 查询已有独立后台或 systemd 用户服务 |
+| `compose up/down --file PATH` | `up` 可启动多会话后台；`down` 不启动 | 逐项启动或停止清单成员 |
 | `diagnostics export` | 报告无法连接，不启动 | 导出诊断到新文件，不覆盖已有文件；不支持 `--probe` |
 | `auth start/stop/restart/remove`、`config create/update/set-password/remove` | 可按需启动独立后台 | 改变会话或配置；操作失败时，后台启动或自动登录仍可能已经发生 |
 | `integration status/path/autostart` | 不依赖认证后台 | 通过 MGR 管理 Windows 当前用户系统集成 |
 | `integration service ...` | 按操作查询、启动或停止服务 | 在 Linux 管理已登记的 [systemd 用户服务](linux-portable.md#systemd-用户服务) |
 | `help`、公开命令的 `--help` / `-h` | 不启动 | 显示帮助 |
 
-认证、配置及只读查询可连接 `headless` 或 Linux `systemd` 后台。`daemon status` 也可查询 GUI 管理的 `desktop` 后台。需要启停托管后台时，用 `integration service start`、`stop` 或 `restart`。CTL 与后台必须来自同一构建的配套程序。
+配套的认证、配置及只读查询可连接 `desktop`、`headless` 或 Linux `systemd` 后台。需要启停托管后台时，用 `integration service start`、`stop` 或 `restart`。CTL 与后台必须来自同一构建的配套程序。
 
 命令失败不一定意味着没有发生任何操作。遇到启动或执行结果未确认的提示时，请先查询后台、会话或配置状态，再决定是否重试。
 
@@ -87,10 +111,10 @@ GUI 和 CTL 编辑的是同一份持久协议上报覆写。修改或清除方�
 
 ```powershell
 .\sidraviactl.exe profile list
-.\sidraviactl.exe auth start --profile jlu --username '<账号>'
+.\sidraviactl.exe auth start --profile jlu --username 'USER'
 ```
 
-将 `<账号>` 替换为实际账号，不保留尖括号。程序随后交互式读取密码，输入不会回显。`jlu` 是吉林大学的机构 Profile ID，其他机构应使用 `profile list` 中实际提供的 ID。
+将 `USER` 替换为实际账号。程序随后交互式读取密码，输入不会回显。`jlu` 是吉林大学的机构 Profile ID，其他机构应使用 `profile list` 中实际提供的 ID。
 
 本次认证不会创建持久保存的账号配置，但会在当前后台保留会话记录。示例未指定网卡与 IPv4，采用自动选择，通常建议保留此方式。
 
@@ -98,7 +122,7 @@ GUI 和 CTL 编辑的是同一份持久协议上报覆写。修改或清除方�
 
 ```powershell
 .\sidraviactl.exe auth list
-.\sidraviactl.exe auth status <session-id>
+.\sidraviactl.exe auth status SESSION_ID
 .\sidraviactl.exe auth watch
 ```
 
@@ -107,9 +131,9 @@ GUI 和 CTL 编辑的是同一份持久协议上报覆写。修改或清除方�
 按需管理已有会话：
 
 ```powershell
-.\sidraviactl.exe auth stop <session-id>
-.\sidraviactl.exe auth restart <session-id>
-.\sidraviactl.exe auth remove <session-id>
+.\sidraviactl.exe auth stop SESSION_ID
+.\sidraviactl.exe auth restart SESSION_ID
+.\sidraviactl.exe auth remove SESSION_ID
 ```
 
 - `stop`：停止认证，保留会话记录。
@@ -132,13 +156,13 @@ sidraviactl auth start --session SESSION_ID
 | --- | --- |
 | `--profile PROFILE`、`--username USER` | 使用指定机构和账号发起一次性认证，不创建保存配置 |
 | `--password-stdin` | 从标准输入读取一行密码；仅用于一次性认证，省略时交互式读取 |
-| `--interface-id ID`、`--local-ipv4 IPv4` | 一次性认证的实际网卡绑定，必须成对提供；省略时自动选择 |
+| `--interface-id ID`、`--local-ipv4 IPv4` | 一次性认证的实际网卡绑定，必须成对提供；普通模式省略时自动选择，多会话必填 |
 | `--config CONFIGURATION_ID` | 使用保存的账号、绑定和覆写，启动或确保对应会话运行 |
 | `--session SESSION_ID` | 确保当前后台保留的会话运行；不会强制重启正在认证、已连接、等待或错误状态的会话 |
 
 `--config` 与 `--session` 不能混用，也不能附加一次性认证的账号、密码或网卡参数。需要修改保存配置时，应使用 `config` 命令。
 
-一次性认证不提供 `--auto-login`、`--auto-reconnect` 或 `--automatic-binding` 参数。通常省略网卡绑定参数，使用自动选择；手动绑定的限制见[指定网卡](#指定网卡)。
+一次性认证不提供 `--auto-login`、`--auto-reconnect` 或 `--automatic-binding` 参数。普通模式通常可省略绑定参数。多会话模式的每次认证都须指定真实绑定，见[指定网卡](#指定网卡)。
 
 参数名后的 `PROFILE`、`USER`、`CONFIGURATION_ID`、`SESSION_ID` 等都是待替换值，使用空格与参数名分隔。
 
@@ -156,30 +180,30 @@ sidraviactl auth start --session SESSION_ID
 
 ```powershell
 .\sidraviactl.exe config list
-.\sidraviactl.exe config show <configuration-id>
+.\sidraviactl.exe config show CONFIGURATION_ID
 ```
 
 `config list` 和 `config show` 显示公开配置信息，不回显密码。需要认证时，使用配置 ID 启动：
 
 ```powershell
-.\sidraviactl.exe auth start --config <configuration-id>
+.\sidraviactl.exe auth start --config CONFIGURATION_ID
 ```
 
 创建配置本身不会立即发起该配置的认证。不过，配置命令可能按需启动后台，已有配置的自动登录仍可能发生，详见[后台与命令副作用](#后台与命令副作用)。
 
 - **Configuration ID**：持久保存的配置标识，程序重启后仍存在，不能通过 `config update` 修改。
 - **Session ID**：当前后台中的认证会话标识，后台结束后失效，不能替代 Configuration ID。
-- CTL 可保存多份配置，但同一后台同时最多只有一个活动认证会话，且最多只有一份配置开启自动登录。
+- 普通模式最多一路活动认证；多会话模式允许同时启动不同配置，每份配置至多对应一路会话。
 
 按需修改自动连接偏好或密码：
 
 ```powershell
-.\sidraviactl.exe config update <configuration-id> --auto-login true
-.\sidraviactl.exe config update <configuration-id> --auto-reconnect true
-.\sidraviactl.exe config set-password <configuration-id>
+.\sidraviactl.exe config update CONFIGURATION_ID --auto-login true
+.\sidraviactl.exe config update CONFIGURATION_ID --auto-reconnect true
+.\sidraviactl.exe config set-password CONFIGURATION_ID
 ```
 
-`config update` 的 `--auto-login` 和 `--auto-reconnect` 必须明确提供 `true` 或 `false`。开启自动登录不会立即认证；自动重连修改在下次连接时生效。
+`config update` 的 `--auto-login` 和 `--auto-reconnect` 必须明确提供 `true` 或 `false`。这些参数修改单份配置的标志。GUI 通过设置保存普通模式的全局选择、自动登录及自动重连策略。已有全局策略时，`--auto-login` 不会替换它；多会话从不按配置自动启动，但显式启动的会话可按各配置的重连设置恢复。
 
 **修改认证输入可能结束旧会话。** 账号、机构、网卡绑定或协议覆写实际变化后，旧会话会退役，需要重新连接；调用 `set-password` 即使输入相同密码，也会清理旧会话。仅修改显示名称或自动连接偏好，不会立即替换当前会话。
 
@@ -190,7 +214,7 @@ sidraviactl auth start --session SESSION_ID
 以下示例创建 ID 为 `daily` 的配置，指定机构、账号、显示名称和自动连接偏好；密码仍通过隐藏提示输入。`daily` 是示例配置 ID，后续命令应替换为实际 ID。
 
 ```powershell
-.\sidraviactl.exe config create --id daily --profile jlu --username '<账号>' --name '日常连接' --auto-login=false --auto-reconnect=true
+.\sidraviactl.exe config create --id daily --profile jlu --username 'USER' --name '日常连接' --auto-login=false --auto-reconnect=true
 ```
 
 | 创建参数 | 说明 |
@@ -219,7 +243,7 @@ sidraviactl auth start --session SESSION_ID
 常用更新示例：
 
 ```powershell
-.\sidraviactl.exe config update daily --name '宿舍连接' --username '<新账号>'
+.\sidraviactl.exe config update daily --name '宿舍连接' --username 'NEW_USER'
 .\sidraviactl.exe config update daily --auto-login true --auto-reconnect false
 .\sidraviactl.exe config set-password daily
 ```
@@ -240,7 +264,7 @@ sidraviactl config remove ID [--yes] [--allow-insecure-storage]
 | `--auto-login true\|false` | 必须明确提供值；开启不会立即连接，且只能有一份配置开启自动登录 |
 | `--auto-reconnect true\|false` | 必须明确提供值；下次连接生效 |
 | `--interface-id ID`、`--local-ipv4 IPv4` | 成对设置真实绑定，与 `--automatic-binding` 互斥 |
-| `--automatic-binding` | 恢复自动选择；创建配置和一次性认证通过省略绑定参数使用自动选择 |
+| `--automatic-binding` | 恢复自动选择。未明确绑定的配置可保存，普通模式可正常使用，多会话拒绝启动 |
 | `--protocol-override-file PATH` | 整体替换覆写，与 `--clear-protocol-override` 互斥 |
 | `--clear-protocol-override` | 清除覆写，不接受 `=false` |
 | `--allow-insecure-storage` | 在存储保护不足时明确同意操作，不修复权限、不启用加密 |
@@ -272,16 +296,16 @@ sidraviactl config remove ID [--yes] [--allow-insecure-storage]
 从输出中选择同一接口下当前可绑定的接口 ID 和 IPv4；也可以参考输出提供的 PowerShell 绑定参数。列表是已观察到的状态，实际使用时仍会重新检查绑定是否可用。
 
 ```powershell
-.\sidraviactl.exe config update <configuration-id> --interface-id '<接口ID>' --local-ipv4 '<IPv4>'
+.\sidraviactl.exe config update CONFIGURATION_ID --interface-id 'INTERFACE_ID' --local-ipv4 'LOCAL_IPV4'
 ```
 
 绑定实际发生变化后，关联旧会话会退役，需要按需重新连接。恢复自动选择：
 
 ```powershell
-.\sidraviactl.exe config update <configuration-id> --automatic-binding
+.\sidraviactl.exe config update CONFIGURATION_ID --automatic-binding
 ```
 
-一次性认证也支持成对提供 `--interface-id` 与 `--local-ipv4`；省略时自动选择。
+一次性认证也支持成对提供 `--interface-id` 与 `--local-ipv4`。普通模式省略时自动选择；多会话模式必须明确指定绑定。
 
 **手动绑定不可用时，程序会等待其恢复，不会自动切换到其他网卡或地址。** 更换网络或 IPv4 后，请更新绑定或恢复自动选择。
 
@@ -346,7 +370,7 @@ Windows 和 Linux 包包含独立的 `sidraviamanager`。CTL 的 `integration` �
 - `set daemon`：下次登录 Windows 时仅启动独立后台。
 - `disable`：关闭下次登录自启，当前程序继续运行。
 
-两种自启模式互斥，设置不会立即启动程序；需要自动认证时，还应在保存配置中开启自动登录。
+两种自启模式互斥，设置不会立即启动程序；需要自动认证时，还应开启[普通模式的自动登录](guide.md#后台管理与自动启动)。
 
 系统集成操作返回 JSON，失败时退出码非零。发生超时或结果未确认时，先重新查询状态。遇到自启任务冲突，请核实任务归属，不要覆盖或删除未知任务。
 
@@ -357,7 +381,7 @@ Linux 可用相同的 `integration status`、`integration path` 和 `integration
 D520 支持通过 `--protocol-override-file PATH` 调整实现明确允许的认证报文上报字段及兼容参数。通常连接网络无需修改这些设置；GUI 可在「连接配置 → 高级」编辑持久覆写。
 
 - **保存配置**：在 `config create` 或 `config update` 中传入覆写文件，后续使用该配置认证时继续生效，包括通过 GUI 建立的连接。
-- **修改与清除**：`config update <configuration-id> --protocol-override-file PATH` 整体替换原覆写；清除时使用 `config update <configuration-id> --clear-protocol-override`，不会与文件内容逐字段合并。
+- **修改与清除**：`config update CONFIGURATION_ID --protocol-override-file PATH` 整体替换原覆写；清除时使用 `config update CONFIGURATION_ID --clear-protocol-override`，不会与文件内容逐字段合并。
 
 保存配置中的覆写实际变化后，关联旧会话会退役，需要按需重新连接。
 
@@ -376,7 +400,7 @@ D520 支持通过 `--protocol-override-file PATH` 调整实现明确允许的认
 | `update apply --candidate ID --confirm` | Windows 安装版确认应用已准备的更新 |
 | `update recover --confirm` | 按更新记录重试已提交更新的旧产品清理 |
 
-可在检查时用 `--channel stable|preview` 选择通道。Windows 安装版检查、下载和应用使用同一通道，候选编号取自检查结果。包型默认按当前布局选择。
+可在检查时用 `--channel stable|preview` 选择通道。Windows 安装版检查、下载和应用使用同一通道，候选编号取自检查结果。包型默认按当前布局选择。Linux 系统安装包检查时优先使用 HTTPS 代理环境变量；没有显式设置时可用桌面代理，Fedora 需安装 `libproxy-bin`，Debian 需安装 `libproxy-tools`。两种代理来源均遵守 `NO_PROXY`。
 
 ### Windows 安装版
 
@@ -390,7 +414,7 @@ D520 支持通过 `--protocol-override-file PATH` 调整实现明确允许的认
 .\sidraviactl.exe update status
 ```
 
-应用前请保存正在编辑的配置。校验通过后，程序会协调图形界面和后台退出，由 Windows Installer 更新到同一安装形态。返回 `handed_over` 表示更新工作进程已接管，最终结果用 `update status` 查询。后台和 GUI 会按更新前的运行状态尝试恢复。
+应用前请保存正在编辑的配置。校验通过后，程序会协调图形界面和后台退出，由 Windows Installer 更新到同一安装形态。返回 `handed_over` 表示更新工作进程已接管，最终结果用 `update status` 查询。后台和 GUI 会按更新前的运行状态尝试恢复。原先活动的持久配置可以恢复，包括多会话后台中的已保存连接；临时认证需重新发起。
 
 遇到与准备、文件占用或安装相关的失败时，先按 `update status` 的提示重试。若提交后仍有旧产品待移除，可执行 `update recover --confirm`。离线替换可先卸载，再使用可信发行页上的同架构 MSI 重装。
 
@@ -408,9 +432,11 @@ D520 支持通过 `--protocol-override-file PATH` 调整实现明确允许的认
 | `auth start --profile PROFILE --username USER` | 交互式读取密码，发起不保存账号配置的一次性认证 |
 | `auth start --config ID` / `--session ID` | 从保存配置或已有会话启动认证 |
 | `auth stop ID` / `restart ID` / `remove ID` | 控制、清理会话 |
+| `compose up/down --file PATH` | 按显式清单启动或停止多路认证 |
 | `network interfaces` | 已观察网卡及地址 |
 | `diagnostics export --output PATH` | 将诊断摘要写入新文件 |
-| `integration status/path/autostart` | Windows 当前用户自启、PATH 管理 |
+| `cleanup status` / `apply --confirm TOKEN` | 预览或确认删除当前用户的本机数据 |
+| `integration status/path/autostart` | 当前用户自启、PATH 管理 |
 | `integration service ...` | Linux systemd 用户服务管理 |
 | `update version` / `check` / `status` / `download --candidate ID` | 更新器版本、候选检查、缓存状态和校验下载 |
 | `help [命令路径]` | 查看帮助，不启动后台；也支持公开命令的 `--help`、`-h` |
@@ -451,7 +477,7 @@ D520 支持通过 `--protocol-override-file PATH` 调整实现明确允许的认
 
 **脚本读取**：普通查询输出用于终端阅读，不保证固定排版。仅对明确声明为 JSON 的结果按结构读取：系统集成 JSON 输出到 stdout，失败时还可能向 stderr 输出错误文本；诊断导出 JSON 写入目标文件，终端只显示完成提示。
 
-**参数边界**：当前版本没有通用 `--json`、`--password`、`--version` 或 shell completion 命令。密码通过隐藏提示或受支持的 `--password-stdin` 传入，具体参数以本机版本帮助为准。
+**参数边界**：当前版本没有通用 `--json`、`--password`、`--version` 或 shell completion 命令。密码通过隐藏提示或受支持的 `--password-stdin` 传入，具体参数以本机版本帮助为准。自动登录冲突等启动提醒和错误可在标准错误输出出现；脚本应按各命令约定处理标准输出与退出码。
 
 返回：[项目首页](../README.md) · [使用指南](guide.md) · [协议上报覆写](override.md) · [数据与隐私](privacy.md)
 

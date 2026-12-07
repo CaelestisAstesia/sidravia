@@ -1,6 +1,6 @@
 # Sidravia GUI
 
-这里是 Windows 与 Linux 共用的 Flutter 桌面界面。开发制品区分 x64 与 ARM64，实际发行范围见版本说明。安装和连接操作见[快速开始](../docs/quick-start.md)及[使用指南](../docs/guide.md)。
+这里是 Windows 与 Linux 共用的 Flutter 桌面界面。0.7.0-alpha.2 提供 x64 与 ARM64 GUI 制品，安装形式与文件名见[发行页](https://github.com/CaelestisAstesia/sidravia/releases/tag/v0.7.0-alpha.2#选包)。安装和连接操作见[快速开始](../docs/quick-start.md)及[使用指南](../docs/guide.md)。
 
 ## 开发与验证
 
@@ -39,4 +39,4 @@ python3 tools/developer/dev.py preview --flutter /absolute/path/to/flutter
 - [连接状态](lib/connection)、[界面偏好](lib/preferences)和[本机 IPC](lib/ipc)
 - [平台能力](lib/platform)及 [Linux](linux/runner)、[Windows](windows/runner) 原生窗口
 
-后台拥有账号、配置和认证状态。窗口、托盘及外观由 GUI 管理，运行模式见[架构概览](../docs/architecture.md#运行模式与生命周期)。
+后台拥有账号、所选配置、普通模式自动连接策略和认证状态。GUI 支持在同一安装的普通后台中管理多份配置，窗口、托盘及外观由 GUI 管理，运行模式见[架构概览](../docs/architecture.md#运行模式与生命周期)。

@@ -2,7 +2,7 @@
 
 本文面向修改代码、验证和构建发行包的开发者。日常 GUI 使用见[使用指南](guide.md)，CTL 操作见[命令行高级使用](advance.md)。
 
-后台、CTL 和 Windows 维护工具使用 Go，GUI 使用 Flutter。当前优先 Linux 原生日常使用、共享 GUI 与 Linux 分发，同时保留 Windows GUI 和安装器。先理解[架构中的状态归属](architecture.md)，再按改动范围选择验证。
+后台、CTL 和系统维护工具使用 Go，GUI 使用 Flutter。当前优先 Linux 原生日常使用、共享 GUI 与 Linux 分发，同时保留 Windows GUI 和安装器。先理解[架构中的状态归属](architecture.md)，再按改动范围选择验证。
 
 ## 工具与验证入口
 
@@ -48,14 +48,14 @@ python3 tools/developer/dev.py linux --check-gui --flutter /absolute/path/to/flu
 发行包构建要求干净的源码提交与尚不存在的输出目录。请填写候选版本，并把以下 Windows 工具路径换成本机路径。
 
 ```bash
-python3 tools/developer/dev.py windows --package --version 0.6.0-alpha.1 --windows-python 'C:\Python314\python.exe'
+python3 tools/developer/dev.py windows --package --version 0.7.0-alpha.2 --windows-python 'C:\Python314\python.exe'
 ```
 
-该入口从当前检出编译 Windows GUI 和 Core，构建并检查便携包。MSI 作者在 Fedora 环境中用固定 Wixl 从目标架构的 Windows 构建输入制包，由 Package 工作流连接两步。以下命令从 Linux amd64 干净检出构建核心便携包，版本号仅作示例。
+该入口从当前检出编译 Windows GUI 和 Core，构建并检查便携包。MSI 在 Fedora 构建环境中用固定 Wixl 从目标架构的 Windows 构建输入制包，由 Package 工作流连接两步。以下命令从 Linux amd64 干净检出构建核心便携包，版本号仅作示例。
 
 ```bash
 mkdir -p dist
-python3 tools/developer/dev.py package --version 0.6.0-alpha.1 --output dist/linux-amd64
+python3 tools/developer/dev.py package --version 0.7.0-alpha.2 --output dist/linux-amd64
 ```
 
 同一入口支持 `--target linux-arm64` 和 `--target windows-arm64`，应分别使用尚不存在的输出目录。核心包可交叉编译。GUI 构建需匹配架构的 Flutter 和原生插件。分发矩阵包括 Windows 双架构 ZIP／MSI、Linux 双架构便携包、Fedora RPM 和 Debian DEB；逐架构实跑结果以对应候选回执为准。

@@ -8,7 +8,7 @@ Sidravia 采用 [GNU Affero General Public License v3](../LICENSE)。使用、�
 
 ## 字体
 
-普通 GUI 使用平台默认字体与系统回退字体，不随包分发中文字体。
+普通 GUI 使用平台默认字体与系统回退字体。界面图标使用 Material Icons，许可见[随包声明](../gui/assets/fonts/MaterialIcons-LICENSE.txt)。
 
 运行状态快照使用 Source Code Pro Regular（SIL Open Font License 1.1），许可证见
 [SourceCodePro-LICENSE.md](../gui/assets/fonts/SourceCodePro-LICENSE.md)。随包文件保留原始字体，
@@ -16,6 +16,6 @@ Sidravia 采用 [GNU Affero General Public License v3](../LICENSE)。使用、�
 
 ## 第三方依赖
 
-Go 依赖见 [go.mod](../go.mod)，Flutter 依赖见 [gui/pubspec.yaml](../gui/pubspec.yaml)。各组件的使用与分发遵循各自许可证。发行包和程序中的许可材料应随相应组件保留。Linux 使用系统 libsecret。Windows 的 MSI 使用固定的 [msitools／Wixl 构建工具](../packaging/windows/msi/build-toolchain.sh) 生成。
+Go 依赖见 [go.mod](../go.mod)，Flutter 依赖见 [gui/pubspec.yaml](../gui/pubspec.yaml)。随包分发的依赖和许可见[第三方声明](../THIRD-PARTY-NOTICES.txt)。发行包和程序中的许可材料应随相应组件保留。Linux 使用系统 libsecret。Windows 的 MSI 使用固定的 [msitools／Wixl 构建工具](../packaging/windows/msi/build-toolchain.sh) 生成。
 
 返回[项目首页](../README.md)。

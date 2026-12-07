@@ -6,10 +6,10 @@
 
 | 协议 ID | 内置 Profile | 当前范围 |
 | --- | --- | --- |
-| `drcom-5.2.0-d` | `jlu`（吉林大学） | 原有 D520 行为 |
-| `drcom-5.2.0-d` | `jlu-experimental`（吉林大学，实验性） | 显式选择的实验行为，真实校园兼容性与长期稳定性仍待验证 |
+| `drcom520d` | `jlu` | 兼容 D520 |
+| `drcom520d-experimental` | `jlu-experimental` | 实验性 D520，登录、保活和注销行为进一步与官方客户端对齐 |
 
-两个 Profile 共用一个协议 ID 和 Factory。`jlu-experimental` 通过机构参数 `behavior: "jlu-experimental"` 选择已实现的通信与恢复分支；`jlu` 保持原行为。个人 override 不能切换该参数。Profile 在后台启动时读取，修改源码或磁盘文件不会热切换正在运行的会话。
+两份 Profile 通过各自的 `authenticationProtocolId` 选择实现。同一协议可以由不同机构 Profile 选用；Profile 提供地址、端口和可变化的协议参数，驱动负责解释这些参数。个人 override 不能切换协议。Profile 在后台启动时读取，正在运行的会话继续使用启动时解析的输入。
 
 不同学校或部署即使使用相同的认证产品，也可能有不同协议、字段与服务器参数。当前吉林大学配置不能直接用于声明其他 Dr.Com 网络兼容。
 
@@ -25,7 +25,7 @@ Sidravia 的架构不限定于校园网或 Dr.Com，但目前没有自动识别�
 
 ## 账户统计与服务器消息
 
-当前实验性 Profile 提供可选的登录统计和服务器文字通知。历史计费流量与余额来自服务器登录快照，不是本机实时流量或实时余额；缺失值与零值区分。当前文字通知仅接收校验通过的 ASCII 纯文本子集；非 ASCII 编码和已识别的命令、弹窗类型会忽略，不保证展示任意中文服务器消息。服务器文字是数据，不作为命令执行。普通 Profile 不因共用协议 ID 就自动具备这些能力。
+当前实验性 Profile 提供可选的登录统计和服务器文字通知。历史计费流量与余额来自服务器登录快照，不是本机实时流量或实时余额；缺失值与零值区分。GUI 将解码后的流量字节数按 MiB 显示，将余额按元显示。服务器无文字消息时，GUI 隐藏该区域。当前文字通知仅接收校验通过的 ASCII 纯文本子集；非 ASCII 编码和已识别的命令、弹窗类型会忽略，不保证展示任意中文服务器消息。服务器文字是数据，不作为命令执行。兼容 D520 驱动当前不提供这些统计和通知。
 
 协议通过可选业务观察接口报告数据，Session 负责 Run 代次过滤与保留快照，再由 IPC 传给客户端；这条数据链路不接管认证意图、绑定或重连策略。
 
@@ -36,8 +36,8 @@ Sidravia 的架构不限定于校园网或 Dr.Com，但目前没有自动识别�
 | [协议契约](../internal/connection/auth/protocol/protocol.go) | Factory、Run、输入与观察接口 |
 | [协议注册](../internal/connection/auth/protocol/registry.go) | 按协议 ID 选择实现 |
 | [失败契约](../internal/connection/auth/protocol/failure.go) | 错误码、描述与恢复建议 |
-| [D520 实现](../internal/connection/auth/d520/driver) | 当前编解码与执行流程 |
-| [吉林大学 Profile](../internal/connection/profile/data/jlu.json) / [实验性 Profile](../internal/connection/profile/data/jlu-experimental.json) | 机构参数与显式行为选择 |
+| [兼容 D520](../internal/connection/auth/drcom520d/driver) / [实验性 D520](../internal/connection/auth/drcom520dexperimental/driver) | 编解码与执行流程 |
+| [吉林大学 Profile](../internal/connection/profile/data/jlu.json) / [实验性 Profile](../internal/connection/profile/data/jlu-experimental.json) | 机构参数与协议选择 |
 | [业务输出契约](../internal/connection/auth/protocol/business.go) / [会话业务快照](../internal/daemon/internal/session/business.go) | 登录统计和文字通知的可选链路 |
 | [后台组合](../internal/daemon/runtime.go) | 注册并组合实际实现 |
 

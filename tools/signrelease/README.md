@@ -73,7 +73,7 @@ for source, package-content or native installation verification.
 
 Use the pinned Go toolchain to run:
 
-```
+```bash
 go run ./tools/signrelease --manifest /path/to/sidravia-release.json --output /path/to/sidravia-release.sig
 ```
 

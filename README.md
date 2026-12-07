@@ -4,36 +4,21 @@
 
 Sidravia 是一个开源的网络认证客户端，提供图形界面和命令行工具，支持登录自启、自动认证、断线重连和日志诊断。
 
-目前支持 **吉林大学 Dr.Com 5.2.0 D 协议认证**，欢迎更多开发者贡献其他学校和认证协议的适配。
+当前内置 **吉林大学**和**吉林大学（实验性）**两份 Dr.COM 5.2.0 D 配置。实验性实现改进了登录、保活和注销，与不同校园部署的兼容性仍需分别验证。
 
-Sidravia 使用共享的 Go 认证核心与 Flutter 桌面界面，面向 Windows 和 Linux。Linux GUI 当前适配 Fedora 45 x86_64、KDE Plasma / Wayland。
+Sidravia 使用共享的 Go 认证核心与 Flutter 桌面界面，面向 Windows 和 Linux。提供 Windows 和 Linux 的 x64、ARM64 制品。Linux 桌面依赖与安装方式见下方各平台指南。
 
-[下载](https://github.com/CaelestisAstesia/sidravia/releases) · [预发布版快速开始][release-quick-start] · [当前开发版使用指南](docs/guide.md) · [变更日志](CHANGELOG.md)
+[下载](https://github.com/CaelestisAstesia/sidravia/releases/tag/v0.7.0-alpha.2) · [快速开始](docs/quick-start.md) · [使用指南](docs/guide.md) · [变更日志](CHANGELOG.md)
 
 ## 使用
 
-当前公开预发布版为 **[0.5.0-alpha.2](https://github.com/CaelestisAstesia/sidravia/releases/tag/v0.5.0-alpha.2)**。下表对应此版本。下载后按[该版本的快速开始][release-quick-start]安装。排障与数据位置请查阅该版本的[常见问题][release-troubleshooting]和[数据与隐私][release-privacy]。
+当前公开预发布版为 **[0.7.0-alpha.2](https://github.com/CaelestisAstesia/sidravia/releases/tag/v0.7.0-alpha.2)**。Windows、Fedora、Debian 及 Linux 便携版的文件名和架构对应关系见[发行页的选包表](https://github.com/CaelestisAstesia/sidravia/releases/tag/v0.7.0-alpha.2#选包)。
 
-### 选择下载包
+GUI 包同时提供图形界面和核心工具，支持保存及切换多份连接配置。只需使用终端或脚本时可选核心包。需要同时运行多路认证时，使用[命令行多会话](docs/advance.md#多会话与组合清单)。
 
-| 系统与架构 | 图形界面 | 仅核心（命令行） |
-| --- | --- | --- |
-| Windows x86-64 | 安装版、GUI 便携 ZIP | 安装版取消 GUI 组件，或核心便携 ZIP |
-| Windows ARM64 | 暂不提供 | 核心便携 ZIP |
-| Linux x86-64 | GUI 便携 tar.gz、Fedora RPM | 核心便携 tar.gz、Fedora 核心 RPM |
-| Linux ARM64 | 暂不提供 | 核心便携 tar.gz |
+支持从 0.6.0-alpha.1 起正向升级。更早的版本需卸载后重新安装和配置。返回旧版也需先卸载当前版本再重新安装，旧版不支持读取新版数据。升级前请查看[更新说明](docs/guide.md#更新移动与卸载)。
 
-`amd64`、`x86_64` 和 x64 都表示 x86-64，Intel 与 AMD 的 64 位电脑均适用；当前没有 32 位 x86 包。ARM64 核心包尚待实机验证。
-
-**GUI 包包含界面和核心**，适合日常桌面使用。核心包通过 `sidraviactl` 使用，适合终端和脚本。安装版由安装器管理快捷方式、升级和卸载；便携版完整解压后运行；RPM 交给 Fedora 包管理器管理。
-
-预发布版本可能调整配置格式和命令。升级前请阅读发行说明并备份配置。
-
-[release-quick-start]: https://github.com/CaelestisAstesia/sidravia/blob/v0.5.0-alpha.2/docs/quick-start.md
-[release-troubleshooting]: https://github.com/CaelestisAstesia/sidravia/blob/v0.5.0-alpha.2/docs/troubleshooting.md
-[release-privacy]: https://github.com/CaelestisAstesia/sidravia/blob/v0.5.0-alpha.2/docs/privacy.md
-
-## 当前源码文档
+## 文档
 
 - [Linux 便携版](docs/linux-portable.md) · [Fedora RPM](docs/linux-rpm.md) · [Debian DEB](docs/linux-deb.md)介绍运行依赖、系统集成和包管理。
 - [使用指南](docs/guide.md)：连接设置、托盘、自启和公告。

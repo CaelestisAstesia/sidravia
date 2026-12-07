@@ -1,7 +1,5 @@
 # Linux 便携版
 
-本文介绍当前开发版。[0.5.0-alpha.2 对应文档](https://github.com/CaelestisAstesia/sidravia/blob/v0.5.0-alpha.2/docs/linux-portable.md)。
-
 从[发行页面](https://github.com/CaelestisAstesia/sidravia/releases)选择与系统架构和用途匹配的包。只有发行说明列出的功能适用于对应下载包。
 
 ## 运行环境
@@ -14,16 +12,16 @@ Fedora 安装 GUI 运行依赖：
 sudo dnf install gtk3 libayatana-appindicator-gtk3 webkit2gtk4.1 libsecret
 ```
 
-GTK 3、GLib、glibc、libstdc++、Wayland 等系统库也需可用。中文界面使用系统字体；缺字时可安装 `google-noto-sans-cjk-vf-fonts`。随包只携带诊断文本使用的 Source Code Pro。
+GTK 3、GLib、glibc、libstdc++、Wayland 等系统库也需可用。中文界面使用系统字体；缺字时可安装 `google-noto-sans-cjk-vf-fonts`。随包字体与许可见[许可证与致谢](acknowledgements.md#字体)。
 
-核心便携包没有图形组件。GUI 与核心版都通过系统 libsecret 和 Secret Service 使用密钥环。开发版的 GUI 和核心分别构建 amd64 与 arm64 制品，选择与本机匹配的架构和发行说明中列明的运行环境。
+核心便携包没有图形组件。GUI 与核心版都通过系统 libsecret 和 Secret Service 使用密钥环。GUI 与核心均提供 amd64 和 arm64 制品，选择与本机匹配的架构和发行说明中列明的运行环境。
 
 ## 解压与启动
 
 完整解压到当前用户可写的固定目录。以下命令可解压 `.tar.gz` 或 `.tar.xz`，把变量值改成实际下载文件名：
 
 ```sh
-archive='sidravia-v0.6.0-linux-amd64-gui-portable.tar.gz'
+archive='sidravia-v0.7.0-alpha.2-linux-amd64-gui-portable.tar.gz'
 mkdir -p "$HOME/Applications"
 tar -xf "$archive" -C "$HOME/Applications"
 ```
@@ -38,7 +36,7 @@ tar -xf "$archive" -C "$HOME/Applications"
 
 无法启动时可用 `ldd ./sidravia_gui` 查找缺失系统库。不要以 root 运行 GUI，也不要在不互信的账户间共用可写便携目录。仅解压或打开 GUI 不会登记自启。
 
-首次连接时，打开「设置 → 连接配置」，选择机构，填写账号与密码，保存并连接。核心包先从包根运行 `./sidraviactl daemon start`，再使用 `./sidraviactl config create` 创建配置，并运行 `./sidraviactl auth start --config <配置 ID>`。详细选项见[快速开始](quick-start.md)和[命令行指南](advance.md)。随包说明中的扩展阅读链接需要联网。
+首次连接时，打开「设置 → 连接配置」，添加配置，选择机构并填写账号与密码，保存并连接。核心包先从包根运行 `./sidraviactl daemon start`，再使用 `./sidraviactl config create` 创建配置，并运行 `./sidraviactl auth start --config <配置 ID>`。详细选项见[快速开始](quick-start.md)和[命令行指南](advance.md)。随包说明中的扩展阅读链接需要联网。
 
 ## 数据与系统集成
 
@@ -102,6 +100,4 @@ GUI 包的名称含 `-linux-<架构>-gui-portable`，仅核心包以 `-core-port
 运行 `systemctl --user daemon-reload`，通过 `systemctl --user show -p LoadState,ActiveState sidravia.service`
 确认已移除。账号数据与日志仍在原便携目录，由用户决定是否删除。
 
-如需降级，先取得并核对原发行的完整旧包，将它解压到独立目录。
-如果目标版本支持用户服务，从旧包目录执行 `./sidraviactl integration service replace`，再确认旧版的版本和运行状态。目标版本缺少用户服务命令时（例如 0.5.0-alpha.2），先从仍可用的当前安装运行 `./sidraviactl integration service unregister`，停止并解除当前托管，再通过旧包入口启动。
-各目录保留各自的数据。如果需要继续使用已有配置，请先确认旧版兼容，再自行选择要迁移的文件。
+需要使用旧版时，先从当前目录正常退出，撤销系统登记并移除当前便携副本，再将旧包完整解压到独立目录。先备份需要保留的资料。请在旧版重新配置，不要将新版数据复制到旧目录。

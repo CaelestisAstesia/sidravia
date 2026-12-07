@@ -249,7 +249,7 @@ required). The integration fixture also uses system Python GObject bindings
 in-app, ephemeral announcement view. No custom window positioning is promised
 under Wayland: the compositor controls placement and focus.
 
-```
+```bash
 python3 tools/developer/dev.py linux --check-gui
 python3 tools/developer/dev.py linux --integration
 ```
@@ -299,7 +299,7 @@ stamps version.json and both producer/consumer check its actual version. For
 with its candidate locally. Upload only the distribution assets. No installation, account autostart,
 release upload or signing is performed. Runtime requirements and movement rules
 are shipped in `data/linux-portable.md` from `docs/linux-portable.md`.
-Supplemental links in that copy point to the exact producer revision and need network access.
+Supplemental links in that copy point to the exact producer revision and need network access. The copy keeps first connection, data migration, and service recovery steps readable offline. Update the docs source for future packages. Published package bytes retain the documentation from their build revision.
 
 After producing the archive, accept that exact clean-source package on the
 current KDE/Wayland desktop with:

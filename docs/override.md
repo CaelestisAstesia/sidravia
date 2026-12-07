@@ -1,8 +1,6 @@
 # 协议上报覆写（Override）
 
-本文介绍当前开发版。[0.5.0-alpha.2 对应文档](https://github.com/CaelestisAstesia/sidravia/blob/v0.5.0-alpha.2/docs/override.md)。
-
-Sidravia 的 D520 协议实现允许在连接配置中指定部分**认证报文上报字段**与兼容参数。这是面向已知网络环境的高级功能，通常连接网络无需调整这些设置。GUI 在「连接配置 → 高级 → 协议上报覆写」中编辑 JSON，通过「保存修改」提交。首页顶部配置栏会提示当前配置或会话的覆写状态，点击整栏可打开连接配置。
+Sidravia 的 D520 协议实现允许在连接配置中指定部分**认证报文上报字段**与兼容参数。这是面向已知网络环境的高级功能，通常连接网络无需调整这些设置。GUI 在「连接配置 → 高级 → 协议上报覆写」中编辑 JSON，通过「保存修改」提交。多份配置的覆写分别保存。进入连接配置列表后，使用目标配置右侧的「编辑」。
 
 ## 适用范围与边界
 
@@ -61,7 +59,7 @@ DNS 和 DHCP 字段还拒绝组播及 `255.255.255.255`，但允许 `0.0.0.0`。
 | `challengePaddingHex` | 15 | 30 |
 | `loginIPDogPaddingHex` | 4 | 8 |
 | `loginDHCPPaddingHex` | 8 | 16 |
-| `loginAuthExtensionPaddingHex` | 2 | 4 |
+| `loginAuthExtensionPaddingHex` | 2 | 4（仅兼容 D520） |
 
 请勿凭猜测修改兼容常量。它们不会改变固定握手布局或协议算法，错误设置可能导致认证失败。
 
@@ -110,6 +108,6 @@ DNS 和 DHCP 字段还拒绝组播及 `255.255.255.255`，但允许 `0.0.0.0`。
 2. **配置已提交，旧会话清理失败：** 新配置已经保存；先处理旧会话，再决定是否连接，**不要当成保存失败连续提交**。
 3. **通信中断、结果未知：** 先恢复通信，核对配置和会话。`config show` 不展示原始覆写，因此不能仅凭该命令判断特定 JSON 是否已被保存。只有确认目标配置、接受可能中断当前连接后，才考虑重新提交明确的文件或清除操作。
 
-实现与校验规则可参阅 [D520 override 源码](../internal/connection/auth/d520/internal/settings/override.go)。
+实现与校验规则可参阅 [D520 override 源码](../internal/connection/auth/internal/drcom/settings/override.go)。
 
 返回：[命令行高级使用](advance.md) · [协议支持与适配](protocols.md) · [数据与隐私](privacy.md)
