@@ -1,0 +1,78 @@
+name: Alpha.2 targeted native Windows acceptance
+
+on:
+  push:
+    branches: [codex/070a2-hosted-native]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CANDIDATE_RUN: '47793130652'
+  CANDIDATE_SHA: 2334d6d5079d0d469b97b3d799a618a6e00bb3ef
+
+jobs:
+  windows-msi:
+    name: ${{ matrix.mode }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 13
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-11-arm
+            arch: arm64
+            python-arch: arm64
+            composition: gui
+            mode: first-install
+          - runner: windows-latest
+            arch: amd64
+            python-arch: x64
+            composition: core
+            mode: public-recovery
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - shell: pwsh
+        name: Verify producer and unchanged product
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --exit-code $env:CANDIDATE_SHA -- . ':(exclude).github/scripts/arm-native/' ':(exclude).github/workflows/070a2-native.yml'
+          if ($LASTEXITCODE -ne 0) { throw 'Unexpected test branch product difference' }
+          $source = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $source.head_sha -cne $env:CANDIDATE_SHA -or $source.path -cne '.github/workflows/package.yml' -or $source.conclusion -cne 'success') {
+            throw 'Unexpected Package producer'
+          }
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14.4'
+          architecture: ${{ matrix.python-arch }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sidravia-v0.7.0-alpha.2-windows-${{ matrix.arch }}
+          path: candidate
+          run-id: ${{ env.CANDIDATE_RUN }}
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        name: Fix the inputs to the published MSI bytes
+        run: |
+          New-Item -ItemType Directory -Path fixtures | Out-Null
+          $base = 'sidravia-v0.7.0-alpha.2-windows-${{ matrix.arch }}-setup.msi'
+          Copy-Item -LiteralPath "candidate/msi/$base","candidate/msi/$base.json" -Destination fixtures
+          if ('${{ matrix.mode }}' -ceq 'public-recovery') {
+            Invoke-WebRequest -TimeoutSec 60 -Uri 'https://github.com/CaelestisAstesia/sidravia/releases/download/v0.7.0-alpha.1/sidravia-v0.7.0-alpha.1-windows-amd64-setup.msi' -OutFile fixtures/legacy.msi
+          }
+      - shell: pwsh
+        name: Run the exact release scenario as an ordinary user
+        run: .github/scripts/arm-native/run-standard-user.ps1 -Mode ${{ matrix.mode }} -Composition ${{ matrix.composition }} -Fixtures fixtures -Evidence native-evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-${{ matrix.arch }}-${{ matrix.mode }}-evidence
+          path: native-evidence/
+          if-no-files-found: warn
+          retention-days: 14
