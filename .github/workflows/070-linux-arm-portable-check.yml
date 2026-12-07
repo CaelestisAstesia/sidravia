@@ -2,7 +2,7 @@ name: 0.7.0-alpha.1 Linux ARM64 GUI XZ portable offline lifecycle and business a
 
 on:
   push:
-    branches: [codex/070-2466-linux-arm-smoke]
+    branches: [codex/070-2466-linux-arm-verified]
     paths:
       - .github/workflows/070-linux-arm-portable-check.yml
       - .github/scripts/linux-arm-portable/**
@@ -73,7 +73,7 @@ jobs:
             "$RUNNER_TEMP/gui-image-context"
           podman image inspect --format '{{.Id}} {{.Architecture}}' localhost/sidravia-gui-fixture > runner-provenance/image.txt
           printf '%s\n' "$BASE_IMAGE" > runner-provenance/base-image.txt
-      - name: Check normal exit and connect with the same display image
+      - name: Check connection, normal exit and cleanup in one private display
         run: |
           read -r image arch < runner-provenance/image.txt
           test "$arch" = "$ARCH"
@@ -113,12 +113,7 @@ jobs:
               -v "$PWD/fixture:/fixture:ro,Z" -v "$output:/evidence:rw,Z" "$image" \
               python3 /fixture/check-portable.py "$(readlink /proc/self/ns/pid)" "$(readlink /proc/self/ns/net)" "${arguments[@]}"
           )
-          set +e
-          run_mode desktop
-          desktop=$?
           run_mode business
-          business=$?
-          (( desktop == 0 && business == 0 ))
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

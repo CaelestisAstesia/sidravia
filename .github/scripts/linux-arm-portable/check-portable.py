@@ -13,8 +13,8 @@ from verify_distribution import matches_elf, validate_product_ownership
 
 ROOT_NAME = 'sidravia-v0.7.0-alpha.1-linux-arm64'
 ARCHIVE_NAME = ROOT_NAME + '-gui-portable.tar.xz'
-ARCHIVE_SHA = '6e075c00e210dad7b5d11ccbd1b4882d0c8022e2a10f0f58ff0acbf9728ce569'
-PRODUCER_SHA = 'b047651e76f344c3b6f9ddc57096785e2c245bf6061cae6efaf1e82880114541'
+ARCHIVE_SHA = '7af4ede0140c1ee39643692eec7f1573d535fe8fccf06763c444f0e49b4d5afa'
+PRODUCER_SHA = '6a6c2621d0a4194b7568c52c971b80f2ad11dcc6bba0c3ce6a24c99d68e62596'
 FIXTURES = Path('/fixture')
 EVIDENCE = Path('/evidence')
 BUSINESS_OUTPUT = HOME / 'business'
