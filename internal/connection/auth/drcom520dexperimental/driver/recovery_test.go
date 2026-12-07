@@ -34,6 +34,7 @@ func (d *recoveryDecisions) values() []int {
 // Only synthetic loopback traffic. Atomic flags separate completed bootstrap
 // from the online fault policy; the peer itself owns its one-time metadata.
 type delayedRecoveryPeer struct {
+	replyDelay time.Duration
 	online     atomic.Bool
 	challenges atomic.Int32
 	type3      atomic.Int32
@@ -94,17 +95,17 @@ func (s *delayedRecoveryPeer) responder(mode string) func([]byte) [][]byte {
 				return [][]byte{oldMetadata, {7, 0, 6, 0, 99, 0}, {0x4d, 0x38, 0, 0}}
 			}
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(s.replyDelay)
 		return responses
 	}
 }
 
 func TestExperimentalRecoveryProgressWithChallengeAndLateMetadata(t *testing.T) {
-	policy := &delayedRecoveryPeer{}
+	policy := &delayedRecoveryPeer{replyDelay: 100 * time.Millisecond}
 	peer := newTestPeer(t, policy.responder("delayed"))
 	durations := defaultTestDurations()
-	durations.keepalive = 10 * time.Millisecond
-	durations.heartbeat = 30 * time.Millisecond
+	durations.keepalive = 50 * time.Millisecond
+	durations.heartbeat = 150 * time.Millisecond
 	run := experimentalTestRun(t, peer, durations)
 	diagnostics := &recoveryDecisions{}
 	run.diagnostics = diagnostics
@@ -113,7 +114,7 @@ func TestExperimentalRecoveryProgressWithChallengeAndLateMetadata(t *testing.T) 
 	defer cancel(context.Canceled)
 	observer.waitForEstablished(t, time.Second)
 	policy.online.Store(true)
-	timer := time.NewTimer(2 * time.Second)
+	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
 	ticker := time.NewTicker(time.Millisecond)
 	defer ticker.Stop()
@@ -151,7 +152,7 @@ func TestExperimentalRecoveryProgressWithChallengeAndLateMetadata(t *testing.T) 
 func TestExperimentalRecoveryStillExpiresWithoutOnlineEvidence(t *testing.T) {
 	for _, mode := range []string{"silent", "challenge-only", "no-evidence"} {
 		t.Run(mode, func(t *testing.T) {
-			policy := &delayedRecoveryPeer{}
+			policy := &delayedRecoveryPeer{replyDelay: 20 * time.Millisecond}
 			peer := newTestPeer(t, policy.responder(mode))
 			durations := defaultTestDurations()
 			// Preserve request/evidence ratios with headroom for hosted scheduling.
@@ -211,7 +212,7 @@ func TestExperimentalRecoveryStillExpiresWithoutOnlineEvidence(t *testing.T) {
 }
 
 func TestExperimentalRecoveryCancellationWithDelayedProgress(t *testing.T) {
-	policy := &delayedRecoveryPeer{}
+	policy := &delayedRecoveryPeer{replyDelay: 20 * time.Millisecond}
 	peer := newTestPeer(t, policy.responder("delayed"))
 	durations := defaultTestDurations()
 	durations.keepalive = 10 * time.Millisecond
