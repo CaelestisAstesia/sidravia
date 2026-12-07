@@ -4,6 +4,8 @@ from argparse import ArgumentParser
 import hashlib
 import json
 from pathlib import Path
+import re
+import struct
 import subprocess
 import tempfile
 import uuid
@@ -48,7 +50,12 @@ INTEGRATION_ACTIONS = (
 SECURE_INSTALL_OPTIONS = (
     "SIDRAVIADESKTOPSHORTCUT", "SIDRAVIANOSTARTMENU", "SIDRAVIAAUTOSTART", "SIDRAVIAUSERPATH",
 )
-LICENSE_TEXT = Path(__file__).resolve().parents[3] / "LICENSE"
+REPOSITORY = Path(__file__).resolve().parents[3]
+LICENSE_TEXT = REPOSITORY / "LICENSE"
+INSTALLER_ICON = REPOSITORY / "gui/windows/runner/resources/app_icon.ico"
+AUTHORING = Path(__file__).resolve().parent
+WIZARD_FRAGMENTS = ("install_choice.wxs", "uninstall.wxs")
+LOCALIZED_UI_START = 700
 
 ET.register_namespace("", NAMESPACE)
 
@@ -72,6 +79,68 @@ def license_rtf():
     return r"{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}\fs18 " + r"\par ".join(escaped) + "}"
 
 
+def brand_rule_bitmap():
+    # A single navy pixel expanded by the native MSI bitmap control.
+    pixel = bytes((64, 43, 23, 0))
+    return (struct.pack("<2sIHHI", b"BM", 54 + len(pixel), 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, len(pixel), 0, 0, 0, 0)
+            + pixel)
+
+
+def author_localized_ui(product, ui_sequence, work):
+    translations = json.loads((AUTHORING / "zh-CN.json").read_text(encoding="utf-8"))
+    used = set()
+    labels = {}
+    first_sequence = LOCALIZED_UI_START + len(ui_sequence.findall(f"{{{NAMESPACE}}}Custom"))
+
+    def translated(text):
+        style = ""
+        if text.startswith("{\\"):
+            stop = text.index("}") + 1
+            style, text = text[:stop], text[stop:]
+        chinese = translations.get(text)
+        if chinese is None:
+            return style + text
+        used.add(text)
+        # Keep dynamic Installer properties in the control. Property
+        # expansion is not recursive. Split at fields and translate the
+        # surrounding text independently for both languages.
+        fields = re.split(r"(\[[A-Za-z][A-Za-z0-9]*\])", text)
+        localized = re.split(r"(\[[A-Za-z][A-Za-z0-9]*\])", chinese)
+        if fields[1::2] != localized[1::2]:
+            raise ValueError(f"Installer text fields changed in translation: {text}")
+        rendered = []
+        for index, (english, chinese) in enumerate(zip(fields, localized, strict=True)):
+            if english == chinese or index % 2:
+                rendered.append(english)
+                continue
+            pair = (english, chinese)
+            if pair not in labels:
+                sequence = first_sequence + len(labels)
+                if sequence >= 748:
+                    raise ValueError("localized installer actions must precede the wizard")
+                name = f"SidraviaUILabel{sequence}"
+                if english:
+                    element(product, "Property", Id=name, Value=english)
+                element(product, "CustomAction", Id=f"Translate{name}", Property=name, Value=chinese)
+                element(ui_sequence, "Custom", Action=f"Translate{name}", Sequence=str(sequence)).text = (
+                    "UserLanguageID = 2052"
+                )
+                labels[pair] = name
+            rendered.append(f"[{labels[pair]}]")
+        return style + "".join(rendered)
+
+    for filename in WIZARD_FRAGMENTS:
+        fragment = ET.parse(AUTHORING / filename)
+        for node in fragment.iter():
+            for attribute in ("Title", "Text"):
+                if attribute in node.attrib:
+                    node.set(attribute, translated(node.attrib[attribute]))
+        fragment.write(work / filename, encoding="utf-8", xml_declaration=True)
+    if used != translations.keys():
+        raise ValueError(f"unused installer translations: {translations.keys() - used}")
+
+
 def author(payload, inputs, desktop_paths, work):
     version = inputs["productVersion"]
     target = ARCHITECTURES[inputs["target"].split("-")[1]]
@@ -80,7 +149,7 @@ def author(payload, inputs, desktop_paths, work):
     root = element(None, "Wix")
     product = element(root, "Product", Name="Sidravia", Manufacturer="Sidravia",
                       Id=guid(uuid.uuid5(UPGRADE, f"{target}:{version}")), UpgradeCode=guid(UPGRADE),
-                      Version=version, Language="1033")
+                      Version=version, Language="1033", Codepage="936")
     element(product, "Package", Id="*", InstallerVersion="500", Compressed="yes", InstallScope="perUser")
     element(product, "Media", Id="1", Cabinet="payload.cab", EmbedCab="yes")
 
@@ -89,7 +158,7 @@ def author(payload, inputs, desktop_paths, work):
             IncludeMaximum="no", MigrateFeatures="yes", Property="SIDRAVIA_REPLACED_PRODUCTS")
     element(upgrade, "UpgradeVersion", Minimum=version, IncludeMinimum="yes", OnlyDetect="yes",
             Property="SIDRAVIA_NEWER_PRODUCTS")
-    element(product, "Condition", Message="A later Sidravia version is already installed.").text = "Installed OR NOT SIDRAVIA_NEWER_PRODUCTS"
+    element(product, "Condition", Message="已经安装了更高版本的 Sidravia / A later Sidravia version is already installed.").text = "Installed OR NOT SIDRAVIA_NEWER_PRODUCTS"
     element(product, "Property", Id="ARPNOMODIFY", Value="1")
     element(product, "Property", Id="SIDRAVIACOREONLY", Secure="yes")
     for option in SECURE_INSTALL_OPTIONS:
@@ -100,17 +169,19 @@ def author(payload, inputs, desktop_paths, work):
     # ExecuteAction forwards feature values produced by the native UI costing
     # in a second sequence. Reject externally preselected features in the
     # first sequence and allow the service to receive the accepted selection.
-    element(product, "Condition", Message="Select the installation type only when first installing Sidravia.").text = (
+    element(product, "Condition", Message="仅在首次安装时选择安装类型 / Select the installation type only when first installing Sidravia.").text = (
         '(SECONDSEQUENCE = "1") OR (NOT ADDLOCAL AND NOT ADDSOURCE AND NOT ADDDEFAULT AND NOT REINSTALL '
         'AND NOT ADVERTISE AND NOT COMPADDLOCAL AND NOT COMPADDSOURCE AND NOT COMPADDDEFAULT '
         'AND NOT FILEADDLOCAL AND NOT FILEADDSOURCE AND NOT FILEADDDEFAULT '
         'AND (NOT REMOVE OR (Installed AND REMOVE="ALL")))'
     )
-    element(product, "Condition", Message="Uninstall the earlier Sidravia before installing here.").text = (
+    element(product, "Condition", Message="请先卸载旧版 Sidravia / Uninstall the earlier Sidravia before installing here.").text = (
         "Installed OR SIDRAVIA_REPLACED_PRODUCTS OR NOT SIDRAVIAEXISTINGFILES"
     )
     element(product, "Property", Id="SIDRAVIACLEANUPACCEPTED", Secure="yes")
     element(product, "Property", Id="SIDRAVIACLEANUPREQUEST", Secure="yes")
+    element(product, "Binary", Id="SidraviaBrandRule", SourceFile="sidravia-brand-rule.bmp")
+    element(product, "Binary", Id="SidraviaBrandIcon", SourceFile="sidravia-brand.ico")
     element(product, "UIRef", Id="SidraviaFirstInstall")
     element(product, "UIRef", Id="SidraviaUninstallUI")
     sequence = element(product, "InstallExecuteSequence")
@@ -200,6 +271,7 @@ def author(payload, inputs, desktop_paths, work):
                     Name=stable_id, Type="string", Value="1", KeyPath="yes")
             feature = desktop if relative.as_posix() in desktop_paths else core
             element(feature, "ComponentRef", Id="c" + stable_id)
+    author_localized_ui(product, ui_sequence, work)
     tree = ET.ElementTree(root)
     tree.write(work / "package.wxs", encoding="utf-8", xml_declaration=True)
 
@@ -239,6 +311,14 @@ def verify_wizard(msiinfo, package):
     actions = {row[0]: row[1:4] for row in msi_table(msiinfo, package, "CustomAction")}
     controls = {(row[0], row[1]): row for row in msi_table(msiinfo, package, "Control")}
     events = {tuple(row) for row in msi_table(msiinfo, package, "ControlEvent")}
+    for dialog in ("SidraviaLicense", "SidraviaComponents", "SidraviaIntegration", "SidraviaSetupComplete"):
+        if controls[dialog, "BrandRule"][9] != "SidraviaBrandRule" or (
+                controls[dialog, "BrandIcon"][9] != "SidraviaBrandIcon"):
+            raise ValueError("MSI wizard pages must include the Sidravia brand assets")
+    if not any(action in ui and ui[action][0] == "UserLanguageID = 2052" and
+               int(ui[action][1]) < int(ui["SidraviaLicense"][1])
+               for action, row in actions.items() if row[0] == "51" and row[2] == "安装完成"):
+        raise ValueError("MSI must preserve Chinese text and apply it before showing the wizard")
     license_control = controls["SidraviaLicense", "License"]
     if license_control[2] != "ScrollableText" or license_control[9] != license_rtf():
         raise ValueError("MSI must contain the complete license in a scrollable control")
@@ -375,10 +455,11 @@ def main():
         desktop = validate_payload(payload, inputs, args.build_id)
         author(payload, inputs, desktop, work)
         (work / "sidravia-license.rtf").write_text(license_rtf(), encoding="ascii")
+        (work / "sidravia-brand-rule.bmp").write_bytes(brand_rule_bitmap())
+        (work / "sidravia-brand.ico").write_bytes(INSTALLER_ICON.read_bytes())
         package = work / "candidate.msi"
         subprocess.run([args.wixl.resolve(), "-a", target, "--ext", "ui", "--extdir",
-                        args.wixl_extensions.resolve(), "-o", package, "package.wxs", authoring / "install_choice.wxs",
-                        authoring / "uninstall.wxs"],
+                        args.wixl_extensions.resolve(), "-o", package, "package.wxs", *WIZARD_FRAGMENTS],
                        cwd=work, check=True)
         # Wixl does not yet author DirectorySearch. Add the standard Installer
         # tables before signing so an unmanaged payload is never overwritten.

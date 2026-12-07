@@ -3,11 +3,16 @@
     <Fragment>
         <UI Id="SidraviaFirstInstall">
             <TextStyle Id="SidraviaBody" FaceName="Segoe UI" Size="9" />
-            <TextStyle Id="SidraviaHeading" FaceName="Segoe UI" Size="15" Bold="yes" />
+            <TextStyle Id="SidraviaHeading" FaceName="Segoe UI" Size="16" Bold="yes" />
+            <TextStyle Id="SidraviaSection" FaceName="Segoe UI" Size="9" Bold="yes" />
             <Property Id="DefaultUIFont" Value="SidraviaBody" />
 
             <Dialog Id="SidraviaLicense" Width="390" Height="252" Title="[ProductName] Setup">
-                <Control Id="Heading" Type="Text" X="20" Y="15" Width="350" Height="26"
+                <Control Id="BrandRule" Type="Bitmap" X="0" Y="0" Width="390" Height="4"
+                         Text="SidraviaBrandRule" />
+                <Control Id="BrandIcon" Type="Icon" X="20" Y="13" Width="24" Height="24"
+                         FixedSize="yes" IconSize="32" Text="SidraviaBrandIcon" />
+                <Control Id="Heading" Type="Text" X="55" Y="15" Width="315" Height="26"
                          Text="{\SidraviaHeading}License agreement" />
                 <Control Id="Description" Type="Text" X="20" Y="44" Width="350" Height="16"
                          Text="Read and accept the GNU Affero General Public License to continue." />
@@ -27,14 +32,20 @@
             </Dialog>
 
             <Dialog Id="SidraviaComponents" Width="390" Height="252" Title="[ProductName] Setup">
-                <Control Id="Heading" Type="Text" X="20" Y="15" Width="350" Height="26"
+                <Control Id="BrandRule" Type="Bitmap" X="0" Y="0" Width="390" Height="4"
+                         Text="SidraviaBrandRule" />
+                <Control Id="BrandIcon" Type="Icon" X="20" Y="13" Width="24" Height="24"
+                         FixedSize="yes" IconSize="32" Text="SidraviaBrandIcon" />
+                <Control Id="Heading" Type="Text" X="55" Y="15" Width="315" Height="26"
                          Text="{\SidraviaHeading}Choose components" />
-                <Control Id="Core" Type="Text" X="22" Y="59" Width="346" Height="16" Text="Sidravia Core (required)" />
-                <Control Id="CoreDescription" Type="Text" X="22" Y="78" Width="346" Height="24"
+                <Control Id="Core" Type="Text" X="22" Y="62" Width="346" Height="16"
+                         Text="{\SidraviaSection}Sidravia Core (required)" />
+                <Control Id="CoreDescription" Type="Text" X="22" Y="81" Width="346" Height="20"
                          Text="Authentication daemon and command-line tools" />
-                <Control Id="GUI" Type="CheckBox" X="22" Y="115" Width="346" Height="18"
+                <Control Id="ComponentDivider" Type="Line" X="22" Y="109" Width="346" Height="1" />
+                <Control Id="GUI" Type="CheckBox" X="22" Y="123" Width="346" Height="18"
                          Property="SidraviaInstallGUI" CheckBoxValue="1" Text="&amp;Sidravia desktop app" />
-                <Control Id="GUIDescription" Type="Text" X="34" Y="137" Width="334" Height="24"
+                <Control Id="GUIDescription" Type="Text" X="34" Y="144" Width="334" Height="24"
                          Text="Graphical interface for connecting and managing configurations" />
                 <Control Id="Divider" Type="Line" X="0" Y="214" Width="390" Height="1" />
                 <Control Id="Back" Type="PushButton" X="158" Y="225" Width="65" Height="19" Text="&amp;Back">
@@ -49,18 +60,25 @@
             </Dialog>
 
             <Dialog Id="SidraviaIntegration" Width="390" Height="252" Title="[ProductName] Setup">
-                <Control Id="Heading" Type="Text" X="20" Y="15" Width="350" Height="26"
+                <Control Id="BrandRule" Type="Bitmap" X="0" Y="0" Width="390" Height="4"
+                         Text="SidraviaBrandRule" />
+                <Control Id="BrandIcon" Type="Icon" X="20" Y="13" Width="24" Height="24"
+                         FixedSize="yes" IconSize="32" Text="SidraviaBrandIcon" />
+                <Control Id="Heading" Type="Text" X="55" Y="15" Width="315" Height="26"
                          Text="{\SidraviaHeading}Windows integration" />
-                <Control Id="Description" Type="Text" X="20" Y="45" Width="350" Height="16"
-                         Text="These settings apply to your Windows account." />
-                <Control Id="Autostart" Type="CheckBox" X="22" Y="70" Width="346" Height="18"
+                <Control Id="AccountOptions" Type="Text" X="22" Y="60" Width="346" Height="14"
+                         Text="{\SidraviaSection}Windows account" />
+                <Control Id="Autostart" Type="CheckBox" X="22" Y="78" Width="346" Height="18"
                          Property="SIDRAVIAAUTOSTART" CheckBoxValue="1" Text="Start Sidravia when I sign &amp;in" />
-                <Control Id="Path" Type="CheckBox" X="22" Y="96" Width="346" Height="18"
+                <Control Id="Path" Type="CheckBox" X="22" Y="100" Width="346" Height="18"
                          Property="SIDRAVIAUSERPATH" CheckBoxValue="1" Text="Add Sidravia to my &amp;PATH" />
-                <Control Id="DesktopShortcut" Type="CheckBox" X="22" Y="122" Width="346" Height="18"
+                <Control Id="IntegrationDivider" Type="Line" X="22" Y="127" Width="346" Height="1" />
+                <Control Id="ShortcutOptions" Type="Text" X="22" Y="138" Width="346" Height="14"
+                         Text="{\SidraviaSection}Desktop app shortcuts" />
+                <Control Id="DesktopShortcut" Type="CheckBox" X="22" Y="155" Width="346" Height="18"
                          Property="SIDRAVIADESKTOPSHORTCUT" CheckBoxValue="1" Text="Create a &amp;desktop shortcut"
                          DisableCondition="NOT SidraviaInstallGUI" EnableCondition="SidraviaInstallGUI = &quot;1&quot;" />
-                <Control Id="StartMenuShortcut" Type="CheckBox" X="22" Y="148" Width="346" Height="18"
+                <Control Id="StartMenuShortcut" Type="CheckBox" X="22" Y="177" Width="346" Height="18"
                          Property="SidraviaCreateStartMenu" CheckBoxValue="1" Text="Create a Start &amp;menu shortcut"
                          DisableCondition="NOT SidraviaInstallGUI" EnableCondition="SidraviaInstallGUI = &quot;1&quot;" />
                 <Control Id="Divider" Type="Line" X="0" Y="214" Width="390" Height="1" />
@@ -81,7 +99,11 @@
             </Dialog>
 
             <Dialog Id="SidraviaSetupComplete" Width="390" Height="252" Title="[ProductName] Setup">
-                <Control Id="InstalledHeading" Type="Text" X="20" Y="15" Width="350" Height="26"
+                <Control Id="BrandRule" Type="Bitmap" X="0" Y="0" Width="390" Height="4"
+                         Text="SidraviaBrandRule" />
+                <Control Id="BrandIcon" Type="Icon" X="20" Y="13" Width="24" Height="24"
+                         FixedSize="yes" IconSize="32" Text="SidraviaBrandIcon" />
+                <Control Id="InstalledHeading" Type="Text" X="55" Y="15" Width="315" Height="26"
                          Text="{\SidraviaHeading}Installation complete"
                          HideCondition="NOT SidraviaFirstInstallAccepted" ShowCondition="SidraviaFirstInstallAccepted" />
                 <Control Id="Description" Type="Text" X="20" Y="55" Width="350" Height="28"
@@ -97,7 +119,7 @@
                 <Control Id="IntegrationHelp" Type="Text" X="20" Y="128" Width="350" Height="43" Hidden="yes"
                          Text="To check your sign-in startup and PATH settings, open PowerShell in the installation folder and run .\sidraviactl.exe integration status."
                          ShowCondition="SidraviaFirstInstallAccepted AND (SIDRAVIAAUTOSTART = &quot;1&quot; OR SIDRAVIAUSERPATH = &quot;1&quot;)" />
-                <Control Id="UninstalledHeading" Type="Text" X="20" Y="15" Width="350" Height="26"
+                <Control Id="UninstalledHeading" Type="Text" X="55" Y="15" Width="315" Height="26"
                          Text="{\SidraviaHeading}Sidravia uninstalled"
                          HideCondition="SidraviaFirstInstallAccepted" ShowCondition="NOT SidraviaFirstInstallAccepted" />
                 <Control Id="CleanupDescription" Type="Text" X="20" Y="55" Width="350" Height="74"
