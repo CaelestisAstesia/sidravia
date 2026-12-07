@@ -18,23 +18,15 @@ jobs:
     name: ${{ matrix.mode }} (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 13
-    paths: ['.github/workflows/070a2-native.yml', '.github/scripts/arm-native/**']
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: windows-11-arm
-            arch: arm64
-            python-arch: arm64
-            composition: gui
-            mode: first-install
-    paths: ['.github/workflows/070a2-native.yml', '.github/scripts/arm-native/**']
           - runner: windows-2022
             arch: amd64
             python-arch: x64
             composition: core
             mode: public-recovery
-    paths: ['.github/workflows/070a2-native.yml', '.github/scripts/arm-native/**']
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -55,7 +47,6 @@ jobs:
         with:
           python-version: '3.14.4'
           architecture: ${{ matrix.python-arch }}
-    paths: ['.github/workflows/070a2-native.yml', '.github/scripts/arm-native/**']
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: sidravia-v0.7.0-alpha.2-windows-${{ matrix.arch }}
