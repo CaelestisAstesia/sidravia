@@ -110,7 +110,7 @@ public static class StockFlutterAccessibility {
 
 $version = '0.7.0-alpha.1'
 $build = '2466d528fa54a55bd9f49f2e5d4342404d64dbef'
-$archiveName = 'sidravia-v0.7.0-alpha.1-windows-amd64-gui-portable.zip'
+$archiveName = 'sidravia-v0.7.0-alpha.1-windows-arm64-gui-portable.zip'
 $archive = Join-Path $PSScriptRoot "fixtures/$archiveName"
 $producer = Join-Path $PSScriptRoot 'fixtures/verification.json'
 $pins = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures/pins.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -204,20 +204,20 @@ function Read-OwnedControls($Process) {
 try {
     if ($archiveSha -cnotmatch '^[0-9a-f]{64}$' -or $producerSha -cnotmatch '^[0-9a-f]{64}$' -or
         (LocalSha $archive) -cne $archiveSha -or (LocalSha $producer) -cne $producerSha) {
-        throw 'stock_amd64_portable_archive_or_producer_hash_mismatch'
+        throw 'stock_arm64_portable_archive_or_producer_hash_mismatch'
     }
     $proof = Get-Content -LiteralPath $producer -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($proof.buildId -cne $build -or $proof.version -cne $version -or $proof.target -cne 'windows-amd64' -or
+    if ($proof.buildId -cne $build -or $proof.version -cne $version -or $proof.target -cne 'windows-arm64' -or
         $proof.payloadKind -cne 'gui' -or $proof.artifactHashes.$archiveName -cne $archiveSha) {
-        throw 'stock_amd64_producer_identity_mismatch'
+        throw 'stock_arm64_producer_identity_mismatch'
     }
     [IO.Compression.ZipFile]::ExtractToDirectory($archive, $bundle)
     if ([IO.File]::ReadAllText((Join-Path $bundle 'sidravia.layout')) -cne "sidravia-layout-v1 portable gui`n") {
-        throw 'stock_amd64_portable_layout_mismatch'
+        throw 'stock_arm64_portable_layout_mismatch'
     }
     $manifestPath = Join-Path $bundle 'sidravia-files.json'
     if ((LocalSha $manifestPath) -cne $proof.productOwnershipSha256) {
-        throw 'stock_amd64_portable_ownership_sha256_mismatch'
+        throw 'stock_arm64_portable_ownership_sha256_mismatch'
     }
     $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $report.input = @{archive=$archiveName; sha256=$archiveSha; producerSha256=$producerSha;
@@ -226,11 +226,11 @@ try {
         $path = Join-Path $bundle $name
         $owned = @($manifest.files | Where-Object { $_.path -ceq $name })
         if ($owned.Count -ne 1 -or (LocalSha $path) -cne $owned[0].sha256) {
-            throw 'stock_amd64_executable_sha256_mismatch'
+            throw 'stock_arm64_executable_sha256_mismatch'
         }
         $image = [IO.File]::ReadAllBytes($path)
-        if ([BitConverter]::ToUInt16($image, [BitConverter]::ToInt32($image, 0x3c) + 4) -ne 0x8664) {
-            throw 'stock_portable_executable_is_not_native_amd64'
+        if ([BitConverter]::ToUInt16($image, [BitConverter]::ToInt32($image, 0x3c) + 4) -ne 0xaa64) {
+            throw 'stock_portable_executable_is_not_native_arm64'
         }
     }
     $daemonPath = Join-Path $bundle 'sidraviad.exe'

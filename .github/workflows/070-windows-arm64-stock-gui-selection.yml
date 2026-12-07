@@ -1,10 +1,10 @@
-name: 0.7.0-alpha.1 Windows x64 stock GUI configuration selection
+name: 0.7.0-alpha.1 Windows ARM64 stock GUI configuration selection
 
 on:
   push:
-    branches: [codex/070-2466-win-x64-smoke]
+    branches: [codex/070-2466-windows-arm-smoke]
     paths:
-      - .github/workflows/070-windows-x64-stock-gui-selection.yml
+      - .github/workflows/070-windows-arm64-stock-gui-selection.yml
       - .github/scripts/windows-advanced-native/**
       - .github/scripts/arm-native/run-standard-user.ps1
 
@@ -15,12 +15,12 @@ permissions:
 env:
   CANDIDATE_RUN: '47325196707'
   CANDIDATE_SHA: 2466d528fa54a55bd9f49f2e5d4342404d64dbef
-  CANDIDATE_ARTIFACT: sidravia-windows-input-windows-amd64
-  ARCHIVE_NAME: sidravia-v0.7.0-alpha.1-windows-amd64-gui-portable.zip
+  CANDIDATE_ARTIFACT: sidravia-windows-input-windows-arm64
+  ARCHIVE_NAME: sidravia-v0.7.0-alpha.1-windows-arm64-gui-portable.zip
 
 jobs:
   ordinary-config-selection:
-    runs-on: windows-latest
+    runs-on: windows-11-arm
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -32,7 +32,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git diff --exit-code $env:CANDIDATE_SHA -- . ':(exclude).github/scripts/arm-native/' ':(exclude).github/scripts/windows-advanced-native/' ':(exclude).github/workflows/070-windows-x64-stock-gui-selection.yml'
+          git diff --exit-code $env:CANDIDATE_SHA -- . ':(exclude).github/scripts/arm-native/' ':(exclude).github/scripts/windows-advanced-native/' ':(exclude).github/workflows/070-windows-arm64-stock-gui-selection.yml'
           if ($LASTEXITCODE -ne 0) { throw 'The release product differs from the frozen candidate.' }
           $source = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN" | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $source.head_sha -cne $env:CANDIDATE_SHA -or $source.path -cne '.github/workflows/package.yml') {
@@ -45,9 +45,9 @@ jobs:
             throw 'Exact raw Windows package and producer pins are required.'
           }
           $jobs = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN/jobs" | ConvertFrom-Json
-          $native = @($jobs.jobs | Where-Object { $_.name -ceq 'windows (windows-latest, windows-amd64, x64)' })
+          $native = @($jobs.jobs | Where-Object { $_.name -ceq 'windows (windows-11-arm, windows-arm64, arm64)' })
           if ($LASTEXITCODE -ne 0 -or $native.Count -ne 1 -or ($native[0].status -eq 'completed' -and $native[0].conclusion -cne 'success')) {
-            throw 'The native Windows x64 producer job is unavailable or failed.'
+            throw 'The native Windows ARM64 producer job is unavailable or failed.'
           }
           foreach ($stepName in 'Build fresh Windows GUI Release','Accept Windows distribution packages','Stage verified portable archives and native MSI inputs') {
             $step = @($native[0].steps | Where-Object { $_.name -ceq $stepName -and $_.conclusion -ceq 'success' })
@@ -72,18 +72,18 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.14.4'
-          architecture: x64
+          architecture: arm64
       - name: Launch the exact stock GUI under the ordinary-user test account
         shell: pwsh
         run: |
           $null = New-Item -ItemType Directory -Path fixtures
           Copy-Item -LiteralPath "candidate/gui/$env:ARCHIVE_NAME","candidate/verification.json",
             ".github/scripts/windows-advanced-native/pins.json" -Destination fixtures
-          .github/scripts/arm-native/run-standard-user.ps1 -Composition selection -Architecture AMD64 -Fixtures fixtures -Evidence native-evidence
+          .github/scripts/arm-native/run-standard-user.ps1 -Composition selection -Architecture ARM64 -Fixtures fixtures -Evidence native-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: windows-amd64-native-stock-gui-selection
+          name: windows-arm64-native-stock-gui-selection
           path: |
             runner-provenance/
             native-evidence/
