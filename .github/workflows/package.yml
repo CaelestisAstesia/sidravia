@@ -205,7 +205,7 @@ jobs:
       - name: Install native MSI authoring and verification dependencies
         run: |
           dnf -y --setopt=install_weak_deps=False install git curl ca-certificates python3 gcc glib2-devel \
-            'pkgconfig(libgcab-1.0)' libxml2-devel libgsf-devel vala meson bison perl-interpreter gettext
+            'pkgconfig(libgcab-1.0)' libxml2-devel libgsf-devel vala meson bison perl-interpreter gettext glibc-gconv-extra
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
