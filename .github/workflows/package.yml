@@ -347,7 +347,6 @@ jobs:
             if [[ "$kind" == gui ]]; then
               gui=(--gui-directory "$portable/gui-input")
             fi
-            mv "$work/$kind" "$portable/$kind"
             go run -mod=readonly ./tools/build --artifact distribution --compression xz \
               --target "$BUILD_TARGET" --version "$BUILD_VERSION" --build-id "$GITHUB_SHA" \
               --output "$portable/$kind-xz" --go go "${gui[@]}"

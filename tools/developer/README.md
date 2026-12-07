@@ -185,7 +185,7 @@ OS, architecture and package format:
 
 The packaging workflow produces Windows MSI packages, portable archives and Linux system packages. Windows ARM64 uses a native ARM64 payload and Windows Installer. The artifact receipt identifies the OS and architecture. Native lifecycle acceptance and formal signing are separate steps.
 
-Distribution archives use `-gui-portable` or `-core-portable` before `.zip`/`.tar.gz`, matching updater asset selection. Windows GUI and core archives therefore have distinct public asset names.
+Distribution archives use `-gui-portable` or `-core-portable` before the extension. The release stages Windows ZIP and Linux XZ for both payload kinds. Local Linux builds can still produce gzip inputs for system packaging.
 ZIP and gzip archives use the standard library's best compression level; their
 formats, content and extraction requirements are unchanged.
 
@@ -1046,6 +1046,9 @@ python3 tools/developer/stage_release.py --directory "$CANDIDATE" --version "$VE
 ```
 
 Staging verifies the package inventory, build identity and artifact hashes.
+Linux portable downloads are staged as `.tar.xz` for both payloads and architectures.
+The Package workflow uses gzip archives to build RPM and DEB and retains their
+verification reports to compare payload ownership with the XZ archives.
 It writes verified assets and `SHA256SUMS.txt` under `assets/` and the unsigned
 manifest material under `requests/`. The MSI request is
 `sidravia-release-msi.json`. Formal signing and publication take place separately.

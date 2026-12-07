@@ -80,6 +80,30 @@ class ReleaseArtifactContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'ownership_mismatch'):
             release.encoding_compatibility(sidecar, path)
 
+    def test_xz_sidecar_rejects_partial_linux_primary_manifest(self):
+        legacy, _ = self.collect()
+        (self.root / 'sidravia-release.json').write_text(json.dumps(legacy))
+        amd64 = legacy['assets'][0]
+        xz_name = amd64['name'][:-3] + '.xz'
+        assets = [
+            dict(amd64, name=xz_name),
+            dict(amd64, arch='arm64', name=xz_name.replace('linux-amd64', 'linux-arm64')),
+        ]
+        with self.assertRaisesRegex(ValueError, 'ownership_mismatch'):
+            release.encoding_compatibility(dict(legacy, assets=assets), self.root / 'sidravia-release-xz.json')
+
+    def test_xz_sidecar_accepts_windows_only_primary_manifest(self):
+        from copy import deepcopy
+
+        gzip, _ = self.collect()
+        self.fixture.clear_output()
+        self.write_group('windows-amd64')
+        windows_manifest, _ = self.collect()
+        (self.root / 'sidravia-release.json').write_text(json.dumps(windows_manifest))
+        sidecar = deepcopy(gzip)
+        sidecar['assets'][0]['name'] = sidecar['assets'][0]['name'][:-3] + '.xz'
+        release.encoding_compatibility(sidecar, self.root / 'sidravia-release-xz.json')
+
     def test_extended_prepare_sign_and_verify_for_windows_arm64(self):
         self.fixture.clear_output()
         for path in self.fixture.gui.rglob('*'):

@@ -18,10 +18,10 @@ GTK 3、GLib、glibc、libstdc++、Wayland 等系统库也需可用。中文界�
 
 ## 解压与启动
 
-完整解压到当前用户可写的固定目录。以下命令可解压 `.tar.gz` 或 `.tar.xz`，把变量值改成实际下载文件名：
+完整解压到当前用户可写的固定目录。从 alpha.2 之后的版本起，Linux 便携下载统一为 `.tar.xz`。以下命令也适用于旧版的 `.tar.gz`，把变量值改成实际下载文件名：
 
 ```sh
-archive='sidravia-v0.7.0-alpha.2-linux-amd64-gui-portable.tar.gz'
+archive='sidravia-v0.7.0-alpha.2-linux-amd64-gui-portable.tar.xz'
 mkdir -p "$HOME/Applications"
 tar -xf "$archive" -C "$HOME/Applications"
 ```

@@ -43,14 +43,19 @@ class StageReleaseTests(unittest.TestCase):
         base = f'sidravia-v{self.version}-{target}'
         lane = self.root / 'inputs' / (base if encoding == 'zip' else base + '-portable')
         group = lane / (kind + '-xz' if encoding == 'xz' else kind)
-        group.mkdir(parents=True)
+        lane.mkdir(parents=True, exist_ok=True)
+        if encoding != 'gz':
+            group.mkdir(parents=True)
         extension = 'zip' if encoding == 'zip' else 'tar.' + encoding
         names = [f'{base}-{kind}-portable.{extension}']
         if kind == 'gui':
             (lane / 'gui-input').mkdir(exist_ok=True)
-        hashes = {name: self.write_package(group / name) for name in names}
-        (group / 'SHA256SUMS.txt').write_text(
-            ''.join(f'{digest}  {name}\n' for name, digest in hashes.items()))
+        if encoding == 'gz':
+            hashes = {name: hashlib.sha256(name.encode('ascii')).hexdigest() for name in names}
+        else:
+            hashes = {name: self.write_package(group / name) for name in names}
+            (group / 'SHA256SUMS.txt').write_text(
+                ''.join(f'{digest}  {name}\n' for name, digest in hashes.items()))
         receipt = (kind + '-xz-verification.json' if encoding == 'xz' else
                    'core-verification.json' if kind == 'core' else 'verification.json')
         (lane / receipt).write_text(json.dumps(dict(
@@ -75,9 +80,9 @@ class StageReleaseTests(unittest.TestCase):
                        sha256=self.write_package(group / name, public_name=public_name))
         (group / (name + '.json')).write_text(json.dumps(receipt))
 
-    def test_assembles_exact_bridge_assets_and_valid_request_paths(self):
+    def test_assembles_xz_only_assets_and_valid_request_paths(self):
         with patch('stage_release.public_check') as inspect:
-            self.assertEqual(stage(self.root, self.version, self.commit, publisher_key=self.publisher_key), 22)
+            self.assertEqual(stage(self.root, self.version, self.commit, publisher_key=self.publisher_key), 18)
         args = inspect.call_args.args
         self.assertEqual(args[2], 'inspect')
         self.assertEqual(args[3], (self.root / 'requests' / MSI_MANIFEST).read_bytes())
@@ -91,7 +96,7 @@ class StageReleaseTests(unittest.TestCase):
         published = {p.name for p in (self.root / 'assets').iterdir()}
         self.assertEqual(published, self.expected_payloads | {'SHA256SUMS.txt'})
         listed = (self.root / 'assets/SHA256SUMS.txt').read_text().splitlines()
-        self.assertEqual(len(listed), 22)
+        self.assertEqual(len(listed), 18)
         self.assertEqual({line.split('  ')[1] for line in listed}, self.expected_payloads)
         for line in listed:
             digest, name = line.split('  ')
@@ -100,10 +105,11 @@ class StageReleaseTests(unittest.TestCase):
             if source.suffix in {'.rpm', '.deb'}:
                 alias = self.root / 'assets' / source.name.replace('~', '-')
                 self.assertEqual(alias.read_bytes(), source.read_bytes())
-        for manifest, asset_count in (('sidravia-release', 6), ('sidravia-release-extended', 3),
+        for manifest, asset_count in (('sidravia-release', 3), ('sidravia-release-extended', 2),
                                       ('sidravia-release-xz', 3)):
             path = self.root / 'requests' / f'{manifest}.request.json'
             request = request_document(path)
+            self.assertFalse(any(name.endswith('.tar.gz') for name in request['expectedAssets']))
             groups = request['distributions']
             self.assertEqual(len(request['expectedAssets']), asset_count)
             for group in groups:
@@ -113,7 +119,7 @@ class StageReleaseTests(unittest.TestCase):
             if manifest.endswith('extended'):
                 assets = set(request['expectedAssets'])
                 prefix = f'sidravia-v{self.version}-linux-arm64-gui-portable.tar.'
-                self.assertTrue({prefix + 'xz', prefix + 'gz'} <= assets)
+                self.assertIn(prefix + 'xz', assets)
 
     def installer(self, target):
         base = f'sidravia-v{self.version}-{target}'

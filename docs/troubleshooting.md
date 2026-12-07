@@ -39,7 +39,7 @@
 
 ## 关闭窗口后仍然在线
 
-默认关闭窗口会隐藏到托盘，后台继续保持连接。应用管理模式下，可在托盘菜单选择「退出 Sidravia」结束界面和后台。Linux 使用 systemd 托管时，可以在首页断开认证，或用 `sidraviactl integration service stop` 停止后台。
+默认关闭窗口会隐藏到托盘，后台继续保持连接。应用管理模式下，可在托盘菜单选择「退出」结束界面和后台。Linux 使用 systemd 托管时，可以在首页断开认证，或用 `sidraviactl integration service stop` 停止后台。
 
 可在「设置 → 启动与窗口行为」中调整关闭窗口后的行为。
 
@@ -77,7 +77,7 @@ GUI 可以连接同一安装的普通独立后台或 Linux systemd 用户服务�
 
 确认 GUI、CTL、后台及配套资源来自同一个发行包，并已完整安装或解压。不要只替换单个 EXE，也不要混用不同版本的程序文件。
 
-如果仍有旧后台运行，请先用原版本正常退出。GUI 从托盘菜单选择「退出 Sidravia」，独立后台使用原包中的 `sidraviactl daemon stop`。Linux 已使用 systemd 托管时，用原安装的 `sidraviactl integration service stop`，再按对应包型的[更新步骤](guide.md#更新移动与卸载)继续。
+如果仍有旧后台运行，请先用原版本正常退出。GUI 从托盘菜单选择「退出」，独立后台使用原包中的 `sidraviactl daemon stop`。Linux 已使用 systemd 托管时，用原安装的 `sidraviactl integration service stop`，再按对应包型的[更新步骤](guide.md#更新移动与卸载)继续。
 
 在应用管理模式下，GUI 会启动配套核心。若使用 CTL 并需要启动独立后台，可在 Windows 程序目录打开 PowerShell，执行：
 
