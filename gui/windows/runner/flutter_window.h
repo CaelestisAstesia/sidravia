@@ -63,6 +63,7 @@ class FlutterWindow : public Win32Window {
   std::optional<bool> startup_hidden_;
   bool desktop_presence_initialized_ = false;
   bool tray_available_ = false;
+  bool waiting_for_startup_tray_ = false;
   bool visibility_message_queued_ = false;
   bool destroying_ = false;
   bool first_frame_received_ = false;
@@ -80,6 +81,7 @@ class FlutterWindow : public Win32Window {
 
   static constexpr UINT kTrayCallbackMessage = WM_APP + 1;
   static constexpr UINT_PTR kTrayWatchTimer = 2;
+  static constexpr UINT_PTR kStartupTrayTimer = 3;
   void CreateTrayIcon();
   std::string InitializeDesktopPresence(const std::string& namespace_name);
   void ReleaseDesktopPresence();
@@ -87,6 +89,8 @@ class FlutterWindow : public Win32Window {
   void RemoveTrayIcon();
   void RestoreWindow();
   bool StartWatchingTray();
+  void CancelStartupTrayWait();
+  void ResolveStartupTrayWait(bool deadline_reached);
   bool CheckTrayIcon();
   void RecoverFromUnavailableTray(
       TrayFailure failure = TrayFailure::registration);

@@ -142,11 +142,33 @@ void main() {
       contains('sidravia/system-notifications'),
     );
     expect(flutterWindow, contains('TaskbarCreated'));
+    final firstFrame = flutterWindow
+        .split('SetNextFrameCallback')
+        .last
+        .split('ForceRedraw')
+        .first;
+    expect(
+      firstFrame,
+      matches(
+        RegExp(
+          r'StartWatchingTray\(\)[\s\S]*SetTimer\([\s\S]*kStartupTrayTimer[\s\S]*if \(waiting_for_startup_tray_\) return;[\s\S]*this->Show',
+        ),
+      ),
+    );
+    expect(
+      flutterWindow,
+      matches(
+        RegExp(
+          r'wparam == kStartupTrayTimer[\s\S]*CreateTrayIcon\(\)[\s\S]*ResolveStartupTrayWait\(true\)',
+        ),
+      ),
+    );
     final taskbarRebuild = flutterWindow
         .split('message == taskbar_created_message_')
         .last
         .split('switch (message)')
         .first;
+    expect(taskbarRebuild, contains('ResolveStartupTrayWait(false)'));
     expect(
       taskbarRebuild,
       matches(
@@ -235,10 +257,6 @@ void main() {
           r'PublishWindowState\(\);\s*RequestExplicitExit\(\);',
         ),
       ),
-    );
-    expect(
-      flutterWindow,
-      contains('if (requested_hidden && StartWatchingTray()) return;'),
     );
     expect(flutterWindow, contains('if (!startup_hidden_.has_value())'));
 
