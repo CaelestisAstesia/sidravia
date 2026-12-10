@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/app/sidravia_app.dart';
+import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/dev/offline_demo_client.dart';
@@ -31,9 +32,21 @@ Future<void> requestExit({
 }
 
 class ExitClient extends OfflineDemoClient implements SidraviaDesktopClient {
-  ExitClient(this.events);
+  ExitClient(this.events, this.mode);
   final List<String> events;
+  final String mode;
   bool failStop = false;
+
+  @override
+  Future<DaemonStatus> daemonStatus() async => DaemonStatus(
+    productVersion: 'offline-demo',
+    buildId: 'offline-demo',
+    pid: 1,
+    status: 'running',
+    mode: mode,
+    desktopOwnerPid: mode == 'desktop' ? 1 : null,
+  );
+
   @override
   Future<DaemonStopResult> daemonStop() async {
     events.add('stop');
@@ -42,10 +55,28 @@ class ExitClient extends OfflineDemoClient implements SidraviaDesktopClient {
   }
 }
 
+class ExitBootstrap implements GuiBootstrapper {
+  ExitBootstrap(this.mode);
+  final String mode;
+
+  @override
+  Future<GuiBootstrapResult> bootstrap() async => GuiBootstrapResult.success(
+    GuiBootstrap(
+      endpoint: Uri.parse('ws://offline.invalid/ipc'),
+      token: 'offline-only',
+      productVersion: 'offline-demo',
+      buildId: 'offline-demo',
+      daemonPid: 1,
+      mode: mode,
+    ),
+  );
+}
+
 Future<(GuiController, ExitClient, DesktopPresence)> mount(
   WidgetTester tester,
   List<String> events, {
   String scenario = 'authenticated',
+  String mode = 'desktop',
   bool failBegin = false,
   bool failStop = false,
   bool? visible,
@@ -68,11 +99,11 @@ Future<(GuiController, ExitClient, DesktopPresence)> mount(
   });
   final presence = DesktopPresence(channel: channel);
   await presence.initialize();
-  final client = ExitClient(events)
+  final client = ExitClient(events, mode)
     ..selectScenario(scenario)
     ..failStop = failStop;
   final controller = GuiController(
-    bootstrapper: OfflineDemoBootstrap(),
+    bootstrapper: ExitBootstrap(mode),
     connector: (_) async => client,
     pollDelay: const Duration(days: 1),
   );
@@ -232,6 +263,30 @@ void main() {
         await cleanup(tester, controller, client);
       },
     );
+  }
+  for (final mode in ['systemd', 'headless']) {
+    testWidgets('online tray exit leaves the $mode backend running', (
+      tester,
+    ) async {
+      final events = <String>[];
+      final (controller, client, _) = await mount(
+        tester,
+        events,
+        mode: mode,
+        visible: false,
+      );
+      expect(
+        controller.snapshot?.sessions.single.state,
+        SessionState.authenticated,
+      );
+
+      unawaited(requestExit(fromTray: true));
+      await tester.pumpAndSettle();
+
+      expect(find.text('断开连接并退出？'), findsNothing);
+      expect(events, ['beginExit', 'destroy']);
+      await cleanup(tester, controller, client);
+    });
   }
   testWidgets(
     'dirty hidden tray exit restores once before both confirmations',

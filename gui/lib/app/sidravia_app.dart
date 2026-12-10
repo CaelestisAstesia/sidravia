@@ -419,7 +419,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
                 ].contains(s.state),
               ) ??
               false);
-      if (active && !maintenance) {
+      if (active && widget.controller.ownsDesktopBackend && !maintenance) {
         if (fromTray &&
             !restoreForDraft &&
             desktop.isMainWindowVisible != true) {
