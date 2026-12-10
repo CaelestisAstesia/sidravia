@@ -182,6 +182,7 @@ void main() {
         .last
         .split('void FlutterWindow::ShowTrayMenu')
         .first;
+    expect(recovery, contains('exit_fallback_timer_ != 0'));
     expect(recovery, contains('if (!IsWindowVisible(window)) RestoreWindow()'));
     expect(
       recovery,
@@ -237,7 +238,14 @@ void main() {
         .split('void FlutterWindow::CancelExplicitExit()')
         .first;
     expect(begin, contains('if (!exit_request_pending_) return false'));
-    expect(begin, contains('::SetTimer'));
+    expect(
+      begin,
+      matches(
+        RegExp(
+          r'::SetTimer[\s\S]*if \(exit_fallback_timer_ == 0\) return false;[\s\S]*CancelStartupTrayWait\(\)',
+        ),
+      ),
+    );
     expect(flutterWindow, contains('call.method_name() == "beginExit"'));
     expect(flutterWindow, contains('call.method_name() == "cancelExit"'));
     expect(

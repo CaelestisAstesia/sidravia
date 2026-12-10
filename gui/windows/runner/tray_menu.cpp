@@ -92,7 +92,7 @@ bool FlutterWindow::StartWatchingTray() {
 
 void FlutterWindow::RecoverFromUnavailableTray(TrayFailure failure) {
   const HWND window = GetHandle();
-  if (!window || destroying_ || exit_armed_) return;
+  if (!window || destroying_ || exit_armed_ || exit_fallback_timer_ != 0) return;
   // Shell registration alone cannot confirm that a failed menu works again.
   if (tray_failure_ != TrayFailure::menu) tray_failure_ = failure;
   if (!IsWindowVisible(window)) RestoreWindow();

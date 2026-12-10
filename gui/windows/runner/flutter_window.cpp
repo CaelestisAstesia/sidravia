@@ -300,6 +300,7 @@ bool FlutterWindow::OnCreate() {
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     first_frame_received_ = true;
+    if (exit_fallback_timer_ != 0) return;
     const bool requested_hidden = startup_hidden_.value_or(false);
     if (requested_hidden) {
       if (StartWatchingTray()) return;
@@ -393,7 +394,7 @@ void FlutterWindow::CompleteExplicitExit() {
 
 void FlutterWindow::RestoreWindow() {
   HWND hwnd = GetHandle();
-  if (hwnd == nullptr) return;
+  if (hwnd == nullptr || exit_fallback_timer_ != 0) return;
   CancelStartupTrayWait();
   ::ShowWindow(hwnd, ::IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
   if (!::SetForegroundWindow(hwnd)) {
@@ -405,7 +406,7 @@ void FlutterWindow::RestoreWindow() {
 void FlutterWindow::CancelStartupTrayWait() {
   if (!waiting_for_startup_tray_) return;
   waiting_for_startup_tray_ = false;
-  ::KillTimer(GetHandle(), kStartupTrayTimer);
+  if (const HWND window = GetHandle()) ::KillTimer(window, kStartupTrayTimer);
 }
 
 void FlutterWindow::ResolveStartupTrayWait(bool deadline_reached) {
@@ -461,7 +462,9 @@ bool FlutterWindow::BeginExplicitExit() {
   if (exit_fallback_timer_ != 0) return true;
   exit_fallback_timer_ = ::SetTimer(GetHandle(), kExitFallbackTimerId,
                                    kExitFallbackMilliseconds, nullptr);
-  return exit_fallback_timer_ != 0;
+  if (exit_fallback_timer_ == 0) return false;
+  CancelStartupTrayWait();
+  return true;
 }
 
 void FlutterWindow::CancelExplicitExit() {
