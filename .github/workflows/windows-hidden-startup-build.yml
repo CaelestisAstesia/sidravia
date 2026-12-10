@@ -1,0 +1,61 @@
+name: Windows hidden startup candidate build
+
+on:
+  push:
+    branches: [codex/accept-windows-hidden-startup-d0d47e0]
+    paths: [.github/workflows/windows-hidden-startup-build.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x64-release:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PRODUCT_SHA: d0d47e0d08c9d9ef5181f04cab03870a28514869
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify the product source
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD~1) -cne $env:PRODUCT_SHA) { throw 'unexpected product source' }
+          $paths = @(git diff --name-only $env:PRODUCT_SHA HEAD)
+          if ($paths.Count -ne 1 -or $paths[0] -cne '.github/workflows/windows-hidden-startup-build.yml') {
+            throw 'unexpected fixture diff'
+          }
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.47.0'
+          channel: stable
+          cache: true
+      - name: Build x64 GUI release
+        working-directory: gui
+        shell: pwsh
+        run: |
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw 'flutter_dependencies_failed' }
+          flutter build windows --release --no-pub --target lib/main.dart --build-name 0.7.0-alpha.2 --build-number 3
+          if ($LASTEXITCODE -ne 0) { throw 'flutter_release_failed' }
+      - name: Record the native runner
+        shell: pwsh
+        run: |
+          $source = 'gui/build/windows/x64/runner/Release'
+          $runner = Join-Path $source 'Sidravia.exe'
+          New-Item -ItemType Directory -Path artifact | Out-Null
+          Copy-Item $runner artifact
+          $hashes = [ordered]@{}
+          foreach ($name in @('Sidravia.exe', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat')) {
+            $hashes[$name] = (Get-FileHash (Join-Path $source $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+          }
+          [ordered]@{ productSha = $env:PRODUCT_SHA; workflowSha = $env:GITHUB_SHA; target = 'windows-amd64'; fileSha256 = $hashes } |
+            ConvertTo-Json -Depth 3 | Set-Content artifact/source-and-hashes.json -Encoding UTF8
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sidravia-windows-x64-hidden-startup
+          path: artifact
+          if-no-files-found: error
+          retention-days: 2
