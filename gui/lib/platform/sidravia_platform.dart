@@ -33,7 +33,8 @@ class SidraviaPlatform {
   final DesktopPresence desktopPresence;
 
   Future<SidraviaIpcClient> connectIpc(GuiBootstrap bootstrap) {
-    if (kind == SidraviaPlatformKind.linux &&
+    if (Platform.isLinux &&
+        kind == SidraviaPlatformKind.linux &&
         bootstrap.endpoint.scheme == 'unix') {
       return connectUnixSocketIpc(bootstrap);
     }

@@ -1,3 +1,5 @@
+//go:build linux && !android
+
 package endpoint
 
 import (
@@ -15,6 +17,17 @@ type linuxLocalHost struct {
 	cancel   context.CancelFunc
 	result   chan error
 	done     chan struct{}
+}
+
+func listenLinuxCandidate(ctx context.Context, cfg Config) (*linuxCandidateHost, error) {
+	if cfg.ServeLocal == nil || !unixsocket.CandidateEnabled() {
+		return nil, nil
+	}
+	host, err := listenLinuxLocal(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &linuxCandidateHost{result: host.result, closeAndWait: host.closeAndWait}, nil
 }
 
 func listenLinuxLocal(ctx context.Context, cfg Config) (*linuxLocalHost, error) {
@@ -62,8 +75,12 @@ func (host *linuxLocalHost) serve(ctx context.Context, cfg Config) error {
 	}
 }
 
-func (host *linuxLocalHost) closeAndWait() {
+func (host *linuxLocalHost) closeAndWait() error {
 	host.cancel()
-	_ = host.listener.Close()
+	err := host.listener.Close()
 	<-host.done
+	if err != nil {
+		return fmt.Errorf("host: close native IPC: %w", err)
+	}
+	return nil
 }

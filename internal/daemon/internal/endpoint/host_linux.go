@@ -17,7 +17,6 @@ import (
 
 	"sidravia/internal/background/instancelock"
 	"sidravia/internal/document/securefile"
-	"sidravia/internal/ipc/unixsocket"
 )
 
 // Run starts the daemon host on Linux. It validates its inputs, acquires a
@@ -26,6 +25,13 @@ import (
 // record through the secure store, and shuts down before releasing the lease.
 func Run(ctx context.Context, cfg Config) error {
 	return runLinuxHost(ctx, cfg, defaultLinuxHostDeps())
+}
+
+// linuxCandidateHost is the optional desktop Unix listener. Android shares
+// this host's Linux build tag, but assembles its local endpoint separately.
+type linuxCandidateHost struct {
+	result       <-chan error
+	closeAndWait func() error
 }
 
 // linuxHostDeps bundles the platform operations runLinuxHost depends on, so
@@ -51,7 +57,7 @@ func defaultLinuxHostDeps() linuxHostDeps {
 	}
 }
 
-func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) error {
+func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) (result error) {
 	if err := validateLinuxConfig(ctx, cfg); err != nil {
 		return err
 	}
@@ -80,15 +86,14 @@ func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) error {
 
 	hostCtx, cancelHost := context.WithCancel(ctx)
 	defer cancelHost()
-	var local *linuxLocalHost
+	local, err := listenLinuxCandidate(hostCtx, cfg)
+	if err != nil {
+		return &startupFailure{"ipc_listen", err}
+	}
 	var nativeError <-chan error
-	if cfg.ServeLocal != nil && unixsocket.CandidateEnabled() {
-		local, err = listenLinuxLocal(hostCtx, cfg)
-		if err != nil {
-			return &startupFailure{"ipc_listen", err}
-		}
+	if local != nil {
 		nativeError = local.result
-		defer local.closeAndWait()
+		defer func() { result = errors.Join(result, local.closeAndWait()) }()
 	}
 
 	info, err := publishRuntimeInfo(ctx, cfg, listener, store)
