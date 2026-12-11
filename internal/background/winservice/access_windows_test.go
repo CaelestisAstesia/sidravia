@@ -58,11 +58,7 @@ func TestNativeSCMAndPipeAccess(t *testing.T) {
 	if err := windows.SetSecurityInfo(service.Handle, windows.SE_SERVICE, windows.DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
 		t.Fatal(err)
 	}
-	runtimeReady := func(s *mgr.Service) {
-		if _, err := waitSCMState(s, svc.Running); err != nil {
-			t.Fatal(err)
-		}
-	}
+	var servicePID uint32
 
 	runAsSCMProbeAccount(t, operator, func() {
 		manager := openSCMForProbe(t)
@@ -72,11 +68,23 @@ func TestNativeSCMAndPipeAccess(t *testing.T) {
 		if err := allowed.Start(); err != nil {
 			t.Fatalf("designated SID could not start its service: %v", err)
 		}
-		runtimeReady(allowed)
+		status, err := waitSCMState(allowed, svc.Running)
+		if err != nil || status.ProcessId == 0 {
+			t.Fatalf("wait for designated SID's service start: %+v / %v", status, err)
+		}
+		servicePID = status.ProcessId
 		for _, rights := range []uint32{windows.SERVICE_CHANGE_CONFIG, windows.WRITE_DAC, windows.DELETE} {
 			assertSCMRightsDenied(t, manager, name, rights)
 		}
 	})
+
+	// The fixture administrator retains a handle to verify the worker exits.
+	// The designated ordinary SID gets no additional process rights.
+	process, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, servicePID)
+	if err != nil {
+		t.Fatalf("hold service fixture process identity: %v", err)
+	}
+	defer windows.CloseHandle(process)
 
 	runAsSCMProbeAccount(t, outsider, func() {
 		manager := openSCMForProbe(t)
@@ -101,7 +109,7 @@ func TestNativeSCMAndPipeAccess(t *testing.T) {
 		allowed := openSCMServiceForProbe(t, manager, name, delegatedSCMRights)
 		defer allowed.Close()
 		before, err := allowed.Query()
-		if err != nil || before.State != svc.Running || before.ProcessId == 0 {
+		if err != nil || before.State != svc.Running || before.ProcessId != servicePID {
 			t.Fatalf("trusted SCM generation: %+v / %v", before, err)
 		}
 		tooBroad, err := openAccessProbePipe(name, windows.GENERIC_WRITE)
@@ -149,6 +157,10 @@ func TestNativeSCMAndPipeAccess(t *testing.T) {
 			t.Fatalf("verify delegated stop: %+v / %v", status, err)
 		}
 	})
+	if err := waitProbeProcessExit(process); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("pipe_mask=%#x dacl=verified peer_scm_generation=verified duplex=pass delegated_stop=pass process_exit=0", clientPipeRights)
 }
 
 func openSCMForProbe(t *testing.T) windows.Handle {

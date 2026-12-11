@@ -241,11 +241,16 @@ func cleanSCMProbe(t *testing.T, manager *mgr.Mgr, service *mgr.Service, executa
 			break
 		}
 		if err == nil {
-			t.Errorf("probe service still registered: %v", existing.Close())
+			if closeErr := existing.Close(); closeErr != nil {
+				t.Errorf("close probe service existence check: %v", closeErr)
+				return
+			}
+		} else if !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
+			t.Errorf("probe service deletion unconfirmed: %v", err)
 			return
 		}
-		if !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) || time.Now().After(deadline) {
-			t.Errorf("probe service deletion unconfirmed: %v", err)
+		if time.Now().After(deadline) {
+			t.Errorf("probe service remained registered after stop and deletion request: %v", err)
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -292,4 +297,16 @@ func removeSCMProbeDataDirectory(path string) error {
 		return fmt.Errorf("grant probe directory deletion: %w", err)
 	}
 	return os.Remove(path)
+}
+
+func waitProbeProcessExit(process windows.Handle) error {
+	waited, err := windows.WaitForSingleObject(process, 5_000)
+	if err != nil || waited != windows.WAIT_OBJECT_0 {
+		return fmt.Errorf("process exit: wait status=%d error=%v", waited, err)
+	}
+	var exitCode uint32
+	if err := windows.GetExitCodeProcess(process, &exitCode); err != nil || exitCode != 0 {
+		return fmt.Errorf("probe exit code=%d error=%v", exitCode, err)
+	}
+	return nil
 }
