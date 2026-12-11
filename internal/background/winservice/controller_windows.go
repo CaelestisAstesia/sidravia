@@ -77,16 +77,17 @@ func (c Controller) Status(ctx context.Context) (status Status, err error) {
 	return querySCMStatus(ctx, service)
 }
 
-// Start waits until the SCM reports Running. startedHere is true exactly when
-// this call successfully submitted StartService, even if the later observation
-// fails. Cancellation cannot revoke an action already submitted to the SCM.
+// Start waits until the SCM reports Running. startedHere records whether
+// StartService acknowledged this invocation, even if later observation fails.
+// A synchronous SCM call may outlast ctx. On an uncertain result, observe the
+// service again before retrying. Cancellation cannot revoke a submitted action.
 func (c Controller) Start(ctx context.Context) (status Status, startedHere bool, err error) {
 	return c.change(ctx, true)
 }
 
-// Stop waits until the SCM reports Stopped. submittedHere is true exactly
-// when this call successfully submitted the stop control. A successful SCM
-// status does not itself prove that a prior process generation is gone.
+// Stop addresses the service registration and waits until SCM reports Stopped.
+// submittedHere records whether ControlService acknowledged this invocation.
+// It does not certify that a particular process generation has exited.
 func (c Controller) Stop(ctx context.Context) (status Status, submittedHere bool, err error) {
 	return c.change(ctx, false)
 }
