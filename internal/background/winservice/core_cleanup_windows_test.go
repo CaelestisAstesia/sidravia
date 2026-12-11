@@ -45,10 +45,17 @@ func cleanSCMDataAsOwner(t *testing.T, manager *mgr.Mgr, dir string) (removed bo
 		t.Errorf("start the LocalService cleanup fixture: %v", err)
 		return false
 	}
-	if _, err := waitSCMState(service, svc.Running); err != nil {
+	running, err := waitSCMState(service, svc.Running)
+	if err != nil {
 		t.Errorf("verify owner removed its empty data directories: %v", err)
 		return false
 	}
+	process, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, running.ProcessId)
+	if err != nil {
+		t.Errorf("hold LocalService cleanup process identity: %v", err)
+		return false
+	}
+	defer windows.CloseHandle(process)
 	if _, err := service.Control(svc.Stop); err != nil {
 		t.Errorf("stop the LocalService cleanup fixture: %v", err)
 		return false
@@ -56,6 +63,10 @@ func cleanSCMDataAsOwner(t *testing.T, manager *mgr.Mgr, dir string) (removed bo
 	status, err := waitSCMState(service, svc.Stopped)
 	if err != nil || status.Win32ExitCode != 0 || status.ServiceSpecificExitCode != 0 {
 		t.Errorf("verify LocalService cleanup exit: %+v / %v", status, err)
+		return false
+	}
+	if err := waitProbeProcessExit(process); err != nil {
+		t.Error(err)
 		return false
 	}
 	for _, subdir := range []string{"config", "runtime"} {
