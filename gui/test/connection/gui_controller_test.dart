@@ -769,8 +769,7 @@ void main() {
       expect(client.updates, ['status idle', 'status idle']);
       expect(maintenanceNotifications, isEmpty);
       client.phase = 'requested';
-      await tester.pump(const Duration(seconds: 2));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
       expect(prepared, hasLength(1), reason: client.updates.toString());
       expect(prepared.single.interruptedOneShot, 2);
       expect(controller.maintenanceFrozen, isTrue);
@@ -782,8 +781,7 @@ void main() {
       expect(client.calls.length, calls);
       maintenanceNotifications.clear();
       client.phase = 'idle';
-      await tester.pump(const Duration(seconds: 2));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
       expect(
         controller.maintenanceFrozen,
         isFalse,
