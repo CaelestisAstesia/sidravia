@@ -63,6 +63,11 @@ func TestNativeSCMPipeHTTP(t *testing.T) {
 	case <-readCtx.Done():
 		t.Fatal("old upgraded IPC remained open after SCM stopped")
 	}
+	// The product Go IPC client explicitly closes on a transport read error.
+	// Match that ownership path before asserting physical handle release.
+	if err := old.CloseNow(); err != nil && !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("close disconnected WebSocket: %v", err)
+	}
 	if _, err := windows.GetFileType(oldStream.handle); !errors.Is(err, windows.ERROR_INVALID_HANDLE) {
 		t.Fatalf("closing the upgraded IPC did not release the old pipe handle: %v", err)
 	}
@@ -181,6 +186,7 @@ func (fixture pipeCallerFixture) pipeHTTPConnect(t *testing.T, client scmProbeAc
 		status.BuildID != probeHTTPBuild || status.SessionMode != contract.SessionSingle || dialCount.Load() != 1 {
 		t.Fatal("typed status did not describe the inspected running service on exactly one dial")
 	}
+	t.Log("status=typed_pid_matches_scm held_pipe=single_http_dial")
 	return conn, stream
 }
 
