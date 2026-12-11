@@ -32,7 +32,7 @@ accounts = json.loads(Path('tools/drcom520d_mock_server/examples/accounts.json')
 accounts['accounts'][0]['expected_ipv4'] = '127.0.0.1'
 (root / 'accounts.json').write_text(json.dumps(accounts))
 PY
-printf '%s\n' '{"schemaVersion":1,"reportedMAC":"02:00:00:00:00:01"}' > "$temp/override.json"
+printf '%s\n' '{"schemaVersion":1,"reportedMAC":"02:00:00:00:00:01","hostName":"macos-fixture"}' > "$temp/override.json"
 PYTHONPATH="$PWD/tools/drcom520d_mock_server/src" python3 -B -m drcom520d_mock_server \
     --accounts "$temp/accounts.json" --listen-host 127.0.0.1 --port 41440 \
     --ready-file "$temp/mock.ready" --trace-file "$temp/mock.jsonl" >"$temp/mock.log" 2>&1 &
