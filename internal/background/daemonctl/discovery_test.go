@@ -24,6 +24,7 @@ func TestProbeRejectsInvalidAuthoritativeStatus(t *testing.T) {
 	}{
 		{"pid", contract.StatusResult{ProductVersion: "1.0.0", BuildID: "build", PID: 2, Mode: "headless"}},
 		{"mode", contract.StatusResult{ProductVersion: "1.0.0", BuildID: "build", PID: 1, Mode: "unknown"}},
+		{"windows-service-is-not-an-application-discovery-target", contract.StatusResult{ProductVersion: "1.0.0", BuildID: "build", PID: 1, Mode: contract.DaemonModeWindowsService}},
 		{"headless-owner", contract.StatusResult{ProductVersion: "1.0.0", BuildID: "build", PID: 1, Mode: "headless", DesktopOwnerPID: intPtr(42)}},
 		{"desktop-missing-owner", contract.StatusResult{ProductVersion: "1.0.0", BuildID: "build", PID: 1, Mode: "desktop"}},
 		{"desktop-zero-owner", contract.StatusResult{ProductVersion: "1.0.0", BuildID: "build", PID: 1, Mode: "desktop", DesktopOwnerPID: intPtr(0)}},
