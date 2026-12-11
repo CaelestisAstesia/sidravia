@@ -1,4 +1,4 @@
-part of 'web_socket_ipc_client.dart';
+part of 'message_ipc_client.dart';
 
 class _OwnedStateSubscription implements StateSubscription {
   _OwnedStateSubscription(this.client, this.initial) {
@@ -13,7 +13,7 @@ class _OwnedStateSubscription implements StateSubscription {
       onCancel: close,
     );
   }
-  final WebSocketIpcClient client;
+  final MessageIpcClient client;
   @override
   final StateBootstrap initial;
   late final StreamController<StateEvent> _events;

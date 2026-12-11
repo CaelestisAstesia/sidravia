@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
+import 'package:sidravia_gui/ipc/message_ipc_client.dart';
 import 'package:sidravia_gui/ipc/web_socket_ipc_client.dart';
 import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 
@@ -11,16 +12,31 @@ import 'conformance_fixture.dart';
 
 void main() {
   test('issue member IDs follow the stored configuration ID rules', () {
-    DaemonIssues decode(String member) => decodeDaemonIssues(jsonEncode({
-      'revision': 1,
-      'issues': [
-        {'code': 'configuration_auto_login_conflict', 'configurationIds': ['other', member]}
-      ]
-    }));
+    DaemonIssues decode(String member) => decodeDaemonIssues(
+      jsonEncode({
+        'revision': 1,
+        'issues': [
+          {
+            'code': 'configuration_auto_login_conflict',
+            'configurationIds': ['other', member],
+          },
+        ],
+      }),
+    );
     for (final id in ['0', 'a--b', 'a' * 64]) {
       expect(decode(id).autoLoginConflict.last, id);
     }
-    for (final id in ['', '-a', 'a-', 'A', '测试', 'a' * 65, 'a\nb', 'a\n', 'a\x1b']) {
+    for (final id in [
+      '',
+      '-a',
+      'a-',
+      'A',
+      '测试',
+      'a' * 65,
+      'a\nb',
+      'a\n',
+      'a\x1b',
+    ]) {
       expect(() => decode(id), throwsA(isA<IpcProtocolException>()));
     }
   });
@@ -31,16 +47,24 @@ void main() {
       socket.listen((message) {
         final request = jsonDecode(message as String);
         final response = jsonEncode({
-          'kind': 'response', 'id': request['id'], 'ok': true,
-          'result': {'revision': 1, 'issues': [
-            {'code': 'configuration_auto_login_conflict', 'configurationIds': ids}
-          ]}
+          'kind': 'response',
+          'id': request['id'],
+          'ok': true,
+          'result': {
+            'revision': 1,
+            'issues': [
+              {
+                'code': 'configuration_auto_login_conflict',
+                'configurationIds': ids,
+              },
+            ],
+          },
         });
         expect(utf8.encode(response).length, greaterThan(64 * 1024));
         socket.add(response);
       });
     });
-    final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+    final client = await connectWebSocketIpc(_bootstrap(server.port));
     addTearDown(() async {
       await client.close();
       await server.close(force: true);
@@ -48,29 +72,39 @@ void main() {
     expect((await client.daemonIssues())!.autoLoginConflict, ids);
   });
 
-  test('only unknown_method disables issue reads on an old connection', () async {
-    var calls = 0;
-    final server = await _server((socket, _) {
-      socket.listen((message) {
-        final request = jsonDecode(message as String);
-        expect(request['method'], 'daemon.issues');
-        final code = ++calls == 1 ? 'unavailable' : 'unknown_method';
-        socket.add(jsonEncode({
-          'kind':'response', 'id':request['id'], 'ok':false,
-          'error':{'code':code, 'message':'fixture'},
-        }));
+  test(
+    'only unknown_method disables issue reads on an old connection',
+    () async {
+      var calls = 0;
+      final server = await _server((socket, _) {
+        socket.listen((message) {
+          final request = jsonDecode(message as String);
+          expect(request['method'], 'daemon.issues');
+          final code = ++calls == 1 ? 'unavailable' : 'unknown_method';
+          socket.add(
+            jsonEncode({
+              'kind': 'response',
+              'id': request['id'],
+              'ok': false,
+              'error': {'code': code, 'message': 'fixture'},
+            }),
+          );
+        });
       });
-    });
-    final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
-    addTearDown(() async {
-      await client.close();
-      await server.close(force: true);
-    });
-    await expectLater(client.daemonIssues(), throwsA(isA<IpcRequestFailure>()));
-    expect(await client.daemonIssues(), isNull);
-    expect(await client.daemonIssues(), isNull);
-    expect(calls, 2);
-  });
+      final client = await connectWebSocketIpc(_bootstrap(server.port));
+      addTearDown(() async {
+        await client.close();
+        await server.close(force: true);
+      });
+      await expectLater(
+        client.daemonIssues(),
+        throwsA(isA<IpcRequestFailure>()),
+      );
+      expect(await client.daemonIssues(), isNull);
+      expect(await client.daemonIssues(), isNull);
+      expect(calls, 2);
+    },
+  );
   test('real Session direct/list/start/ensure keep exact actor tokens and App cleanup', () async {
     const wire =
         r'{"sessionId":"s","displayName":"","institutionProfileId":"i","institutionDisplayName":"Institution","authenticationProtocolId":"p","accountName":"a","intent":"suspend_authentication","state":"suspended","revision":18446744073709551615,"updatedAt":"2026-10-07T01:02:03Z","protocolSocket":{"state":"not_observed","runGeneration":9007199254740993,"updatedAt":"2026-10-07T01:02:03Z"}}';
@@ -90,7 +124,7 @@ void main() {
         );
       });
     });
-    final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+    final client = await connectWebSocketIpc(_bootstrap(server.port));
     addTearDown(() async {
       await client.close();
       await server.close(force: true);
@@ -146,7 +180,7 @@ void main() {
         );
       });
     });
-    final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+    final client = await connectWebSocketIpc(_bootstrap(server.port));
     addTearDown(() async {
       await client.close();
       await server.close(force: true);
@@ -188,7 +222,7 @@ void main() {
           );
         });
       });
-      final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+      final client = await connectWebSocketIpc(_bootstrap(server.port));
       try {
         await expectLater(
           client.sessionStop('s'),
@@ -223,7 +257,7 @@ void main() {
       });
     });
     addTearDown(() => server.close(force: true));
-    final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+    final client = await connectWebSocketIpc(_bootstrap(server.port));
     final SidraviaDiagnosticClient capability = client;
     final value = await capability.diagnosticsExport();
     expect(value.schemaVersion, 1);
@@ -309,7 +343,7 @@ void main() {
         });
       });
       addTearDown(() => server.close(force: true));
-      final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+      final client = await connectWebSocketIpc(_bootstrap(server.port));
       await expectLater(
         client.diagnosticsExport(),
         throwsA(
@@ -349,7 +383,7 @@ void main() {
       });
     });
     addTearDown(() => server.close(force: true));
-    final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+    final client = await connectWebSocketIpc(_bootstrap(server.port));
     expect((await client.diagnosticsExport()).schemaVersion, 1);
     expect((await client.diagnosticsExport()).schemaVersion, 1);
     expect(calls, 2);
@@ -370,7 +404,7 @@ void main() {
       });
     });
     addTearDown(() => server.close(force: true));
-    final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+    final client = await connectWebSocketIpc(_bootstrap(server.port));
     final snapshot = await client.networkInterfaces();
     expect(snapshot.revision, BigInt.parse('18446744073709551615'));
     expect(requests.single['method'], 'network.interfaces');
@@ -411,7 +445,7 @@ void main() {
         });
       });
       addTearDown(() => server.close(force: true));
-      final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+      final client = await connectWebSocketIpc(_bootstrap(server.port));
       await expectLater(
         client.networkInterfaces(),
         throwsA(
@@ -452,7 +486,7 @@ void main() {
         });
       });
       addTearDown(() => server.close(force: true));
-      final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+      final client = await connectWebSocketIpc(_bootstrap(server.port));
       await expectLater(
         listing
             ? client.configurationList()
@@ -467,19 +501,19 @@ void main() {
   }
 
   test('duplicate raw response members invalidate the socket before the next request', () async {
-    Future<void> status(WebSocketIpcClient client) async {
+    Future<void> status(MessageIpcClient client) async {
       await client.daemonStatus();
     }
 
-    Future<void> configurations(WebSocketIpcClient client) async {
+    Future<void> configurations(MessageIpcClient client) async {
       await client.configurationList();
     }
 
-    Future<void> sessions(WebSocketIpcClient client) async {
+    Future<void> sessions(MessageIpcClient client) async {
       await client.sessionList();
     }
 
-    Future<void> createConfiguration(WebSocketIpcClient client) async {
+    Future<void> createConfiguration(MessageIpcClient client) async {
       await client.configurationCreate(
         networkBindingPolicy: const NetworkBindingPolicy.automatic(),
         institutionProfileId: 'jlu',
@@ -493,7 +527,7 @@ void main() {
 
     Future<void> verify(
       String name,
-      Future<void> Function(WebSocketIpcClient) request,
+      Future<void> Function(MessageIpcClient) request,
       String Function(String id) response,
     ) async {
       final received = <String>[];
@@ -506,7 +540,7 @@ void main() {
         });
       });
       addTearDown(() => server.close(force: true));
-      final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+      final client = await connectWebSocketIpc(_bootstrap(server.port));
       await expectLater(
         request(client),
         throwsA(isA<IpcProtocolException>()),
@@ -625,7 +659,7 @@ void main() {
         });
       });
       addTearDown(() => server.close(force: true));
-      final c = await WebSocketIpcClient.connect(_bootstrap(server.port));
+      final c = await connectWebSocketIpc(_bootstrap(server.port));
       await c.configurationSetPassword(
         configurationId: 'fixture-configuration',
         password: 'fixture',
@@ -690,7 +724,7 @@ void main() {
         });
       });
       addTearDown(() => server.close(force: true));
-      final c = await WebSocketIpcClient.connect(_bootstrap(server.port));
+      final c = await connectWebSocketIpc(_bootstrap(server.port));
       await c.configurationCreate(
         networkBindingPolicy: const NetworkBindingPolicy.automatic(),
         institutionProfileId: 'jlu',
@@ -720,7 +754,7 @@ void main() {
     final port = socket.port;
     await socket.close();
     await expectLater(
-      WebSocketIpcClient.connect(_bootstrap(port)),
+      connectWebSocketIpc(_bootstrap(port)),
       throwsA(
         isA<IpcTransportException>().having(
           (e) => e.code,
@@ -735,7 +769,7 @@ void main() {
       socket.listen((_) {});
     });
     addTearDown(() => server.close(force: true));
-    final client = await WebSocketIpcClient.connect(
+    final client = await connectWebSocketIpc(
       _bootstrap(server.port),
       requestTimeout: const Duration(milliseconds: 30),
     );
@@ -778,7 +812,7 @@ void main() {
       });
     });
     addTearDown(() => server.close(force: true));
-    final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+    final client = await connectWebSocketIpc(_bootstrap(server.port));
     for (final value in [true, false]) {
       final result = await client.configurationSetAutoReconnect(
         configurationId: 'fixture-configuration',
@@ -816,7 +850,7 @@ void main() {
         });
       });
       addTearDown(() => server.close(force: true));
-      final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+      final client = await connectWebSocketIpc(_bootstrap(server.port));
       const common = {
         'configurationId': 'fixture-configuration',
         'institutionProfileId': 'jlu',
@@ -895,7 +929,7 @@ void main() {
         });
       });
       addTearDown(() => server.close(force: true));
-      final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+      final client = await connectWebSocketIpc(_bootstrap(server.port));
       final policies = [
         const NetworkBindingPolicy.automatic(),
         NetworkBindingPolicy.explicit('software-loopback', '127.0.0.1'),
@@ -935,7 +969,7 @@ void main() {
         });
       });
       addTearDown(() => rejected.close(force: true));
-      final rejectedClient = await WebSocketIpcClient.connect(
+      final rejectedClient = await connectWebSocketIpc(
         _bootstrap(rejected.port),
       );
       await expectLater(
@@ -974,7 +1008,7 @@ void main() {
       });
     });
     addTearDown(() => server.close(force: true));
-    final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+    final client = await connectWebSocketIpc(_bootstrap(server.port));
 
     await client.configurationCreate(
       networkBindingPolicy: const NetworkBindingPolicy.automatic(),
@@ -1112,7 +1146,7 @@ void main() {
       });
     });
     addTearDown(() => business.close(force: true));
-    final client = await WebSocketIpcClient.connect(_bootstrap(business.port));
+    final client = await connectWebSocketIpc(_bootstrap(business.port));
     await expectLater(
       client.configurationCreate(
         networkBindingPolicy: const NetworkBindingPolicy.automatic(),
@@ -1143,7 +1177,7 @@ void main() {
       });
     });
     addTearDown(() => broken.close(force: true));
-    final invalid = await WebSocketIpcClient.connect(_bootstrap(broken.port));
+    final invalid = await connectWebSocketIpc(_bootstrap(broken.port));
     await expectLater(
       invalid.daemonStatus(),
       throwsA(isA<IpcProtocolException>()),
@@ -1173,7 +1207,7 @@ void main() {
         });
       });
       addTearDown(() => server.close(force: true));
-      final client = await WebSocketIpcClient.connect(_bootstrap(server.port));
+      final client = await connectWebSocketIpc(_bootstrap(server.port));
 
       await expectLater(
         client.daemonStatus(),

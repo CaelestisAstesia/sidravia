@@ -57,7 +57,7 @@ Future<void> main(List<String> args) async {
     return;
   }
   final info = jsonDecode(runtime.readAsStringSync()) as Map<String, dynamic>;
-  final client = await WebSocketIpcClient.connect(
+  final client = await connectWebSocketIpc(
     GuiBootstrap(
       endpoint: Uri.parse(info['endpoint'] as String),
       token: info['token'] as String,

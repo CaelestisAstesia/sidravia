@@ -33,7 +33,7 @@ void main() {
           }
         });
       });
-      final client = await WebSocketIpcClient.connect(
+      final client = await connectWebSocketIpc(
         GuiBootstrap(
           endpoint: Uri.parse('ws://127.0.0.1:${server.port}'),
           token: 'fictional-only',
@@ -106,7 +106,7 @@ void main() {
             requestSeen.complete();
           }
         });
-        final client = await WebSocketIpcClient.connect(
+        final client = await connectWebSocketIpc(
           GuiBootstrap(
             endpoint: Uri.parse('ws://127.0.0.1:${server.port}'),
             token: 'fictional',

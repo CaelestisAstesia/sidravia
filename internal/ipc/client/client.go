@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 	"sidravia/internal/ipc/contract"
+	"sidravia/internal/ipc/transport"
 )
 
 var (
@@ -20,7 +21,7 @@ var (
 )
 
 type Client struct {
-	conn              *websocket.Conn
+	conn              transport.Connection
 	buildID           string
 	mu                sync.Mutex // protects admission, closed/busy state and subscription ownership
 	closed            bool
@@ -32,14 +33,10 @@ type Client struct {
 }
 
 func Connect(ctx context.Context, endpoint string, token string, buildID string) (*Client, error) {
-	return connectHTTP(ctx, endpoint, token, buildID, nil)
-}
-
-func connectHTTP(ctx context.Context, endpoint, token, buildID string, httpClient *http.Client) (*Client, error) {
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+token)
 	header.Set("Sidravia-Build-ID", buildID)
-	conn, resp, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPHeader: header, HTTPClient: httpClient})
+	conn, resp, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPHeader: header})
 	if err != nil {
 		if resp != nil {
 			switch resp.StatusCode {
@@ -51,8 +48,13 @@ func connectHTTP(ctx context.Context, endpoint, token, buildID string, httpClien
 		}
 		return nil, fmt.Errorf("connect: %w", err)
 	}
-	conn.SetReadLimit(contract.StateFrameLimit)
-	return &Client{conn: conn, buildID: buildID}, nil
+	return NewConnected(transport.WebSocket(conn, false), buildID), nil
+}
+
+// NewConnected takes ownership of an established connection after the caller
+// has established peer trust and compatibility.
+func NewConnected(conn transport.Connection, buildID string) *Client {
+	return &Client{conn: conn, buildID: buildID}
 }
 
 // acquire admits one synchronous operation. Closing and admission use the same
@@ -88,8 +90,8 @@ func (c *Client) discontinue() {
 	c.closed = true
 	c.mu.Unlock()
 	c.closeOnce.Do(func() {
-		// CloseNow waits for the WebSocket workers even when the peer closed first.
-		if err := c.conn.CloseNow(); !errors.Is(err, net.ErrClosed) {
+		// Close waits for the transport to release its resources.
+		if err := c.conn.Close(); !errors.Is(err, net.ErrClosed) {
 			c.closeErr = err
 		}
 	})
@@ -112,19 +114,17 @@ func (c *Client) exchange(ctx context.Context, method string, payload json.RawMe
 	if len(data) > contract.StateFrameLimit {
 		return contract.Response{}, fmt.Errorf("call: %w", contract.ErrStateFrameLimit)
 	}
-	if err := c.conn.Write(ctx, websocket.MessageText, data); err != nil {
+	if err := c.conn.Write(ctx, data); err != nil {
 		c.discontinue()
 		return contract.Response{}, transportError(ctx, "call: write", err)
 	}
 	limit := contract.ResponseFrameLimit(method)
-	c.conn.SetReadLimit(int64(limit))
-	defer c.conn.SetReadLimit(contract.StateFrameLimit)
-	kind, data, err := c.conn.Read(ctx)
+	data, err = c.conn.Read(ctx, int64(limit))
 	if err != nil {
 		c.discontinue()
 		return contract.Response{}, transportError(ctx, "call: read", err)
 	}
-	if kind != websocket.MessageText || len(data) > limit {
+	if len(data) > limit {
 		c.discontinue()
 		return contract.Response{}, errors.New("call: invalid response frame")
 	}

@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"sidravia/internal/ipc/contract"
+	"sidravia/internal/ipc/transport"
 
 	"github.com/coder/websocket"
 )
@@ -127,8 +128,13 @@ type Server struct {
 
 	mu          sync.Mutex
 	closing     bool
-	connections map[*websocket.Conn]context.CancelFunc
+	connections map[*activeConnection]struct{}
 	drained     chan struct{}
+}
+
+type activeConnection struct {
+	conn   transport.Connection
+	cancel context.CancelFunc
 }
 
 // NewServer constructs an IPC server. It validates every required dependency
@@ -155,7 +161,7 @@ func NewServer(token string, buildID string, handler Handler, logger *slog.Logge
 		logger:            logger,
 		responseCommitted: responseCommitted,
 		stateSource:       stateSource,
-		connections:       make(map[*websocket.Conn]context.CancelFunc),
+		connections:       make(map[*activeConnection]struct{}),
 		drained:           drained,
 	}, nil
 }
@@ -204,20 +210,28 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithCancel(r.Context())
-	if !s.register(conn, cancel) {
+	s.ServeLocal(r.Context(), transport.WebSocket(conn, true))
+}
+
+// ServeLocal serves a connection after the caller has established peer trust
+// and compatibility. It takes ownership of the connection even if shutdown
+// has already begun and returns when the connection and its subscription end.
+func (s *Server) ServeLocal(parent context.Context, conn transport.Connection) {
+	ctx, cancel := context.WithCancel(parent)
+	active := &activeConnection{conn: conn, cancel: cancel}
+	if !s.register(active) {
 		cancel()
-		_ = conn.CloseNow()
+		_ = conn.Close()
 		return
 	}
-	defer s.unregister(conn)
+	defer s.unregister(active)
 	defer cancel()
 
 	s.logger.Debug(msgIPCConnectionOpened, slog.String("event", eventIPCConnectionOpened))
 	s.serveConn(ctx, conn)
 }
 
-func (s *Server) register(conn *websocket.Conn, cancel context.CancelFunc) bool {
+func (s *Server) register(conn *activeConnection) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
@@ -226,11 +240,11 @@ func (s *Server) register(conn *websocket.Conn, cancel context.CancelFunc) bool 
 	if len(s.connections) == 0 {
 		s.drained = make(chan struct{})
 	}
-	s.connections[conn] = cancel
+	s.connections[conn] = struct{}{}
 	return true
 }
 
-func (s *Server) unregister(conn *websocket.Conn) {
+func (s *Server) unregister(conn *activeConnection) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.connections[conn]; !ok {
@@ -242,8 +256,8 @@ func (s *Server) unregister(conn *websocket.Conn) {
 	}
 }
 
-// Shutdown closes the admission gate, then cancels and closes every upgraded
-// connection registered before the gate closed. It waits for each ServeHTTP
+// Shutdown closes the admission gate, then cancels and closes every
+// connection registered before the gate closed. It waits for each connection
 // handler to return, bounded by ctx, without starting a waiter goroutine.
 func (s *Server) Shutdown(ctx context.Context) error {
 	if ctx == nil {
@@ -253,22 +267,16 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	s.closing = true
 	drained := s.drained
-	connections := make([]struct {
-		conn   *websocket.Conn
-		cancel context.CancelFunc
-	}, 0, len(s.connections))
-	for conn, cancel := range s.connections {
-		connections = append(connections, struct {
-			conn   *websocket.Conn
-			cancel context.CancelFunc
-		}{conn: conn, cancel: cancel})
+	connections := make([]*activeConnection, 0, len(s.connections))
+	for conn := range s.connections {
+		connections = append(connections, conn)
 	}
 	s.mu.Unlock()
 
 	var closeErr error
 	for _, connection := range connections {
 		connection.cancel()
-		if err := connection.conn.CloseNow(); err != nil && !errors.Is(err, net.ErrClosed) {
+		if err := connection.conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 			closeErr = errors.Join(closeErr, fmt.Errorf("ipc server: close connection: %w", err))
 		}
 	}
