@@ -42,7 +42,7 @@ type pipeCallerFixture struct {
 }
 
 func TestNativeSCMPipeCaller(t *testing.T) {
-	if os.Getenv("SIDRAVIA_TEST_TEMP_SCM_CALLER") != "1" {
+	if os.Getenv("SIDRAVIA_TEST_TEMP_SCM_PIPE_STREAM") != "1" {
 		t.Skip("requires the isolated Windows x64 administrator runner")
 	}
 	manager := connectSCMProbe(t)
@@ -66,24 +66,19 @@ func TestNativeSCMPipeCaller(t *testing.T) {
 		})
 
 		old := fixture.exchange(t, designated, true)
-		defer windows.CloseHandle(old)
+		defer old.Close()
 		fixture.observe(t, designated.sid, 1)
 		fixture.stop(t, first)
 
 		second := fixture.start(t)
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		var stale [1]byte
-		n, err := accessPipeIO(ctx, old, func(o *windows.Overlapped, transferred *uint32) error {
-			return windows.ReadFile(old, stale[:], transferred, o)
-		})
-		if n != 0 || !(errors.Is(err, windows.ERROR_BROKEN_PIPE) ||
-			errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED) || errors.Is(err, windows.ERROR_NO_DATA)) {
-			t.Fatalf("old pipe handle survived service replacement: bytes=%d err=%v", n, err)
-		}
-
 		fresh := fixture.exchange(t, designated, true)
-		defer windows.CloseHandle(fresh)
+		defer fresh.Close()
+		if fresh.handle == old.handle {
+			t.Fatal("fresh stream returned the still-owned old handle")
+		}
+		old.checkDisconnected(t)
+		old.checkRelease(t)
+		fresh.checkDeadlineAndClose(t)
 		fixture.observe(t, designated.sid, 1)
 		fixture.stop(t, second)
 		t.Log("window_acl=second_sid_denied old_handle_after_restart=unusable fresh_handshake=accepted")
@@ -95,7 +90,7 @@ func TestNativeSCMPipeCaller(t *testing.T) {
 		fixture := newPipeCallerFixture(t, manager, designated.sid, other.sid)
 		process := fixture.start(t)
 		pipe := fixture.exchange(t, other, false)
-		defer windows.CloseHandle(pipe)
+		defer pipe.Close()
 		fixture.observe(t, other.sid, 0)
 		fixture.stop(t, process)
 		t.Log("test_acl=second_sid_admitted actual_token=second_sid mismatched_handshake=rejected marker_writes=0")
@@ -191,9 +186,9 @@ func (fixture pipeCallerFixture) stop(t *testing.T, process windows.Handle) {
 	}
 }
 
-func (fixture pipeCallerFixture) exchange(t *testing.T, client scmProbeAccount, authorized bool) windows.Handle {
+func (fixture pipeCallerFixture) exchange(t *testing.T, client scmProbeAccount, authorized bool) *pipeStreamProbe {
 	t.Helper()
-	var pipe windows.Handle
+	var stream *pipeStreamProbe
 	runAsSCMProbeAccount(t, client, func() {
 		manager := openSCMForProbe(t)
 		defer windows.CloseServiceHandle(manager)
@@ -203,16 +198,12 @@ func (fixture pipeCallerFixture) exchange(t *testing.T, client scmProbeAccount, 
 		if err != nil || before.State != svc.Running || before.ProcessId == 0 {
 			t.Fatalf("SCM before opening the pipe: %v", err)
 		}
-		pipe, err = openAccessProbePipe(fixture.service.Name, clientPipeRights)
+		pipe, err := openAccessProbePipe(fixture.service.Name, clientPipeRights)
 		if err != nil {
 			t.Fatal(err)
 		}
-		success := false
-		defer func() {
-			if !success {
-				windows.CloseHandle(pipe)
-			}
-		}()
+		stream = openPipeStreamProbe(t, pipe)
+		t.Cleanup(func() { stream.Close() })
 		var pid uint32
 		if err := windows.GetNamedPipeServerProcessId(pipe, &pid); err != nil {
 			t.Fatal(err)
@@ -222,16 +213,16 @@ func (fixture pipeCallerFixture) exchange(t *testing.T, client scmProbeAccount, 
 			t.Fatalf("held pipe handle did not match the SCM process generation: %v", err)
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := transferAccessProbeByte(ctx, pipe, handshakeHello, true); err != nil {
+		if err := stream.setDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if err := stream.transfer(handshakeHello, true); err != nil {
 			t.Fatal(err)
 		}
 		if !authorized {
-			if err := transferAccessProbeByte(ctx, pipe, handshakeDenied, false); err != nil {
+			if err := stream.transfer(handshakeDenied, false); err != nil {
 				t.Fatalf("read the rejection before any marker: %v", err)
 			}
-			success = true
 			return
 		}
 		for _, stage := range []struct {
@@ -240,13 +231,12 @@ func (fixture pipeCallerFixture) exchange(t *testing.T, client scmProbeAccount, 
 		}{
 			{handshakeAccepted, false}, {handshakeMarker, true}, {handshakeConfirmed, false},
 		} {
-			if err := transferAccessProbeByte(ctx, pipe, stage.value, stage.write); err != nil {
+			if err := stream.transfer(stage.value, stage.write); err != nil {
 				t.Fatalf("authorized handshake stage %#x: %v", stage.value, err)
 			}
 		}
-		success = true
 	})
-	return pipe
+	return stream
 }
 
 func (fixture pipeCallerFixture) observe(t *testing.T, expectedSID string, expectedMarkers int) {
