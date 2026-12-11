@@ -20,6 +20,10 @@ class CoreService : Service() {
     private external fun startCore(path: String, iface: String, address: String, prefix: Int): String?
     private external fun awaitCore()
     private external fun stopCore()
+    external fun openFrames(): Long
+    external fun sendFrame(id: Long, bytes: ByteArray): Boolean
+    external fun receiveFrame(id: Long): ByteArray?
+    external fun closeFrames(id: Long)
 
     private val main = Handler(Looper.getMainLooper())
     private var running = false
@@ -29,6 +33,9 @@ class CoreService : Service() {
         private const val CHANNEL = "sidravia.core.test"
         private val callbacks = mutableListOf<(String?) -> Unit>()
         private var bootstrapResult: String? = null
+        private var activeService: CoreService? = null
+
+        fun activeCore(): CoreService? = activeService
 
         // The Activity and Service call these entry points from the main thread.
         fun bootstrap(context: Context, respond: (String?) -> Unit) {
@@ -47,8 +54,9 @@ class CoreService : Service() {
             }
         }
 
-        private fun completeBootstrap(result: String?) {
+        private fun completeBootstrap(result: String?, service: CoreService? = null) {
             bootstrapResult = result
+            activeService = service
             val waiters = callbacks.toList()
             callbacks.clear()
             waiters.forEach { respond -> respond(result) }
@@ -104,7 +112,7 @@ class CoreService : Service() {
                 // The internal test APK directs its own process to the isolated Wi-Fi network.
                 if (!connectivity.bindProcessToNetwork(network)) continue
                 val result = startCore(fixture.path, iface, ipv4, address.prefixLength)
-                main.post { completeBootstrap(result) }
+                main.post { completeBootstrap(result, if (result != null) this else null) }
                 awaitCore()
                 return
             }

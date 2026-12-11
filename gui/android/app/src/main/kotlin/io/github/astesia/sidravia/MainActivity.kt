@@ -5,8 +5,11 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var frames: CoreFrameChannel? = null
+
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        frames = CoreFrameChannel(engine.dartExecutor.binaryMessenger)
         MethodChannel(engine.dartExecutor.binaryMessenger, "sidravia/android_core")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -26,5 +29,12 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun cleanUpFlutterEngine(engine: FlutterEngine) {
+        frames?.close()
+        frames = null
+        MethodChannel(engine.dartExecutor.binaryMessenger, "sidravia/android_core").setMethodCallHandler(null)
+        super.cleanUpFlutterEngine(engine)
     }
 }

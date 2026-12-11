@@ -18,6 +18,8 @@ import (
 	host "sidravia/internal/daemon/internal/endpoint"
 	"sidravia/internal/document/securefile"
 	productlayout "sidravia/internal/installation/layout"
+	"sidravia/internal/ipc/server"
+	"sidravia/internal/ipc/transport"
 )
 
 // AndroidOptions carries only the fixture's Android-owned private app data
@@ -28,6 +30,17 @@ type AndroidOptions struct {
 	Address   netip.Prefix
 	Version   string
 	BuildID   string
+}
+
+// AndroidReady gives the Service one local admission point owned by the
+// same runtime as the compatibility WebSocket endpoint.
+type AndroidReady struct {
+	Bootstrap string
+	localIPC  *server.Server
+}
+
+func (ready AndroidReady) ServeLocal(ctx context.Context, conn transport.Connection) {
+	ready.localIPC.ServeLocal(ctx, conn)
 }
 
 type androidObserver struct {
@@ -46,7 +59,7 @@ func (observer androidObserver) Observe(ctx context.Context, snapshots chan<- en
 
 // RunAndroid embeds the shared application runtime in one Android Service.
 // Bootstrap is delivered only to that in-process caller and never persisted.
-func RunAndroid(ctx context.Context, options AndroidOptions, ready chan<- string) error {
+func RunAndroid(ctx context.Context, options AndroidOptions, ready chan<- AndroidReady) error {
 	if !filepath.IsAbs(options.Directory) || options.Interface == "" || !options.Address.IsValid() || !options.Address.Addr().Is4() {
 		return errors.New("invalid Android Core fixture options")
 	}
@@ -86,53 +99,58 @@ func RunAndroid(ctx context.Context, options AndroidOptions, ready chan<- string
 	hostFacts := environment.SystemHostInformation{
 		HostName: "android-fixture", OperatingSystemFamily: "Android",
 	}
+	var localIPC *server.Server
 	runtime, err := composeObjectGraphWithLaunchOptions(
-		ctx, store, paths, hostFacts, androidObserver{wifi}, androidEndpoint(ready),
+		ctx, store, paths, hostFacts, androidObserver{wifi},
+		func(ctx context.Context, cfg host.Config) error { return androidEndpoint(ctx, cfg, localIPC, ready) },
 		token, options.Version, options.BuildID, logger, launch, nil,
 	)
 	if err != nil {
 		return err
 	}
+	// The shared composition creates one dispatcher and one IPC lifecycle.
+	localIPC, ok := runtime.ipcShutdown.(*server.Server)
+	if !ok {
+		return runtime.closeAndWait(errors.New("Android local IPC unavailable"))
+	}
 	return runtime.run(ctx)
 }
 
-func androidEndpoint(ready chan<- string) func(context.Context, host.Config) error {
-	return func(ctx context.Context, cfg host.Config) error {
-		listener, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			return err
+func androidEndpoint(ctx context.Context, cfg host.Config, localIPC *server.Server, ready chan<- AndroidReady) error {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	info, err := json.Marshal(map[string]any{
+		"schemaVersion": 1, "endpoint": fmt.Sprintf("ws://%s/ipc", listener.Addr()),
+		"token": cfg.Token, "productVersion": cfg.ProductVersion, "buildId": cfg.BuildID,
+		"daemonPid": os.Getpid(), "mode": "headless",
+	})
+	if err != nil {
+		return err
+	}
+	server := &http.Server{Handler: cfg.Handler, ReadHeaderTimeout: 5 * time.Second}
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
+	cfg.OnReady()
+	joined := false
+	defer func() {
+		_ = server.Close()
+		if !joined {
+			<-served
 		}
-		defer listener.Close()
-		info, err := json.Marshal(map[string]any{
-			"schemaVersion": 1, "endpoint": fmt.Sprintf("ws://%s/ipc", listener.Addr()),
-			"token": cfg.Token, "productVersion": cfg.ProductVersion, "buildId": cfg.BuildID,
-			"daemonPid": os.Getpid(), "mode": "headless",
-		})
-		if err != nil {
-			return err
-		}
-		server := &http.Server{Handler: cfg.Handler, ReadHeaderTimeout: 5 * time.Second}
-		served := make(chan error, 1)
-		go func() { served <- server.Serve(listener) }()
-		cfg.OnReady()
-		joined := false
-		defer func() {
-			_ = server.Close()
-			if !joined {
-				<-served
-			}
-		}()
-		select {
-		case ready <- string(info):
-		case <-ctx.Done():
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case err := <-served:
-			joined = true
-			return err
-		}
+	}()
+	select {
+	case ready <- AndroidReady{Bootstrap: string(info), localIPC: localIPC}:
+	case <-ctx.Done():
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-served:
+		joined = true
+		return err
 	}
 }

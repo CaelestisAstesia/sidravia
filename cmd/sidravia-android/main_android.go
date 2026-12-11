@@ -25,6 +25,7 @@ import (
 	"unsafe"
 
 	"sidravia/internal/daemon"
+	"sidravia/internal/ipc/transport"
 )
 
 var (
@@ -33,8 +34,11 @@ var (
 )
 
 type coreRun struct {
-	cancel context.CancelFunc
-	done   chan struct{}
+	ctx        context.Context
+	cancel     context.CancelFunc
+	done       chan struct{}
+	serveLocal func(context.Context, transport.Connection)
+	frames     map[int64]*localFrames
 }
 
 var owner struct {
@@ -67,10 +71,10 @@ func Java_io_github_astesia_sidravia_CoreService_startCore(env *C.JNIEnv, obj C.
 		return 0
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	running := &coreRun{cancel: cancel, done: make(chan struct{})}
+	running := &coreRun{ctx: ctx, cancel: cancel, done: make(chan struct{}), frames: make(map[int64]*localFrames)}
 	owner.runtime = running
 	owner.Unlock()
-	ready := make(chan string, 1)
+	ready := make(chan daemon.AndroidReady, 1)
 	go func() {
 		defer close(running.done)
 		defer cancel()
@@ -80,7 +84,10 @@ func Java_io_github_astesia_sidravia_CoreService_startCore(env *C.JNIEnv, obj C.
 	defer timer.Stop()
 	select {
 	case response := <-ready:
-		text := C.CString(response)
+		owner.Lock()
+		running.serveLocal = response.ServeLocal
+		owner.Unlock()
+		text := C.CString(response.Bootstrap)
 		defer C.free(unsafe.Pointer(text))
 		return C.local_string(env, text)
 	case <-running.done:

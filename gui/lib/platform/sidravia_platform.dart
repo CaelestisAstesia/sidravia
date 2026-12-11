@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'dart:io';
 
 import 'package:sidravia_gui/bootstrap/android_gui_bootstrap.dart';
+import 'package:sidravia_gui/bootstrap/android_ipc_connection.dart';
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/bootstrap/process_gui_bootstrap.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
@@ -34,6 +35,9 @@ class SidraviaPlatform {
   final DesktopPresence desktopPresence;
 
   Future<SidraviaIpcClient> connectIpc(GuiBootstrap bootstrap) {
+    if (kind == SidraviaPlatformKind.android) {
+      return connectAndroidIpc(bootstrap);
+    }
     if (Platform.isLinux &&
         kind == SidraviaPlatformKind.linux &&
         bootstrap.endpoint.scheme == 'unix') {
