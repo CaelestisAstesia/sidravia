@@ -10,6 +10,7 @@ import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 import 'package:sidravia_gui/ipc/state_models.dart';
 import 'package:sidravia_gui/ipc/state_subscription.dart';
+import 'package:sidravia_gui/ipc/web_socket_ipc_client.dart';
 
 void main() {
   test('production bootstrap uses ordered metadata and full state, including zero-session network', () async {
@@ -46,6 +47,11 @@ void main() {
     final bootstrap = _Bootstrap(server.port);
     final c = GuiController(
       bootstrapper: bootstrap,
+      // The binding's mocked HttpClient cannot upgrade to our loopback server.
+      connector: (value) => HttpOverrides.runWithHttpOverrides(
+        () => connectWebSocketIpc(value),
+        _LoopbackHttpOverrides(),
+      ),
       reconnectDelay: const Duration(milliseconds: 20),
     );
     addTearDown(() async {
@@ -668,3 +674,5 @@ class _Unsupported implements GuiBootstrapper {
     );
   }
 }
+
+class _LoopbackHttpOverrides extends HttpOverrides {}
