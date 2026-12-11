@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
+	"sidravia/internal/installation/startgate"
 )
 
 func TestNativeReadOnlyPipeCTL(t *testing.T) {
@@ -95,7 +96,7 @@ func TestNativeReadOnlyPipeCTL(t *testing.T) {
 	result := runCTLProbeOrdinaryWorker(t, designated, dir, worker)
 	if result.Status != 0 || !strings.Contains(result.StatusText, "windows_service") ||
 		!strings.Contains(result.StatusText, fmt.Sprintf("PID：%d", status.ProcessId)) {
-		t.Fatalf("ordinary product CTL daemon status failed: %d %q", result.Status, result.StatusText)
+		t.Fatalf("ordinary product CTL daemon status failed: %d %q session=%d gate=%s global=%s local=%s", result.Status, result.StatusText, result.Session, result.EntryGate, result.GlobalMutex, result.LocalMutex)
 	}
 	if !strings.Contains(result.WatchText, "Session 已移除："+nativeCTLProbeEvent) {
 		t.Fatalf("ordinary product CTL watch did not render the typed state event: %q", result.WatchText)
@@ -176,9 +177,13 @@ func setProbeDACL(handle windows.Handle, kind windows.SE_OBJECT_TYPE, sddl strin
 }
 
 type ctlProbeResult struct {
-	Status     int
-	StatusText string
-	WatchText  string
+	Status      int
+	StatusText  string
+	WatchText   string
+	EntryGate   string
+	GlobalMutex string
+	LocalMutex  string
+	Session     uint32
 }
 
 func runCTLProbeOrdinaryWorker(t *testing.T, account scmProbeAccount, dir, worker string) ctlProbeResult {
@@ -248,6 +253,15 @@ func TestReadOnlyPipeCTLWorker(t *testing.T) {
 	output, err := exec.CommandContext(query, ctl, "daemon", "status").CombinedOutput()
 	cancel()
 	result := ctlProbeResult{StatusText: string(output)}
+	if release, gateErr := startgate.AcquireRun(); gateErr != nil {
+		result.EntryGate = ctlProbeWindowsError(gateErr)
+	} else {
+		result.EntryGate = "ok"
+		release()
+	}
+	result.GlobalMutex = ctlProbeMutex("Global")
+	result.LocalMutex = ctlProbeMutex("Local")
+	_ = windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &result.Session)
 	if err != nil {
 		result.Status = 1
 	}
@@ -275,4 +289,29 @@ func deleteCTLProbeProfile(t *testing.T, account scmProbeAccount) {
 	if ok == 0 && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) && !errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
 		t.Errorf("delete ordinary CTL fixture profile: %v", err)
 	}
+}
+
+func ctlProbeMutex(scope string) string {
+	name, err := windows.UTF16PtrFromString(scope + "\\SidraviaCtlProbe-" + rand.Text())
+	if err != nil {
+		return "invalid_name"
+	}
+	h, err := windows.CreateMutex(nil, false, name)
+	if err != nil {
+		return ctlProbeWindowsError(err)
+	}
+	defer windows.CloseHandle(h)
+	state, err := windows.WaitForSingleObject(h, 0)
+	if err != nil {
+		return ctlProbeWindowsError(err)
+	}
+	return fmt.Sprintf("wait_%d", state)
+}
+
+func ctlProbeWindowsError(err error) string {
+	var code windows.Errno
+	if errors.As(err, &code) {
+		return fmt.Sprintf("win32_%d", code)
+	}
+	return "non_win32_error"
 }
