@@ -112,6 +112,9 @@ func bootstrapService(identity Identity, layout productlayout.Layout) (DesktopBo
 }
 
 func probeDefault(identity Identity) (ProbeResult, error) {
+	if result, handled, err := probePlatformService(context.Background(), identity); handled || err != nil {
+		return result, err
+	}
 	deps := defaultDependencies()
 	ns, err := deps.namespace()
 	if err != nil {

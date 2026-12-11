@@ -150,6 +150,9 @@ func Connect(ctx context.Context, identity Identity, info contract.RuntimeInfo) 
 // selected installation's current daemon, including a desktop-owned daemon.
 // It never launches a process or changes runtime state.
 func ConnectExistingForObservation(ctx context.Context, identity Identity) (Client, error) {
+	if result, handled, err := connectPlatformServiceForObservation(ctx, identity); handled || err != nil {
+		return result.Client, err
+	}
 	return connectExisting(ctx, identity, verifyDesktopInstallation)
 }
 
@@ -180,6 +183,9 @@ func connectionForGeneration(conn Client, info contract.RuntimeInfo) GenerationC
 // ConnectExistingForIssueWatch uses the same installation checks as a mutation
 // and supplies a key for comparing snapshots across transport reconnects.
 func ConnectExistingForIssueWatch(ctx context.Context, identity Identity) (GenerationConnection, error) {
+	if result, handled, err := connectPlatformServiceForObservation(ctx, identity); handled || err != nil {
+		return result, err
+	}
 	return connectExistingPolicy(ctx, identity, verifyApplicationInstallation, true)
 }
 

@@ -32,10 +32,14 @@ type Client struct {
 }
 
 func Connect(ctx context.Context, endpoint string, token string, buildID string) (*Client, error) {
+	return connectHTTP(ctx, endpoint, token, buildID, nil)
+}
+
+func connectHTTP(ctx context.Context, endpoint, token, buildID string, httpClient *http.Client) (*Client, error) {
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+token)
 	header.Set("Sidravia-Build-ID", buildID)
-	conn, resp, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPHeader: header})
+	conn, resp, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPHeader: header, HTTPClient: httpClient})
 	if err != nil {
 		if resp != nil {
 			switch resp.StatusCode {
