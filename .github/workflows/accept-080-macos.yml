@@ -1,0 +1,19 @@
+name: 0.8 macOS Core probe
+on:
+  push:
+    branches: [codex/accept-080-macos]
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Run the arm64 Core and CTL entry points
+        run: bash tools/developer/darwin_core_probe.sh
