@@ -54,9 +54,10 @@ Future<void> main() async {
     result['windowStarted'] = true;
     result['stage'] = 'window_created';
     evidence.writeAsStringSync(jsonEncode(result), flush: true);
-    result['stage'] = 'starting_controller';
+    // SidraviaApp starts its own controller. Observe that connection instead
+    // of asking start() to reopen a connection that already reached ready.
+    result['stage'] = 'awaiting_app_subscription';
     evidence.writeAsStringSync(jsonEncode(result), flush: true);
-    await controller.start().timeout(const Duration(seconds: 9));
     await _until(() {
       final snapshot = controller.snapshot;
       return controller.state == GuiConnectionState.ready &&
@@ -67,7 +68,8 @@ Future<void> main() async {
     result['daemonPid'] = expected;
     result['networkRevision'] = 2;
     result['stage'] = 'subscription_visible';
-    await controller.close();
+    evidence.writeAsStringSync(jsonEncode(result), flush: true);
+    await controller.close().timeout(const Duration(seconds: 4));
     result['stage'] = 'ipc_drained';
     evidence.writeAsStringSync(jsonEncode(result), flush: true);
     await SidraviaWindowCommands.close();
