@@ -204,10 +204,17 @@ func runCTLProbeOrdinaryWorker(t *testing.T, account scmProbeAccount, dir, worke
 	startup := windows.StartupInfo{}
 	startup.Cb = uint32(unsafe.Sizeof(startup))
 	const logonWithProfile = 1
-	ok, _, err := scmAccessAdvapi.NewProc("CreateProcessWithTokenW").Call(uintptr(account.token), logonWithProfile,
+	local, err := windows.UTF16PtrFromString(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, _, err := scmAccessAdvapi.NewProc("CreateProcessWithLogonW").Call(
+		uintptr(unsafe.Pointer(account.username)), uintptr(unsafe.Pointer(local)),
+		uintptr(unsafe.Pointer(&account.password[0])), logonWithProfile,
 		uintptr(unsafe.Pointer(app)), uintptr(unsafe.Pointer(&cmd[0])), windows.CREATE_NO_WINDOW,
 		0, uintptr(unsafe.Pointer(cwd)), uintptr(unsafe.Pointer(&startup)), uintptr(unsafe.Pointer(&process)))
 	runtime.KeepAlive(cmd)
+	runtime.KeepAlive(account)
 	if ok == 0 {
 		t.Fatalf("start ordinary CTL worker: %v", err)
 	}
