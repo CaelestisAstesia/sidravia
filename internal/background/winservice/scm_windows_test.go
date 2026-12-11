@@ -251,6 +251,11 @@ func cleanSCMProbe(t *testing.T, manager *mgr.Mgr, service *mgr.Service, executa
 		time.Sleep(50 * time.Millisecond)
 	}
 	dir := filepath.Dir(executable)
+	if os.Getenv("SIDRAVIA_TEST_SCM_INSPECT") == "1" && filepath.Base(executable) == "sidraviad.exe" {
+		inspectSCMProbeDirectories(t, dir)
+		t.Error("read-only diagnostic left temporary Core data directories unchanged")
+		return
+	}
 	for _, subdir := range []string{"config", "runtime"} {
 		if err := removeSCMProbeDataDirectory(filepath.Join(dir, subdir)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("probe %s directory cleanup unconfirmed: %v", subdir, err)
