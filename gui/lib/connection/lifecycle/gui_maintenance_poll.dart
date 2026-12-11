@@ -28,9 +28,12 @@ extension _MaintenancePolling on GuiController {
       final maintenance = client as SidraviaMaintenanceClient;
       final view = await maintenance.updateStatus();
       if (!_canUseClient(generation, client)) return;
-      _maintenanceFrozen = view.phase != 'idle';
-      _notify();
-      if (view.phase == 'idle') {
+      final idle = view.phase == 'idle';
+      if (_maintenanceFrozen || !idle) {
+        _maintenanceFrozen = !idle;
+        _notify();
+      }
+      if (idle) {
         _maintenanceOperation = null;
         _maintenanceCommitDispatched = null;
       }
