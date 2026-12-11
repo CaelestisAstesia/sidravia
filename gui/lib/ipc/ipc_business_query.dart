@@ -1,38 +1,30 @@
-part of 'web_socket_ipc_client.dart';
+part of 'message_ipc_client.dart';
 
 class _BusinessQuery implements BusinessQuery {
-  _BusinessQuery(GuiBootstrap bootstrap, String sessionId, Duration timeout) {
-    _work = _run(bootstrap, sessionId, timeout);
+  _BusinessQuery(
+    IpcConnectionAttempt Function() open,
+    String sessionId,
+    Duration timeout,
+  ) : _attempt = open() {
+    _work = _run(open, sessionId, timeout);
     _result = Future.any([_work, _cancelled.future]);
   }
   late final Future<BusinessSnapshot> _result, _work;
-  WebSocketIpcClient? _client;
+  MessageIpcClient? _client;
   bool _canceled = false;
   Future<void>? _canceling;
   final _cancelled = Completer<BusinessSnapshot>();
   @override
   Future<BusinessSnapshot> get result => _result;
-  final _handshake = HttpClient();
+  final IpcConnectionAttempt _attempt;
+
   Future<BusinessSnapshot> _run(
-    GuiBootstrap bootstrap,
+    IpcConnectionAttempt Function() open,
     String sessionId,
     Duration timeout,
   ) async {
-    final connecting = WebSocket.connect(
-      bootstrap.endpoint.toString(),
-      headers: {
-        'Authorization': 'Bearer ${bootstrap.token}',
-        'Sidravia-Build-ID': bootstrap.buildId,
-      },
-      customClient: _handshake,
-    );
     try {
-      final socket = await connecting.timeout(timeout);
-      final client = WebSocketIpcClient._(
-        socket,
-        bootstrap,
-        requestTimeout: timeout,
-      );
+      final client = await MessageIpcClient._connect(_attempt, open, timeout);
       _client = client;
       try {
         if (_canceled) throw const IpcTransportException('ipc_canceled');
@@ -49,18 +41,13 @@ class _BusinessQuery implements BusinessQuery {
       rethrow;
     } on IpcProtocolException {
       rethrow;
-    } on IpcTransportException {
+    } on IpcTransportException catch (error) {
+      if (error.code == 'ipc_handshake_failed') {
+        throw const IpcTransportException('ipc_connection_failed');
+      }
       rethrow;
-    } on TimeoutException {
-      throw const IpcTransportException('ipc_timeout');
     } on Object {
       throw const IpcTransportException('ipc_connection_failed');
-    } finally {
-      // Also terminates an HTTP upgrade that never returned a WebSocket.
-      _handshake.close(force: true);
-      if (_client == null) {
-        unawaited(WebSocketIpcClient._closeIfConnected(connecting));
-      }
     }
   }
 
@@ -68,7 +55,7 @@ class _BusinessQuery implements BusinessQuery {
   Future<void> cancel() {
     if (_canceling != null) return _canceling!;
     _canceled = true;
-    _handshake.close(force: true);
+    _attempt.cancel();
     if (!_cancelled.isCompleted) {
       _cancelled.completeError(const IpcTransportException('ipc_canceled'));
     }
