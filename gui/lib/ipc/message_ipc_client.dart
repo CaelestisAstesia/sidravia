@@ -581,16 +581,16 @@ class MessageIpcClient
   }
 
   Future<void> _shutdown() async {
-    try {
-      await _reader.cancel();
-    } on Object {
-      /* Closure remains final. */
+    Future<void> settle(Future<void> Function() stop) async {
+      try {
+        await stop();
+      } on Object {
+        // Preserve the fixed public failure from the original operation.
+      }
     }
-    try {
-      await _connection.close();
-    } on Object {
-      /* Fixed public failure. */
-    }
+
+    // Canceling the reader can wait for transport I/O to unblock.
+    await Future.wait([settle(_connection.close), settle(_reader.cancel)]);
   }
 
   @override

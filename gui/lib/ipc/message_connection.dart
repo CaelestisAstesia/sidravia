@@ -7,6 +7,7 @@ abstract interface class IpcMessageConnection {
   /// Asynchronous send failures terminate or add an error to [messages].
   void send(String message);
 
+  /// Releases pending I/O even if a messages reader is being canceled.
   Future<void> close();
 }
 
