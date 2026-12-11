@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	launchcontract "sidravia/internal/background/launch"
-	"sidravia/internal/background/logging"
 	"sidravia/internal/connection/environment"
 	host "sidravia/internal/daemon/internal/endpoint"
 	"sidravia/internal/document/securefile"
@@ -76,7 +74,7 @@ func RunAndroid(ctx context.Context, options AndroidOptions, ready chan<- string
 		configurations: filepath.Join(options.Directory, productlayout.ConfigurationsFileName),
 		runtimeInfo:    filepath.Join(options.Directory, "runtime.json"),
 	}
-	logFile, err := logging.NewWriter(filepath.Join(options.Directory, "logs"), io.Discard)
+	logFile, err := os.OpenFile(filepath.Join(options.Directory, "core.log"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
