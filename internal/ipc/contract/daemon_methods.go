@@ -36,6 +36,10 @@ func (m *SessionMode) UnmarshalJSON(data []byte) error {
 	}
 }
 
+// DaemonModeWindowsService identifies a daemon owned by Windows SCM. It is not
+// a valid child launch mode or an ordinary desktop daemon discovery target.
+const DaemonModeWindowsService = "windows_service"
+
 // StatusResult is the result of a daemon.status request.
 type StatusResult struct {
 	SessionMode       SessionMode `json:"sessionMode,omitempty"`

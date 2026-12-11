@@ -32,13 +32,17 @@ func dispatchStatus(productVersion string, buildID string, options launchcontrac
 		}
 	}
 
+	mode := string(options.Mode)
+	if options.OwnedByWindowsService() {
+		mode = contract.DaemonModeWindowsService
+	}
 	result, err := contract.MarshalStatusResult(contract.StatusResult{
 		SessionMode:       options.SessionMode,
 		ProductVersion:    productVersion,
 		BuildID:           buildID,
 		PID:               pid,
 		Status:            "running",
-		Mode:              string(options.Mode),
+		Mode:              mode,
 		DesktopOwnerPID:   ownerPID,
 		DesktopOwnerStart: options.DesktopOwnerStart,
 		LogLevel:          options.LogLevel,

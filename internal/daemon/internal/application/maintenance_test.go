@@ -454,9 +454,13 @@ func TestWindowsServiceProbeAcceptsOnlyRunStatus(t *testing.T) {
 	if after := currentConfigurationVersion(t, setup.catalog, "configuration-1"); after != version {
 		t.Fatal("service probe changed the configuration")
 	}
-	for _, method := range []string{contract.MethodDaemonStatus, contract.MethodUpdateStatus} {
-		if _, err := handler(t.Context(), method, json.RawMessage("{}")); err != nil {
-			t.Errorf("%s: %v", method, err)
-		}
+	status, statusErr := handler(t.Context(), contract.MethodDaemonStatus, json.RawMessage("{}"))
+	var daemon contract.StatusResult
+	if statusErr != nil || json.Unmarshal(status, &daemon) != nil ||
+		daemon.Mode != contract.DaemonModeWindowsService || daemon.DesktopOwnerPID != nil {
+		t.Fatalf("SCM probe did not report an independent managed daemon: %s, %v", status, statusErr)
+	}
+	if _, err := handler(t.Context(), contract.MethodUpdateStatus, json.RawMessage("{}")); err != nil {
+		t.Errorf("%s: %v", contract.MethodUpdateStatus, err)
 	}
 }
