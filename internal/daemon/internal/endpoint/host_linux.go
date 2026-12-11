@@ -31,7 +31,7 @@ func Run(ctx context.Context, cfg Config) error {
 // this host's Linux build tag, but assembles its local endpoint separately.
 type linuxCandidateHost struct {
 	result       <-chan error
-	closeAndWait func()
+	closeAndWait func() error
 }
 
 // linuxHostDeps bundles the platform operations runLinuxHost depends on, so
@@ -57,7 +57,7 @@ func defaultLinuxHostDeps() linuxHostDeps {
 	}
 }
 
-func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) error {
+func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) (result error) {
 	if err := validateLinuxConfig(ctx, cfg); err != nil {
 		return err
 	}
@@ -93,7 +93,7 @@ func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) error {
 	var nativeError <-chan error
 	if local != nil {
 		nativeError = local.result
-		defer local.closeAndWait()
+		defer func() { result = errors.Join(result, local.closeAndWait()) }()
 	}
 
 	info, err := publishRuntimeInfo(ctx, cfg, listener, store)

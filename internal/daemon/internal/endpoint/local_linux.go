@@ -75,8 +75,12 @@ func (host *linuxLocalHost) serve(ctx context.Context, cfg Config) error {
 	}
 }
 
-func (host *linuxLocalHost) closeAndWait() {
+func (host *linuxLocalHost) closeAndWait() error {
 	host.cancel()
-	_ = host.listener.Close()
+	err := host.listener.Close()
 	<-host.done
+	if err != nil {
+		return fmt.Errorf("host: close native IPC: %w", err)
+	}
+	return nil
 }
