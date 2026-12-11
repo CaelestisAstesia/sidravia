@@ -58,9 +58,19 @@ type Options struct {
 	SwitchOperation      string
 	SwitchConfiguration  string
 	LogLevel             string
+	windowsService       bool
 }
 
 func Headless() Options { return Options{Mode: ModeHeadless} }
+
+// WindowsService is constructed by the SCM host, outside the child environment.
+// This probe runs without unattended authentication until service activation
+// and credential storage are available.
+func WindowsService() Options {
+	return Options{Mode: ModeHeadless, SkipAutoLogin: true, windowsService: true}
+}
+
+func (o Options) OwnedByWindowsService() bool { return o.windowsService }
 
 func Desktop(ownerPID int) (Options, error) {
 	return New(ModeDesktop, ownerPID, "")
@@ -94,6 +104,12 @@ func New(mode Mode, ownerPID int, namespace string) (Options, error) {
 }
 
 func (o Options) Validate() error {
+	if o.OwnedByWindowsService() &&
+		(o.Mode != ModeHeadless || !o.SkipAutoLogin || o.Namespace != "" ||
+			o.MSIRecoveryOperation != "" || o.SessionMode != "" ||
+			o.SwitchOperation != "" || o.SwitchConfiguration != "") {
+		return ErrInvalidOptions
+	}
 	if o.MSIRecoveryOperation != "" && (runtime.GOOS != "windows" || !o.SkipAutoLogin ||
 		!change.ValidID(o.MSIRecoveryOperation) || o.Mode == ModeSystemd) {
 		return ErrInvalidOptions
@@ -127,6 +143,9 @@ func Parse(modeValue, ownerPIDValue, namespaceValue string) (Options, error) {
 // ChildEnvironment returns a new exact child environment. It removes all
 // case-insensitive copies of the launch and log keys without mutating parent.
 func ChildEnvironment(parent []string, options Options, logLevel string) ([]string, error) {
+	if options.OwnedByWindowsService() {
+		return nil, ErrInvalidOptions
+	}
 	if err := options.Validate(); err != nil {
 		return nil, err
 	}

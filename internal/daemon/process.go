@@ -19,12 +19,26 @@ import (
 // Run checks installation admission before attempting the user instance lock.
 // An acquired lock stays owned through runtime shutdown and log-sink close.
 func Run(productVersion, buildID string) int {
-	return RunManaged(context.Background(), productVersion, buildID, nil)
+	return runProcess(context.Background(), productVersion, buildID, nil, false)
 }
 
-// RunManaged runs the same daemon under a lifespan owned by the caller.
-// onReady reports successful endpoint publication when supplied.
-func RunManaged(ctx context.Context, productVersion, buildID string, onReady func()) (code int) {
+// RunWindowsService is called inside the SCM dispatcher's service callback.
+func RunWindowsService(ctx context.Context, productVersion, buildID string, onReady func()) int {
+	for _, name := range []string{
+		launchcontract.EnvMode, launchcontract.EnvSessionMode, launchcontract.EnvNamespace,
+		launchcontract.EnvDesktopOwnerPID, launchcontract.EnvDesktopOwnerStart,
+		launchcontract.EnvSystemdPackage, launchcontract.EnvSkipAutoLogin,
+		launchcontract.EnvMSIRecoveryOperation,
+	} {
+		if os.Getenv(name) != "" {
+			fmt.Fprintf(os.Stderr, "%s phase=parse_launch reason_code=%s\n", msgDaemonStartFailed, daemonFailureReason(launchcontract.ErrInvalidOptions))
+			return 1
+		}
+	}
+	return runProcess(ctx, productVersion, buildID, onReady, true)
+}
+
+func runProcess(ctx context.Context, productVersion, buildID string, onReady func(), windowsService bool) (code int) {
 	releaseStart, startErr := startgate.AcquireDaemonRun()
 	if startErr != nil {
 		if code := productlayout.Diagnostic(startErr); code != "" {
@@ -72,7 +86,7 @@ func RunManaged(ctx context.Context, productVersion, buildID string, onReady fun
 		logger.Warn(msgTraceLoggingSensitive, slog.String("event", eventTraceLoggingSensitive))
 	}
 	code = runMainWith(ctx, logger, func(ctx context.Context, logger *slog.Logger) (runtimeLike, error) {
-		runtime, err := constructProductionSystem(ctx, logger, productVersion, buildID)
+		runtime, err := constructProductionSystem(ctx, logger, productVersion, buildID, windowsService)
 		if err != nil {
 			return nil, err
 		}
@@ -90,7 +104,7 @@ func RunManaged(ctx context.Context, productVersion, buildID string, onReady fun
 // runtimeLike is the subset of *composedRuntime that the process boundary
 // needs. It is a private seam so tests can inject a runtime that fails without
 // constructing the full production object graph. It does not enlarge any public
-// surface: RunManaged calls runMainWith to construct the production runtime.
+// surface: runProcess calls runMainWith to construct the production runtime.
 type runtimeLike interface {
 	run(context.Context) error
 }

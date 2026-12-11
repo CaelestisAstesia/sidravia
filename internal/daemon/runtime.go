@@ -118,7 +118,7 @@ func deriveLaunchPaths(namespace, packageMode string) (defaultPaths, error) {
 	}, nil
 }
 
-func constructProductionSystem(ctx context.Context, logger *slog.Logger, productVersion, buildID string) (*composedRuntime, error) {
+func constructProductionSystem(ctx context.Context, logger *slog.Logger, productVersion, buildID string, windowsService bool) (*composedRuntime, error) {
 	if logger == nil {
 		return nil, errors.New("sidraviad: logger is required")
 	}
@@ -148,6 +148,9 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 	launchOptions.MSIRecoveryOperation = os.Getenv(launchcontract.EnvMSIRecoveryOperation)
 	if launchOptions.Mode == launchcontract.ModeDesktop {
 		launchOptions.DesktopOwnerStart = os.Getenv(launchcontract.EnvDesktopOwnerStart)
+	}
+	if windowsService {
+		launchOptions = launchcontract.WindowsService()
 	}
 	if err := launchOptions.Validate(); err != nil {
 		return nil, &runtimeFailure{"parse_launch", err}
@@ -356,7 +359,8 @@ func composeObjectGraphWithLaunchOptions(
 		// non-blockingly; the runtime then cancels its child context and runs
 		// the existing graceful shutdown path. The server knows nothing about
 		// daemon lifecycle semantics.
-		if method == contract.MethodDaemonStop || (method == contract.MethodUpdateCommit && launchOptions.Mode == launchcontract.ModeHeadless) {
+		if !launchOptions.OwnedByWindowsService() &&
+			(method == contract.MethodDaemonStop || (method == contract.MethodUpdateCommit && launchOptions.Mode == launchcontract.ModeHeadless)) {
 			stopOnce.Do(func() { stopCh <- struct{}{} })
 		}
 	}, application)

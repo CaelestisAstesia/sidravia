@@ -59,6 +59,13 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 		dispatcher.mu.RUnlock()
 	}
 
+	if dispatcher.options.OwnedByWindowsService() && (method == contract.MethodDaemonStop ||
+		(strings.HasPrefix(method, "update.") && method != contract.MethodUpdateStatus)) {
+		return nil, &contract.Error{
+			Code:    contract.ErrorCodeMaintenance,
+			Message: "后台由 Windows 服务托管，请使用服务管理入口。",
+		}
+	}
 	if dispatcher.options.Mode == launchcontract.ModeSystemd {
 		switch method {
 		case contract.MethodDaemonStop:

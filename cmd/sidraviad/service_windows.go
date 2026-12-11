@@ -26,7 +26,7 @@ func runWindowsService(args []string) (int, bool) {
 		if err := checkSCMAccount(windows.GetCurrentProcessToken()); err != nil {
 			return err
 		}
-		if code := daemon.RunManaged(ctx, ProductVersion, BuildID, ready); code != 0 {
+		if code := daemon.RunWindowsService(ctx, ProductVersion, BuildID, ready); code != 0 {
 			return fmt.Errorf("managed daemon exit code: %d", code)
 		}
 		return nil

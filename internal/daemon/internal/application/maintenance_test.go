@@ -421,3 +421,23 @@ func TestCommittedConfigurationWriteSupersedesPendingRecovery(t *testing.T) {
 		})
 	}
 }
+
+func TestWindowsServiceRejectsApplicationStopAndMaintenance(t *testing.T) {
+	setup := newApplicationTestSetup(t)
+	defer setup.cleanup()
+	handler := newIPCDispatcher(setup.application, "version", "build", launchcontract.WindowsService(), nil).handle
+	for _, method := range []string{
+		contract.MethodDaemonStop, contract.MethodUpdatePrepare, contract.MethodUpdateCommit,
+		contract.MethodUpdateResume, contract.MethodUpdateAcknowledge, contract.MethodUpdateAbort,
+	} {
+		_, err := handler(t.Context(), method, json.RawMessage("{}"))
+		if err == nil || err.Code != contract.ErrorCodeMaintenance {
+			t.Errorf("%s: %v", method, err)
+		}
+	}
+	for _, method := range []string{contract.MethodDaemonStatus, contract.MethodUpdateStatus} {
+		if _, err := handler(t.Context(), method, json.RawMessage("{}")); err != nil {
+			t.Errorf("%s: %v", method, err)
+		}
+	}
+}

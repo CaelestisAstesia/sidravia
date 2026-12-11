@@ -22,6 +22,7 @@ func TestParseValidatesModesAndOwner(t *testing.T) {
 		{"desktop", "-1", "", Options{}, true},
 		{"desktop", "bad", "", Options{}, true},
 		{"other", "", "", Options{}, true},
+		{"windows_service", "", "", Options{}, true},
 		{"headless", "", "isolated-1", Options{Mode: ModeHeadless, Namespace: "isolated-1"}, false},
 		{"headless", "", "bad/name", Options{}, true},
 		{"desktop", "42", "isolated-1", Options{Mode: ModeDesktop, DesktopOwnerPID: 42, Namespace: "isolated-1"}, false},
@@ -146,5 +147,19 @@ func TestChildEnvironmentDiscardsRetiredUpdateState(t *testing.T) {
 		if strings.HasPrefix(entry, "SIDRAVIA_UPDATE_") || strings.HasPrefix(entry, EnvMSIRecoveryOperation+"=") {
 			t.Fatal("restart revived stale recovery", entry)
 		}
+	}
+}
+
+func TestWindowsServiceOwnershipIsNotInChildEnvironment(t *testing.T) {
+	options := WindowsService()
+	if !options.OwnedByWindowsService() || !options.SkipAutoLogin {
+		t.Fatal("SCM ownership and inactive authentication are required")
+	}
+	if _, err := ChildEnvironment(nil, options, ""); !errors.Is(err, ErrInvalidOptions) {
+		t.Fatalf("unexpected error exporting SCM launch: %v", err)
+	}
+	options.SkipAutoLogin = false
+	if err := options.Validate(); !errors.Is(err, ErrInvalidOptions) {
+		t.Fatalf("unconfigured SCM launch allowed automatic login: %v", err)
 	}
 }
