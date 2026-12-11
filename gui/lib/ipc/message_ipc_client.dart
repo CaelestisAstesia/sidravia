@@ -28,8 +28,11 @@ class MessageIpcClient
   }) : _timeout = requestTimeout {
     _reader = _connection.messages.listen(
       _receive,
-      onError: (Object _) =>
-          _discontinue(const IpcTransportException('ipc_disconnected')),
+      onError: (Object error) => _discontinue(
+        error is IpcProtocolException || error is IpcTransportException
+            ? error
+            : const IpcTransportException('ipc_disconnected'),
+      ),
       onDone: () =>
           _discontinue(const IpcTransportException('ipc_disconnected')),
     );
