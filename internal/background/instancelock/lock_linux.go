@@ -21,7 +21,7 @@ func RuntimeLockPath(runtimeInfoPath string) string { return runtimeInfoPath + "
 
 // Busy observes the existing account and runtime locks without creating files.
 func Busy(ns productlayout.Namespace, runtimeInfoPath string) (bool, error) {
-	if ns.IsProduction() {
+	if ns.IsProduction() && !productlayout.RunningInSidraviaFlatpak() {
 		home, err := productlayout.AccountHome(os.Geteuid())
 		if err != nil {
 			return false, err

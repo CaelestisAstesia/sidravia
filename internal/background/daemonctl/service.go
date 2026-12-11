@@ -15,6 +15,9 @@ func serviceLayout(ns productlayout.Namespace) (productlayout.Layout, bool, erro
 	if !ns.IsProduction() {
 		return productlayout.Layout{}, false, nil
 	}
+	if productlayout.RunningInSidraviaFlatpak() {
+		return productlayout.Layout{}, false, nil
+	}
 	layout, registered, err := registration.Lookup()
 	if err != nil || !registered {
 		return layout, registered, err

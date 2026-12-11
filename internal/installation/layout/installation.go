@@ -56,6 +56,12 @@ func Diagnostic(err error) string {
 	return ""
 }
 
+// RunningInSidraviaFlatpak reports the sandbox identity of the current executable.
+func RunningInSidraviaFlatpak() bool {
+	exe, err := os.Executable()
+	return err == nil && IsSidraviaFlatpak(filepath.Dir(exe))
+}
+
 // Inspect validates the declaration and checks platform evidence for the
 // supplied application root. It performs no package-manager or filesystem writes.
 func Inspect(directory string) (Installation, error) {
@@ -105,6 +111,15 @@ func Inspect(directory string) (Installation, error) {
 			return Installation{}, err
 		}
 		return Installation{ModeInstalled, manager, profile, "system", "system"}, nil
+	}
+	if IsSidraviaFlatpak(directory) {
+		if description != InstalledDescription {
+			return Installation{}, &installationError{"layout_conflict", nil}
+		}
+		if err := checkRunner(directory, "gui"); err != nil {
+			return Installation{}, err
+		}
+		return Installation{ModeInstalled, "flatpak", "gui", "unavailable", "unavailable"}, nil
 	}
 	if description == InstalledDescription {
 		profile, err := msiProfile(directory)
