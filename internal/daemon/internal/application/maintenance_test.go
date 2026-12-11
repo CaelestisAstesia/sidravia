@@ -422,18 +422,33 @@ func TestCommittedConfigurationWriteSupersedesPendingRecovery(t *testing.T) {
 	}
 }
 
-func TestWindowsServiceRejectsApplicationStopAndMaintenance(t *testing.T) {
+func TestWindowsServiceProbeAcceptsOnlyRunStatus(t *testing.T) {
 	setup := newApplicationTestSetup(t)
 	defer setup.cleanup()
 	handler := newIPCDispatcher(setup.application, "version", "build", launchcontract.WindowsService(), nil).handle
-	for _, method := range []string{
-		contract.MethodDaemonStop, contract.MethodUpdatePrepare, contract.MethodUpdateCommit,
-		contract.MethodUpdateResume, contract.MethodUpdateAcknowledge, contract.MethodUpdateAbort,
+	version := currentConfigurationVersion(t, setup.catalog, "configuration-1")
+	for _, request := range []struct {
+		method  string
+		payload string
+	}{
+		{contract.MethodDaemonStop, `{}`},
+		{contract.MethodUpdatePrepare, `{}`},
+		{contract.MethodUpdateCommit, `{}`},
+		{contract.MethodUpdateResume, `{}`},
+		{contract.MethodUpdateAcknowledge, `{}`},
+		{contract.MethodUpdateAbort, `{}`},
+		{contract.MethodConfigurationUpdate, `{"configurationId":"configuration-1","expectedVersion":"` + version + `","displayName":"renamed"}`},
+		{contract.MethodSessionStartConfiguration, `{"configurationId":"configuration-1","expectedVersion":"` + version + `"}`},
+		{contract.MethodSessionStartOneShot, `{"displayName":"fixture","institutionProfileId":"jlu","username":"synthetic","password":"synthetic","networkBindingPolicy":{"mode":"automatic"}}`},
+		{contract.MethodConfigurationList, `{}`},
 	} {
-		_, err := handler(t.Context(), method, json.RawMessage("{}"))
+		_, err := handler(t.Context(), request.method, json.RawMessage(request.payload))
 		if err == nil || err.Code != contract.ErrorCodeMaintenance {
-			t.Errorf("%s: %v", method, err)
+			t.Errorf("%s: %v", request.method, err)
 		}
+	}
+	if after := currentConfigurationVersion(t, setup.catalog, "configuration-1"); after != version {
+		t.Fatal("service probe changed the configuration")
 	}
 	for _, method := range []string{contract.MethodDaemonStatus, contract.MethodUpdateStatus} {
 		if _, err := handler(t.Context(), method, json.RawMessage("{}")); err != nil {

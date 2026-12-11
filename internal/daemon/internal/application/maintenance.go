@@ -44,6 +44,13 @@ func (dispatcher *ipcDispatcher) maintenanceStatus() (json.RawMessage, *contract
 
 // Maintenance admission and typed dispatch share one serialized scope.
 func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
+	if dispatcher.options.OwnedByWindowsService() &&
+		method != contract.MethodDaemonStatus && method != contract.MethodUpdateStatus {
+		return nil, &contract.Error{
+			Code:    contract.ErrorCodeMaintenance,
+			Message: "Windows 服务目前仅提供只读运行状态。",
+		}
+	}
 	// The exclusive maintenance path drains requests that were already
 	// admitted to an advanced target lane. In ordinary use those lanes
 	// continue to run independently under the shared admission lock.
@@ -59,13 +66,6 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 		dispatcher.mu.RUnlock()
 	}
 
-	if dispatcher.options.OwnedByWindowsService() && (method == contract.MethodDaemonStop ||
-		(strings.HasPrefix(method, "update.") && method != contract.MethodUpdateStatus)) {
-		return nil, &contract.Error{
-			Code:    contract.ErrorCodeMaintenance,
-			Message: "后台由 Windows 服务托管，请使用服务管理入口。",
-		}
-	}
 	if dispatcher.options.Mode == launchcontract.ModeSystemd {
 		switch method {
 		case contract.MethodDaemonStop:

@@ -351,6 +351,12 @@ func composeObjectGraphWithLaunchOptions(
 		return nil, err
 	}
 
+	// Subscriptions bypass the Application's method dispatcher. Leave them
+	// unavailable on the host probe until the service transport is authorized.
+	var stateSource contract.StateEventSource
+	if !launchOptions.OwnedByWindowsService() {
+		stateSource = application
+	}
 	stopCh := make(chan struct{}, 1)
 	var stopOnce sync.Once
 	srv, err := server.NewServer(token, buildID, application.HandleIPC, logger, func(method string) {
@@ -363,7 +369,7 @@ func composeObjectGraphWithLaunchOptions(
 			(method == contract.MethodDaemonStop || (method == contract.MethodUpdateCommit && launchOptions.Mode == launchcontract.ModeHeadless)) {
 			stopOnce.Do(func() { stopCh <- struct{}{} })
 		}
-	}, application)
+	}, stateSource)
 	if err != nil {
 		return nil, closeAfterCompositionFailure(application, fmt.Errorf("sidraviad: create ipc server: %w", err))
 	}
