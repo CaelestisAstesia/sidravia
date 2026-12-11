@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -250,9 +251,8 @@ func cleanSCMProbe(t *testing.T, manager *mgr.Mgr, service *mgr.Service, executa
 		time.Sleep(50 * time.Millisecond)
 	}
 	dir := filepath.Dir(executable)
-	// Removing empty protected directories needs no access to their contents.
 	for _, subdir := range []string{"config", "runtime"} {
-		if err := os.Remove(filepath.Join(dir, subdir)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := removeSCMProbeDataDirectory(filepath.Join(dir, subdir)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("probe %s directory cleanup unconfirmed: %v", subdir, err)
 			return
 		}
@@ -269,4 +269,27 @@ func cleanSCMProbe(t *testing.T, manager *mgr.Mgr, service *mgr.Service, executa
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+// The worker hardens these two fixture directories to itself and SYSTEM.
+// Reclaim only the exact directories after the temporary service is gone;
+// removal must still fail if the worker left any contents behind.
+func removeSCMProbeDataDirectory(path string) error {
+	err := os.Remove(path)
+	if !errors.Is(err, os.ErrPermission) {
+		return err
+	}
+	systemDir, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := exec.CommandContext(ctx, filepath.Join(systemDir, "takeown.exe"), "/F", path, "/A").Run(); err != nil {
+		return fmt.Errorf("reclaim probe directory owner: %w", err)
+	}
+	if err := exec.CommandContext(ctx, filepath.Join(systemDir, "icacls.exe"), path, "/grant", "*S-1-5-32-544:(DE)", "/L").Run(); err != nil {
+		return fmt.Errorf("grant probe directory deletion: %w", err)
+	}
+	return os.Remove(path)
 }
