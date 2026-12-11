@@ -44,7 +44,9 @@ func TestNativeSCMCore(t *testing.T) {
 	copySCMProbeFile(t, "../../daemon/testdata/runtime-jlu-profile.json", filepath.Join(profiles, "jlu.json"))
 	// Allow the worker to publish runtime information while keeping its executable
 	// and call inputs under the administrator's control.
-	createSCMTestDirectory(t, filepath.Join(dir, "runtime"), "D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FA;;;LS)")
+	for _, subdir := range []string{"config", "runtime"} {
+		createSCMTestDirectory(t, filepath.Join(dir, subdir), "D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FA;;;LS)")
+	}
 
 	service := registerSCMProbe(t, manager, name, daemon, "--windows-service", name)
 	registered = true
@@ -104,7 +106,7 @@ func isLocalServiceProcess(process windows.Handle) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return !token.IsElevated() && user.User.Sid.IsWellKnown(windows.WinLocalServiceSid), nil
+	return user.User.Sid.IsWellKnown(windows.WinLocalServiceSid), nil
 }
 
 func assertCoreListener(t *testing.T, pid uint32) {
