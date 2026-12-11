@@ -53,7 +53,7 @@ func TestNativeSCMPipeCaller(t *testing.T) {
 	}
 
 	t.Run("designated_acl_and_token_match", func(t *testing.T) {
-		fixture := newPipeCallerFixture(t, manager, designated.sid, "")
+		fixture := newPipeCallerFixture(t, manager, designated.sid, "", "TestSCMPipeCallerWorker")
 		first := fixture.start(t)
 		runAsSCMProbeAccount(t, other, func() {
 			pipe, err := openAccessProbePipe(fixture.service.Name, clientPipeRights)
@@ -87,7 +87,7 @@ func TestNativeSCMPipeCaller(t *testing.T) {
 	t.Run("caller_sid_mismatch_despite_test_acl", func(t *testing.T) {
 		// Deliberately add the second SID to this test pipe's DACL. The service
 		// still expects the designated SID from its administrator-owned fixture.
-		fixture := newPipeCallerFixture(t, manager, designated.sid, other.sid)
+		fixture := newPipeCallerFixture(t, manager, designated.sid, other.sid, "TestSCMPipeCallerWorker")
 		process := fixture.start(t)
 		pipe := fixture.exchange(t, other, false)
 		defer pipe.Close()
@@ -97,7 +97,7 @@ func TestNativeSCMPipeCaller(t *testing.T) {
 	})
 }
 
-func newPipeCallerFixture(t *testing.T, manager *mgr.Mgr, designated, extra string) pipeCallerFixture {
+func newPipeCallerFixture(t *testing.T, manager *mgr.Mgr, designated, extra, worker string) pipeCallerFixture {
 	t.Helper()
 	name := probePrefix + rand.Text()
 	base, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
@@ -113,7 +113,7 @@ func newPipeCallerFixture(t *testing.T, manager *mgr.Mgr, designated, extra stri
 	}
 	service, err := manager.CreateService(name, exe, mgr.Config{
 		StartType: mgr.StartManual, ServiceStartName: account, SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED,
-	}, "-test.run=^TestSCMPipeCallerWorker$", "--", name, designated, allowed)
+	}, "-test.run=^"+worker+"$", "--", name, designated, allowed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,6 +332,17 @@ func servePipeCallerProbe(ctx context.Context, ready func(), name, designated st
 		observation.MarkerReads = 1
 		reply = handshakeConfirmed
 	}
+	if err := savePipeCallerObservation(observation); err != nil {
+		return err
+	}
+	if err := transferAccessProbeByte(ctx, pipe, reply, true); err != nil {
+		return err
+	}
+	<-ctx.Done()
+	return nil
+}
+
+func savePipeCallerObservation(observation pipeCallerObservation) error {
 	payload, err := json.Marshal(observation)
 	if err != nil {
 		return err
@@ -340,14 +351,7 @@ func servePipeCallerProbe(ctx context.Context, ready func(), name, designated st
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(filepath.Dir(exe), "result", "caller.json"), payload, 0o600); err != nil {
-		return err
-	}
-	if err := transferAccessProbeByte(ctx, pipe, reply, true); err != nil {
-		return err
-	}
-	<-ctx.Done()
-	return nil
+	return os.WriteFile(filepath.Join(filepath.Dir(exe), "result", "caller.json"), payload, 0o600)
 }
 
 func identifyPipeProbeCaller(pipe windows.Handle, serviceSID *windows.SID) (string, uint32, error) {
