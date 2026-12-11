@@ -15,8 +15,10 @@ import (
 )
 
 type scmProbeAccount struct {
-	sid   string
-	token windows.Token
+	sid      string
+	token    windows.Token
+	username *uint16
+	password []uint16
 }
 
 var scmAccessAdvapi = windows.NewLazySystemDLL("advapi32.dll")
@@ -43,7 +45,7 @@ func newSCMProbeAccount(t *testing.T) scmProbeAccount {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer clear(secret)
+	t.Cleanup(func() { clear(secret) })
 	const userPrivilege = 1
 	const userScript = 1
 	info := userInfo1{name: username, password: &secret[0], priv: userPrivilege, flags: userScript}
@@ -81,7 +83,7 @@ func newSCMProbeAccount(t *testing.T) scmProbeAccount {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return scmProbeAccount{sid: user.User.Sid.String(), token: token}
+	return scmProbeAccount{sid: user.User.Sid.String(), token: token, username: username, password: secret}
 }
 
 func addSCMUsersGroup(t *testing.T, name string) {

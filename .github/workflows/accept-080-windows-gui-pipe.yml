@@ -1,4 +1,4 @@
-name: Probe Windows x64 Flutter IPC client on a service pipe
+name: Probe Windows x64 product clients on a framed service pipe
 
 on:
   push:
@@ -53,7 +53,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash -Algorithm SHA256 $client | Select-Object -ExpandProperty Hash |
             Set-Content -Encoding utf8 ../../receipt/dart-client.sha256
-      - name: Run the native Flutter message client as the designated SID
+      - name: Run the native Go CTL and Flutter client as the designated SID
         working-directory: source
         shell: pwsh
         run: |
@@ -70,8 +70,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash -Algorithm SHA256 $env:SIDRAVIA_TEST_GUI_PIPE_BRIDGE | Select-Object -ExpandProperty Hash |
             Set-Content -Encoding utf8 ../receipt/bridge.sha256
+          $env:SIDRAVIA_TEST_NATIVE_CTL = Join-Path $env:RUNNER_TEMP 'sidraviactl-native-frame-probe.exe'
+          $link = '-X main.ProductVersion=0.8.0-probe -X main.BuildID=windows-pipe-ctl-probe'
+          $ctlArgs = @('build', '-mod=readonly', $mod, $tag, '-ldflags', $link, '-o',
+            $env:SIDRAVIA_TEST_NATIVE_CTL, './cmd/sidraviactl')
+          & go @ctlArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash -Algorithm SHA256 $env:SIDRAVIA_TEST_NATIVE_CTL | Select-Object -ExpandProperty Hash |
+            Set-Content -Encoding utf8 ../receipt/ctl.sha256
           $testArgs = @('test', '-mod=readonly', $mod, $tag, '-count=1', '-timeout=3m',
-            '-run', '^TestNativeReadOnlyPipeGUI$', '-json', './internal/background/winservice')
+            '-run', '^TestNativeReadOnlyPipe(CTL|GUI)$', '-json', './internal/background/winservice')
           & go @testArgs 2>&1 | Tee-Object -FilePath ../receipt/windows-gui-pipe.jsonl
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
