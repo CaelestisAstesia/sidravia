@@ -1,3 +1,5 @@
+//go:build linux && !android
+
 // Package unixsocket provides the Linux pathname socket used by local IPC.
 package unixsocket
 

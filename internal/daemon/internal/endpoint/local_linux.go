@@ -1,3 +1,5 @@
+//go:build linux && !android
+
 package endpoint
 
 import (
@@ -15,6 +17,17 @@ type linuxLocalHost struct {
 	cancel   context.CancelFunc
 	result   chan error
 	done     chan struct{}
+}
+
+func listenLinuxCandidate(ctx context.Context, cfg Config) (*linuxCandidateHost, error) {
+	if cfg.ServeLocal == nil || !unixsocket.CandidateEnabled() {
+		return nil, nil
+	}
+	host, err := listenLinuxLocal(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &linuxCandidateHost{result: host.result, closeAndWait: host.closeAndWait}, nil
 }
 
 func listenLinuxLocal(ctx context.Context, cfg Config) (*linuxLocalHost, error) {
