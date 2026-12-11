@@ -84,11 +84,11 @@ func (c Controller) Start(ctx context.Context) (status Status, startedHere bool,
 	return c.change(ctx, true)
 }
 
-// Stop waits until the SCM reports Stopped. The service owns runtime cleanup
-// before reporting that state. Cancellation does not revoke a submitted stop.
-func (c Controller) Stop(ctx context.Context) (Status, error) {
-	status, _, err := c.change(ctx, false)
-	return status, err
+// Stop waits until the SCM reports Stopped. submittedHere is true exactly
+// when this call successfully submitted the stop control. A successful SCM
+// status does not itself prove that a prior process generation is gone.
+func (c Controller) Stop(ctx context.Context) (status Status, submittedHere bool, err error) {
+	return c.change(ctx, false)
 }
 
 func (c Controller) change(ctx context.Context, start bool) (status Status, submitted bool, err error) {
