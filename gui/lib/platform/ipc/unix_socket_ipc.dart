@@ -8,11 +8,11 @@ import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/ipc/message_connection.dart';
 import 'package:sidravia_gui/ipc/message_ipc_client.dart';
 import 'package:sidravia_gui/ipc/stream_framing.dart';
+import 'package:sidravia_gui/platform/ipc/unix_socket_authentication.dart';
 
 Future<MessageIpcClient> connectUnixSocketIpc(GuiBootstrap bootstrap) =>
     MessageIpcClient.connect(() => _UnixAttempt(bootstrap));
 
-const _unixVersion = 'sidravia-unix-v1';
 const _linuxPeerCredentials = 17; // SO_PEERCRED on Linux x64 and ARM64.
 final _effectiveUid = DynamicLibrary.process()
     .lookupFunction<Uint32 Function(), int Function()>('geteuid');
@@ -52,10 +52,12 @@ class _UnixAttempt implements IpcConnectionAttempt {
       if (!_verifiedLinuxPeer(socket, bootstrap.daemonPid)) {
         throw const IpcTransportException('ipc_handshake_failed');
       }
-      connection.send(
-        '$_unixVersion\n${bootstrap.buildId}\n${bootstrap.token}',
-      );
-      if (!await connection.acceptHello()) {
+      if (!await authenticateUnixSocket(
+        buildId: bootstrap.buildId,
+        token: bootstrap.token,
+        send: connection.send,
+        receive: connection.read,
+      )) {
         throw const IpcTransportException('ipc_handshake_failed');
       }
       if (_canceled) throw const IpcTransportException('ipc_canceled');
@@ -141,8 +143,8 @@ class _UnixMessages implements IpcMessageConnection {
   final StreamIterator<String> _frames;
   Future<void>? _closing;
 
-  Future<bool> acceptHello() async =>
-      await _frames.moveNext() && _frames.current == '$_unixVersion\nok';
+  Future<String?> read() async =>
+      await _frames.moveNext() ? _frames.current : null;
 
   @override
   Stream<String> get messages async* {

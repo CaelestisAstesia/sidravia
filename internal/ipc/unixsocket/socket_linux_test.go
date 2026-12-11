@@ -44,7 +44,7 @@ func TestSameUserRoundTripAndListenerGeneration(t *testing.T) {
 	if !errors.Is(err, unix.EADDRINUSE) {
 		t.Fatalf("second listener did not preserve the active address: %v", err)
 	}
-	client, err := Dial(ctx, path)
+	client, err := dial(ctx, path, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestStaleSocketAndUnexpectedNodes(t *testing.T) {
 	if resolved, err := os.Readlink(path); err != nil || resolved != untouched {
 		t.Fatalf("unexpected node was altered: %q, %v", resolved, err)
 	}
-	if _, err := Dial(context.Background(), path); err == nil {
+	if _, err := dial(context.Background(), path, 0); err == nil {
 		t.Fatal("dial accepted a symlink")
 	}
 }
@@ -187,7 +187,7 @@ func TestFlatpakSocket(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		conn, err := Dial(ctx, path)
+		conn, err := dial(ctx, path, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

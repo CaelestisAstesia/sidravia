@@ -61,7 +61,7 @@ func TestLinuxLocalHost(t *testing.T) {
 		{cfg.Token + "stale", cfg.BuildID},
 		{cfg.Token, cfg.BuildID + "-mismatch"},
 	} {
-		conn, err := unixsocket.Connect(ctx, path, identity.token, identity.build)
+		conn, err := unixsocket.Connect(ctx, path, identity.token, identity.build, info.PID)
 		if err == nil {
 			_ = conn.Close()
 			t.Fatal("stale identity reached the Unix connection")
@@ -72,7 +72,7 @@ func TestLinuxLocalHost(t *testing.T) {
 		t.Fatalf("unauthenticated connection reached the IPC callback: %v", err)
 	default:
 	}
-	conn, err := unixsocket.Connect(ctx, path, info.Token, info.BuildID)
+	conn, err := unixsocket.Connect(ctx, path, info.Token, info.BuildID, info.PID)
 	if err != nil {
 		t.Fatal(err)
 	}

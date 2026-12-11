@@ -75,9 +75,9 @@ func Path(runtimeInfoPath string) (string, error) {
 	return path, nil
 }
 
-// Dial connects only to a socket within this process's private runtime
-// directory and verifies the server's effective UID before returning it.
-func Dial(ctx context.Context, path string) (net.Conn, error) {
+// dial verifies the UID and, when visible, the published process ID on the
+// same connection that will carry the generation handshake.
+func dial(ctx context.Context, path string, expectedPID int) (net.Conn, error) {
 	dir, err := socketDirectory()
 	if err != nil {
 		return nil, err
@@ -102,7 +102,7 @@ func Dial(ctx context.Context, path string) (net.Conn, error) {
 		}
 		return nil, fmt.Errorf("unix socket: dial: %w", err)
 	}
-	if err := checkPeer(conn.(*net.UnixConn)); err != nil {
+	if err := checkPeer(conn.(*net.UnixConn), expectedPID); err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}
 	return conn, nil
@@ -211,7 +211,7 @@ func (l *listener) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := checkPeer(conn); err == nil {
+		if err := checkPeer(conn, 0); err == nil {
 			return conn, nil
 		}
 		_ = conn.Close()
@@ -232,7 +232,7 @@ func (l *listener) Close() error {
 	return l.closeErr
 }
 
-func checkPeer(conn *net.UnixConn) error {
+func checkPeer(conn *net.UnixConn, expectedPID int) error {
 	raw, err := conn.SyscallConn()
 	if err != nil {
 		return fmt.Errorf("unix socket: access peer connection: %w", err)
@@ -242,10 +242,15 @@ func checkPeer(conn *net.UnixConn) error {
 	if err := raw.Control(func(fd uintptr) {
 		peer, peerErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
 	}); err != nil || peerErr != nil {
-		return fmt.Errorf("unix socket: read peer UID: %w", errors.Join(err, peerErr))
+		return fmt.Errorf("unix socket: read peer credentials: %w", errors.Join(err, peerErr))
 	}
 	if peer.Uid != uint32(os.Geteuid()) {
 		return errors.New("unix socket: peer UID differs from the current user")
+	}
+	// The peer PID can be masked across Flatpak PID namespaces. In that
+	// case the generation proof still has to succeed on this socket.
+	if expectedPID != 0 && peer.Pid != 0 && int(peer.Pid) != expectedPID {
+		return errors.New("unix socket: peer PID differs from the runtime record")
 	}
 	return nil
 }

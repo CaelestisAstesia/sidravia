@@ -34,7 +34,7 @@ func connectIPC(ctx context.Context, info contract.RuntimeInfo, identity Identit
 		endpoint.ForceQuery || endpoint.RawQuery != "" || endpoint.Fragment != "" {
 		return nil, errors.New("unix candidate: endpoint must be a local Unix socket")
 	}
-	conn, err := unixsocket.Connect(ctx, endpoint.Path, info.Token, identity.BuildID)
+	conn, err := unixsocket.Connect(ctx, endpoint.Path, info.Token, identity.BuildID, info.PID)
 	if err != nil {
 		return nil, err
 	}
