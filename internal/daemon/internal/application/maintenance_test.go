@@ -427,6 +427,10 @@ func TestWindowsServiceProbeAcceptsOnlyRunStatus(t *testing.T) {
 	defer setup.cleanup()
 	handler := newIPCDispatcher(setup.application, "version", "build", launchcontract.WindowsService(), nil).handle
 	version := currentConfigurationVersion(t, setup.catalog, "configuration-1")
+	const oneShot = `{"displayName":"fixture","institutionProfileId":"jlu","username":"synthetic","password":"synthetic","networkBindingPolicy":{"mode":"automatically_select_latest_available"}}`
+	if _, err := contract.DecodeSessionStartOneShotPayload([]byte(oneShot)); err != nil {
+		t.Fatalf("fixture must be a valid one-shot request: %v", err)
+	}
 	for _, request := range []struct {
 		method  string
 		payload string
@@ -439,7 +443,7 @@ func TestWindowsServiceProbeAcceptsOnlyRunStatus(t *testing.T) {
 		{contract.MethodUpdateAbort, `{}`},
 		{contract.MethodConfigurationUpdate, `{"configurationId":"configuration-1","expectedVersion":"` + version + `","displayName":"renamed"}`},
 		{contract.MethodSessionStartConfiguration, `{"configurationId":"configuration-1","expectedVersion":"` + version + `"}`},
-		{contract.MethodSessionStartOneShot, `{"displayName":"fixture","institutionProfileId":"jlu","username":"synthetic","password":"synthetic","networkBindingPolicy":{"mode":"automatic"}}`},
+		{contract.MethodSessionStartOneShot, oneShot},
 		{contract.MethodConfigurationList, `{}`},
 	} {
 		_, err := handler(t.Context(), request.method, json.RawMessage(request.payload))
