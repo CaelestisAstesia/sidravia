@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -167,15 +166,19 @@ func cleanUnregisteredSCMProbe(t *testing.T, dir string, registered bool) {
 
 func registerSCMProbe(t *testing.T, manager *mgr.Mgr, name, executable string, args ...string) *mgr.Service {
 	t.Helper()
-	service, err := manager.CreateService(name, executable, mgr.Config{
-		StartType:        mgr.StartManual,
-		ServiceStartName: "NT AUTHORITY\\LocalService",
-	}, args...)
+	service, err := createSCMProbeService(manager, name, executable, args...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cleanSCMProbe(t, manager, service, executable) })
 	return service
+}
+
+func createSCMProbeService(manager *mgr.Mgr, name, executable string, args ...string) (*mgr.Service, error) {
+	return manager.CreateService(name, executable, mgr.Config{
+		StartType:        mgr.StartManual,
+		ServiceStartName: "NT AUTHORITY\\LocalService",
+	}, args...)
 }
 
 func waitSCMState(service *mgr.Service, desired svc.State) (svc.Status, error) {
@@ -194,70 +197,14 @@ func waitSCMState(service *mgr.Service, desired svc.State) (svc.Status, error) {
 
 func cleanSCMProbe(t *testing.T, manager *mgr.Mgr, service *mgr.Service, executable string) {
 	t.Helper()
-	defer func() {
-		if service.Handle != 0 {
-			if err := service.Close(); err != nil {
-				t.Error(err)
-			}
-		}
-	}()
-	status, err := service.Query()
-	if err != nil {
-		t.Errorf("probe cleanup retained %s: %v", executable, err)
+	if !unregisterSCMProbe(t, manager, service, executable) {
 		return
-	}
-	if status.State == svc.StartPending {
-		status, err = waitSCMState(service, svc.Running)
-		if err != nil && status.State != svc.Stopped {
-			t.Errorf("probe cleanup retained %s: %v", executable, err)
-			return
-		}
-	}
-	if status.State != svc.Stopped {
-		if status.State != svc.StopPending {
-			if _, err := service.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
-				t.Errorf("probe cleanup retained %s: %v", executable, err)
-				return
-			}
-		}
-		if _, err := waitSCMState(service, svc.Stopped); err != nil {
-			t.Errorf("probe cleanup retained %s: %v", executable, err)
-			return
-		}
-	}
-	if err := service.Delete(); err != nil {
-		t.Errorf("delete probe service: %v", err)
-		return
-	}
-	if err := service.Close(); err != nil {
-		t.Errorf("close probe service: %v", err)
-		return
-	}
-	service.Handle = 0
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		existing, err := manager.OpenService(service.Name)
-		if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
-			break
-		}
-		if err == nil {
-			t.Errorf("probe service still registered: %v", existing.Close())
-			return
-		}
-		if !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) || time.Now().After(deadline) {
-			t.Errorf("probe service deletion unconfirmed: %v", err)
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
 	}
 	dir := filepath.Dir(executable)
-	for _, subdir := range []string{"config", "runtime"} {
-		if err := removeSCMProbeDataDirectory(filepath.Join(dir, subdir)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("probe %s directory cleanup unconfirmed: %v", subdir, err)
-			return
-		}
+	if filepath.Base(executable) == "sidraviad.exe" && !cleanSCMDataAsOwner(t, manager, dir) {
+		return
 	}
-	deadline = time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for {
 		err := os.RemoveAll(dir)
 		if err == nil {
@@ -271,25 +218,63 @@ func cleanSCMProbe(t *testing.T, manager *mgr.Mgr, service *mgr.Service, executa
 	}
 }
 
-// The worker hardens these two fixture directories to itself and SYSTEM.
-// Reclaim only the exact directories after the temporary service is gone;
-// removal must still fail if the worker left any contents behind.
-func removeSCMProbeDataDirectory(path string) error {
-	err := os.Remove(path)
-	if !errors.Is(err, os.ErrPermission) {
-		return err
-	}
-	systemDir, err := windows.GetSystemDirectory()
+func unregisterSCMProbe(t *testing.T, manager *mgr.Mgr, service *mgr.Service, executable string) bool {
+	t.Helper()
+	defer func() {
+		if service.Handle != 0 {
+			if err := service.Close(); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	status, err := service.Query()
 	if err != nil {
-		return err
+		t.Errorf("probe cleanup retained %s: %v", executable, err)
+		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := exec.CommandContext(ctx, filepath.Join(systemDir, "takeown.exe"), "/F", path, "/A").Run(); err != nil {
-		return fmt.Errorf("reclaim probe directory owner: %w", err)
+	if status.State == svc.StartPending {
+		status, err = waitSCMState(service, svc.Running)
+		if err != nil && status.State != svc.Stopped {
+			t.Errorf("probe cleanup retained %s: %v", executable, err)
+			return false
+		}
 	}
-	if err := exec.CommandContext(ctx, filepath.Join(systemDir, "icacls.exe"), path, "/grant", "*S-1-5-32-544:(DE)", "/L").Run(); err != nil {
-		return fmt.Errorf("grant probe directory deletion: %w", err)
+	if status.State != svc.Stopped {
+		if status.State != svc.StopPending {
+			if _, err := service.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
+				t.Errorf("probe cleanup retained %s: %v", executable, err)
+				return false
+			}
+		}
+		if _, err := waitSCMState(service, svc.Stopped); err != nil {
+			t.Errorf("probe cleanup retained %s: %v", executable, err)
+			return false
+		}
 	}
-	return os.Remove(path)
+	if err := service.Delete(); err != nil {
+		t.Errorf("delete probe service: %v", err)
+		return false
+	}
+	if err := service.Close(); err != nil {
+		t.Errorf("close probe service: %v", err)
+		return false
+	}
+	service.Handle = 0
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		existing, err := manager.OpenService(service.Name)
+		if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+			break
+		}
+		if err == nil {
+			t.Errorf("probe service still registered: %v", existing.Close())
+			return false
+		}
+		if !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) || time.Now().After(deadline) {
+			t.Errorf("probe service deletion unconfirmed: %v", err)
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return true
 }
