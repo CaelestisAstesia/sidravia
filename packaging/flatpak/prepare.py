@@ -18,6 +18,7 @@ TARGET = 'linux-amd64'
 PLATFORM = 'org.gnome.Platform'
 SDK = 'org.gnome.Sdk'
 RUNTIME_VERSION = '51'
+RUNTIME_REPO = 'https://dl.flathub.org/repo/flathub.flatpakrepo'
 PLATFORM_COMMIT = '8a9da6c33712e25ca19b00950ae08398bdee6c15a9877caf8090679682cd3817'
 SDK_COMMIT = 'f45203fbce2f824d6a96799847a8705714bcdd596a2607d1e78c627e222d378c'
 BUILDER_VERSION = 'flatpak-builder-1.4.12'
@@ -213,14 +214,18 @@ def build(args: argparse.Namespace) -> Path:
     if not commit:
         raise ValueError('missing Flatpak application commit')
     bundle = output / f'sidravia-v{args.version}-{args.target}.flatpak'
-    subprocess.run(['flatpak', 'build-bundle', f'--arch={ARCH}', repo, bundle, APP_ID, args.branch],
-                   check=True, env=env)
+    subprocess.run(
+        ['flatpak', 'build-bundle', f'--arch={ARCH}', f'--runtime-repo={RUNTIME_REPO}',
+         repo, bundle, APP_ID, args.branch],
+        check=True, env=env,
+    )
     report = {
         'version': args.version,
         'buildId': args.build_id,
         'target': args.target,
         'inputArchiveSHA256': args.archive_sha256,
         'producerReceiptSHA256': receipt_sha,
+        'runtimeRepo': RUNTIME_REPO,
         'platformCommit': PLATFORM_COMMIT,
         'sdkCommit': SDK_COMMIT,
         'sharedModulesCommit': SHARED_MODULES,
