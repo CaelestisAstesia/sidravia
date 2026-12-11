@@ -250,10 +250,12 @@ func cleanSCMProbe(t *testing.T, manager *mgr.Mgr, service *mgr.Service, executa
 		time.Sleep(50 * time.Millisecond)
 	}
 	dir := filepath.Dir(executable)
-	// Removing an empty protected runtime directory needs no access to its contents.
-	if err := os.Remove(filepath.Join(dir, "runtime")); err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("probe runtime directory cleanup unconfirmed: %v", err)
-		return
+	// Removing empty protected directories needs no access to their contents.
+	for _, subdir := range []string{"config", "runtime"} {
+		if err := os.Remove(filepath.Join(dir, subdir)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("probe %s directory cleanup unconfirmed: %v", subdir, err)
+			return
+		}
 	}
 	deadline = time.Now().Add(5 * time.Second)
 	for {
