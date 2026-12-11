@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
@@ -11,6 +13,9 @@ Future<MessageIpcClient> connectUnixSocketIpc(GuiBootstrap bootstrap) =>
     MessageIpcClient.connect(() => _UnixAttempt(bootstrap));
 
 const _unixVersion = 'sidravia-unix-v1';
+const _linuxPeerCredentials = 17; // SO_PEERCRED on Linux x64 and ARM64.
+final _effectiveUid = DynamicLibrary.process()
+    .lookupFunction<Uint32 Function(), int Function()>('geteuid');
 
 class _UnixAttempt implements IpcConnectionAttempt {
   _UnixAttempt(GuiBootstrap bootstrap) {
@@ -40,10 +45,13 @@ class _UnixAttempt implements IpcConnectionAttempt {
       );
       _task = task;
       if (_canceled) task.cancel();
-      final connection = _UnixMessages(await task.socket);
+      final socket = await task.socket;
+      final connection = _UnixMessages(socket);
       _pending = connection;
       if (_canceled) throw const IpcTransportException('ipc_canceled');
-
+      if (!_verifiedLinuxPeer(socket, bootstrap.daemonPid)) {
+        throw const IpcTransportException('ipc_handshake_failed');
+      }
       connection.send(
         '$_unixVersion\n${bootstrap.buildId}\n${bootstrap.token}',
       );
@@ -101,6 +109,28 @@ bool _privateSocketPath(String path) {
   return FileSystemEntity.typeSync(path, followLinks: false) ==
           FileSystemEntityType.unixDomainSock &&
       (FileStat.statSync(path).mode & 0x1ff) == 0x180;
+}
+
+bool _verifiedLinuxPeer(Socket socket, int expectedPid) {
+  try {
+    // Linux struct ucred is pid_t, uid_t, gid_t on both supported targets.
+    final raw = socket.getRawOption(
+      RawSocketOption(
+        RawSocketOption.levelSocket,
+        _linuxPeerCredentials,
+        Uint8List(12),
+      ),
+    );
+    if (raw.length != 12) return false;
+    final credentials = ByteData.sublistView(raw);
+    final pid = credentials.getInt32(0, Endian.host);
+    final uid = credentials.getUint32(4, Endian.host);
+    // A peer cannot be seen across some Flatpak PID namespace boundaries.
+    // The same effective UID and per-generation hello still apply there.
+    return uid == _effectiveUid() && (pid == expectedPid || pid == 0);
+  } on SocketException {
+    return false;
+  }
 }
 
 class _UnixMessages implements IpcMessageConnection {
