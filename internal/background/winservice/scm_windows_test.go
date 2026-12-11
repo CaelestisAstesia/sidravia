@@ -267,11 +267,16 @@ func unregisterSCMProbe(t *testing.T, manager *mgr.Mgr, service *mgr.Service, ex
 			break
 		}
 		if err == nil {
-			t.Errorf("probe service still registered: %v", existing.Close())
+			if closeErr := existing.Close(); closeErr != nil {
+				t.Errorf("close probe service existence check: %v", closeErr)
+				return false
+			}
+		} else if !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
+			t.Errorf("probe service deletion unconfirmed: %v", err)
 			return false
 		}
-		if !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) || time.Now().After(deadline) {
-			t.Errorf("probe service deletion unconfirmed: %v", err)
+		if time.Now().After(deadline) {
+			t.Errorf("probe service remained registered after stop and deletion request: %v", err)
 			return false
 		}
 		time.Sleep(50 * time.Millisecond)

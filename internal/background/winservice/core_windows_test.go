@@ -3,6 +3,7 @@ package winservice
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,14 +87,21 @@ func TestNativeSCMCore(t *testing.T) {
 	if status.Win32ExitCode != 0 || status.ServiceSpecificExitCode != 0 {
 		t.Fatalf("SCM Core stopped with error: %+v", status)
 	}
+	if err := waitProbeProcessExit(process); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func waitProbeProcessExit(process windows.Handle) error {
 	waited, err := windows.WaitForSingleObject(process, 5_000)
 	if err != nil || waited != windows.WAIT_OBJECT_0 {
-		t.Fatalf("process exit: wait status=%d error=%v", waited, err)
+		return fmt.Errorf("process exit: wait status=%d error=%v", waited, err)
 	}
 	var exitCode uint32
 	if err := windows.GetExitCodeProcess(process, &exitCode); err != nil || exitCode != 0 {
-		t.Fatalf("Core exit code=%d error=%v", exitCode, err)
+		return fmt.Errorf("probe exit code=%d error=%v", exitCode, err)
 	}
+	return nil
 }
 
 func isLocalServiceProcess(process windows.Handle) (bool, error) {
