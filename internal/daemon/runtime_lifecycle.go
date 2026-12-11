@@ -56,7 +56,14 @@ func (rt *composedRuntime) run(ctx context.Context) error {
 	hostReady := make(chan struct{})
 	var readyOnce sync.Once
 	hostCfg := rt.hostCfg
-	hostCfg.OnReady = func() { readyOnce.Do(func() { close(hostReady) }) }
+	hostCfg.OnReady = func() {
+		readyOnce.Do(func() {
+			close(hostReady)
+			if rt.hostCfg.OnReady != nil {
+				rt.hostCfg.OnReady()
+			}
+		})
+	}
 	snapshotCh := make(chan environment.Snapshot, 1)
 	activityCount := 3
 	if rt.desktopOwner != nil {
