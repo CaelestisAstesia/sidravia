@@ -30,6 +30,28 @@ func TestNativeReadOnlyPipeCTL(t *testing.T) {
 	if inputCTL == "" {
 		t.Skip("requires the isolated x64 Windows SCM probe and its built product CTL")
 	}
+	fixture := newReadOnlyClientFixture(t, map[string]string{"sidraviactl.exe": inputCTL})
+	pid, process := fixture.start(t)
+	result := runCTLProbeOrdinaryWorker(t, fixture.designated, fixture.dir, fixture.worker)
+	if result.Status != 0 || !strings.Contains(result.StatusText, "windows_service") ||
+		!strings.Contains(result.StatusText, fmt.Sprintf("PID：%d", pid)) {
+		t.Fatalf("ordinary product CTL daemon status failed: %d %q session=%d gate=%s global=%s local=%s", result.Status, result.StatusText, result.Session, result.EntryGate, result.GlobalMutex, result.LocalMutex)
+	}
+	if !strings.Contains(result.WatchText, "Session 已移除："+nativeCTLProbeEvent) {
+		t.Fatalf("ordinary product CTL watch did not render the typed state event: %q", result.WatchText)
+	}
+	fixture.stop(t, process)
+	t.Log("actual_ctl=daemon_status_and_auth_watch typed_event=rendered designated_sid=query_only ordinary_other_sid=denied protected_publication=removed")
+}
+
+type readOnlyClientFixture struct {
+	service     *mgr.Service
+	designated  scmProbeAccount
+	dir, worker string
+}
+
+func newReadOnlyClientFixture(t *testing.T, artifacts map[string]string) readOnlyClientFixture {
+	t.Helper()
 	manager := connectSCMProbe(t)
 	designated := newSCMProbeAccount(t)
 	t.Cleanup(func() { deleteCTLProbeProfile(t, designated) })
@@ -60,7 +82,9 @@ func TestNativeReadOnlyPipeCTL(t *testing.T) {
 		t.Fatal(err)
 	}
 	copySCMProbeFile(t, source, worker)
-	copySCMProbeFile(t, inputCTL, filepath.Join(dir, "sidraviactl.exe"))
+	for name, input := range artifacts {
+		copySCMProbeFile(t, input, filepath.Join(dir, name))
+	}
 	if err := setProbeDACL(service.Handle, windows.SE_SERVICE, fmt.Sprintf("D:P(A;;GA;;;BA)(A;;GA;;;SY)(A;;0x4;;;%s)", designated.sid)); err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +105,12 @@ func TestNativeReadOnlyPipeCTL(t *testing.T) {
 		}
 	})
 
+	return readOnlyClientFixture{service: service, designated: designated, dir: dir, worker: worker}
+}
+
+func (fixture readOnlyClientFixture) start(t *testing.T) (uint32, windows.Handle) {
+	t.Helper()
+	service := fixture.service
 	if err := service.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -92,15 +122,13 @@ func TestNativeReadOnlyPipeCTL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer windows.CloseHandle(process)
-	result := runCTLProbeOrdinaryWorker(t, designated, dir, worker)
-	if result.Status != 0 || !strings.Contains(result.StatusText, "windows_service") ||
-		!strings.Contains(result.StatusText, fmt.Sprintf("PID：%d", status.ProcessId)) {
-		t.Fatalf("ordinary product CTL daemon status failed: %d %q session=%d gate=%s global=%s local=%s", result.Status, result.StatusText, result.Session, result.EntryGate, result.GlobalMutex, result.LocalMutex)
-	}
-	if !strings.Contains(result.WatchText, "Session 已移除："+nativeCTLProbeEvent) {
-		t.Fatalf("ordinary product CTL watch did not render the typed state event: %q", result.WatchText)
-	}
+	t.Cleanup(func() { windows.CloseHandle(process) })
+	return status.ProcessId, process
+}
+
+func (fixture readOnlyClientFixture) stop(t *testing.T, process windows.Handle) {
+	t.Helper()
+	service := fixture.service
 	if _, err := service.Control(svc.Stop); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +142,6 @@ func TestNativeReadOnlyPipeCTL(t *testing.T) {
 	if _, err := readProbePublication(); !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
 		t.Fatalf("stopped worker left a runtime publication: %v", err)
 	}
-	t.Log("actual_ctl=daemon_status_and_auth_watch typed_event=rendered designated_sid=query_only ordinary_other_sid=denied protected_publication=removed")
 }
 
 func createReadOnlyProbeRegistry(t *testing.T, service, designated, serviceSID string) {
@@ -188,6 +215,20 @@ type ctlProbeResult struct {
 
 func runCTLProbeOrdinaryWorker(t *testing.T, account scmProbeAccount, dir, worker string) ctlProbeResult {
 	t.Helper()
+	runReadOnlyProbeWorker(t, account, dir, worker, "TestReadOnlyPipeCTLWorker")
+	data, err := os.ReadFile(filepath.Join(dir, "client", "ctl-result.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result ctlProbeResult
+	if err := json.Unmarshal(data, &result); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func runReadOnlyProbeWorker(t *testing.T, account scmProbeAccount, dir, worker, testName string) {
+	t.Helper()
 	app, err := windows.UTF16PtrFromString(worker)
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +237,7 @@ func runCTLProbeOrdinaryWorker(t *testing.T, account scmProbeAccount, dir, worke
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd, err := windows.UTF16FromString(windows.ComposeCommandLine([]string{worker, "-test.run=^TestReadOnlyPipeCTLWorker$", "--", account.sid}))
+	cmd, err := windows.UTF16FromString(windows.ComposeCommandLine([]string{worker, "-test.run=^" + testName + "$", "--", account.sid}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,28 +250,19 @@ func runCTLProbeOrdinaryWorker(t *testing.T, account scmProbeAccount, dir, worke
 		0, uintptr(unsafe.Pointer(cwd)), uintptr(unsafe.Pointer(&startup)), uintptr(unsafe.Pointer(&process)))
 	runtime.KeepAlive(cmd)
 	if ok == 0 {
-		t.Fatalf("start ordinary CTL worker: %v", err)
+		t.Fatalf("start ordinary read-only worker: %v", err)
 	}
 	defer windows.CloseHandle(process.Process)
 	defer windows.CloseHandle(process.Thread)
 	wait, err := windows.WaitForSingleObject(process.Process, 20_000)
 	if err != nil || wait != windows.WAIT_OBJECT_0 {
 		_ = windows.TerminateProcess(process.Process, 1)
-		t.Fatalf("wait for ordinary CTL worker: %d / %v", wait, err)
+		t.Fatalf("wait for ordinary read-only worker: %d / %v", wait, err)
 	}
 	var exit uint32
 	if err := windows.GetExitCodeProcess(process.Process, &exit); err != nil || exit != 0 {
-		t.Fatalf("ordinary CTL worker exited before result: %d / %v", exit, err)
+		t.Fatalf("ordinary read-only worker exited before result: %d / %v", exit, err)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "client", "ctl-result.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var result ctlProbeResult
-	if err := json.Unmarshal(data, &result); err != nil {
-		t.Fatal(err)
-	}
-	return result
 }
 
 func TestReadOnlyPipeCTLWorker(t *testing.T) {

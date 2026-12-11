@@ -12,7 +12,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -23,9 +22,9 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
-	"sidravia/internal/ipc/client"
 	"sidravia/internal/ipc/contract"
 	ipcserver "sidravia/internal/ipc/server"
+	"sidravia/internal/ipc/transport"
 )
 
 const (
@@ -74,7 +73,7 @@ func runReadOnlyProbeServer(ctx context.Context, ready func(), name, expectedCli
 		return err
 	}
 	defer runtimeKey.Close()
-	publication, err := json.Marshal(ProbePublication{PID: windows.GetCurrentProcessId(), Generation: rand.Text()})
+	publication, err := json.Marshal(ProbePublication{PID: windows.GetCurrentProcessId(), Generation: rand.Text(), BuildID: nativeCTLProbeBuild, ProductVersion: nativeCTLProbeVersion})
 	if err != nil {
 		return err
 	}
@@ -82,10 +81,19 @@ func runReadOnlyProbeServer(ctx context.Context, ready func(), name, expectedCli
 		return err
 	}
 
-	host := &http.Server{Handler: ipc, ReadHeaderTimeout: 4 * time.Second}
 	trusted := &readonlyProbeListener{Listener: listener, expectedClient: expectedClient, serviceSID: serviceSID}
+	var workers sync.WaitGroup
 	done := make(chan error, 1)
-	go func() { done <- host.Serve(trusted) }()
+	go func() {
+		for {
+			conn, err := trusted.Accept()
+			if err != nil {
+				done <- err
+				return
+			}
+			workers.Go(func() { ipc.ServeLocal(ctx, transport.Stream(conn)) })
+		}
+	}()
 	ready()
 	select {
 	case err := <-done:
@@ -94,16 +102,18 @@ func runReadOnlyProbeServer(ctx context.Context, ready func(), name, expectedCli
 	}
 	stop, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	shutdownErr := errors.Join(ipc.Shutdown(stop), host.Shutdown(stop))
+	closeErr := trusted.Close()
 	select {
 	case err := <-done:
-		if !errors.Is(err, http.ErrServerClosed) {
-			shutdownErr = errors.Join(shutdownErr, err)
+		if !errors.Is(err, net.ErrClosed) {
+			closeErr = errors.Join(closeErr, err)
 		}
-		return errors.Join(shutdownErr, runtimeKey.DeleteValue("Publication"))
 	case <-stop.Done():
-		return errors.Join(shutdownErr, stop.Err())
+		return errors.Join(closeErr, stop.Err())
 	}
+	shutdownErr := ipc.Shutdown(stop)
+	workers.Wait()
+	return errors.Join(closeErr, shutdownErr, runtimeKey.DeleteValue("Publication"))
 }
 
 func readonlyProbeIPC() (*ipcserver.Server, error) {
@@ -114,7 +124,7 @@ func readonlyProbeIPC() (*ipcserver.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ipcserver.NewServer(client.ProbeReadOnlyHTTPHeader, nativeCTLProbeBuild,
+	return ipcserver.NewServer("unused-by-local-probe", nativeCTLProbeBuild,
 		func(_ context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
 			if string(payload) == "{}" {
 				switch method {

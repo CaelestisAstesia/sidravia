@@ -15,6 +15,7 @@ import (
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/ipc/client"
 	"sidravia/internal/ipc/contract"
+	"sidravia/internal/ipc/transport"
 )
 
 func probePlatformService(ctx context.Context, identity Identity) (ProbeResult, bool, error) {
@@ -62,15 +63,11 @@ func openPlatformServiceProbe(ctx context.Context, identity Identity) (*client.C
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	pipe, publication, err := target.Dial(ctx)
+	pipe, publication, err := target.Dial(ctx, identity.BuildID, identity.ProductVersion)
 	if err != nil {
 		return nil, winservice.ProbePublication{}, true, err
 	}
-	conn, err := client.ConnectReadOnlyPipeProbe(ctx, pipe, identity.BuildID)
-	if err != nil {
-		return nil, winservice.ProbePublication{}, true, errors.Join(err, pipe.Close())
-	}
-	return conn, publication, true, nil
+	return client.NewConnected(transport.Stream(pipe), identity.BuildID), publication, true, nil
 }
 
 func inspectPlatformServiceProbe(ctx context.Context, conn *client.Client, identity Identity, publication winservice.ProbePublication) (*contract.StatusResult, error) {

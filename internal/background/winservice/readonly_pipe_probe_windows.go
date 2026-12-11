@@ -29,8 +29,10 @@ const (
 )
 
 type ProbePublication struct {
-	PID        uint32
-	Generation string
+	PID            uint32
+	Generation     string
+	BuildID        string
+	ProductVersion string
 }
 
 // ReadOnlyPipeTarget identifies a fixed, administrator-provisioned test
@@ -67,7 +69,7 @@ func readProbePublication() (ProbePublication, error) {
 		return ProbePublication{}, err
 	}
 	var value ProbePublication
-	if len(data) > 256 || json.Unmarshal(data, &value) != nil || value.PID == 0 || len(value.Generation) != 26 {
+	if len(data) > 256 || json.Unmarshal(data, &value) != nil || value.PID == 0 || len(value.Generation) != 26 || value.BuildID == "" || value.ProductVersion == "" {
 		return ProbePublication{}, errors.New("invalid protected pipe publication")
 	}
 	return value, nil
@@ -75,7 +77,7 @@ func readProbePublication() (ProbePublication, error) {
 
 // Dial keeps the verified native handle for the hello and all subsequent
 // stream traffic. This read-only probe does not establish a credential channel.
-func (target ReadOnlyPipeTarget) Dial(ctx context.Context) (net.Conn, ProbePublication, error) {
+func (target ReadOnlyPipeTarget) Dial(ctx context.Context, buildID, productVersion string) (net.Conn, ProbePublication, error) {
 	controller, err := NewController(target.name)
 	if err != nil {
 		return nil, ProbePublication{}, err
@@ -88,7 +90,7 @@ func (target ReadOnlyPipeTarget) Dial(ctx context.Context) (net.Conn, ProbePubli
 		return nil, ProbePublication{}, ErrTransition
 	}
 	expected, err := readProbePublication()
-	if err != nil || expected.PID != before.PID {
+	if err != nil || expected.PID != before.PID || expected.BuildID != buildID || expected.ProductVersion != productVersion {
 		return nil, ProbePublication{}, errors.New("service and protected pipe publication disagree")
 	}
 
