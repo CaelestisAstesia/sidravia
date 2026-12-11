@@ -1,0 +1,86 @@
+name: Alpha.1 exact native MSI
+on:
+  push:
+    branches: [codex/080-alpha1-native-msi]
+    paths:
+      - .github/workflows/080-alpha1-native-msi.yml
+      - .github/scripts/080-native-msi/**
+permissions:
+  contents: read
+  actions: read
+env:
+  PACKAGE_RUN: '48722920007'
+  CANDIDATE_SHA: 8b85d249d229cf144f3bfb75418cf9329f5c3f7f
+  ARTIFACT_NAME: sidravia-v0.8.0-alpha.1-windows-arm64
+  ARTIFACT_ID: '16491366558'
+  ARTIFACT_DIGEST: sha256:acc17c33696ba7fefa8d7ed83f8dd1af4c902e4cd7f4aa39db0601aa258e2e01
+  MSI_SHA256: 8ea46e54c8f7f7d7fb35bef913f20e6ce8d308eccfff50218c12a433e698baea
+  MSI_SIZE: '33847296'
+jobs:
+  first-install:
+    runs-on: windows-11-arm
+    timeout-minutes: 11
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the source run and isolated test branch
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --exit-code $env:CANDIDATE_SHA -- . ':(exclude).github/workflows/080-alpha1-native-msi.yml' ':(exclude).github/scripts/080-native-msi/'
+          if ($LASTEXITCODE -ne 0) { throw 'Unexpected product difference' }
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:PACKAGE_RUN" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.head_sha -cne $env:CANDIDATE_SHA -or $run.conclusion -cne 'success' -or
+              $run.path -cne '.github/workflows/package.yml') { throw 'Unexpected Package run' }
+          $artifacts = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:PACKAGE_RUN/artifacts" | ConvertFrom-Json
+          $chosen = @($artifacts.artifacts | Where-Object name -ceq $env:ARTIFACT_NAME)
+          if ($LASTEXITCODE -ne 0 -or $chosen.Count -ne 1 -or $chosen[0].expired -or
+              $chosen[0].id -ne [long]$env:ARTIFACT_ID -or $chosen[0].digest -cne $env:ARTIFACT_DIGEST) { throw 'Missing exact hosted artifact' }
+          New-Item -ItemType Directory -Path provenance | Out-Null
+          [ordered]@{ packageRun=$run.id; buildId=$run.head_sha; artifactId=$chosen[0].id; artifactDigest=$chosen[0].digest } |
+            ConvertTo-Json | Set-Content provenance/artifact.json -Encoding UTF8
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14.4'
+          architecture: arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: candidate
+          run-id: ${{ env.PACKAGE_RUN }}
+          github-token: ${{ github.token }}
+      - name: Lock the exact ARM64 GUI MSI inputs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path fixtures | Out-Null
+          $name = 'sidravia-v0.8.0-alpha.1-windows-arm64-setup.msi'
+          $producer = Get-Content -Raw "candidate/msi/$name.json" | ConvertFrom-Json
+          $asset = Get-Item "candidate/msi/$name"
+          $sha = (Get-FileHash -Algorithm SHA256 $asset.FullName).Hash.ToLowerInvariant()
+          if ($producer.buildId -cne $env:CANDIDATE_SHA -or $producer.version -cne '0.8.0-alpha.1' -or
+              $producer.target -cne 'windows-arm64' -or $producer.name -cne $name -or
+              $producer.sha256 -cne $sha -or $producer.size -ne $asset.Length -or
+              $sha -cne $env:MSI_SHA256 -or $asset.Length -ne [long]$env:MSI_SIZE) {
+            throw 'Unexpected MSI producer metadata or payload digest'
+          }
+          Copy-Item -LiteralPath "candidate/msi/$name","candidate/msi/$name.json" -Destination fixtures
+          $identity = Get-Content -Raw provenance/artifact.json | ConvertFrom-Json -AsHashtable
+          $identity['sha256'] = $sha
+          $identity['size'] = $asset.Length
+          $identity['productVersion'] = $producer.productVersion
+          $identity | ConvertTo-Json | Set-Content fixtures/source-lock.json -Encoding UTF8
+      - name: Test MSI installation, desktop startup and uninstall as a standard user
+        shell: pwsh
+        run: .github/scripts/080-native-msi/run-standard-user.ps1 -Composition gui -Fixtures fixtures -Evidence native-evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-arm64-080-alpha1-native-msi
+          path: |
+            native-evidence/
+            provenance/
+          if-no-files-found: warn
+          retention-days: 14
