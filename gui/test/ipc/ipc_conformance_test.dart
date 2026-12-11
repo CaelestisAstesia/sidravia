@@ -329,6 +329,20 @@ void main() {
     },
   );
 
+  test('accepts the Windows SCM mode without a desktop owner', () {
+    const status =
+        '"productVersion":"v","buildId":"b","pid":1,"status":"running"';
+    final decoded = decodeDaemonStatus('{$status,"mode":"windows_service"}');
+    expect(decoded.mode, 'windows_service');
+    expect(decoded.desktopOwnerPid, isNull);
+    expect(
+      () => decodeDaemonStatus(
+        '{$status,"mode":"windows_service","desktopOwnerPid":2}',
+      ),
+      throwsA(isA<IpcProtocolException>()),
+    );
+  });
+
   test('accepts a string owner generation only in desktop status', () {
     const status =
         '"productVersion":"v","buildId":"b","pid":1,"status":"running"';
