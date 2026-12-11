@@ -3,10 +3,10 @@ package main
 import (
 	"fmt"
 	"os"
-	"sidravia/internal/background/logdirectory"
-	"sidravia/internal/installation/startgate"
 
+	"sidravia/internal/background/logdirectory"
 	"sidravia/internal/daemon"
+	"sidravia/internal/installation/startgate"
 )
 
 // Set via ldflags.
@@ -35,6 +35,9 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+	if code, handled := runWindowsService(os.Args[1:]); handled {
+		os.Exit(code)
 	}
 	os.Exit(daemon.Run(ProductVersion, BuildID))
 }

@@ -28,29 +28,19 @@ func TestNativeSCM(t *testing.T) {
 	if os.Getenv("SIDRAVIA_TEST_TEMP_SCM") != "1" {
 		t.Skip("requires an isolated Windows administrator runner")
 	}
-	manager, err := mgr.Connect()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := manager.Disconnect(); err != nil {
-			t.Error(err)
-		}
-	})
-
+	manager := connectSCMProbe(t)
 	name := probePrefix + rand.Text()
-	executable := copySCMProbe(t, name)
-	service, err := manager.CreateService(name, executable, mgr.Config{
-		StartType:        mgr.StartManual,
-		ServiceStartName: "NT AUTHORITY\\LocalService",
-	}, "-test.run=^TestSCMProbeProcess$", "--", name)
+	dir := createSCMProbePath(t, name)
+	registered := false
+	t.Cleanup(func() { cleanUnregisteredSCMProbe(t, dir, registered) })
+	src, err := os.Executable()
 	if err != nil {
-		if removeErr := os.RemoveAll(filepath.Dir(executable)); removeErr != nil {
-			t.Errorf("remove probe directory: %v", removeErr)
-		}
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cleanSCMProbe(t, manager, service, executable) })
+	executable := filepath.Join(dir, "probe.exe")
+	copySCMProbeFile(t, src, executable)
+	service := registerSCMProbe(t, manager, name, executable, "-test.run=^TestSCMProbeProcess$", "--", name)
+	registered = true
 
 	if err := service.Start(); err != nil {
 		t.Fatal(err)
@@ -105,19 +95,39 @@ func TestSCMProbeProcess(t *testing.T) {
 	}
 }
 
-func copySCMProbe(t *testing.T, name string) string {
+func connectSCMProbe(t *testing.T) *mgr.Mgr {
+	t.Helper()
+	manager, err := mgr.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := manager.Disconnect(); err != nil {
+			t.Error(err)
+		}
+	})
+	return manager
+}
+
+func createSCMProbePath(t *testing.T, name string) string {
 	t.Helper()
 	root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(root, name)
+	// Admins and SYSTEM own setup and cleanup. The worker can only read and execute.
+	createSCMTestDirectory(t, dir, "D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200A9;;;LS)")
+	return dir
+}
+
+func createSCMTestDirectory(t *testing.T, dir, dacl string) {
+	t.Helper()
 	dirPath, err := windows.UTF16PtrFromString(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Admins and SYSTEM own setup and cleanup. The worker can only read and execute.
-	sd, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200A9;;;LS)")
+	sd, err := windows.SecurityDescriptorFromString(dacl)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,26 +136,16 @@ func copySCMProbe(t *testing.T, name string) string {
 	if err := windows.CreateDirectory(dirPath, &sa); err != nil {
 		t.Fatal(err)
 	}
-	complete := false
-	defer func() {
-		if !complete {
-			if err := os.RemoveAll(dir); err != nil {
-				t.Errorf("remove incomplete probe directory: %v", err)
-			}
-		}
-	}()
+}
 
-	srcPath, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+func copySCMProbeFile(t *testing.T, srcPath, dstPath string) {
+	t.Helper()
 	src, err := os.Open(srcPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer src.Close()
-	probe := filepath.Join(dir, "probe.exe")
-	dst, err := os.OpenFile(probe, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o700)
+	dst, err := os.OpenFile(dstPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o700)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,8 +153,28 @@ func copySCMProbe(t *testing.T, name string) string {
 	if err := errors.Join(copyErr, dst.Close()); err != nil {
 		t.Fatal(err)
 	}
-	complete = true
-	return probe
+}
+
+func cleanUnregisteredSCMProbe(t *testing.T, dir string, registered bool) {
+	t.Helper()
+	if !registered {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("remove unregistered probe directory: %v", err)
+		}
+	}
+}
+
+func registerSCMProbe(t *testing.T, manager *mgr.Mgr, name, executable string, args ...string) *mgr.Service {
+	t.Helper()
+	service, err := manager.CreateService(name, executable, mgr.Config{
+		StartType:        mgr.StartManual,
+		ServiceStartName: "NT AUTHORITY\\LocalService",
+	}, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cleanSCMProbe(t, manager, service, executable) })
+	return service
 }
 
 func waitSCMState(service *mgr.Service, desired svc.State) (svc.Status, error) {
@@ -229,9 +249,15 @@ func cleanSCMProbe(t *testing.T, manager *mgr.Mgr, service *mgr.Service, executa
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	dir := filepath.Dir(executable)
+	// Removing an empty protected runtime directory needs no access to its contents.
+	if err := os.Remove(filepath.Join(dir, "runtime")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("probe runtime directory cleanup unconfirmed: %v", err)
+		return
+	}
 	deadline = time.Now().Add(5 * time.Second)
 	for {
-		err := os.RemoveAll(filepath.Dir(executable))
+		err := os.RemoveAll(dir)
 		if err == nil {
 			return
 		}
