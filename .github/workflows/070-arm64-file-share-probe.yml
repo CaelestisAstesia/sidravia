@@ -1,0 +1,95 @@
+name: Alpha.4 Windows ARM64 file-sharing probe
+on:
+  push:
+    branches: [codex/070-arm64-share-probe]
+    paths: [.github/workflows/070-arm64-file-share-probe.yml]
+permissions:
+  contents: read
+jobs:
+  runtime-sharing:
+    runs-on: windows-11-arm
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14.4'
+          architecture: arm64
+      - name: Probe native runtime path sharing in a private temporary directory
+        shell: pwsh
+        run: |
+          @'
+          from contextlib import contextmanager
+          import ctypes
+          from ctypes import wintypes
+          import errno
+          import json
+          from pathlib import Path
+          import platform
+          import tempfile
+
+          kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+          create = kernel.CreateFileW
+          create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                             wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+          create.restype = wintypes.HANDLE
+          close = kernel.CloseHandle
+          close.argtypes = (wintypes.HANDLE,)
+          close.restype = wintypes.BOOL
+          machine = kernel.IsWow64Process2
+          machine.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.USHORT), ctypes.POINTER(wintypes.USHORT))
+          machine.restype = wintypes.BOOL
+          current = kernel.GetCurrentProcess
+          current.restype = wintypes.HANDLE
+          process, host = wintypes.USHORT(), wintypes.USHORT()
+          assert machine(current(), ctypes.byref(process), ctypes.byref(host))
+          assert (process.value, host.value) == (0, 0xAA64)
+          invalid = ctypes.c_void_p(-1).value
+          read, write, delete = 0x80000000, 0x40000000, 0x10000
+          shared_read_write, shared_all = 3, 7
+
+          @contextmanager
+          def open_native(path, access, sharing):
+              handle = create(str(path), access, sharing, None, 3, 0x80, None)
+              if handle == invalid:
+                  raise ctypes.WinError(ctypes.get_last_error())
+              try:
+                  yield
+              finally:
+                  assert close(handle)
+
+          def native_error(path, share):
+              try:
+                  with open_native(path, read, share):
+                      return None
+              except OSError as exc:
+                  return exc.winerror
+
+          with tempfile.TemporaryDirectory(prefix='sidravia-win32-share-') as name:
+              root = Path(name)
+              path = root / 'runtime.json'
+              path.write_bytes(b'{}')
+              with open_native(path, delete, shared_all):
+                  native_without_delete = native_error(path, shared_read_write)
+                  native_with_delete = native_error(path, shared_all)
+                  try:
+                      path.read_bytes()
+                  except PermissionError as exc:
+                      crt = {'errno': exc.errno, 'winerror': getattr(exc, 'winerror', None)}
+                  else:
+                      crt = None
+              with open_native(path, write, 0):
+                  exclusive_writer = native_error(path, shared_all)
+              after_release = native_error(path, shared_all)
+              assert path.read_bytes() == b'{}'
+              assert native_without_delete == 32 and native_with_delete is None
+              assert crt == {'errno': errno.EACCES, 'winerror': None}
+              assert exclusive_writer == 32 and after_release is None
+          assert not root.exists()
+          print(json.dumps({'host':platform.machine(), 'processMachine':process.value,
+                            'nativeMachine':host.value, 'withoutDeleteShare':native_without_delete,
+                            'fullShare':native_with_delete, 'pathRead':crt,
+                            'exclusiveWriter':exclusive_writer, 'afterRelease':after_release,
+                            'fixtureRemoved':True}))
+          '@ | Set-Content -Path $env:RUNNER_TEMP/sidravia-sharing.py -Encoding utf8
+          python $env:RUNNER_TEMP/sidravia-sharing.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
