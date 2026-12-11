@@ -381,6 +381,7 @@ func composeObjectGraphWithLaunchOptions(
 		Namespace:                          namespace,
 		RuntimeInfoPath:                    paths.runtimeInfo,
 		Handler:                            http.HandlerFunc(srv.ServeHTTP),
+		ServeLocal:                         srv.ServeLocal,
 		AllowUnsupportedProtectionFallback: paths.portable,
 		OnUnprotected:                      onUnprotected,
 		OnPostCommitDiagnostic:             newPostCommitDiagnosticWarning(logger),

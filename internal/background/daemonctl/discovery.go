@@ -350,5 +350,9 @@ func ReadRuntimeInfo(path string) (contract.RuntimeInfo, error) {
 	if err != nil {
 		return contract.RuntimeInfo{}, err
 	}
-	return contract.DecodeRuntimeInfo(data)
+	info, err := contract.DecodeRuntimeInfo(data)
+	if err != nil {
+		return contract.RuntimeInfo{}, err
+	}
+	return localRuntimeInfo(path, info)
 }

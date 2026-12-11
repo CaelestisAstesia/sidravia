@@ -17,13 +17,13 @@ import (
 
 	"sidravia/internal/background/instancelock"
 	"sidravia/internal/document/securefile"
+	"sidravia/internal/ipc/unixsocket"
 )
 
 // Run starts the daemon host on Linux. It validates its inputs, acquires a
 // same-user single-instance flock for the whole host lifetime, listens only on
-// 127.0.0.1, publishes the runtime record through the secure store, serves the
-// supplied handler, and on stop performs the bounded graceful HTTP shutdown and
-// removes runtime info only when the stored PID and token still match.
+// 127.0.0.1 and optionally an owner-only Unix socket, publishes the runtime
+// record through the secure store, and shuts down before releasing the lease.
 func Run(ctx context.Context, cfg Config) error {
 	return runLinuxHost(ctx, cfg, defaultLinuxHostDeps())
 }
@@ -78,6 +78,19 @@ func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) error {
 	}
 	defer listener.Close()
 
+	hostCtx, cancelHost := context.WithCancel(ctx)
+	defer cancelHost()
+	var local *linuxLocalHost
+	var nativeError <-chan error
+	if cfg.ServeLocal != nil && unixsocket.CandidateEnabled() {
+		local, err = listenLinuxLocal(hostCtx, cfg)
+		if err != nil {
+			return &startupFailure{"ipc_listen", err}
+		}
+		nativeError = local.result
+		defer local.closeAndWait()
+	}
+
 	info, err := publishRuntimeInfo(ctx, cfg, listener, store)
 	if err != nil {
 		return &startupFailure{"ipc_publish", err}
@@ -104,7 +117,12 @@ func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) error {
 		if err != nil && err != http.ErrServerClosed {
 			return fmt.Errorf("host: server: %w", err)
 		}
+	case err := <-nativeError:
+		if err != nil {
+			return err
+		}
 	}
+	cancelHost()
 
 	if err := deps.shutdown(server); err != nil {
 		return err

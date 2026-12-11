@@ -10,6 +10,7 @@ import (
 	"time"
 
 	productlayout "sidravia/internal/installation/layout"
+	"sidravia/internal/ipc/transport"
 )
 
 // ErrAlreadyRunning reports singleton contention, never typed readiness.
@@ -41,6 +42,7 @@ type Config struct {
 	Namespace                          productlayout.Namespace
 	RuntimeInfoPath                    string
 	Handler                            http.Handler
+	ServeLocal                         func(context.Context, transport.Connection)
 	AllowUnsupportedProtectionFallback bool
 	OnUnprotected                      func()
 	// OnPostCommitDiagnostic follows the synchronous SecureStore observer contract.

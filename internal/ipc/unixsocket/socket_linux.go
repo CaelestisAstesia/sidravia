@@ -16,21 +16,18 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// ErrEndpointMissing reports that the socket disappeared from the verified
+// parent directory, as expected after a normal daemon stop.
+var ErrEndpointMissing = errors.New("unix socket: endpoint missing")
+
 // Listen opens the socket for a runtime record. Its caller holds the record's
 // singleton lease until the listener has closed.
 func Listen(runtimeInfoPath string) (net.Listener, error) {
-	if !absoluteClean(runtimeInfoPath) {
-		return nil, errors.New("unix socket: invalid runtime record path")
-	}
-	dir, err := socketDirectory()
+	path, err := Path(runtimeInfoPath)
 	if err != nil {
 		return nil, err
 	}
-	key := sha256.Sum256([]byte(runtimeInfoPath))
-	path := filepath.Join(dir, fmt.Sprintf("%x.sock", key[:12]))
-	if len(path) >= len(unix.RawSockaddrUnix{}.Path) {
-		return nil, errors.New("unix socket: pathname exceeds the Linux limit")
-	}
+	dir := filepath.Dir(path)
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, fmt.Errorf("unix socket: create endpoint directory: %w", err)
 	}
@@ -58,6 +55,24 @@ func Listen(runtimeInfoPath string) (net.Listener, error) {
 	return &listener{UnixListener: conn, path: path, node: node}, nil
 }
 
+// Path selects the local socket for the exact runtime record read by the
+// caller. Redirected installation and systemd records use their own paths.
+func Path(runtimeInfoPath string) (string, error) {
+	if !absoluteClean(runtimeInfoPath) {
+		return "", errors.New("unix socket: invalid runtime record path")
+	}
+	dir, err := socketDirectory()
+	if err != nil {
+		return "", err
+	}
+	key := sha256.Sum256([]byte(runtimeInfoPath))
+	path := filepath.Join(dir, fmt.Sprintf("%x.sock", key[:12]))
+	if len(path) >= len(unix.RawSockaddrUnix{}.Path) {
+		return "", errors.New("unix socket: pathname exceeds the Linux limit")
+	}
+	return path, nil
+}
+
 // Dial connects only to a socket within this process's private runtime
 // directory and verifies the server's effective UID before returning it.
 func Dial(ctx context.Context, path string) (net.Conn, error) {
@@ -72,11 +87,17 @@ func Dial(ctx context.Context, path string) (net.Conn, error) {
 		return nil, fmt.Errorf("unix socket: inspect endpoint directory: %w", err)
 	}
 	if err := checkOwnerMode(path, os.ModeSocket|0o600); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, errors.Join(ErrEndpointMissing, err)
+		}
 		return nil, fmt.Errorf("unix socket: inspect peer socket: %w", err)
 	}
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "unix", path)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, errors.Join(ErrEndpointMissing, err)
+		}
 		return nil, fmt.Errorf("unix socket: dial: %w", err)
 	}
 	if err := checkPeer(conn.(*net.UnixConn)); err != nil {

@@ -12,7 +12,6 @@ import (
 	"sidravia/internal/background/instancelock"
 	launchcontract "sidravia/internal/background/launch"
 	productlayout "sidravia/internal/installation/layout"
-	"sidravia/internal/ipc/client"
 	"sidravia/internal/ipc/contract"
 )
 
@@ -74,10 +73,8 @@ func defaultDependencies() dependencies {
 			return layout.RuntimeInfoPath, nil
 		},
 		readRuntimeInfo: ReadRuntimeInfo,
-		connect: func(ctx context.Context, info contract.RuntimeInfo, identity Identity) (Client, error) {
-			return client.Connect(ctx, info.Endpoint, info.Token, identity.BuildID)
-		},
-		launch: launchDaemonProcess,
+		connect:         connectIPC,
+		launch:          launchDaemonProcess,
 		namespace: func() (productlayout.Namespace, error) {
 			return productlayout.NewNamespace(os.Getenv(launchcontract.EnvNamespace))
 		},
