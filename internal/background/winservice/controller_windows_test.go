@@ -26,8 +26,8 @@ func TestSCMControllerInput(t *testing.T) {
 	if _, started, err := controller.Start(ctx); started || !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled start: started=%t err=%v", started, err)
 	}
-	if _, err := controller.Stop(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled stop: %v", err)
+	if _, stopped, err := controller.Stop(ctx); stopped || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled stop: submitted=%t err=%v", stopped, err)
 	}
 	if _, err := controller.Status(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled status: %v", err)
