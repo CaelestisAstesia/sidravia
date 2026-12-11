@@ -42,7 +42,6 @@ jobs:
         shell: pwsh
         env:
           SIDRAVIA_TEST_TEMP_SCM: '1'
-          SIDRAVIA_SCM_DIAGNOSTIC: '1'
         run: |
           $head = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0 -or $head -ne $env:GITHUB_SHA) { throw 'Source identity differs from GITHUB_SHA.' }
@@ -55,7 +54,7 @@ jobs:
             coreSha256 = (Get-FileHash -Algorithm SHA256 $core).Hash.ToLowerInvariant()
           } | ConvertTo-Json | Set-Content -Encoding utf8 ../receipt/core.json
           $env:SIDRAVIA_TEST_SCM_CORE = $core
-          go test -count=1 -timeout=2m -run '^TestNativeSCMCore$' -json ./internal/background/winservice | Tee-Object -FilePath ../receipt/scm.jsonl
+          go test -count=1 -timeout=2m -json ./cmd/sidraviad ./internal/daemon ./internal/background/winservice | Tee-Object -FilePath ../receipt/scm.jsonl
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
