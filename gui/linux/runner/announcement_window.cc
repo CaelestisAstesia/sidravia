@@ -55,8 +55,9 @@ void ShowUnavailable(AnnouncementWindow* window, const char* uri) {
       if (!gtk_show_uri_on_window(GTK_WINDOW(dialog), window->fallback_uri.c_str(), GDK_CURRENT_TIME, &error)) {
         gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog),
             "%s", "无法打开学校页面，请检查默认浏览器设置");
-        return;
       }
+      // Wayland exports the dialog's parent handle asynchronously.
+      return;
     }
     gtk_widget_destroy(GTK_WIDGET(dialog));
   }), window);
