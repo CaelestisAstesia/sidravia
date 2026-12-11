@@ -17,8 +17,6 @@ const LeaseName = ".sidravia-daemon.lock"
 
 var ErrBusy = errors.New("user daemon lease already held")
 
-func RuntimeLockPath(runtimeInfoPath string) string { return runtimeInfoPath + ".lock" }
-
 // Busy observes the existing account and runtime locks without creating files.
 func Busy(ns productlayout.Namespace, runtimeInfoPath string) (bool, error) {
 	if ns.IsProduction() {

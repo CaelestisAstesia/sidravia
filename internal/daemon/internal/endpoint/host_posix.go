@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin
 
 package endpoint
 
@@ -19,19 +19,19 @@ import (
 	"sidravia/internal/document/securefile"
 )
 
-// Run starts the daemon host on Linux. It validates its inputs, acquires a
+// Run starts the daemon host on Linux and macOS. It validates its inputs, acquires a
 // same-user single-instance flock for the whole host lifetime, listens only on
 // 127.0.0.1, publishes the runtime record through the secure store, serves the
 // supplied handler, and on stop performs the bounded graceful HTTP shutdown and
 // removes runtime info only when the stored PID and token still match.
 func Run(ctx context.Context, cfg Config) error {
-	return runLinuxHost(ctx, cfg, defaultLinuxHostDeps())
+	return runPOSIXHost(ctx, cfg, defaultPOSIXHostDeps())
 }
 
-// linuxHostDeps bundles the platform operations runLinuxHost depends on, so
+// posixHostDeps bundles the platform operations runPOSIXHost depends on, so
 // tests can inject private replacements for listener, store, signal or lock
 // behavior. It is not an exported seam.
-type linuxHostDeps struct {
+type posixHostDeps struct {
 	acquireLock func(runtimeInfoPath string) (int, error)
 	releaseLock func(int) error
 	newStore    func(securefile.SecureStoreOptions) (*securefile.SecureStore, error)
@@ -39,9 +39,9 @@ type linuxHostDeps struct {
 	shutdown    func(server *http.Server) error
 }
 
-func defaultLinuxHostDeps() linuxHostDeps {
-	return linuxHostDeps{
-		acquireLock: acquireLinuxLock,
+func defaultPOSIXHostDeps() posixHostDeps {
+	return posixHostDeps{
+		acquireLock: acquirePOSIXLock,
 		releaseLock: func(fd int) error { return unix.Close(fd) },
 		newStore:    securefile.NewSecureStore,
 		listen:      net.Listen,
@@ -51,8 +51,8 @@ func defaultLinuxHostDeps() linuxHostDeps {
 	}
 }
 
-func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) error {
-	if err := validateLinuxConfig(ctx, cfg); err != nil {
+func runPOSIXHost(ctx context.Context, cfg Config, deps posixHostDeps) error {
+	if err := validatePOSIXConfig(ctx, cfg); err != nil {
 		return err
 	}
 
@@ -112,7 +112,7 @@ func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) error {
 	return nil
 }
 
-func validateLinuxConfig(ctx context.Context, cfg Config) error {
+func validatePOSIXConfig(ctx context.Context, cfg Config) error {
 	if ctx == nil {
 		return errors.New("host: nil context")
 	}
@@ -134,7 +134,7 @@ func validateLinuxConfig(ctx context.Context, cfg Config) error {
 	return nil
 }
 
-// acquireLinuxLock creates the runtime directory with mode 0700, opens the lock
+// acquirePOSIXLock creates the runtime directory with mode 0700, opens the lock
 // file with O_CREAT|O_RDWR|O_CLOEXEC|O_NOFOLLOW and mode 0600, hardens it with
 // Fchmod, and holds a nonblocking exclusive flock for the whole host lifetime.
 // An already held lock returns a fixed "already running" error that does not
@@ -142,7 +142,7 @@ func validateLinuxConfig(ctx context.Context, cfg Config) error {
 // token or handler data. The lock file remains as a harmless zero-length
 // owner-only coordination inode after exit; it is never unlinked, so no inode
 // replacement race is introduced.
-func acquireLinuxLock(runtimeInfoPath string) (int, error) {
+func acquirePOSIXLock(runtimeInfoPath string) (int, error) {
 	lockPath := instancelock.RuntimeLockPath(runtimeInfoPath)
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
 		return -1, fmt.Errorf("host: create runtime directory: %w", err)

@@ -17,7 +17,7 @@ import (
 	"sidravia/internal/ipc/contract"
 )
 
-func validLinuxHostConfig(t *testing.T) Config {
+func validPOSIXHostConfig(t *testing.T) Config {
 	t.Helper()
 	return Config{
 		ProductVersion:  "0.1.0-test",
@@ -49,10 +49,10 @@ func filePerm(t *testing.T, path string) os.FileMode {
 	return info.Mode().Perm()
 }
 
-// TestLinuxHostRejectsInvalidConfig proves input rejection happens before any
+// TestPOSIXHostRejectsInvalidConfig proves input rejection happens before any
 // filesystem or listener mutation: no lock file is created for any rejection.
-func TestLinuxHostRejectsInvalidConfig(t *testing.T) {
-	base := validLinuxHostConfig(t)
+func TestPOSIXHostRejectsInvalidConfig(t *testing.T) {
+	base := validPOSIXHostConfig(t)
 
 	cases := []struct {
 		name      string
@@ -93,11 +93,11 @@ func TestLinuxHostRejectsInvalidConfig(t *testing.T) {
 	}
 }
 
-// TestLinuxHostPublishesLoopbackRuntimeAndModes proves the endpoint is
+// TestPOSIXHostPublishesLoopbackRuntimeAndModes proves the endpoint is
 // loopback-only, the runtime record carries the right PID/version/build ID, and
 // the runtime file, lock file and runtime directory use owner-only modes.
-func TestLinuxHostPublishesLoopbackRuntimeAndModes(t *testing.T) {
-	cfg := validLinuxHostConfig(t)
+func TestPOSIXHostPublishesLoopbackRuntimeAndModes(t *testing.T) {
+	cfg := validPOSIXHostConfig(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
 	go func() { errCh <- Run(ctx, cfg) }()
@@ -144,10 +144,10 @@ func TestLinuxHostPublishesLoopbackRuntimeAndModes(t *testing.T) {
 	}
 }
 
-// TestLinuxHostRejectsConcurrentRun proves a second Run against the same
+// TestPOSIXHostRejectsConcurrentRun proves a second Run against the same
 // runtime path is rejected while the first remains reachable.
-func TestLinuxHostRejectsConcurrentRun(t *testing.T) {
-	cfg := validLinuxHostConfig(t)
+func TestPOSIXHostRejectsConcurrentRun(t *testing.T) {
+	cfg := validPOSIXHostConfig(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	errCh := make(chan error, 1)
@@ -165,11 +165,11 @@ func TestLinuxHostRejectsConcurrentRun(t *testing.T) {
 	}
 }
 
-// TestLinuxHostCancellationCleansRuntime proves cancellation performs shutdown
+// TestPOSIXHostCancellationCleansRuntime proves cancellation performs shutdown
 // and removes runtime info when the stored PID and token still match, while the
 // lock file is retained.
-func TestLinuxHostCancellationCleansRuntime(t *testing.T) {
-	cfg := validLinuxHostConfig(t)
+func TestPOSIXHostCancellationCleansRuntime(t *testing.T) {
+	cfg := validPOSIXHostConfig(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
 	go func() { errCh <- Run(ctx, cfg) }()
@@ -188,10 +188,10 @@ func TestLinuxHostCancellationCleansRuntime(t *testing.T) {
 	}
 }
 
-// TestLinuxHostRetainsReplacementRuntimeInfo proves runtime info replaced with a
+// TestPOSIXHostRetainsReplacementRuntimeInfo proves runtime info replaced with a
 // different token and PID is retained when the original host exits.
-func TestLinuxHostRetainsReplacementRuntimeInfo(t *testing.T) {
-	cfg := validLinuxHostConfig(t)
+func TestPOSIXHostRetainsReplacementRuntimeInfo(t *testing.T) {
+	cfg := validPOSIXHostConfig(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
 	go func() { errCh <- Run(ctx, cfg) }()
@@ -231,23 +231,23 @@ func TestLinuxHostRetainsReplacementRuntimeInfo(t *testing.T) {
 	}
 }
 
-func TestLinuxHostLockCauseReachable(t *testing.T) {
-	cfg := validLinuxHostConfig(t)
+func TestPOSIXHostLockCauseReachable(t *testing.T) {
+	cfg := validPOSIXHostConfig(t)
 	cause := errors.New("injected lock failure")
-	deps := defaultLinuxHostDeps()
+	deps := defaultPOSIXHostDeps()
 	deps.acquireLock = func(string) (int, error) { return -1, cause }
-	err := runLinuxHost(context.Background(), cfg, deps)
+	err := runPOSIXHost(context.Background(), cfg, deps)
 	if !errors.Is(err, cause) {
 		t.Errorf("error = %v, want lock cause", err)
 	}
 }
 
-func TestLinuxHostStorageCauseReachable(t *testing.T) {
-	cfg := validLinuxHostConfig(t)
+func TestPOSIXHostStorageCauseReachable(t *testing.T) {
+	cfg := validPOSIXHostConfig(t)
 	cause := errors.New("injected store failure")
-	deps := defaultLinuxHostDeps()
+	deps := defaultPOSIXHostDeps()
 	deps.newStore = func(securefile.SecureStoreOptions) (*securefile.SecureStore, error) { return nil, cause }
-	err := runLinuxHost(context.Background(), cfg, deps)
+	err := runPOSIXHost(context.Background(), cfg, deps)
 	if !errors.Is(err, cause) {
 		t.Errorf("error = %v, want store cause", err)
 	}
@@ -256,12 +256,12 @@ func TestLinuxHostStorageCauseReachable(t *testing.T) {
 	}
 }
 
-func TestLinuxHostListenerCauseReachable(t *testing.T) {
-	cfg := validLinuxHostConfig(t)
+func TestPOSIXHostListenerCauseReachable(t *testing.T) {
+	cfg := validPOSIXHostConfig(t)
 	cause := errors.New("injected listen failure")
-	deps := defaultLinuxHostDeps()
+	deps := defaultPOSIXHostDeps()
 	deps.listen = func(string, string) (net.Listener, error) { return nil, cause }
-	err := runLinuxHost(context.Background(), cfg, deps)
+	err := runPOSIXHost(context.Background(), cfg, deps)
 	if !errors.Is(err, cause) {
 		t.Errorf("error = %v, want listen cause", err)
 	}
@@ -273,14 +273,14 @@ func TestLinuxHostListenerCauseReachable(t *testing.T) {
 	}
 }
 
-func TestLinuxHostShutdownCauseReachable(t *testing.T) {
-	cfg := validLinuxHostConfig(t)
+func TestPOSIXHostShutdownCauseReachable(t *testing.T) {
+	cfg := validPOSIXHostConfig(t)
 	cause := errors.New("injected shutdown failure")
-	deps := defaultLinuxHostDeps()
+	deps := defaultPOSIXHostDeps()
 	deps.shutdown = func(*http.Server) error { return cause }
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
-	go func() { errCh <- runLinuxHost(ctx, cfg, deps) }()
+	go func() { errCh <- runPOSIXHost(ctx, cfg, deps) }()
 	waitForRuntimeInfo(t, cfg.RuntimeInfoPath)
 
 	cancel()
@@ -290,12 +290,12 @@ func TestLinuxHostShutdownCauseReachable(t *testing.T) {
 	}
 }
 
-func TestLinuxHostForwardsPostCommitDiagnosticObserver(t *testing.T) {
-	cfg := validLinuxHostConfig(t)
+func TestPOSIXHostForwardsPostCommitDiagnosticObserver(t *testing.T) {
+	cfg := validPOSIXHostConfig(t)
 	cause := errors.New("password-marker /private/path cause-marker")
 	var received []error
 	cfg.OnPostCommitDiagnostic = func(err error) { received = append(received, err) }
-	deps := defaultLinuxHostDeps()
+	deps := defaultPOSIXHostDeps()
 	stop := errors.New("stop after checking options")
 	deps.newStore = func(options securefile.SecureStoreOptions) (*securefile.SecureStore, error) {
 		if options.OnPostCommitDiagnostic == nil {
@@ -304,7 +304,7 @@ func TestLinuxHostForwardsPostCommitDiagnosticObserver(t *testing.T) {
 		options.OnPostCommitDiagnostic(cause)
 		return nil, stop
 	}
-	if err := runLinuxHost(context.Background(), cfg, deps); !errors.Is(err, stop) {
+	if err := runPOSIXHost(context.Background(), cfg, deps); !errors.Is(err, stop) {
 		t.Fatal("controlled constructor failure changed")
 	}
 	if len(received) != 1 || received[0] != cause {

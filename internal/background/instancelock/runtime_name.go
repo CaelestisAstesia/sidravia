@@ -16,3 +16,8 @@ func RuntimeMutexName(sid string, namespace productlayout.Namespace) string {
 	}
 	return name
 }
+
+// RuntimeLockPath returns the path of the POSIX daemon host's per-layout lock.
+func RuntimeLockPath(runtimeInfoPath string) string {
+	return runtimeInfoPath + ".lock"
+}
