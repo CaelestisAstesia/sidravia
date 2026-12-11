@@ -20,7 +20,7 @@ import (
 
 const (
 	delegatedSCMRights = windows.SERVICE_QUERY_STATUS | windows.SERVICE_START | windows.SERVICE_STOP
-	clientPipeRights   = windows.FILE_READ_DATA | windows.FILE_WRITE_DATA | windows.SYNCHRONIZE
+	clientPipeRights   = windows.FILE_READ_DATA | windows.FILE_WRITE_DATA | windows.FILE_READ_ATTRIBUTES | windows.SYNCHRONIZE
 )
 
 func TestNativeSCMAndPipeAccess(t *testing.T) {
@@ -121,7 +121,7 @@ func TestNativeSCMAndPipeAccess(t *testing.T) {
 
 		pipe, err := openAccessProbePipe(name, clientPipeRights)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("open designated pipe with mask %#x: %v", clientPipeRights, err)
 		}
 		defer windows.CloseHandle(pipe)
 		var endpointPID uint32
@@ -234,6 +234,9 @@ func TestSCMAccessServerProcess(t *testing.T) {
 			return err
 		}
 		defer windows.CloseHandle(pipe)
+		if err := checkAccessProbePipeDACL(pipe, args[1]); err != nil {
+			return err
+		}
 		ready()
 		_, err = accessPipeIO(ctx, pipe, func(o *windows.Overlapped, _ *uint32) error {
 			err := windows.ConnectNamedPipe(pipe, o)
@@ -259,6 +262,47 @@ func TestSCMAccessServerProcess(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Read the security descriptor back from the live server handle before SCM
+// reports readiness. Only the service, SYSTEM and the designated SID may open it.
+func checkAccessProbePipeDACL(pipe windows.Handle, designatedSID string) error {
+	descriptor, err := windows.GetSecurityInfo(pipe, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return fmt.Errorf("query test pipe DACL: %w", err)
+	}
+	acl, _, err := descriptor.DACL()
+	if err != nil {
+		return err
+	}
+	if acl == nil || acl.AceCount != 3 {
+		return errors.New("unexpected test pipe DACL")
+	}
+	var designated bool
+	for i := uint32(0); i < uint32(acl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(acl, i, &ace); err != nil {
+			return err
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
+			return errors.New("unexpected test pipe ACE type")
+		}
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		switch {
+		case sid.String() == designatedSID:
+			if designated || ace.Mask != clientPipeRights {
+				return fmt.Errorf("unexpected designated pipe ACE mask %#x", ace.Mask)
+			}
+			designated = true
+		case sid.IsWellKnown(windows.WinLocalSystemSid), sid.IsWellKnown(windows.WinLocalServiceSid):
+		default:
+			return errors.New("unexpected SID in test pipe DACL")
+		}
+	}
+	if !designated {
+		return errors.New("designated SID missing from test pipe DACL")
+	}
+	return nil
 }
 
 func accessProbePipeName(name string) (*uint16, error) {
