@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"sidravia/internal/background/instancelock"
+	"sidravia/internal/background/servicecontrol"
 	"sidravia/internal/installation/internal/integrationfile"
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/installation/userservice/registration"
@@ -363,13 +364,17 @@ func applyService(ctx context.Context, path, action string, layout productlayout
 		_, err = control(ctx, action, registration.UnitName)
 	}
 	if err == nil && ready != nil && (action == "start" || action == "restart" || action == "recover-start") {
-		err = ready(ctx, oldLayout)
-		if err != nil && startedHere {
-			finish, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			defer cancel()
-			stopErr := stopUnit(finish, false, "stop", registration.UnitName)
-			err = errors.Join(err, stopErr)
+		var undo func() error
+		if startedHere {
+			undo = func() error {
+				finish, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				return stopUnit(finish, false, "stop", registration.UnitName)
+			}
 		}
+		err = servicecontrol.ConfirmStart(ctx, func(ctx context.Context) error {
+			return ready(ctx, oldLayout)
+		}, undo)
 	}
 	actual, observeErr := readServiceState(ctx, path, oldLayout, true)
 	return actual, errors.Join(err, observeErr)
