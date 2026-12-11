@@ -3,6 +3,8 @@ package winservice
 import (
 	"context"
 	"crypto/rand"
+	"flag"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 
+	"sidravia/internal/daemon"
 	productlayout "sidravia/internal/installation/layout"
 )
 
@@ -26,14 +29,33 @@ func TestNativeSCMCore(t *testing.T) {
 		t.Fatal("an absolute path to the candidate sidraviad executable is required")
 	}
 
+	var err error
 	manager := connectSCMProbe(t)
 	name := probePrefix + rand.Text()
 	dir := createSCMProbePath(t, name)
 	registered := false
 	t.Cleanup(func() { cleanUnregisteredSCMProbe(t, dir, registered) })
 
-	daemon := filepath.Join(dir, "sidraviad.exe")
-	copySCMProbeFile(t, core, daemon)
+	executable := filepath.Join(dir, "sidraviad.exe")
+	startArgs := []string{"--windows-service", name}
+	diagnosticPath := ""
+	if os.Getenv("SIDRAVIA_SCM_DIAGNOSTIC") == "1" {
+		core, err = os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		createSCMTestDirectory(t, filepath.Join(dir, "diagnostic"), "D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FA;;;LS)")
+		diagnosticPath = filepath.Join(dir, "diagnostic", "startup.log")
+		startArgs = []string{"-test.run=^TestSCMCoreDiagnosticProcess$", "--", name, diagnosticPath}
+		defer func() {
+			if data, err := os.ReadFile(diagnosticPath); err == nil {
+				t.Logf("isolated startup diagnostic: %s", data)
+			} else {
+				t.Logf("read isolated startup diagnostic: %v", err)
+			}
+		}()
+	}
+	copySCMProbeFile(t, core, executable)
 	if err := os.WriteFile(filepath.Join(dir, productlayout.DescriptionName), []byte(productlayout.PortableCoreDescription), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +68,7 @@ func TestNativeSCMCore(t *testing.T) {
 	// and call inputs under the administrator's control.
 	createSCMTestDirectory(t, filepath.Join(dir, "runtime"), "D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FA;;;LS)")
 
-	service := registerSCMProbe(t, manager, name, daemon, "--windows-service", name)
+	service := registerSCMProbe(t, manager, name, executable, startArgs...)
 	registered = true
 	if err := service.Start(); err != nil {
 		t.Fatal(err)
@@ -128,4 +150,26 @@ func assertCoreListener(t *testing.T, pid uint32) {
 		}
 	}
 	t.Fatalf("SCM Core PID %d has no listening loopback endpoint", pid)
+}
+
+func TestSCMCoreDiagnosticProcess(t *testing.T) {
+	args := flag.Args()
+	if len(args) != 2 || !strings.HasPrefix(args[0], probePrefix) {
+		t.Skip("isolated service diagnostic worker")
+	}
+	if err := Run(args[0], func(ctx context.Context, ready func()) error {
+		logfile, err := os.Create(args[1])
+		if err != nil {
+			return err
+		}
+		defer logfile.Close()
+		fmt.Fprintf(logfile, "elevated=%v\n", windows.GetCurrentProcessToken().IsElevated())
+		os.Stderr = logfile
+		if code := daemon.RunManaged(ctx, "0.8.0-test", "diagnostic", ready); code != 0 {
+			return fmt.Errorf("diagnostic Core exit %d", code)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
