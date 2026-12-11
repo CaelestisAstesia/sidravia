@@ -132,6 +132,12 @@ func readonlyProbeIPC() (*ipcserver.Server, error) {
 					return status, nil
 				case contract.MethodDaemonIssues:
 					return json.RawMessage(`{"revision":0,"issues":[]}`), nil
+				case contract.MethodProfileList:
+					return json.RawMessage(`{"profiles":[]}`), nil
+				case contract.MethodConfigurationList:
+					return json.RawMessage(`{"storageProtection":"protected","configurations":[]}`), nil
+				case "update.status":
+					return json.RawMessage(`{"schemaVersion":1,"phase":"idle","interactive":false,"intent":{}}`), nil
 				}
 			}
 			return nil, &contract.Error{Code: "unknown_method", Message: "read-only CTL probe"}
@@ -192,18 +198,26 @@ func (readonlyProbeState) SubscribeStateEvents(context.Context) (contract.StateB
 }
 
 type readonlyProbeEventStream struct {
-	sent   bool
+	sent   int
 	once   sync.Once
 	closed chan struct{}
 }
 
 func (s *readonlyProbeEventStream) Next(ctx context.Context) (contract.StateEvent, error) {
-	if !s.sent {
-		s.sent = true
+	switch s.sent {
+	case 0:
+		s.sent++
 		return contract.StateEvent{
 			Method:         contract.EventMethodSessionRemoved,
 			SessionRemoved: &contract.SessionRemovedPayload{SessionID: nativeCTLProbeEvent, Revision: 1},
 		}, nil
+	case 1:
+		s.sent++
+		observed := "2026-12-11T00:00:00Z"
+		return contract.StateEvent{Method: contract.EventMethodNetworkChanged,
+			NetworkChanged: &contract.NetworkInterfacesResult{
+				Available: true, Revision: 2, ObservedAt: &observed, Interfaces: []contract.NetworkInterfaceResult{},
+			}}, nil
 	}
 	select {
 	case <-s.closed:

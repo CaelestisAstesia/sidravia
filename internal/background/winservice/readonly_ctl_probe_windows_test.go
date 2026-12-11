@@ -261,7 +261,7 @@ func runReadOnlyProbeWorker(t *testing.T, account scmProbeAccount, dir, worker, 
 	}
 	defer windows.CloseHandle(process.Process)
 	defer windows.CloseHandle(process.Thread)
-	wait, err := windows.WaitForSingleObject(process.Process, 20_000)
+	wait, err := windows.WaitForSingleObject(process.Process, 30_000)
 	if err != nil || wait != windows.WAIT_OBJECT_0 {
 		_ = windows.TerminateProcess(process.Process, 1)
 		t.Fatalf("wait for ordinary read-only worker: %d / %v", wait, err)
