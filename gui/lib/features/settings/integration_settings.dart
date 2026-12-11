@@ -89,9 +89,9 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
         setState(() {
           _status = next;
           if (widget.builder != null && services is DataCleanupManager) {
-            _cleanupAvailable ??= (services as DataCleanupManager)
-                .previewCleanup()
-                .then((preview) => preview != null);
+            _cleanupAvailable ??= _canPreviewCleanup(
+              services as DataCleanupManager,
+            );
           }
           if (mutationFailure != null) _error = '$mutationFailure 已重新读取当前状态。';
           _service = service;
@@ -111,6 +111,14 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<bool> _canPreviewCleanup(DataCleanupManager manager) async {
+    try {
+      return await manager.previewCleanup() != null;
+    } on IntegrationFailure {
+      return false;
     }
   }
 

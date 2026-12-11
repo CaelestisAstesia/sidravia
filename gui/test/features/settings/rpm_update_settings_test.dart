@@ -121,7 +121,13 @@ void main() {
         }
 
         expectSingleDivider();
-        manager.cleanupPreview.complete(null);
+        if (dark) {
+          manager.cleanupPreview.completeError(
+            const IntegrationFailure('无法预览此安装的清理范围。'),
+          );
+        } else {
+          manager.cleanupPreview.complete(null);
+        }
         await tester.pumpAndSettle();
         expectSingleDivider();
         await tester.ensureVisible(check);
