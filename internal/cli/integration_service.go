@@ -33,6 +33,8 @@ func newUserServiceCommand(out io.Writer, invoke func(context.Context, []string)
 			if err != nil {
 				message := "用户服务操作失败，请刷新并检查实际状态。"
 				switch {
+				case result.Code == "unsupported":
+					message = "当前安装不支持用户服务操作（unsupported）。"
 				case action == "restart" && result.Version == 1 && result.Code != "invalid_arguments":
 					return wrapCommandOperation(serviceRestartFailure(result, err))
 				case result.Code == "invalid_arguments":
