@@ -1,6 +1,6 @@
 part of 'ipc_models.dart';
 
-const daemonModes = {'headless', 'desktop', 'systemd'};
+const daemonModes = {'headless', 'desktop', 'systemd', 'windows_service'};
 
 enum DaemonSessionMode { single, multi }
 
