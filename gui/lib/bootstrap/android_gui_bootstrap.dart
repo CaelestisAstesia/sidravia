@@ -2,10 +2,13 @@ import 'package:flutter/services.dart';
 
 import 'gui_bootstrap.dart';
 
-class AndroidGuiBootstrap implements GuiBootstrapper {
+class AndroidGuiBootstrap implements GuiBootstrapper, GuiHeadlessBootstrapper {
   const AndroidGuiBootstrap();
 
   static const _channel = MethodChannel('sidravia/android_core');
+
+  @override
+  Future<GuiBootstrapResult> connectHeadlessBackend() => bootstrap();
 
   @override
   Future<GuiBootstrapResult> bootstrap() async {

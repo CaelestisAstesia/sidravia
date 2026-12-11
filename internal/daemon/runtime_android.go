@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -74,14 +73,21 @@ func RunAndroid(ctx context.Context, options AndroidOptions, ready chan<- string
 		configurations: filepath.Join(options.Directory, productlayout.ConfigurationsFileName),
 		runtimeInfo:    filepath.Join(options.Directory, "runtime.json"),
 	}
+	logFile, err := os.OpenFile(filepath.Join(options.Directory, "core.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer logFile.Close()
+	logger := slog.New(slog.NewTextHandler(logFile, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	launch := launchcontract.Headless()
 	launch.SkipAutoLogin = true
+	launch.LogLevel = "debug"
 	hostFacts := environment.SystemHostInformation{
 		HostName: "android-fixture", OperatingSystemFamily: "Android",
 	}
 	runtime, err := composeObjectGraphWithLaunchOptions(
 		ctx, store, paths, hostFacts, androidObserver{wifi}, androidEndpoint(ready),
-		token, options.Version, options.BuildID, slog.New(slog.NewTextHandler(io.Discard, nil)), launch, nil,
+		token, options.Version, options.BuildID, logger, launch, nil,
 	)
 	if err != nil {
 		return err
