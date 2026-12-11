@@ -160,7 +160,10 @@ class ProcessGuiBootstrap
           ),
         );
       }
-      return decodeGuiBootstrap(utf8.decode(stdout, allowMalformed: false));
+      return decodeGuiBootstrap(
+        utf8.decode(stdout, allowMalformed: false),
+        allowUnix: _isLinux(),
+      );
     } on Object {
       if (child != null && !exited) child.kill();
       try {

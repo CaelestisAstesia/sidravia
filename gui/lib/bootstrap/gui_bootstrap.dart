@@ -142,7 +142,7 @@ class UnsupportedGuiBootstrapper implements GuiBootstrapper {
       const GuiBootstrapResult.failure(GuiBootstrapFailure.unsupportedPlatform);
 }
 
-GuiBootstrapResult decodeGuiBootstrap(String source) {
+GuiBootstrapResult decodeGuiBootstrap(String source, {bool allowUnix = false}) {
   try {
     final decoded = jsonDecode(source);
     if (decoded is! Map<String, dynamic> ||
@@ -186,14 +186,24 @@ GuiBootstrapResult decodeGuiBootstrap(String source) {
     }
     final endpoint = Uri.tryParse(endpointValue);
     if (endpoint == null ||
-        endpoint.scheme != 'ws' ||
-        endpoint.path != '/ipc' ||
         endpoint.hasQuery ||
         endpoint.hasFragment ||
-        endpoint.userInfo.isNotEmpty ||
-        endpoint.port <= 0 ||
-        endpoint.port > 65535 ||
-        !_isLoopback(endpoint.host)) {
+        endpoint.userInfo.isNotEmpty) {
+      return const GuiBootstrapResult.failure(GuiBootstrapFailure.failed);
+    }
+    final localWebSocket =
+        endpoint.scheme == 'ws' &&
+        endpoint.path == '/ipc' &&
+        endpoint.port > 0 &&
+        endpoint.port <= 65535 &&
+        _isLoopback(endpoint.host);
+    final localUnixSocket =
+        allowUnix &&
+        endpoint.scheme == 'unix' &&
+        endpoint.host.isEmpty &&
+        !endpoint.hasPort &&
+        endpoint.path.startsWith('/');
+    if (!localWebSocket && !localUnixSocket) {
       return const GuiBootstrapResult.failure(GuiBootstrapFailure.failed);
     }
     return GuiBootstrapResult.success(

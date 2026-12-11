@@ -24,6 +24,32 @@ void main() {
     expect(result.value?.daemonPid, 42);
   });
 
+  test('admits a Unix endpoint only from the Linux launcher', () {
+    String withEndpoint(String endpoint) =>
+        valid.replaceFirst('ws://127.0.0.1:4711/ipc', endpoint);
+
+    const endpoint = 'unix:///run/user/1000/sidravia/endpoint.sock';
+    expect(decodeGuiBootstrap(withEndpoint(endpoint)).isSuccess, isFalse);
+    expect(
+      decodeGuiBootstrap(
+        withEndpoint(endpoint),
+        allowUnix: true,
+      ).value?.endpoint.toString(),
+      endpoint,
+    );
+    for (final rejected in [
+      'unix://remote/run/user/1000/endpoint.sock',
+      'unix:relative.sock',
+      'unix:///run/user/1000/endpoint.sock?unexpected=1',
+    ]) {
+      expect(
+        decodeGuiBootstrap(withEndpoint(rejected), allowUnix: true).isSuccess,
+        isFalse,
+        reason: rejected,
+      );
+    }
+  });
+
   test('rejects malformed or unsafe success documents', () {
     for (final source in [
       valid.replaceFirst('}', ',"extra":true}'),

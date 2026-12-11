@@ -1,0 +1,140 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
+import 'package:sidravia_gui/ipc/ipc_models.dart';
+import 'package:sidravia_gui/ipc/message_connection.dart';
+import 'package:sidravia_gui/ipc/message_ipc_client.dart';
+import 'package:sidravia_gui/ipc/stream_framing.dart';
+
+Future<MessageIpcClient> connectUnixSocketIpc(GuiBootstrap bootstrap) =>
+    MessageIpcClient.connect(() => _UnixAttempt(bootstrap));
+
+const _unixVersion = 'sidravia-unix-v1';
+
+class _UnixAttempt implements IpcConnectionAttempt {
+  _UnixAttempt(GuiBootstrap bootstrap) {
+    ready = _connect(bootstrap);
+  }
+
+  ConnectionTask<Socket>? _task;
+  _UnixMessages? _pending;
+  bool _canceled = false;
+
+  @override
+  late final Future<IpcMessageConnection> ready;
+
+  Future<IpcMessageConnection> _connect(GuiBootstrap bootstrap) async {
+    if (Platform.environment['SIDRAVIA_INTERNAL_UNIX_IPC'] != '1') {
+      throw const IpcTransportException('ipc_connection_failed');
+    }
+    final path = Uri.decodeComponent(bootstrap.endpoint.path);
+    if (!_privateSocketPath(path)) {
+      throw const IpcTransportException('ipc_handshake_failed');
+    }
+
+    try {
+      final task = await Socket.startConnect(
+        InternetAddress(path, type: InternetAddressType.unix),
+        0,
+      );
+      _task = task;
+      if (_canceled) task.cancel();
+      final connection = _UnixMessages(await task.socket);
+      _pending = connection;
+      if (_canceled) throw const IpcTransportException('ipc_canceled');
+
+      connection.send(
+        '$_unixVersion\n${bootstrap.buildId}\n${bootstrap.token}',
+      );
+      if (!await connection.acceptHello()) {
+        throw const IpcTransportException('ipc_handshake_failed');
+      }
+      if (_canceled) throw const IpcTransportException('ipc_canceled');
+      _pending = null;
+      return connection;
+    } on SocketException {
+      throw const IpcTransportException('ipc_connection_failed');
+    } on FormatException {
+      throw const IpcTransportException('ipc_handshake_failed');
+    } finally {
+      _task = null;
+      await _pending?.close();
+      _pending = null;
+    }
+  }
+
+  @override
+  void cancel() {
+    _canceled = true;
+    _task?.cancel();
+    final pending = _pending;
+    if (pending != null) unawaited(pending.close());
+  }
+}
+
+bool _privateSocketPath(String path) {
+  final root = Platform.environment['XDG_RUNTIME_DIR'];
+  if (root == null || !root.startsWith('/')) return false;
+  final flatpakId = Platform.environment['FLATPAK_ID'];
+  if (flatpakId != null &&
+      flatpakId.isNotEmpty &&
+      !RegExp(r'^[A-Za-z0-9_.-]+$').hasMatch(flatpakId)) {
+    return false;
+  }
+  if (flatpakId == '.' || flatpakId == '..') return false;
+  final runtime = flatpakId == null || flatpakId.isEmpty
+      ? root
+      : '$root/app/$flatpakId';
+  final directory = '$runtime/sidravia';
+  if (File(path).parent.path != directory ||
+      !RegExp(r'^[0-9a-f]{24}\.sock$').hasMatch(path.split('/').last)) {
+    return false;
+  }
+  for (final candidate in [runtime, directory]) {
+    if (FileSystemEntity.typeSync(candidate, followLinks: false) !=
+            FileSystemEntityType.directory ||
+        (FileStat.statSync(candidate).mode & 0x1ff) != 0x1c0) {
+      return false;
+    }
+  }
+  return FileSystemEntity.typeSync(path, followLinks: false) ==
+          FileSystemEntityType.unixDomainSock &&
+      (FileStat.statSync(path).mode & 0x1ff) == 0x180;
+}
+
+class _UnixMessages implements IpcMessageConnection {
+  _UnixMessages(this._socket)
+    : _frames = StreamIterator(readIpcStreamMessages(_socket));
+
+  final Socket _socket;
+  final StreamIterator<String> _frames;
+  Future<void>? _closing;
+
+  Future<bool> acceptHello() async =>
+      await _frames.moveNext() && _frames.current == '$_unixVersion\nok';
+
+  @override
+  Stream<String> get messages async* {
+    while (await _frames.moveNext()) {
+      yield _frames.current;
+    }
+  }
+
+  @override
+  void send(String message) {
+    try {
+      _socket.add(encodeIpcStreamMessage(message));
+    } on SocketException {
+      throw const IpcTransportException('ipc_disconnected');
+    }
+  }
+
+  @override
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
+    _socket.destroy();
+    await _frames.cancel();
+  }
+}

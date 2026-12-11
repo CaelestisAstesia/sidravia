@@ -5,6 +5,9 @@ import 'dart:io';
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/bootstrap/process_gui_bootstrap.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
+import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
+import 'package:sidravia_gui/ipc/web_socket_ipc_client.dart';
+import 'package:sidravia_gui/platform/ipc/unix_socket_ipc.dart';
 
 bool supportsNativeWindowFrame(TargetPlatform platform) =>
     !kIsWeb &&
@@ -28,6 +31,14 @@ class SidraviaPlatform {
   final SidraviaPlatformKind kind;
   final GuiBootstrapper bootstrapper;
   final DesktopPresence desktopPresence;
+
+  Future<SidraviaIpcClient> connectIpc(GuiBootstrap bootstrap) {
+    if (kind == SidraviaPlatformKind.linux &&
+        bootstrap.endpoint.scheme == 'unix') {
+      return connectUnixSocketIpc(bootstrap);
+    }
+    return connectWebSocketIpc(bootstrap);
+  }
 
   bool get supportsDesktopPresence =>
       kind == SidraviaPlatformKind.windows ||

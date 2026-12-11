@@ -71,6 +71,7 @@ Future<void> main([List<String> args = const []]) async {
   runApp(
     SidraviaApp(
       controller: GuiController(
+        connector: platform.connectIpc,
         bootstrapper: platform.supportsLocalBootstrap
             ? ProcessGuiBootstrap(
                 logLevel: () => appearance.logLevel,
