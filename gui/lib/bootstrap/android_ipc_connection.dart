@@ -9,15 +9,15 @@ import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 
 import 'gui_bootstrap.dart';
 
-Future<SidraviaIpcClient> connectAndroidIpc(GuiBootstrap _) =>
-    MessageIpcClient.connect(_AndroidConnectionAttempt.new);
+Future<SidraviaIpcClient> connectAndroidIpc(GuiBootstrap bootstrap) =>
+    MessageIpcClient.connect(() => _AndroidConnectionAttempt(bootstrap.token));
 
 const _channel = MethodChannel('sidravia/android_frames');
 const _disconnected = IpcTransportException('ipc_disconnected');
 
 class _AndroidConnectionAttempt implements IpcConnectionAttempt {
-  _AndroidConnectionAttempt() {
-    ready = _open();
+  _AndroidConnectionAttempt(String generation) {
+    ready = _open(generation);
   }
 
   @override
@@ -25,9 +25,11 @@ class _AndroidConnectionAttempt implements IpcConnectionAttempt {
   _AndroidMessageConnection? _connection;
   bool _canceled = false;
 
-  Future<IpcMessageConnection> _open() async {
+  Future<IpcMessageConnection> _open(String generation) async {
     try {
-      final id = await _channel.invokeMethod<int>('open');
+      final id = await _channel.invokeMethod<int>('open', {
+        'generation': generation,
+      });
       if (id == null || id <= 0) {
         throw const IpcTransportException('ipc_connection_failed');
       }

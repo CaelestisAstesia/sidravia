@@ -68,20 +68,25 @@ func (frames *localFrames) Close() error {
 	return nil
 }
 
-func currentFrames(id int64) *localFrames {
+func currentFrames(run, id int64) *localFrames {
 	owner.Lock()
 	defer owner.Unlock()
-	if owner.runtime == nil {
+	running := owner.runs[run]
+	if running == nil {
 		return nil
 	}
-	return owner.runtime.frames[id]
+	return running.frames[id]
 }
 
-//export Java_io_github_astesia_sidravia_CoreService_openFrames
-func Java_io_github_astesia_sidravia_CoreService_openFrames(env *C.JNIEnv, obj C.jobject) C.jlong {
+//export Java_io_github_astesia_sidravia_CoreService_openNativeFrames
+func Java_io_github_astesia_sidravia_CoreService_openNativeFrames(env *C.JNIEnv, obj C.jobject, run C.jlong, generation C.jstring) C.jlong {
+	if generation == 0 {
+		return 0
+	}
+	token := utf8(env, generation)
 	owner.Lock()
-	running := owner.runtime
-	if running == nil || running.serveLocal == nil || running.ctx.Err() != nil {
+	running := owner.runs[int64(run)]
+	if running == nil || running.serveLocal == nil || running.ctx.Err() != nil || token != running.generation {
 		owner.Unlock()
 		return 0
 	}
@@ -101,9 +106,9 @@ func Java_io_github_astesia_sidravia_CoreService_openFrames(env *C.JNIEnv, obj C
 	return C.jlong(id)
 }
 
-//export Java_io_github_astesia_sidravia_CoreService_sendFrame
-func Java_io_github_astesia_sidravia_CoreService_sendFrame(env *C.JNIEnv, obj C.jobject, id C.jlong, value C.jbyteArray) C.jboolean {
-	frames := currentFrames(int64(id))
+//export Java_io_github_astesia_sidravia_CoreService_sendNativeFrame
+func Java_io_github_astesia_sidravia_CoreService_sendNativeFrame(env *C.JNIEnv, obj C.jobject, run, id C.jlong, value C.jbyteArray) C.jboolean {
+	frames := currentFrames(int64(run), int64(id))
 	if frames == nil || value == 0 {
 		return 0
 	}
@@ -121,9 +126,9 @@ func Java_io_github_astesia_sidravia_CoreService_sendFrame(env *C.JNIEnv, obj C.
 	}
 }
 
-//export Java_io_github_astesia_sidravia_CoreService_receiveFrame
-func Java_io_github_astesia_sidravia_CoreService_receiveFrame(env *C.JNIEnv, obj C.jobject, id C.jlong) C.jbyteArray {
-	frames := currentFrames(int64(id))
+//export Java_io_github_astesia_sidravia_CoreService_receiveNativeFrame
+func Java_io_github_astesia_sidravia_CoreService_receiveNativeFrame(env *C.JNIEnv, obj C.jobject, run, id C.jlong) C.jbyteArray {
+	frames := currentFrames(int64(run), int64(id))
 	if frames == nil {
 		return 0
 	}
@@ -138,9 +143,9 @@ func Java_io_github_astesia_sidravia_CoreService_receiveFrame(env *C.JNIEnv, obj
 	}
 }
 
-//export Java_io_github_astesia_sidravia_CoreService_closeFrames
-func Java_io_github_astesia_sidravia_CoreService_closeFrames(env *C.JNIEnv, obj C.jobject, id C.jlong) {
-	if frames := currentFrames(int64(id)); frames != nil {
+//export Java_io_github_astesia_sidravia_CoreService_closeNativeFrames
+func Java_io_github_astesia_sidravia_CoreService_closeNativeFrames(env *C.JNIEnv, obj C.jobject, run, id C.jlong) {
+	if frames := currentFrames(int64(run), int64(id)); frames != nil {
 		frames.Close()
 	}
 }

@@ -28,8 +28,9 @@ internal class CoreFrameChannel(messenger: BinaryMessenger) {
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         if (call.method == "open") {
+            val generation = call.argument<String>("generation")
             val core = CoreService.activeCore()
-            val id = core?.openFrames() ?: 0L
+            val id = if (core != null && generation != null) core.openFrames(generation) else 0L
             if (core == null || id <= 0) {
                 result.error("ipc_connection_failed", null, null)
                 return

@@ -35,8 +35,9 @@ type AndroidOptions struct {
 // AndroidReady gives the Service one local admission point owned by the
 // same runtime as the compatibility WebSocket endpoint.
 type AndroidReady struct {
-	Bootstrap string
-	localIPC  *server.Server
+	Bootstrap  string
+	Generation string
+	localIPC   *server.Server
 }
 
 func (ready AndroidReady) ServeLocal(ctx context.Context, conn transport.Connection) {
@@ -142,7 +143,7 @@ func androidEndpoint(ctx context.Context, cfg host.Config, localIPC *server.Serv
 		}
 	}()
 	select {
-	case ready <- AndroidReady{Bootstrap: string(info), localIPC: localIPC}:
+	case ready <- AndroidReady{Bootstrap: string(info), Generation: cfg.Token, localIPC: localIPC}:
 	case <-ctx.Done():
 		return nil
 	}

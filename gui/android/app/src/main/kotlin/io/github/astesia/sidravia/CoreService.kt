@@ -15,27 +15,38 @@ import android.os.IBinder
 import android.os.Looper
 import java.io.File
 import java.net.Inet4Address
+import java.util.concurrent.Executors
 
 class CoreService : Service() {
-    private external fun startCore(path: String, iface: String, address: String, prefix: Int): String?
-    private external fun awaitCore()
-    private external fun stopCore()
-    external fun openFrames(): Long
-    external fun sendFrame(id: Long, bytes: ByteArray): Boolean
-    external fun receiveFrame(id: Long): ByteArray?
-    external fun closeFrames(id: Long)
+    private external fun reserveCore(): Long
+    private external fun startCore(run: Long, path: String, iface: String, address: String, prefix: Int): String?
+    private external fun awaitCore(run: Long)
+    private external fun stopCore(run: Long)
+    private external fun releaseCore(run: Long)
+    private external fun openNativeFrames(run: Long, generation: String): Long
+    private external fun sendNativeFrame(run: Long, id: Long, bytes: ByteArray): Boolean
+    private external fun receiveNativeFrame(run: Long, id: Long): ByteArray?
+    private external fun closeNativeFrames(run: Long, id: Long)
+
+    internal fun openFrames(generation: String): Long = openNativeFrames(run, generation)
+    internal fun sendFrame(id: Long, bytes: ByteArray): Boolean = sendNativeFrame(run, id, bytes)
+    internal fun receiveFrame(id: Long): ByteArray? = receiveNativeFrame(run, id)
+    internal fun closeFrames(id: Long) = closeNativeFrames(run, id)
 
     private val main = Handler(Looper.getMainLooper())
-    private var running = false
-    private var nativeLoaded = false
+    private var run = 0L
+    @Volatile private var destroyed = false
 
     companion object {
         private const val CHANNEL = "sidravia.core.test"
+        // Wi-Fi selection binds the Android process. The next Service cannot
+        // bind until the prior Service has joined its Core and released Wi-Fi.
+        private val coreWorker = Executors.newSingleThreadExecutor()
         private val callbacks = mutableListOf<(String?) -> Unit>()
         private var bootstrapResult: String? = null
-        private var activeService: CoreService? = null
+        private var serviceOwner: CoreService? = null
 
-        fun activeCore(): CoreService? = activeService
+        fun activeCore(): CoreService? = if (bootstrapResult != null) serviceOwner else null
 
         // The Activity and Service call these entry points from the main thread.
         fun bootstrap(context: Context, respond: (String?) -> Unit) {
@@ -54,9 +65,8 @@ class CoreService : Service() {
             }
         }
 
-        private fun completeBootstrap(result: String?, service: CoreService? = null) {
+        private fun completeBootstrap(result: String?) {
             bootstrapResult = result
-            activeService = service
             val waiters = callbacks.toList()
             callbacks.clear()
             waiters.forEach { respond -> respond(result) }
@@ -80,23 +90,28 @@ class CoreService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startID: Int): Int {
-        if (running) return START_NOT_STICKY
-        running = true
+        if (destroyed || run != 0L) return START_NOT_STICKY
+        serviceOwner = this
+        bootstrapResult = null
         try {
             System.loadLibrary("sidravia_core")
-            nativeLoaded = true
+            // Reserve the cancellation target on the main thread, before
+            // the worker can be delayed in the executor or platform setup.
+            run = reserveCore()
         } catch (_: UnsatisfiedLinkError) {
-            completeBootstrap(null)
-            stopSelf()
+            finishBootstrap()
             return START_NOT_STICKY
         }
-        Thread(::runCore, "sidravia-core").start()
+        val current = run
+        coreWorker.execute { runCore(current) }
         return START_NOT_STICKY
     }
 
-    private fun runCore() {
-        val connectivity = getSystemService(ConnectivityManager::class.java)
+    private fun runCore(current: Long) {
+        var boundNetwork: ConnectivityManager? = null
         try {
+            if (destroyed) return
+            val connectivity = getSystemService(ConnectivityManager::class.java)
             val fixture = File(filesDir, "core-fixture")
             val profiles = File(fixture, "institution-profiles")
             check(profiles.isDirectory || profiles.mkdirs())
@@ -110,26 +125,48 @@ class CoreService : Service() {
                 val address = properties.linkAddresses.firstOrNull { it.address is Inet4Address } ?: continue
                 val ipv4 = address.address.hostAddress ?: continue
                 // The internal test APK directs its own process to the isolated Wi-Fi network.
+                if (destroyed) return
                 if (!connectivity.bindProcessToNetwork(network)) continue
-                val result = startCore(fixture.path, iface, ipv4, address.prefixLength)
-                main.post { completeBootstrap(result, if (result != null) this else null) }
-                awaitCore()
+                boundNetwork = connectivity
+                val result = startCore(current, fixture.path, iface, ipv4, address.prefixLength)
+                if (result != null) {
+                    main.post {
+                        if (!destroyed && serviceOwner === this) completeBootstrap(result)
+                    }
+                    awaitCore(current)
+                }
                 return
             }
         } catch (_: Exception) {
             // Treat setup as a bounded bootstrap error. Do not log the descriptor.
         } finally {
-            connectivity.bindProcessToNetwork(null)
-            main.post {
-                completeBootstrap(null)
-                stopSelf()
+            try {
+                releaseCore(current)
+            } finally {
+                try {
+                    boundNetwork?.bindProcessToNetwork(null)
+                } finally {
+                    main.post(::finishBootstrap)
+                }
             }
         }
     }
 
-    override fun onDestroy() {
-        if (nativeLoaded) stopCore()
+    private fun finishBootstrap() {
+        if (destroyed || serviceOwner !== this) return
+        // Mark this Service finished before notifying a failed attachment.
+        serviceOwner = null
         completeBootstrap(null)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        destroyed = true
+        if (run != 0L) stopCore(run)
+        if (serviceOwner === this) {
+            serviceOwner = null
+            completeBootstrap(null)
+        }
         super.onDestroy()
     }
 }
