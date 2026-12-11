@@ -23,7 +23,12 @@ Future<void> main() async {
     'stage': 'dart_started',
   };
   final evidence = File(resultPath);
-  await evidence.writeAsString(jsonEncode(result), flush: true);
+  evidence.writeAsStringSync(jsonEncode(result), flush: true);
+  void trace(String value) {
+    result['lastTransportStage'] = value;
+    evidence.writeAsStringSync(jsonEncode(result), flush: true);
+  }
+
   WidgetsFlutterBinding.ensureInitialized();
 
   final expected = int.parse(
@@ -32,7 +37,7 @@ Future<void> main() async {
   );
   final controller = GuiController(
     bootstrapper: _IsolatedServiceBootstrap(expected),
-    connector: (_) => connectWindowsPipeProbe(),
+    connector: (_) => connectWindowsPipeProbe(trace: trace),
   );
   try {
     runApp(SidraviaApp(controller: controller));
@@ -48,8 +53,10 @@ Future<void> main() async {
     }
     result['windowStarted'] = true;
     result['stage'] = 'window_created';
-    await evidence.writeAsString(jsonEncode(result), flush: true);
-    await controller.start();
+    evidence.writeAsStringSync(jsonEncode(result), flush: true);
+    result['stage'] = 'starting_controller';
+    evidence.writeAsStringSync(jsonEncode(result), flush: true);
+    await controller.start().timeout(const Duration(seconds: 9));
     await _until(() {
       final snapshot = controller.snapshot;
       return controller.state == GuiConnectionState.ready &&
@@ -62,15 +69,20 @@ Future<void> main() async {
     result['stage'] = 'subscription_visible';
     await controller.close();
     result['stage'] = 'ipc_drained';
-    await evidence.writeAsString(jsonEncode(result), flush: true);
+    evidence.writeAsStringSync(jsonEncode(result), flush: true);
     await SidraviaWindowCommands.close();
     // Native WM_CLOSE should destroy the Runner and terminate this isolate.
     await Future<void>.delayed(const Duration(seconds: 3));
     exit(1);
   } on Object {
     result['failure'] = controller.failure?.code ?? 'runner_probe_failed';
-    await evidence.writeAsString(jsonEncode(result), flush: true);
-    await controller.close();
+    result['controllerState'] = controller.state.name;
+    evidence.writeAsStringSync(jsonEncode(result), flush: true);
+    try {
+      await controller.close().timeout(const Duration(seconds: 2));
+    } on Object {
+      // Retain the previously recorded failure phase.
+    }
     exit(1);
   }
 }

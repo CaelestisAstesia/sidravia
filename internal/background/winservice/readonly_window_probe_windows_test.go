@@ -21,15 +21,18 @@ import (
 type runnerProbeResult struct {
 	RunnerPID uint32
 	ExitCode  int
+	TimedOut  bool
 }
 
 type runnerProbeReceipt struct {
-	RunnerPID       uint32
-	WindowStarted   bool
-	Stage           string
-	DaemonPID       uint32
-	NetworkRevision int
-	Failure         string
+	RunnerPID          uint32
+	WindowStarted      bool
+	Stage              string
+	DaemonPID          uint32
+	NetworkRevision    int
+	Failure            string
+	LastTransportStage string
+	ControllerState    string
 }
 
 func TestNativeReadOnlyPipeWindow(t *testing.T) {
@@ -126,6 +129,7 @@ func TestReadOnlyPipeWindowWorker(t *testing.T) {
 		if cmd.ProcessState != nil {
 			result.ExitCode = cmd.ProcessState.ExitCode()
 		}
+		result.TimedOut = ctx.Err() != nil
 	}
 	data, err := json.Marshal(result)
 	if err != nil {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:sidravia_gui/ipc/ipc_models.dart';
@@ -8,14 +9,16 @@ import 'package:sidravia_gui/ipc/stream_framing.dart';
 
 /// The isolated trial runner and bridge are staged together by the
 /// administrator. This connector has no product bootstrap entry.
-Future<MessageIpcClient> connectWindowsPipeProbe() =>
-    MessageIpcClient.connect(_WindowsPipeAttempt.new);
+Future<MessageIpcClient> connectWindowsPipeProbe({
+  void Function(String)? trace,
+}) => MessageIpcClient.connect(() => _WindowsPipeAttempt(trace));
 
 class _WindowsPipeAttempt implements IpcConnectionAttempt {
-  _WindowsPipeAttempt() {
+  _WindowsPipeAttempt(this._trace) {
     ready = _connect();
   }
 
+  final void Function(String)? _trace;
   _WindowsPipeMessages? _pending;
   bool _canceled = false;
 
@@ -33,14 +36,17 @@ class _WindowsPipeAttempt implements IpcConnectionAttempt {
       throw const IpcTransportException('ipc_connection_failed');
     }
     try {
+      _trace?.call('bridge_starting');
       final process = await Process.start(bridge, const [], runInShell: false);
-      final connection = _WindowsPipeMessages(process);
+      _trace?.call('bridge_started');
+      final connection = _WindowsPipeMessages(process, _trace);
       _pending = connection;
       if (_canceled) throw const IpcTransportException('ipc_canceled');
       if (!await connection.acceptReady()) {
         throw const IpcTransportException('ipc_handshake_failed');
       }
       if (_canceled) throw const IpcTransportException('ipc_canceled');
+      _trace?.call('bridge_verified');
       _pending = null;
       return connection;
     } on ProcessException {
@@ -60,13 +66,14 @@ class _WindowsPipeAttempt implements IpcConnectionAttempt {
 }
 
 class _WindowsPipeMessages implements IpcMessageConnection {
-  _WindowsPipeMessages(this._process)
+  _WindowsPipeMessages(this._process, this._trace)
     : _frames = StreamIterator(readIpcStreamMessages(_process.stdout)) {
     _process.stderr.drain<void>().ignore();
     _process.stdin.done.ignore();
   }
 
   final Process _process;
+  final void Function(String)? _trace;
   final StreamIterator<String> _frames;
   Future<void>? _closing;
 
@@ -82,6 +89,23 @@ class _WindowsPipeMessages implements IpcMessageConnection {
 
   @override
   void send(String message) {
+    final trace = _trace;
+    if (trace != null) {
+      final frame = jsonDecode(message);
+      final method = frame is Map<String, dynamic> ? frame['method'] : null;
+      if (const {
+        'daemon.status',
+        'daemon.issues',
+        'profile.list',
+        'configuration.list',
+        'configuration.ordinary_automation',
+        'update.status',
+        'state.subscribe',
+        'state.unsubscribe',
+      }.contains(method)) {
+        trace('sending_$method');
+      }
+    }
     _process.stdin.add(encodeIpcStreamMessage(message));
   }
 
