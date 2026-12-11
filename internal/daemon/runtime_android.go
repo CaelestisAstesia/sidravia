@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	launchcontract "sidravia/internal/background/launch"
+	"sidravia/internal/background/logging"
 	"sidravia/internal/connection/environment"
 	host "sidravia/internal/daemon/internal/endpoint"
 	"sidravia/internal/document/securefile"
@@ -57,6 +59,7 @@ func RunAndroid(ctx context.Context, options AndroidOptions, ready chan<- string
 	wifi, err := environment.NewNetworkInterface(environment.NetworkInterfaceFacts{
 		InterfaceID: environment.InterfaceID(options.Interface), DisplayName: "Wi-Fi",
 		OperationalState: environment.OperationalStateUp, PhysicalMedium: environment.PhysicalMediumWireless,
+		AddressAssignmentMethod: environment.AddressAssignmentUnknown,
 		IPv4AddressAssignments: []environment.IPv4AddressAssignment{{
 			Address: options.Address.Addr(), PrefixLength: uint8(options.Address.Bits()),
 		}},
@@ -73,7 +76,7 @@ func RunAndroid(ctx context.Context, options AndroidOptions, ready chan<- string
 		configurations: filepath.Join(options.Directory, productlayout.ConfigurationsFileName),
 		runtimeInfo:    filepath.Join(options.Directory, "runtime.json"),
 	}
-	logFile, err := os.OpenFile(filepath.Join(options.Directory, "core.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	logFile, err := logging.NewWriter(filepath.Join(options.Directory, "logs"), io.Discard)
 	if err != nil {
 		return err
 	}
