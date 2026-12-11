@@ -14,25 +14,8 @@ class CleanupSettings extends StatefulWidget {
 }
 
 class _CleanupSettingsState extends State<CleanupSettings> {
-  DataCleanupPreview? _preview;
   String? _status;
   bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _refresh();
-  }
-
-  Future<void> _refresh() async {
-    try {
-      final preview = await widget.manager.previewCleanup();
-      if (mounted) setState(() => _preview = preview);
-    } on IntegrationFailure {
-      // The manager also reports layout errors for unsupported installations.
-      // Keep the entry hidden until its current scope is known.
-    }
-  }
 
   Future<void> _clean() async {
     if (_busy) return;
@@ -111,7 +94,6 @@ class _CleanupSettingsState extends State<CleanupSettings> {
 
   @override
   Widget build(BuildContext context) {
-    if (_preview == null) return const SizedBox.shrink();
     return DesignRow(
       title: '清理本机数据',
       subtitle: _busy ? '正在处理…' : _status,

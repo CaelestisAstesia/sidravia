@@ -54,6 +54,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('查看后台日志'));
+    await tester.pump();
     await tester.tap(find.text('查看后台日志'));
     await tester.pumpAndSettle();
     expect(find.text('journalctl --user -u sidravia.service'), findsOneWidget);
@@ -135,6 +136,7 @@ void main() {
     });
     try {
       await tester.ensureVisible(find.text('打开日志目录'));
+      await tester.pump();
       await tester.tap(find.text('打开日志目录'));
       await tester.pump();
       expect(calls, 1);
@@ -170,6 +172,7 @@ void main() {
         });
         try {
           await tester.ensureVisible(find.text('打开日志目录'));
+          await tester.pump();
           await tester.tap(find.text('打开日志目录'));
           await tester.pumpAndSettle();
           expect(
@@ -193,6 +196,7 @@ void main() {
     final controller = await setup(tester, () => result.future);
     try {
       await tester.ensureVisible(find.text('打开日志目录'));
+      await tester.pump();
       await tester.tap(find.text('打开日志目录'));
       await tester.pump();
       await tester.pumpWidget(const SizedBox.shrink());

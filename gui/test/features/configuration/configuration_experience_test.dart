@@ -450,6 +450,7 @@ void main() {
       await openPasswordEditor(tester);
       await tester.enterText(find.byType(TextField).last, 'secret');
       await tester.ensureVisible(find.text('网卡'));
+      await tester.pump();
       await tester.tap(find.text('网卡'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('模拟以太网 · 192.0.2.4/24'));
@@ -609,6 +610,7 @@ void main() {
           expect(find.textContaining('密码已保存'), findsNothing);
           expect(find.byType(TextField), findsNWidgets(2));
           await tester.ensureVisible(find.text('网卡'));
+          await tester.pump();
           await tester.tap(find.text('网卡'));
           await tester.pumpAndSettle();
           expect(find.textContaining('指定绑定已不可用'), findsOneWidget);

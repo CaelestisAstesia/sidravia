@@ -428,6 +428,7 @@ void main() {
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('许可信息'));
+    await tester.pump();
     await tester.tap(find.text('许可信息'));
     await tester.pumpAndSettle();
     expect(find.text('开源许可'), findsOneWidget);

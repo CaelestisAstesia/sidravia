@@ -41,6 +41,7 @@ class IntegrationSettings extends StatefulWidget {
 class _IntegrationSettingsState extends State<IntegrationSettings> {
   late final InstallationManager _manager;
   IntegrationStatus? _status;
+  Future<bool>? _cleanupAvailable;
   UserServiceStatus? _service;
   String? _error;
   String? _serviceError;
@@ -87,6 +88,11 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
       if (mounted) {
         setState(() {
           _status = next;
+          if (widget.builder != null && services is DataCleanupManager) {
+            _cleanupAvailable ??= (services as DataCleanupManager)
+                .previewCleanup()
+                .then((preview) => preview != null);
+          }
           if (mutationFailure != null) _error = '$mutationFailure 已重新读取当前状态。';
           _service = service;
           if (service != null) _serviceError = null;
@@ -96,6 +102,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
       if (mounted) {
         setState(() {
           _status = null;
+          _cleanupAvailable = null;
           _service = null;
           _error = mutationFailure == null
               ? (error is IntegrationFailure ? error.message : '无法读取系统集成状态。')
@@ -393,15 +400,25 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
     final update = checker?.supportsUpdateCheck == true
         ? UpdateSettings(checker: checker!)
         : null;
-    final cleanup = status != null && manager is DataCleanupManager
-        ? CleanupSettings(manager: manager as DataCleanupManager)
-        : null;
-    return widget.builder?.call(
-          startupRows,
-          withRetry(pathRow),
-          update,
-          cleanup,
-        ) ??
-        DesignGroup(children: [...startupRows, withRetry(pathRow)]);
+    final buildSettings = widget.builder;
+    if (buildSettings == null) {
+      return DesignGroup(children: [...startupRows, withRetry(pathRow)]);
+    }
+    final path = withRetry(pathRow);
+    if (manager is! DataCleanupManager) {
+      return buildSettings(startupRows, path, update, null);
+    }
+    return FutureBuilder<bool>(
+      future: _cleanupAvailable,
+      builder: (context, snapshot) => buildSettings(
+        startupRows,
+        path,
+        update,
+        snapshot.connectionState == ConnectionState.done &&
+                snapshot.data == true
+            ? CleanupSettings(manager: manager as DataCleanupManager)
+            : null,
+      ),
+    );
   }
 }

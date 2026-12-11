@@ -362,6 +362,7 @@ void main() {
       expect(find.byType(SettingsPage), findsOneWidget);
       expect(find.textContaining('会话关系不明确'), findsAtLeastNWidgets(1));
       await tester.ensureVisible(find.text('连接与诊断'));
+      await tester.pump();
       await tester.tap(find.text('连接与诊断'));
       await tester.pumpAndSettle();
       expect(find.byType(ConnectionDiagnosticsPage), findsOneWidget);

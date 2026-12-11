@@ -44,6 +44,7 @@ void main() {
           const ValueKey('notification-mode-selector'),
         );
         await tester.ensureVisible(dropdown);
+        await tester.pump();
         await tester.tap(dropdown);
         await tester.pumpAndSettle();
         await tester.tap(find.text('不提醒').last);

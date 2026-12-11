@@ -168,6 +168,7 @@ class _QuietSubscription implements StateSubscription {
 
 Future<void> _tap(WidgetTester tester, Finder target) async {
   await tester.ensureVisible(target);
+  await tester.pump();
   await tester.tap(target);
   await tester.pumpAndSettle();
 }
@@ -579,6 +580,7 @@ void main() {
       await _openConfiguration(tester);
       await _openOverride(tester);
       await tester.ensureVisible(find.text('格式化'));
+      await tester.pump();
       await tester.tap(find.text('格式化'));
       await tester.pumpAndSettle();
       final field = tester.widget<TextField>(find.byType(TextField));
@@ -684,6 +686,7 @@ void main() {
         await tester.enterText(find.byType(TextField), changed);
         await _tap(tester, find.text('保存修改'));
         await tester.ensureVisible(find.text('保存修改'));
+        await tester.pump();
         await tester.tap(find.text('保存修改'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('保存并连接'));

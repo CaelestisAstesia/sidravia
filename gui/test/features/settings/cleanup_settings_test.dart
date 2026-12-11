@@ -6,18 +6,16 @@ import 'package:sidravia_gui/platform/integration_failure.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
 
 class _CleanupManager implements DataCleanupManager {
-  bool supported = true;
   bool locked = true;
   final confirmations = <String>[];
 
   @override
-  Future<DataCleanupPreview?> previewCleanup() async => supported
-      ? const DataCleanupPreview(
-          'fixture-confirmation',
-          ['configurations_and_credentials', 'logs'],
-          ['shared_announcement_cache'],
-        )
-      : null;
+  Future<DataCleanupPreview?> previewCleanup() async =>
+      const DataCleanupPreview(
+        'fixture-confirmation',
+        ['configurations_and_credentials', 'logs'],
+        ['shared_announcement_cache'],
+      );
 
   @override
   Future<void> applyCleanup(String confirmation) async {
@@ -27,17 +25,6 @@ class _CleanupManager implements DataCleanupManager {
 }
 
 void main() {
-  testWidgets('cleanup is hidden for an unsupported layout', (tester) async {
-    final manager = _CleanupManager()..supported = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: CleanupSettings(manager: manager)),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('清理本机数据'), findsNothing);
-  });
-
   for (final width in [360.0, 960.0]) {
     testWidgets('cleanup confirmation and retry at width $width', (
       tester,

@@ -43,61 +43,12 @@ class DesignPage extends StatelessWidget {
           ? children.first
           : null;
       if (header != null) {
-        if (Theme.of(context).platform == TargetPlatform.windows) {
-          return _WindowsGlassPage(
-            pageKey: pageKey,
-            maxWidth: maxWidth,
-            padding: pagePadding,
-            header: header,
-            children: children.skip(1).toList(),
-          );
-        }
-        final padding = pagePadding;
-        return Column(
-          children: [
-            Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                key: pageKey,
-                constraints: BoxConstraints(maxWidth: maxWidth),
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    padding.left,
-                    padding.top,
-                    padding.right,
-                    0,
-                  ),
-                  child: SizedBox(width: double.infinity, child: header),
-                ),
-              ),
-            ),
-            Expanded(
-              child: ScrollConfiguration(
-                behavior: ScrollConfiguration.of(context)
-                    .copyWith(scrollbars: false),
-                child: SingleChildScrollView(
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: maxWidth),
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          padding.left,
-                          0,
-                          padding.right,
-                          padding.bottom,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: children.skip(1).toList(),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+        return _GlassHeaderPage(
+          pageKey: pageKey,
+          maxWidth: maxWidth,
+          padding: pagePadding,
+          header: header,
+          children: children.skip(1).toList(),
         );
       }
       return ScrollConfiguration(
@@ -127,8 +78,8 @@ class DesignPage extends StatelessWidget {
 }
 
 /// Flutter-rendered content glass; no native window-backdrop integration.
-class _WindowsGlassPage extends StatefulWidget {
-  const _WindowsGlassPage({
+class _GlassHeaderPage extends StatefulWidget {
+  const _GlassHeaderPage({
     required this.pageKey,
     required this.maxWidth,
     required this.padding,
@@ -142,10 +93,10 @@ class _WindowsGlassPage extends StatefulWidget {
   final List<Widget> children;
 
   @override
-  State<_WindowsGlassPage> createState() => _WindowsGlassPageState();
+  State<_GlassHeaderPage> createState() => _GlassHeaderPageState();
 }
 
-class _WindowsGlassPageState extends State<_WindowsGlassPage> {
+class _GlassHeaderPageState extends State<_GlassHeaderPage> {
   final _scroll = ScrollController();
 
   @override

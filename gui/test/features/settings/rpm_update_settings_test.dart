@@ -9,16 +9,28 @@ import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/dev/offline_demo_client.dart';
 import 'package:sidravia_gui/features/settings/settings_page.dart';
 import 'package:sidravia_gui/features/settings/update_settings.dart';
+import 'package:sidravia_gui/platform/installation/data_cleanup.dart';
 import 'package:sidravia_gui/platform/integration_failure.dart';
 import 'package:sidravia_gui/platform/update/package_update_checker.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
+import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
 import '../../support/capture_fonts.dart' as fonts;
 import '../../support/installation_manager_fixture.dart' show FakeManager;
 
 const _capture = String.fromEnvironment('GEN_FRONTEND_OUTPUT');
 
-class _UpdateManager extends FakeManager implements PackageUpdateChecker {
+class _UpdateManager extends FakeManager
+    implements PackageUpdateChecker, DataCleanupManager {
+  final cleanupPreview = Completer<DataCleanupPreview?>();
+
+  @override
+  Future<DataCleanupPreview?> previewCleanup() => cleanupPreview.future;
+
+  @override
+  Future<void> applyCleanup(String confirmation) async =>
+      throw StateError('cleanup should not run from the update setting');
+
   @override
   bool supportsUpdateCheck = false;
   @override
@@ -97,10 +109,24 @@ void main() {
         await tester.pumpAndSettle();
         final check = find.widgetWithText(OutlinedButton, '检查更新');
         expect(find.text('通过系统包管理器安装更新'), findsOneWidget);
+        final updateRow = find.widgetWithText(DesignRow, '软件更新');
+        final versionRow = find.widgetWithText(DesignRow, '软件版本');
+        void expectSingleDivider() {
+          expect(find.text('清理本机数据'), findsNothing);
+          expect(
+            tester.getTopLeft(versionRow).dy -
+                tester.getBottomLeft(updateRow).dy,
+            1,
+          );
+        }
+
+        expectSingleDivider();
+        manager.cleanupPreview.complete(null);
+        await tester.pumpAndSettle();
+        expectSingleDivider();
         await tester.ensureVisible(check);
-        final activate = tester.widget<OutlinedButton>(check).onPressed!;
+        await tester.pump();
         await tester.tap(check);
-        activate();
         await tester.pumpAndSettle();
         expect(find.text('正在检查…'), findsOneWidget);
         expect(tester.widget<OutlinedButton>(check).onPressed, isNull);
@@ -119,6 +145,7 @@ void main() {
         expect(find.text('下载并安装更新'), findsNothing);
         final release = find.text('查看发行与下载');
         await tester.ensureVisible(release);
+        await tester.pump();
         await tester.tap(release);
         await tester.pumpAndSettle();
         expect(manager.openedVersion, '0.6.0-alpha.1');
@@ -146,6 +173,7 @@ void main() {
 
         manager.pendingCheck = Completer<PackageUpdate>();
         await tester.ensureVisible(check);
+        await tester.pump();
         await tester.tap(check);
         await tester.pump();
         manager.pendingCheck.completeError(
@@ -162,6 +190,7 @@ void main() {
         }.entries) {
           manager.pendingCheck = Completer<PackageUpdate>();
           await tester.ensureVisible(check);
+          await tester.pump();
           await tester.tap(check);
           manager.pendingCheck.complete(PackageUpdate(state: entry.key));
           await tester.pumpAndSettle();

@@ -17,6 +17,7 @@ import 'package:sidravia_gui/features/home/connection_information_view.dart';
 Future<void> tap(WidgetTester tester, String text) async {
   final target = text == '返回' ? find.byTooltip('返回') : find.text(text);
   await tester.ensureVisible(target);
+  await tester.pump();
   await tester.tap(target);
   await tester.pumpAndSettle();
 }
@@ -54,6 +55,7 @@ void main() {
         );
         expect(find.text('198.51.100.5:61440'), findsNothing);
         await tester.ensureVisible(find.byTooltip('刷新快照'));
+        await tester.pump();
         await tester.tap(find.byTooltip('刷新快照'));
         await tester.pump();
         await appearance.settled;

@@ -75,6 +75,7 @@ void main() {
         expect(find.text('托盘当前不可用'), enabled ? findsNothing : findsNWidgets(2));
         if (enabled) {
           await tester.ensureVisible(toggle);
+          await tester.pump();
           await tester.tap(toggle);
           await tester.pump();
           await appearance.settled;
@@ -146,6 +147,7 @@ void main() {
       expect(client.calls, 0);
       client.fail = true;
       await tester.ensureVisible(toggle);
+      await tester.pump();
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(controller.notice, isNotNull);
