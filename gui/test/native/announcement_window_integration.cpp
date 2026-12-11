@@ -56,13 +56,38 @@ void Script(WebKitWebView* web,const char* code) {
 }
 int main(int argc,char** argv) {
   setvbuf(stdout,nullptr,_IOLBF,0);
-  if (argc != 4 || !gtk_init_check(&argc,&argv)) return 2;
+  const bool without_module = argc == 5 && std::string(argv[4]) == "--without-module";
+  if ((argc != 4 && !without_module) || !gtk_init_check(&argc,&argv)) return 2;
   auto* parent=gtk_window_new(GTK_WINDOW_TOPLEVEL);
   auto* announcement=announcement_window_new(GTK_WINDOW(parent),argv[2]);
   const std::string base=argv[1];
   try {
     auto open=[&](const char* path){if(!announcement_window_open(announcement,(base+path).c_str(),600,460)) throw std::runtime_error("open failed");};
     if(announcement_window_open(announcement,"file:///tmp/forbidden",600,460)) throw std::runtime_error("accepted file URL");
+    if (without_module) {
+      open("/fallback");
+      GList* windows = gtk_window_list_toplevels();
+      GtkDialog* fallback = nullptr;
+      for (auto* item = windows; item && !fallback; item = item->next) {
+        if (GTK_IS_MESSAGE_DIALOG(item->data)) fallback = GTK_DIALOG(item->data);
+      }
+      g_list_free(windows);
+      if (!fallback || !gtk_dialog_get_widget_for_response(fallback, GTK_RESPONSE_ACCEPT)) {
+        throw std::runtime_error("missing browser fallback for unavailable module");
+      }
+      gtk_dialog_response(fallback, GTK_RESPONSE_ACCEPT);
+      Until([&]{return g_file_test(argv[3],G_FILE_TEST_IS_REGULAR);});
+      std::ifstream request(argv[3]);
+      std::string line;
+      std::getline(request, line);
+      if (line.find(base + "/fallback") == std::string::npos) {
+        throw std::runtime_error("browser fallback dispatched the wrong URL");
+      }
+      announcement_window_free(announcement);
+      gtk_widget_destroy(parent);
+      std::puts("missing module kept the isolated browser action available");
+      return 0;
+    }
     open("/notice.php?id=student%2Btest%26x%3D%23");
     Until([]{return Ready() && g_str_has_suffix(webkit_web_view_get_uri(Ready()),"/recharge-notice");});
     std::puts("synthetic account selected the recharge page through 200/meta refresh");

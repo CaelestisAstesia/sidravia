@@ -32,8 +32,13 @@ target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 pkg_check_modules(INDICATOR REQUIRED IMPORTED_TARGET ayatana-appindicator3-0.1)
-pkg_check_modules(WEBKIT REQUIRED IMPORTED_TARGET webkit2gtk-4.1)
-target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::INDICATOR PkgConfig::WEBKIT)
+pkg_check_modules(GMODULE REQUIRED IMPORTED_TARGET gmodule-2.0)
+target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::INDICATOR PkgConfig::GMODULE)
 
 include(wayland_window_icon.cmake)
 sidravia_wayland_window_icon(${BINARY_NAME})
+
+include(announcement_module.cmake)
+sidravia_announcement_module("${CMAKE_CURRENT_SOURCE_DIR}")
+apply_standard_settings(sidravia_announcement)
+add_dependencies(${BINARY_NAME} sidravia_announcement)

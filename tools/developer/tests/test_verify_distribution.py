@@ -261,7 +261,7 @@ class DistributionContract(unittest.TestCase):
     def test_linux_gui_exact_release_and_stale_bytes(self):
         for p in list(self.fixture.gui.rglob('*')):
             if p.is_file(): p.unlink()
-        names = ('sidravia_gui', 'lib/libflutter_linux_gtk.so', 'lib/libapp.so', 'data/icudtl.dat', 'data/flutter_assets/NOTICES.Z', 'data/icons/sidravia.png', 'data/flutter_assets/version.json', 'FLUTTER-LICENSE')
+        names = ('sidravia_gui', 'lib/libflutter_linux_gtk.so', 'lib/libapp.so', 'lib/libsidravia_announcement.so', 'data/icudtl.dat', 'data/flutter_assets/NOTICES.Z', 'data/icons/sidravia.png', 'data/flutter_assets/version.json', 'FLUTTER-LICENSE')
         payload = self.fixture.payload('linux-amd64')
         for name in names:
             path = self.fixture.gui / name
@@ -277,7 +277,7 @@ class DistributionContract(unittest.TestCase):
             result = module.verify(self.fixture.out,self.fixture.repo,'linux-amd64',VERSION,SHA,self.fixture.gui)
         self.assertEqual(result['sourceContents'], 'passed')
         self.assertEqual([call.args[1] for call in identity.call_args_list], ['sidraviactl', 'sidraviad', 'sidraviamanager'])
-        for name in ('sidravia_gui', 'lib/libapp.so'):
+        for name in ('sidravia_gui', 'lib/libapp.so', 'lib/libsidravia_announcement.so'):
             with self.subTest(name=name):
                 self.fixture.clear_output()
                 altered = dict(payload, **{name: payload[name] + b'stale'})

@@ -391,7 +391,7 @@ func testELF(machine uint16) string {
 
 func TestLinuxGUIBoundary(t *testing.T) {
 	root := t.TempDir()
-	for _, name := range []string{"sidravia_gui", "lib/libflutter_linux_gtk.so", "lib/libapp.so", "data/icudtl.dat", "data/flutter_assets/NOTICES.Z", "data/flutter_assets/version.json", "data/icons/sidravia.png", "FLUTTER-LICENSE"} {
+	for _, name := range []string{"sidravia_gui", "lib/libflutter_linux_gtk.so", "lib/libapp.so", "lib/libsidravia_announcement.so", "data/icudtl.dat", "data/flutter_assets/NOTICES.Z", "data/flutter_assets/version.json", "data/icons/sidravia.png", "FLUTTER-LICENSE"} {
 		data := name
 		if name == "sidravia_gui" || strings.HasSuffix(name, ".so") {
 			data = testELF(62)
@@ -409,7 +409,7 @@ func TestLinuxGUIBoundary(t *testing.T) {
 	if _, err := readLinuxGUI(root, nil, "arm64"); err == nil {
 		t.Fatal("accepted x64 ELF runner in ARM64 distribution")
 	}
-	armPaths := []string{"sidravia_gui", "lib/libflutter_linux_gtk.so", "lib/libapp.so"}
+	armPaths := []string{"sidravia_gui", "lib/libflutter_linux_gtk.so", "lib/libapp.so", "lib/libsidravia_announcement.so"}
 	for _, name := range armPaths {
 		writeTestFile(t, filepath.Join(root, name), testELF(183))
 	}
@@ -426,11 +426,14 @@ func TestLinuxGUIBoundary(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(root, "config")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(root, "lib/libapp.so")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readLinuxGUI(root, nil, "amd64"); err == nil {
-		t.Fatal("accepted incomplete release")
+	for _, name := range []string{"lib/libapp.so", "lib/libsidravia_announcement.so"} {
+		if err := os.Remove(filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readLinuxGUI(root, nil, "amd64"); err == nil {
+			t.Errorf("accepted Linux GUI release without %s", name)
+		}
+		writeTestFile(t, filepath.Join(root, name), testELF(62))
 	}
 }
 

@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -56,12 +57,35 @@ def run(root, env, before, metadata):
         'from gi.repository import Gio; import sys; app=Gio.DesktopAppInfo.new_from_filename(sys.argv[1]); assert app; assert app.set_as_default_for_type("x-scheme-handler/http"); assert app.set_as_default_for_type("x-scheme-handler/https"); assert Gio.AppInfo.get_default_for_uri_scheme("http").get_id()=="sidravia-fixture-browser.desktop"',str(desktop)],env=environment,check=True)
     server = http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler)
     worker = threading.Thread(target=server.serve_forever,daemon=True); worker.start()
-    process = None
+    def stop_fixture(process):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait(timeout=5)
+
     try:
         with (owned/'native.log').open('w') as log:
-            process = subprocess.Popen([str(build/'announcement_window_integration'),f'http://127.0.0.1:{server.server_port}',str(root/'gui/linux/runner/resources/sidravia.png'),str(owned/'external-requested')],cwd=root,env=environment,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
-            code = process.wait(timeout=100)
-            if code: raise RuntimeError(f'native announcement fixture failed ({code}): '+str(owned/'native.log'))
+            executable = build / 'announcement_window_integration'
+            without_module = owned / 'announcement-without-module'
+            shutil.copy2(executable, without_module)
+            browser_request = owned / 'external-requested'
+            arguments = [f'http://127.0.0.1:{server.server_port}',
+                         str(root / 'gui/linux/runner/resources/sidravia.png'), str(browser_request)]
+            for binary, options in ((executable, []), (without_module, ['--without-module'])):
+                browser_request.unlink(missing_ok=True)
+                process = subprocess.Popen([str(binary), *arguments, *options], cwd=root,
+                                           env=environment, stdout=log, stderr=subprocess.STDOUT,
+                                           start_new_session=True)
+                try:
+                    code = process.wait(timeout=100)
+                    if code:
+                        raise RuntimeError(f'native announcement fixture failed ({code}): {owned / "native.log"}')
+                finally:
+                    stop_fixture(process)
         after=metadata()
         if any(before[key] != after[key] for key in ('commit','status','source_fingerprint')):
             raise RuntimeError('source changed during announcement acceptance')
@@ -70,10 +94,4 @@ def run(root, env, before, metadata):
         print('Announcement native fixture PASS: '+str(owned/'result.json'))
         return 0
     finally:
-        if process is not None:
-            with contextlib.suppress(ProcessLookupError): os.killpg(process.pid,signal.SIGTERM)
-            try: process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                with contextlib.suppress(ProcessLookupError): os.killpg(process.pid,signal.SIGKILL)
-                process.wait(timeout=5)
         server.shutdown();worker.join(timeout=3);server.server_close()

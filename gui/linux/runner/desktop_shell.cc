@@ -5,7 +5,6 @@
 #include "../../native/layout_description.h"
 
 #include <libayatana-appindicator/app-indicator.h>
-#include <webkit2/webkit2.h>
 #include <glib-unix.h>
 #include <csignal>
 #include <sstream>
