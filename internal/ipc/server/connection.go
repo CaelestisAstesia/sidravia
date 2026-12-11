@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/coder/websocket"
 	"sidravia/internal/ipc/contract"
+	"sidravia/internal/ipc/transport"
 )
 
 const stateWriteTimeout = 5 * time.Second
@@ -18,7 +18,7 @@ const stateWriteTimeout = 5 * time.Second
 // producer each have a bounded one-frame handoff, cancellation and an exit wait.
 type stateConnection struct {
 	server       *Server
-	socket       *websocket.Conn
+	socket       transport.Connection
 	ctx          context.Context
 	cancel       context.CancelCauseFunc
 	requests     chan []byte
@@ -33,14 +33,13 @@ type connectionSubscription struct {
 	done   chan struct{}
 }
 
-func (s *Server) serveConn(parent context.Context, socket *websocket.Conn) {
+func (s *Server) serveConn(parent context.Context, socket transport.Connection) {
 	ctx, cancel := context.WithCancelCause(parent)
 	c := &stateConnection{server: s, socket: socket, ctx: ctx, cancel: cancel, requests: make(chan []byte, 1), readerDone: make(chan struct{})}
-	socket.SetReadLimit(contract.StateFrameLimit)
 	go c.readRequests()
 	defer func() {
 		cancel(context.Canceled)
-		_ = socket.CloseNow()
+		_ = socket.Close()
 		c.stopSubscription()
 		<-c.readerDone
 	}()
@@ -69,7 +68,7 @@ func (s *Server) serveConn(parent context.Context, socket *websocket.Conn) {
 func (c *stateConnection) readRequests() {
 	defer close(c.readerDone)
 	for {
-		_, data, err := c.socket.Read(c.ctx)
+		data, err := c.socket.Read(c.ctx, contract.StateFrameLimit)
 		if err != nil {
 			c.cancel(fmt.Errorf("ipc connection read: %w", err))
 			return
@@ -268,7 +267,7 @@ func (c *stateConnection) write(data []byte) error {
 func (c *stateConnection) writeFrame(data []byte) error {
 	ctx, cancel := context.WithTimeout(c.ctx, stateWriteTimeout)
 	defer cancel()
-	if err := c.socket.Write(ctx, websocket.MessageText, data); err != nil {
+	if err := c.socket.Write(ctx, data); err != nil {
 		c.server.responseFailed(stageWrite)
 		return fmt.Errorf("ipc connection write: %w", err)
 	}
