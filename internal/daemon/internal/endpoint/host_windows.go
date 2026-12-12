@@ -15,11 +15,15 @@ import (
 	"golang.org/x/sys/windows"
 
 	"sidravia/internal/background/instancelock"
+	"sidravia/internal/background/winservice"
 	"sidravia/internal/document/securefile"
 )
 
 // Run starts the daemon host on Windows.
 func Run(ctx context.Context, cfg Config) error {
+	if cfg.WindowsService {
+		return runService(ctx, cfg)
+	}
 	token := windows.GetCurrentProcessToken()
 	defer token.Close()
 
@@ -106,4 +110,23 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 
 	return nil
+}
+
+// Service startup requires the authorized pipe. Never publish a user runtime
+// record or start the loopback server for a service, even on listen failure.
+func runService(ctx context.Context, cfg Config) error {
+	if cfg.ServeLocal == nil {
+		return &startupFailure{"ipc_listen", errors.New("host: missing service handler")}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	listener, err := winservice.Listen(cfg.BuildID, cfg.ProductVersion)
+	if err != nil {
+		return &startupFailure{"ipc_listen", fmt.Errorf("host: listen service IPC: %w", err)}
+	}
+	host := startLocal(ctx, listener, listener.Authenticate, cfg)
+	host.signalReady(ctx, cfg.OnReady)
+	<-host.done
+	return host.err
 }

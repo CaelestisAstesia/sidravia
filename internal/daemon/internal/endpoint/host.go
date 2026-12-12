@@ -36,6 +36,7 @@ func FailureStage(err error) string {
 
 // Config holds the parameters needed to start the daemon host.
 type Config struct {
+	WindowsService                     bool
 	ProductVersion                     string
 	BuildID                            string
 	Token                              string
@@ -47,7 +48,7 @@ type Config struct {
 	OnUnprotected                      func()
 	// OnPostCommitDiagnostic follows the synchronous SecureStore observer contract.
 	OnPostCommitDiagnostic func(error)
-	// OnReady signals owned singleton admission and successful runtime publication.
+	// OnReady signals that the selected endpoint is ready to accept clients.
 	OnReady func()
 }
 

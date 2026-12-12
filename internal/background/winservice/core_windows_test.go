@@ -1,16 +1,12 @@
 package winservice
 
 import (
-	"context"
 	"crypto/rand"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -43,52 +39,32 @@ func TestNativeSCMCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	copySCMProbeFile(t, "../../daemon/testdata/runtime-jlu-profile.json", filepath.Join(profiles, "jlu.json"))
-	// Allow the worker to publish runtime information while keeping its executable
-	// and call inputs under the administrator's control.
+	// Give the workload its normal writable directories so a missing data
+	// directory cannot stand in for refusal of an unauthorized identity.
 	for _, subdir := range []string{"config", "runtime"} {
 		createSCMTestDirectory(t, filepath.Join(dir, subdir), "D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FA;;;LS)")
 	}
 
 	service := registerSCMProbe(t, manager, name, daemon, "--windows-service", name)
 	registered = true
+	config, err := service.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.EqualFold(config.ServiceStartName, `NT AUTHORITY\LocalService`) {
+		t.Fatal("expected the unprovisioned LocalService identity")
+	}
 	if err := service.Start(); err != nil {
 		t.Fatal(err)
 	}
+	// Waiting for Running makes a successful start fail the test immediately.
+	// The dispatcher reports workload failure with a service-specific code;
+	// an SCM logon failure, missing executable or process crash is not enough.
 	status, err := waitSCMState(service, svc.Running)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid := status.ProcessId
-	process, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer windows.CloseHandle(process)
-	var session uint32
-	if err := windows.ProcessIdToSessionId(pid, &session); err != nil || session != 0 {
-		t.Fatalf("SCM Core session = %d, error = %v, want session 0", session, err)
-	}
-	isLocalService, err := isLocalServiceProcess(process)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !isLocalService {
-		t.Fatal("SCM Core does not run as non-elevated LocalService")
-	}
-	assertCoreListener(t, pid)
-
-	if _, err := service.Control(svc.Stop); err != nil {
-		t.Fatal(err)
-	}
-	status, err = waitSCMState(service, svc.Stopped)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status.Win32ExitCode != 0 || status.ServiceSpecificExitCode != 0 {
-		t.Fatalf("SCM Core stopped with error: %+v", status)
-	}
-	if err := waitProbeProcessExit(process); err != nil {
-		t.Fatal(err)
+	if err == nil || status.State != svc.Stopped ||
+		status.Win32ExitCode != uint32(windows.ERROR_SERVICE_SPECIFIC_ERROR) ||
+		status.ServiceSpecificExitCode != serviceFailureExitCode {
+		t.Fatalf("expected LocalService workload refusal before readiness: %+v / %v", status, err)
 	}
 }
 
@@ -102,40 +78,4 @@ func waitProbeProcessExit(process windows.Handle) error {
 		return fmt.Errorf("probe exit code=%d error=%v", exitCode, err)
 	}
 	return nil
-}
-
-func isLocalServiceProcess(process windows.Handle) (bool, error) {
-	var token windows.Token
-	if err := windows.OpenProcessToken(process, windows.TOKEN_QUERY, &token); err != nil {
-		return false, err
-	}
-	defer token.Close()
-	user, err := token.GetTokenUser()
-	if err != nil {
-		return false, err
-	}
-	return user.User.Sid.IsWellKnown(windows.WinLocalServiceSid), nil
-}
-
-func assertCoreListener(t *testing.T, pid uint32) {
-	t.Helper()
-	systemDir, err := windows.GetSystemDirectory()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	data, err := exec.CommandContext(ctx, filepath.Join(systemDir, "netstat.exe"), "-ano", "-p", "tcp").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pidColumn := strconv.FormatUint(uint64(pid), 10)
-	for _, line := range strings.Split(string(data), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 5 && fields[0] == "TCP" && strings.HasPrefix(fields[1], "127.0.0.1:") &&
-			fields[2] == "0.0.0.0:0" && fields[4] == pidColumn {
-			return
-		}
-	}
-	t.Fatalf("SCM Core PID %d has no listening loopback endpoint", pid)
 }

@@ -15,11 +15,16 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version-file: go.mod
-      - run: GOOS=windows GOARCH=amd64 go build -mod=readonly -trimpath -ldflags "-X main.BuildID=$GITHUB_SHA" -o sidraviad.exe ./cmd/sidraviad
+      - run: |
+          export GOOS=windows GOARCH=amd64
+          go build -mod=readonly -trimpath -o sidraviamanager.exe ./cmd/sidraviamanager
+          go build -mod=readonly -trimpath -ldflags "-X main.BuildID=$GITHUB_SHA -X main.ProductVersion=0.8.0-alpha.1" -o sidraviad.exe ./cmd/sidraviad
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: core-x64
-          path: sidraviad.exe
+          path: |
+            sidraviad.exe
+            sidraviamanager.exe
           retention-days: 1
   author:
     outputs:
@@ -53,8 +58,11 @@ jobs:
               work = Path(label)
               payload = work / "payload"
               payload.mkdir(parents=True)
-              for name in ("Sidravia.exe","sidraviamanager.exe","sidraviactl.exe","sidraviaupdater.exe"):
+              for name in ("Sidravia.exe","sidraviactl.exe","sidraviaupdater.exe"):
                   (payload/name).write_bytes(b"inert fixture for read-only MSI queries")
+              (payload/"sidraviamanager.exe").write_bytes(Path("core/sidraviamanager.exe").read_bytes())
+              (payload/"institution-profiles").mkdir()
+              (payload/"institution-profiles/jlu.json").write_bytes(Path("internal/daemon/testdata/runtime-jlu-profile.json").read_bytes())
               (payload/"sidraviad.exe").write_bytes(Path("core/sidraviad.exe").read_bytes())
               (payload/"sidravia.layout").write_text("sidravia-layout-v1 installed\n")
               build.author(payload, {"productVersion":"0.8.1","target":"windows-amd64"}, {"Sidravia.exe"}, work, machine=machine)
@@ -70,13 +78,14 @@ jobs:
           # The GUI placeholder has no PE version. Reuse all scope, privilege
           # and service checks from verify_tables on the actual machine database.
           db = Path("fixtures/machine.msi")
+          build.add_service_checks(tools/"build/tools/msibuild", db)
           info = tools/"build/tools/msiinfo"
           rows = lambda table: build.msi_table(info,db,table)
           code = dict(row[:2] for row in rows("Property"))["ProductCode"]
           generation = "c"+build.component_id(code+"/InstallGeneration",build.MACHINE_UPGRADE)
           files = {row[0]:row for row in rows("File")}
           build.verify_scope(info,db,True,"0.8.1")
-          build.verify_machine(info,db,files,generation)
+          build.verify_machine(info,db,files,generation,Path("machine/payload"),{r[0]:int(r[2]) for r in rows("InstallExecuteSequence")})
           build.verify_service(info,db,files,{r[0]:int(r[2]) for r in rows("InstallExecuteSequence")})
           PY
           echo "machine=$(sha256sum fixtures/machine.msi | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -120,35 +129,6 @@ jobs:
           EXPECTED_MACHINE: ${{ needs.author.outputs.machine }}
         shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-          $account = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
-          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64' -or !$account.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw "Disposable admin runner required" }
-          $root = Join-Path $env:ProgramFiles Sidravia
-          $msi = (Resolve-Path fixtures/machine.msi).Path
-          $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\Sidravia'
-          if ((Test-Path $root) -or (Test-Path $key) -or (Get-CimInstance Win32_Service -Filter "Name='Sidravia'")) { throw "Existing installation" }
-          function Invoke-FixtureMSI($action, $log) {
-            $run = Start-Process msiexec.exe -ArgumentList "$action `"$msi`" /qn /norestart /l*v $log" -Wait -PassThru
-            if ($run.ExitCode -ne 0) {
-              Select-String -Path $log -Pattern 'Return value 3' -Context 6,0
-              throw "MSI action $action failed: $($run.ExitCode)"
-            }
-          }
-          if (!$env:EXPECTED_MACHINE -or (Get-FileHash $msi).Hash -ne $env:EXPECTED_MACHINE) { throw "Machine package digest mismatch" }
-          $installed = $false
-          try {
-            Invoke-FixtureMSI /i machine-install.log
-            $installed = $true
-            $svc = Get-CimInstance Win32_Service -Filter "Name='Sidravia'"
-            if (!$svc -or $svc.State -ne 'Stopped' -or $svc.StartMode -ne 'Manual' -or $svc.StartName -ne 'NT SERVICE\Sidravia') { throw "Unexpected service registration" }
-            $exe = Join-Path $root sidraviad.exe
-            if ($svc.PathName -ne ('"' + $exe + '" --windows-service Sidravia')) { throw "Unexpected service command: $($svc.PathName)" }
-            $env:SIDRAVIA_TEST_MACHINE_MSI_DIR = $root
-            go test -v -count=1 -run '^TestInstalledMSIScope$/^SIDRAVIA_TEST_MACHINE_MSI_DIR$' ./internal/installation/layout
-            if ($LASTEXITCODE -ne 0) { throw "Machine scope was not recognized" }
-            Write-Output 'machine_service_registered=true account=virtual start=manual state=stopped'
-          } finally {
-            if ($installed) { Invoke-FixtureMSI /x machine-uninstall.log }
-            if ((Test-Path $root) -or (Test-Path $key) -or (Get-CimInstance Win32_Service -Filter "Name='Sidravia'")) { throw "Residual installation" }
-            Write-Output 'service_removed=true directory_removed=true'
-          }
+          go test -count=1 -v -run '^TestMachineServiceOwnership$' ./internal/installation/msi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tools/developer/windows_service_proof.ps1 -Observe

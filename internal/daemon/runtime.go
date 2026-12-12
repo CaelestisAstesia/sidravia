@@ -375,6 +375,7 @@ func composeObjectGraphWithLaunchOptions(
 	}
 
 	hostCfg := host.Config{
+		WindowsService:                     launchOptions.OwnedByWindowsService(),
 		ProductVersion:                     productVersion,
 		BuildID:                            buildID,
 		Token:                              token,
