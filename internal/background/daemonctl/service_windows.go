@@ -31,3 +31,24 @@ func ServiceGenerationID(generation string) string {
 	digest := sha256.Sum256([]byte(generation))
 	return hex.EncodeToString(digest[:])
 }
+
+// ConfirmMachineService verifies that the authorized pipe still belongs to
+// the exact running process just observed by the installation manager.
+func ConfirmMachineService(ctx context.Context, identity Identity, pid uint32) error {
+	if pid == 0 {
+		return ErrConnectionUnavailable
+	}
+	if err := identity.validate(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, defaultDependencies().callTimeout)
+	defer cancel()
+	result, err := probeMachineStatus(ctx, identity)
+	if err != nil {
+		return err
+	}
+	if result.Status.PID != int(pid) {
+		return ErrModeConflict
+	}
+	return nil
+}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"sidravia/internal/background/management/servicecommand"
 	"sidravia/internal/installation/shellintegration"
 )
 
@@ -65,8 +66,8 @@ func newIntegrationCommand(out io.Writer, invoke func(context.Context, []string)
 		startup.AddCommand(&cobra.Command{Use: "reconcile", Hidden: true, Args: cobra.NoArgs, RunE: run([]string{"autostart", "reconcile"})})
 	}
 	group.AddCommand(path, startup)
-	if runtime.GOOS == "linux" {
-		group.AddCommand(newUserServiceCommand(out, invoke))
+	if len(servicecommand.Actions()) != 0 {
+		group.AddCommand(newServiceCommand(out, invoke))
 	}
 	return group
 }
