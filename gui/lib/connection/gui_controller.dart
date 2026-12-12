@@ -279,6 +279,10 @@ class GuiController extends ChangeNotifier {
       // Unknown state must not authorize a startup.
     }
     if (_disposed || _exitRequested || revision != _userServiceRevision) return;
+    // A failed pipe observation may have skipped its retry while the last
+    // SCM snapshot was stopped. Recover only on the edge, never on every read.
+    final resumeObservation =
+        _pauseServiceReconnect && _state == GuiConnectionState.failed;
     _machineService |= denied || status?.controlOnly == true;
     _userServiceStatus = status;
     // A service observation has no live session or event stream. Discard
@@ -295,7 +299,7 @@ class GuiController extends ChangeNotifier {
       _timer = null;
     }
     if (status?.canControl == true) _managedReconnect = true;
-    if (observeRunning &&
+    if ((observeRunning || resumeObservation) &&
         status?.controlOnly == true &&
         status!.canControl &&
         status.running &&

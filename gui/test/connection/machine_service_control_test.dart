@@ -30,6 +30,7 @@ class Machine extends FakeManager
     implements UserServiceManager, GuiBootstrapper, GuiManagedBootstrapper {
   bool running = true;
   int observations = 0;
+  int failedObservations = 0;
   bool authorized = true;
   int opens = 0;
   final actions = <String>[];
@@ -59,6 +60,10 @@ class Machine extends FakeManager
   @override
   Future<GuiBootstrapResult> connectManagedBackend() async {
     observations++;
+    if (failedObservations > 0) {
+      failedObservations--;
+      return const GuiBootstrapResult.failure(GuiBootstrapFailure.failed);
+    }
     return running
         ? const GuiBootstrapResult.success(
             WindowsServiceBootstrap(
@@ -89,6 +94,36 @@ class _Client implements SidraviaIpcClient {
 }
 
 void main() {
+  for (final failures in [1, 2]) {
+    testWidgets(
+      'late running receipt resumes one observation after $failures pipe failures',
+      (tester) async {
+        final manager = Machine()..running = false;
+        final controller = GuiController(
+          bootstrapper: manager,
+          connector: (_) async => _Client(),
+          reconnectDelay: const Duration(seconds: 5),
+        )..bindUserService(manager);
+        await controller.start();
+        await tester.pump();
+        expect(controller.connectionPresentation.statusTitle, '后台已停止');
+        final before = manager.observations;
+        manager
+          ..running = true
+          ..failedObservations = failures;
+        await controller.retry();
+        await tester.pump();
+        expect(manager.observations, before + 2);
+        expect(
+          controller.failure?.code == 'service_status_only',
+          failures == 1,
+        );
+        expect(manager.actions, isEmpty);
+        await controller.close();
+      },
+    );
+  }
+
   testWidgets(
     'external service changes refresh home, settings and tray without starting',
     (tester) async {
