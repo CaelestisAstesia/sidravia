@@ -329,3 +329,80 @@ func TestProbeDistinguishesUnsupportedSessionAtConnectFromStatusFailure(t *testi
 		})
 	}
 }
+
+func TestMachineStatusBoundToAuthenticatedPeer(t *testing.T) {
+	identity := testIdentity(t)
+	for _, tc := range []struct {
+		name   string
+		change func(*contract.StatusResult)
+		want   error
+	}{
+		{"running", nil, nil},
+		{"wrong-pid", func(s *contract.StatusResult) { s.PID++ }, ErrConnectionUnavailable},
+		{"wrong-build", func(s *contract.StatusResult) { s.BuildID = "other" }, ErrIncompatibleGeneration},
+		{"wrong-version", func(s *contract.StatusResult) { s.ProductVersion = "other" }, ErrIncompatibleGeneration},
+		{"application", func(s *contract.StatusResult) { s.Mode = "headless" }, ErrConnectionUnavailable},
+		{"stopping", func(s *contract.StatusResult) { s.Status = "stopping" }, ErrConnectionUnavailable},
+		{"owner", func(s *contract.StatusResult) { s.DesktopOwnerPID = intPtr(12) }, ErrConnectionUnavailable},
+		{"owner-start", func(s *contract.StatusResult) { s.DesktopOwnerStart = "stale" }, ErrConnectionUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status := contract.StatusResult{ProductVersion: identity.ProductVersion, BuildID: identity.BuildID, PID: 42, Status: "running", Mode: contract.DaemonModeWindowsService}
+			if tc.change != nil {
+				tc.change(&status)
+			}
+			conn := &fakeClient{call: func(method string, payload json.RawMessage) (contract.Response, error) {
+				if method != contract.MethodDaemonStatus || string(payload) != "{}" {
+					t.Fatalf("unexpected request %s %s", method, payload)
+				}
+				return statusResponseValue(t, status), nil
+			}}
+			got, err := inspectMachineStatus(t.Context(), conn, identity, 42)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("status error %v, want %v", err, tc.want)
+			}
+			if tc.want == nil {
+				if got.State != ProbeReachable || got.Status == nil || got.Status.PID != 42 || got.Info != (contract.RuntimeInfo{}) {
+					t.Fatalf("unexpected result %+v", got)
+				}
+			} else if got.Status != nil || got.State == ProbeReachable {
+				t.Fatalf("accepted invalid status %+v", got)
+			}
+		})
+	}
+}
+
+func TestMachineServiceBlocksApplicationDiscoveryAndLaunch(t *testing.T) {
+	deps := testDependencies(func(string) (contract.RuntimeInfo, error) {
+		t.Fatal("read user runtime for machine service")
+		return contract.RuntimeInfo{}, nil
+	}, nil)
+	deps.runtimeInfoPath = func(productlayout.Namespace) (string, error) {
+		return installedRuntimePath(productlayout.Layout{RuntimeInfoPath: "stale"}, productlayout.Installation{
+			DataMode: productlayout.ModeInstalled, Package: "msi", UpdateMethod: "unavailable", CommandOwner: "system",
+		})
+	}
+	deps.launch = func(launchcontract.Options, string) (daemonLaunch, error) {
+		t.Fatal("launched application daemon for machine service")
+		return daemonLaunch{}, nil
+	}
+	identity := testIdentity(t)
+	if _, err := ensureInContext(t.Context(), identity, headlessOptions(productlayout.Namespace{}), "", productlayout.Namespace{}, deps); !errors.Is(err, errMachineService) {
+		t.Fatalf("launch: %v", err)
+	}
+	if _, err := connectExistingApplicationPolicy(t.Context(), identity, deps, nil, false); !errors.Is(err, errMachineService) {
+		t.Fatalf("observation: %v", err)
+	}
+}
+
+func TestMSIApplicationRuntimeRequiresUserOwnership(t *testing.T) {
+	layout := productlayout.Layout{RuntimeInfoPath: "user-runtime"}
+	facts := productlayout.Installation{DataMode: productlayout.ModeInstalled, Package: "msi", UpdateMethod: "application", CommandOwner: "user"}
+	if got, err := installedRuntimePath(layout, facts); err != nil || got != layout.RuntimeInfoPath {
+		t.Fatalf("user path: %q, %v", got, err)
+	}
+	facts.CommandOwner = ""
+	if got, err := installedRuntimePath(layout, facts); !errors.Is(err, ErrInstallationMismatch) || got != "" {
+		t.Fatalf("ambiguous ownership: %q, %v", got, err)
+	}
+}

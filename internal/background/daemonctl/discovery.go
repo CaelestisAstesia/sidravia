@@ -377,3 +377,20 @@ func ReadRuntimeInfo(path string) (contract.RuntimeInfo, error) {
 	}
 	return localRuntimeInfo(path, info)
 }
+
+// inspectMachineStatus checks the same connection that proved its generation.
+// A service has no application runtime token, endpoint or desktop owner.
+func inspectMachineStatus(ctx context.Context, conn Client, identity Identity, pid int) (ProbeResult, error) {
+	status, err := readDaemonStatus(ctx, conn)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	if err := checkStatusIdentity(identity, pid, status); err != nil {
+		return ProbeResult{}, err
+	}
+	if status.Mode != contract.DaemonModeWindowsService || status.Status != "running" ||
+		status.DesktopOwnerPID != nil || status.DesktopOwnerStart != "" {
+		return ProbeResult{}, ErrConnectionUnavailable
+	}
+	return ProbeResult{State: ProbeReachable, Status: status}, nil
+}

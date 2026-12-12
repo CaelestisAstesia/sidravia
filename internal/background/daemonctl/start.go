@@ -65,16 +65,10 @@ func defaultDependencies() dependencies {
 	return dependencies{
 		verifyInstallation: verifyApplicationInstallation,
 		singletonBusy:      instancelock.Busy,
-		runtimeInfoPath: func(ns productlayout.Namespace) (string, error) {
-			layout, err := productlayout.ResolveNamespace(ns)
-			if err != nil {
-				return "", err
-			}
-			return layout.RuntimeInfoPath, nil
-		},
-		readRuntimeInfo: ReadRuntimeInfo,
-		connect:         connectIPC,
-		launch:          launchDaemonProcess,
+		runtimeInfoPath:    applicationRuntimePath,
+		readRuntimeInfo:    ReadRuntimeInfo,
+		connect:            connectIPC,
+		launch:             launchDaemonProcess,
 		namespace: func() (productlayout.Namespace, error) {
 			return productlayout.NewNamespace(os.Getenv(launchcontract.EnvNamespace))
 		},
