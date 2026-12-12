@@ -40,6 +40,11 @@ func TestLocalHostDrainsHandshakeAndSession(t *testing.T) {
 		close(cancelled)
 		<-release
 	}})
+	ready := false
+	host.signalReady(ctx, func() { ready = true })
+	if !ready {
+		t.Fatal("listener required a first connection to become ready")
+	}
 	for _, phase := range []chan struct{}{first, serving} {
 		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", listener.Addr().String())
 		if err != nil {
@@ -90,5 +95,33 @@ func TestLocalHostReportsAcceptAndCloseFailures(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("listener failure did not stop host")
+	}
+}
+
+type drainingListener struct {
+	failedListener
+	closing chan struct{}
+	release chan struct{}
+}
+
+func (l drainingListener) Close() error {
+	close(l.closing)
+	<-l.release
+	return nil
+}
+
+func TestLocalHostAcceptFailurePrecludesReadinessBeforeDrain(t *testing.T) {
+	listener := drainingListener{failedListener{acceptErr: errors.New("accept")}, make(chan struct{}), make(chan struct{})}
+	host := startLocal(t.Context(), listener, nil, Config{})
+	select {
+	case <-listener.closing:
+	case <-time.After(2 * time.Second):
+		close(listener.release)
+		t.Fatal("accept failure did not initiate shutdown")
+	}
+	host.signalReady(t.Context(), func() { t.Error("failed listener signalled readiness") })
+	close(listener.release)
+	if err := host.closeAndWait(); !errors.Is(err, listener.acceptErr) {
+		t.Fatalf("lost accept failure: %v", err)
 	}
 }

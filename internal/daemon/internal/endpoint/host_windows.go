@@ -126,9 +126,7 @@ func runService(ctx context.Context, cfg Config) error {
 		return &startupFailure{"ipc_listen", fmt.Errorf("host: listen service IPC: %w", err)}
 	}
 	host := startLocal(ctx, listener, listener.Authenticate, cfg)
-	if cfg.OnReady != nil && ctx.Err() == nil {
-		cfg.OnReady()
-	}
+	host.signalReady(ctx, cfg.OnReady)
 	<-host.done
 	return host.err
 }

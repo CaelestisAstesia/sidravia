@@ -17,9 +17,10 @@ import (
 type acceptPeer func(context.Context, net.Conn) (transport.Connection, error)
 
 type localHost struct {
-	cancel context.CancelFunc
-	done   chan struct{}
-	err    error // available once done is closed
+	readiness sync.Once
+	cancel    context.CancelFunc
+	done      chan struct{}
+	err       error // available once done is closed
 }
 
 func startLocal(ctx context.Context, listener net.Listener, authenticate acceptPeer, cfg Config) *localHost {
@@ -35,6 +36,9 @@ func startLocal(ctx context.Context, listener net.Listener, authenticate acceptP
 		for {
 			raw, err := listener.Accept()
 			if err != nil {
+				// An accept failure that wins the startup race rules out
+				// readiness, even while Close or a peer is still draining.
+				host.readiness.Do(func() {})
 				if ctx.Err() == nil {
 					host.err = fmt.Errorf("host: accept native IPC: %w", err)
 				}
@@ -54,6 +58,15 @@ func startLocal(ctx context.Context, listener net.Listener, authenticate acceptP
 		clients.Wait()
 	}()
 	return host
+}
+
+// signalReady competes with listener failure, without waiting for a client.
+func (host *localHost) signalReady(ctx context.Context, ready func()) {
+	host.readiness.Do(func() {
+		if ready != nil && ctx.Err() == nil {
+			ready()
+		}
+	})
 }
 
 func (host *localHost) closeAndWait() error {
