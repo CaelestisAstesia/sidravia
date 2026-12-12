@@ -4,6 +4,38 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/preferences/gui_settings.dart';
 
 void main() {
+  test('palettes round trip independently of appearance and motion', () {
+    for (final palette in GuiPalette.values) {
+      for (final mode in GuiAppearanceMode.values) {
+        for (final motion in [true, false]) {
+          final encoded = encodeGuiSettings(
+            GuiSettings(
+              palette: palette,
+              appearanceMode: mode,
+              reduceMotion: motion,
+            ),
+          );
+          final decoded = decodeGuiSettings(encoded);
+          expect(decoded.palette, palette);
+          expect(decoded.appearanceMode, mode);
+          expect(decoded.reduceMotion, motion);
+        }
+      }
+    }
+    final base = jsonDecode(
+      encodeGuiSettings(const GuiSettings(palette: GuiPalette.iris)),
+    ) as Map;
+    for (final bad in [
+      {'palette': 'unknown'},
+      {'reduceMotion': 1},
+      {'extra': 0},
+    ]) {
+      expect(
+        () => decodeGuiSettings(jsonEncode({...base, ...bad})),
+        throwsFormatException,
+      );
+    }
+  });
   test('old settings migrate to abnormal without losing fields', () {
     for (var schema = 1; schema <= 5; schema++) {
       final fields = <String, Object?>{

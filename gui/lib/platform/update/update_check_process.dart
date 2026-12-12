@@ -139,9 +139,7 @@ class UpdateCheckProcess {
       ]).timeout(
         timeout,
         onTimeout: () => throw IntegrationFailure(
-          cancellation == null
-              ? '更新结果尚未确认，请重新打开应用，核对已安装版本。'
-              : '$action超时，请重试。',
+          cancellation == null ? '更新结果尚未确认，请重新打开应用，核对已安装版本。' : '$action超时，请重试。',
         ),
       );
       return (
@@ -179,9 +177,7 @@ class UpdateCheckProcess {
       final chunk = stream.current;
       if (bytes.length + chunk.length > _outputLimit) {
         throw IntegrationFailure(
-          installing
-              ? '更新结果尚未确认，请重新打开应用，核对已安装版本。'
-              : '更新检查返回了过大的结果。',
+          installing ? '更新结果尚未确认，请重新打开应用，核对已安装版本。' : '更新检查返回的数据过大。',
         );
       }
       bytes.add(chunk);

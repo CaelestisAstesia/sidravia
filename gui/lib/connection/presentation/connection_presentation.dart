@@ -2,6 +2,8 @@ import 'package:sidravia_gui/connection/state/gui_capabilities.dart';
 import 'package:sidravia_gui/connection/state/gui_connection_state.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 
+enum HomeSignal { normal, retry, offline, backend, starting }
+
 enum HomeTone { success, warning, error, idle }
 
 enum HomeButtonKind { primary, secondary }
@@ -57,10 +59,13 @@ class ConnectionPresentation {
     required this.secondaryEnabled,
     required this.primaryKind,
     this.authenticating = false,
+    this.signal = HomeSignal.normal,
     this.issue,
     this.actionError,
     this.networkBinding,
     this.establishedAt,
+    this.connectedDuration,
+    this.configurationHint,
     this.protocol,
   });
   final String institution,
@@ -70,12 +75,13 @@ class ConnectionPresentation {
       statusContext,
       glyph;
   final HomeTone tone;
+  final HomeSignal signal;
   final String primaryLabel, secondaryLabel;
   final GuiConnectionAction primaryAction, secondaryAction;
   final bool primaryEnabled, secondaryEnabled, authenticating;
   final HomeButtonKind primaryKind;
   final SessionAuthenticationFailure? issue;
-  final String? actionError, protocol;
+  final String? actionError, protocol, connectedDuration, configurationHint;
   final SessionNetworkBinding? networkBinding;
   final DateTime? establishedAt;
 
@@ -104,6 +110,7 @@ class ConnectionPresentation {
     var title = '未连接', detail = '准备就绪 · 可以开始连接', context = '', glyph = '—';
     var tone = HomeTone.idle;
     var authenticating = false;
+    var signal = HomeSignal.normal;
     var primaryLabel = '开始连接', secondaryLabel = '更改配置';
     var primary = GuiConnectionAction(
       GuiConnectionActionKind.start,
@@ -119,23 +126,27 @@ class ConnectionPresentation {
     var secondaryEnabled = true;
     var kind = HomeButtonKind.primary;
     SessionAuthenticationFailure? issue;
+    String? connectedDuration, configurationHint;
     switch (topology) {
       case GuiCapabilityState.bootstrapping:
+        signal = HomeSignal.starting;
         title = '正在连接服务';
-        detail = '正在初始化连接服务…';
+        detail = '正在初始化后台服务…';
         glyph = '↻';
         tone = HomeTone.warning;
         enabled = false;
       case GuiCapabilityState.failed:
-        title = '服务不可用';
+        signal = HomeSignal.backend;
+        title = '后台服务不可用';
         detail = '暂时无法读取连接状态';
-        context = '请重试连接服务';
+        context = '请重试连接后台服务';
         glyph = '!';
         tone = HomeTone.error;
       case GuiCapabilityState.stale:
-        title = '服务失联';
+        signal = HomeSignal.backend;
+        title = '与后台的连接已中断';
         detail = '暂时无法确认当前连接状态';
-        context = '账号信息来自上次成功读取';
+        context = '显示的是上次读取的账号信息';
         glyph = '!';
         tone = HomeTone.warning;
       case GuiCapabilityState.unsupported:
@@ -144,13 +155,14 @@ class ConnectionPresentation {
         if (serviceStatusOnly) secondaryEnabled = false;
         enabled = false;
       case GuiCapabilityState.daemonUnavailable:
-        title = '服务不可用';
-        detail = '核心服务未运行';
+        signal = HomeSignal.backend;
+        title = '后台服务不可用';
+        detail = '后台服务未运行';
         enabled = false;
         tone = HomeTone.error;
       case GuiCapabilityState.createOnly:
         title = '尚未配置';
-        detail = '选择机构并填写账号密码';
+        detail = '请选择机构并填写账号和密码';
         context = '';
         glyph = '+';
         primaryLabel = '添加配置';
@@ -165,9 +177,9 @@ class ConnectionPresentation {
       case GuiCapabilityState.pendingSessionCleanup ||
           GuiCapabilityState.ambiguousSessions:
         final cleanup = topology == GuiCapabilityState.pendingSessionCleanup;
-        title = cleanup ? '旧会话待清理' : '会话关系不明确';
-        detail = cleanup ? '移除旧会话后可添加配置' : '检测到当前 GUI 无法管理的会话';
-        context = '请前往连接与诊断';
+        title = cleanup ? '旧会话待清理' : '无法确定当前会话';
+        detail = cleanup ? '移除旧会话后可添加配置' : '当前界面无法管理检测到的会话';
+        context = '请前往「连接与诊断」';
         glyph = '!';
         tone = HomeTone.warning;
         enabled = false;
@@ -178,7 +190,7 @@ class ConnectionPresentation {
       case GuiCapabilityState.multipleConfigurations:
       case GuiCapabilityState.manageable:
         if (c == null) {
-          detail = '请选择本次要连接的配置';
+          detail = '请选择本次连接使用的配置';
           primaryLabel = '选择配置';
           primary = const GuiConnectionAction(
             GuiConnectionActionKind.chooseConfiguration,
@@ -200,7 +212,15 @@ class ConnectionPresentation {
               break;
             case SessionState.authenticated:
               title = '已连接';
-              detail = _connectedDetail(s, now ?? DateTime.now());
+              connectedDuration = _connectedDuration(
+                s.authenticationEstablishedAt,
+                now ?? DateTime.now(),
+              );
+              detail = switch (connectedDuration) {
+                null => '认证成功',
+                '不足 1 分钟' => '认证成功 · 刚刚连接',
+                final duration => '认证成功 · 已连接 $duration',
+              };
               context = _binding(s);
               glyph = '✓';
               tone = HomeTone.success;
@@ -208,19 +228,20 @@ class ConnectionPresentation {
             case SessionState.authenticating:
               authenticating = true;
               title = '正在认证';
-              detail = '正在提交认证信息';
-              context = '等待认证结果';
+              detail = '正在提交认证信息…';
+              context = '正在等待认证结果';
               glyph = '↻';
               tone = HomeTone.warning;
               primaryLabel = '取消连接';
             case SessionState.waitingForNetwork:
+              signal = HomeSignal.offline;
               title = '无可用网络';
               detail = s.stateReason?.code == 'network_binding_unavailable'
-                  ? '指定网卡或 IPv4 地址不可用'
+                  ? '指定的网卡或 IPv4 地址不可用'
                   : '暂无可用于认证的网络';
               context = s.stateReason?.code == 'network_binding_unavailable'
-                  ? '请检查网卡和 IPv4，恢复后自动继续认证'
-                  : '网络可用后自动继续认证';
+                  ? '请检查网卡和 IPv4 地址，恢复后将自动继续认证'
+                  : '网络恢复后将自动继续认证';
               glyph = '!';
               tone = HomeTone.warning;
               primaryLabel = '取消等待';
@@ -237,8 +258,9 @@ class ConnectionPresentation {
                       GuiConnectionActionKind.showDetails,
                     );
             case SessionState.waitingBeforeRetry:
+              signal = HomeSignal.retry;
               title = '等待重试';
-              detail = '认证未成功 · 将自动重试';
+              detail = '认证未成功，将自动重试';
               context = '也可立即重试';
               glyph = '↻';
               tone = HomeTone.warning;
@@ -250,7 +272,7 @@ class ConnectionPresentation {
               detail = '请按下方提示处理后重试';
               context = s.lastAuthenticationFailure?.description ?? '';
               if (s.stateReason?.code == 'protocol_recovery_exhausted') {
-                context = '已尝试 3 次自动恢复，请手动重新连接';
+                context = '已自动尝试恢复 3 次，请手动重新连接';
               }
               glyph = '×';
               tone = HomeTone.error;
@@ -268,7 +290,7 @@ class ConnectionPresentation {
               }
             case SessionState.stopping:
               title = '正在断开';
-              detail = '正在结束认证会话';
+              detail = '正在结束认证会话…';
               glyph = '↻';
               tone = HomeTone.warning;
               primaryLabel = '正在断开';
@@ -331,16 +353,16 @@ class ConnectionPresentation {
     if (error == null && !suppressStatusHint) {
       if (caps.state != GuiConnectionState.ready) {
         error = switch (caps.state) {
-          GuiConnectionState.bootstrapping => '正在初始化连接服务…',
+          GuiConnectionState.bootstrapping => '正在初始化后台服务…',
           GuiConnectionState.unsupported when serviceStatusOnly => null,
           GuiConnectionState.unsupported => '此平台暂不支持真实认证。',
           GuiConnectionState.failed ||
           GuiConnectionState.stale when headlessBackendStopped => null,
-          GuiConnectionState.stale => '连接服务失联，当前信息可能已过期。',
-          _ => managedBackendStopped ? null : '连接服务不可用，请重试。',
+          GuiConnectionState.stale => '与后台的连接已中断，当前信息可能已过期。',
+          _ => managedBackendStopped ? null : '后台服务不可用，请重试。',
         };
       } else if (sessionNeedsReset) {
-        error = '请先在连接与诊断中移除旧会话。';
+        error = '请先在「连接与诊断」中移除旧会话。';
       } else if (caps.busy) {
         error = '正在处理操作，请稍候。';
       } else if (!enabled && s?.state != SessionState.stopping) {
@@ -349,7 +371,7 @@ class ConnectionPresentation {
     }
     final unavailableIdentity = switch (topology) {
       GuiCapabilityState.multipleConfigurations => '连接配置',
-      GuiCapabilityState.ambiguousSessions => '会话关系不明确',
+      GuiCapabilityState.ambiguousSessions => '无法确定当前会话',
       GuiCapabilityState.createOnly => '尚未配置',
       _ => '连接服务',
     };
@@ -362,7 +384,8 @@ class ConnectionPresentation {
               other.institutionDisplayName == c.institutionDisplayName &&
               other.username == c.username,
         )) {
-      context = ['正在使用配置 ${c.id}', if (context.isNotEmpty) context].join('\n');
+      configurationHint = '正在使用配置 ${c.id}';
+      context = [configurationHint, if (context.isNotEmpty) context].join('\n');
     }
     return ConnectionPresentation(
       institution: displayed?.institutionDisplayName ?? unavailableIdentity,
@@ -371,11 +394,12 @@ class ConnectionPresentation {
               ? '$displayName · ${displayed!.username}'
               : displayed?.username) ??
           switch (topology) {
-            GuiCapabilityState.createOnly => '点击添加连接配置',
+            GuiCapabilityState.createOnly => '添加连接配置',
             GuiCapabilityState.multipleConfigurations => '选择用于本次连接的配置',
             _ => '配置状态暂不可用',
           },
       statusTitle: title,
+      signal: signal,
       authenticating: authenticating,
       statusDetail: detail,
       statusContext: context,
@@ -389,6 +413,8 @@ class ConnectionPresentation {
       secondaryEnabled: secondaryEnabled,
       primaryKind: kind,
       issue: issue,
+      connectedDuration: connectedDuration,
+      configurationHint: configurationHint,
       actionError: error,
       protocol: c?.authenticationProtocolId,
       networkBinding:
@@ -403,17 +429,16 @@ class ConnectionPresentation {
     );
   }
 
-  static String _connectedDetail(SessionSummary s, DateTime now) {
-    final at = s.authenticationEstablishedAt;
-    if (at == null) return '认证成功';
+  static String? _connectedDuration(DateTime? at, DateTime now) {
+    if (at == null) return null;
     final elapsed = now.difference(at);
-    if (elapsed.inMinutes < 1) return '认证成功 · 刚刚连接';
-    return '认证成功 · 已连接 ${elapsed.inHours} 小时 ${elapsed.inMinutes % 60} 分钟';
+    if (elapsed.inMinutes < 1) return '不足 1 分钟';
+    return '${elapsed.inHours} 小时 ${elapsed.inMinutes % 60} 分钟';
   }
 
   static String _binding(SessionSummary s) {
     final b = s.selectedNetworkBinding;
-    if (b == null) return '网络适配器：暂不可用';
+    if (b == null) return '网卡暂不可用';
     return b.localIpv4Address.isEmpty
         ? b.displayName
         : '${b.displayName} · ${b.localIpv4Address}';

@@ -57,7 +57,7 @@ class NetworkBindingPolicy {
     'localIpv4Address': ?localIpv4Address,
   };
   String get summary => interfaceId == null
-      ? '自动选择可用网卡'
+      ? '自动选择网卡'
       : '指定网卡：$interfaceId\n本地 IPv4：$localIpv4Address';
   static NetworkBindingPolicy decode(Object? raw) {
     if (raw is! Map<String, dynamic>) throw const IpcProtocolException();

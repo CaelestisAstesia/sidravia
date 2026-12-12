@@ -118,7 +118,7 @@ class SchoolAnnouncementController extends ChangeNotifier {
             GuiHiddenAnnouncementBehavior.showImmediately) {
       await _open(intent, generation);
     } else if (visible == null) {
-      _setFeedback('公告暂未显示，无法确认窗口状态，可在首页查看');
+      _setFeedback('无法确认窗口状态，公告暂未显示。可在首页查看');
       await notifications.dismiss();
     } else if (preferences.hiddenAnnouncementBehavior ==
         GuiHiddenAnnouncementBehavior.onRestore) {
@@ -175,7 +175,7 @@ class SchoolAnnouncementController extends ChangeNotifier {
     _invalidate();
     final generation = _generation;
     if (school == null) {
-      _setFeedback('当前学校公告暂不可用');
+      _setFeedback('暂时无法查看该校公告');
       _track(notifications.dismiss());
       return SchoolAnnouncementOpenResult.failed;
     }
@@ -201,7 +201,7 @@ class SchoolAnnouncementController extends ChangeNotifier {
         (intent.isAutomatic &&
             preferences.announcementFrequency ==
                 GuiAnnouncementFrequency.manualOnly)) {
-      if (_current(generation)) _setFeedback('当前学校公告暂不可用');
+      if (_current(generation)) _setFeedback('暂时无法查看该校公告');
       return SchoolAnnouncementOpenResult.failed;
     }
     _personalizedWindow = intent.account != null ? intent : null;
@@ -224,7 +224,7 @@ class SchoolAnnouncementController extends ChangeNotifier {
     _token = null;
     final intent = _active;
     if (intent == null) {
-      _setFeedback('当前学校公告暂不可用');
+      _setFeedback('暂时无法查看该校公告');
       return;
     }
     _track(_open(intent, _generation, dismissNotification: false));

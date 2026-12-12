@@ -2,7 +2,7 @@ import 'dart:convert';
 
 const _bootstrapSchemaVersion = 1;
 const _bootstrapFailureCode = 'bootstrap_failed';
-const _bootstrapFailureMessage = 'GUI bootstrap 失败';
+const _bootstrapFailureMessage = '图形界面启动失败';
 
 sealed class GuiBootstrap {
   const GuiBootstrap._({
@@ -62,7 +62,7 @@ class GuiBootstrapFailure {
 
   static const unsupportedPlatform = GuiBootstrapFailure(
     'unsupported_platform',
-    '当前平台不支持 GUI bootstrap',
+    '当前平台不支持启动图形界面',
   );
   static const failed = GuiBootstrapFailure(
     _bootstrapFailureCode,
@@ -79,34 +79,28 @@ const guiBootstrapFailures = <String, GuiBootstrapFailure>{
   'daemon_stopped': GuiBootstrapFailure('daemon_stopped', '后台已停止'),
   'installation_mismatch': GuiBootstrapFailure(
     'installation_mismatch',
-    '运行中的后台来自另一安装目录',
+    '正在运行的后台来自另一个安装目录',
   ),
-  'invalid_arguments': GuiBootstrapFailure(
-    'invalid_arguments',
-    'GUI bootstrap 参数无效',
-  ),
+  'invalid_arguments': GuiBootstrapFailure('invalid_arguments', '图形界面启动参数无效'),
   'invalid_client_identity': GuiBootstrapFailure(
     'invalid_client_identity',
-    'GUI bootstrap 客户端身份无效',
+    '无法验证启动客户端的身份',
   ),
   'unsupported_platform': GuiBootstrapFailure(
     'unsupported_platform',
-    '当前平台不支持 GUI bootstrap',
+    '当前平台不支持启动图形界面',
   ),
-  'mode_conflict': GuiBootstrapFailure('mode_conflict', '另一运行模式正在使用 daemon'),
+  'mode_conflict': GuiBootstrapFailure('mode_conflict', '其他运行模式正在使用后台服务'),
   'incompatible_build': GuiBootstrapFailure(
     'incompatible_build',
-    '客户端与 daemon 构建不兼容',
+    '客户端与后台服务版本不兼容',
   ),
   'startup_unconfirmed': GuiBootstrapFailure(
     'startup_unconfirmed',
-    'daemon 启动状态尚未确认',
+    '尚未确认后台服务是否已启动',
   ),
-  'bootstrap_failed': GuiBootstrapFailure(
-    'bootstrap_failed',
-    'GUI bootstrap 失败',
-  ),
-  'output_failed': GuiBootstrapFailure('output_failed', 'GUI bootstrap 结果输出失败'),
+  'bootstrap_failed': GuiBootstrapFailure('bootstrap_failed', '图形界面启动失败'),
+  'output_failed': GuiBootstrapFailure('output_failed', '无法输出图形界面启动结果'),
 };
 
 GuiBootstrapFailure guiIpcFailure(String code) => switch (code) {
@@ -125,7 +119,7 @@ GuiBootstrapFailure guiIpcFailure(String code) => switch (code) {
   ),
   'ipc_business_rejected' => const GuiBootstrapFailure(
     'ipc_business_rejected',
-    '后台拒绝读取状态，请重试或查看诊断',
+    '后台拒绝读取状态，请重试或查看「连接与诊断」',
   ),
   _ => const GuiBootstrapFailure('ipc_protocol_error', '后台响应不兼容，请检查客户端与服务版本'),
 };

@@ -21,6 +21,36 @@ void main() {
   });
   tearDown(() => root.deleteSync(recursive: true));
 
+  test('motion settings reopen without a legacy migration backup', () async {
+    final file = File('${root.path}/gui-settings.json');
+    await file.writeAsString(
+      encodeGuiSettings(
+        const GuiSettings(reduceMotion: true, startBackend: false),
+      ),
+    );
+    final store = FileGuiSettingsStore(
+      file.path,
+      replace: (temporary, destination) async {
+        expect(
+          root.listSync().where(
+            (entry) => entry.path.contains('.sidravia-gui-migration-'),
+          ),
+          isEmpty,
+        );
+        await temporary.rename(destination);
+      },
+    );
+    final prefs = GuiPreferences(store: store);
+    await prefs.initialize();
+    expect(prefs.reduceMotion, isTrue);
+    expect(prefs.startBackend, isFalse);
+    prefs.reduceMotion = false;
+    await prefs.settled;
+    expect(prefs.feedback, isNull);
+    expect(jsonDecode(await file.readAsString())['schemaVersion'], 7);
+    prefs.dispose();
+  });
+
   test(
     'cleanup generation invalidates a viewer whose settings were absent',
     () async {

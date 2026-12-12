@@ -113,11 +113,15 @@ void main() {
         final versionRow = find.widgetWithText(DesignRow, '软件版本');
         void expectSingleDivider() {
           expect(find.text('清理本机数据'), findsNothing);
-          expect(
-            tester.getTopLeft(versionRow).dy -
-                tester.getBottomLeft(updateRow).dy,
-            1,
-          );
+          final boundary = tester.getBottomLeft(updateRow).dy;
+          expect(tester.getTopLeft(versionRow).dy, boundary);
+          final separators = tester
+              .renderObjectList<RenderBox>(find.byType(DesignDivider))
+              .where(
+                (box) =>
+                    (box.localToGlobal(Offset.zero).dy - boundary).abs() < .01,
+              );
+          expect(separators, hasLength(1));
         }
 
         expectSingleDivider();
@@ -149,7 +153,7 @@ void main() {
         expect(find.text('0.6.0-alpha.1'), findsOneWidget);
         expect(find.text('校验 RPM 更新'), findsOneWidget);
         expect(find.text('下载并安装更新'), findsNothing);
-        final release = find.text('查看发行与下载');
+        final release = find.text('查看发布与下载页面');
         await tester.ensureVisible(release);
         await tester.pump();
         await tester.tap(release);
@@ -192,7 +196,7 @@ void main() {
         for (final entry in {
           UpdateCheckState.upToDate: '当前已是最新版本',
           UpdateCheckState.aheadOfChannel: '当前版本高于此通道已发布的版本',
-          UpdateCheckState.noCompatibleRelease: '未找到适用于此安装的发行包',
+          UpdateCheckState.noCompatibleRelease: '未找到适用于当前安装的更新包',
         }.entries) {
           manager.pendingCheck = Completer<PackageUpdate>();
           await tester.ensureVisible(check);

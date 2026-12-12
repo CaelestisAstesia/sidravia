@@ -13,7 +13,7 @@ class ConnectionSettings extends StatelessWidget {
   });
 
   final GuiController controller;
-  final VoidCallback onManage;
+  final VoidCallback? onManage;
 
   @override
   Widget build(BuildContext context) {
@@ -31,22 +31,23 @@ class ConnectionSettings extends StatelessWidget {
         const DesignSectionTitle('连接'),
         DesignGroup(
           children: [
-            DesignRow(
-              title: '连接配置',
-              subtitle: switch (caps.capability) {
-                GuiCapabilityState.ambiguousSessions ||
-                GuiCapabilityState.pendingSessionCleanup =>
-                  caps.configurationDescription,
-                _ => name ?? (caps.catalogReady ? '尚未选中配置' : unavailable),
-              },
-              onTap: onManage,
-            ),
+            if (onManage != null)
+              DesignRow(
+                title: '连接配置',
+                subtitle: switch (caps.capability) {
+                  GuiCapabilityState.ambiguousSessions ||
+                  GuiCapabilityState.pendingSessionCleanup =>
+                    caps.configurationDescription,
+                  _ => name ?? (caps.catalogReady ? '尚未选中配置' : unavailable),
+                },
+                onTap: onManage,
+              ),
             DesignRow(
               key: const ValueKey('auto-login-row'),
               title: '启动时自动登录',
               subtitle: automation?.autoLogin == true
-                  ? (name == null ? '等待选中配置' : '下次启动时使用「$name」')
-                  : '普通后台启动时使用选中的配置',
+                  ? (name == null ? '请先选择连接配置' : '下次启动时使用「$name」')
+                  : '后台以普通模式启动时使用所选配置',
               trailing: Tooltip(
                 message: enabled ? '启动时自动登录' : unavailable,
                 child: DesignSwitch(
@@ -68,7 +69,7 @@ class ConnectionSettings extends StatelessWidget {
             DesignRow(
               key: const ValueKey('auto-reconnect-row'),
               title: '自动重连',
-              subtitle: '普通连接意外断开时自动重试',
+              subtitle: '普通连接意外中断后自动重试',
               trailing: Tooltip(
                 message: enabled ? '自动重连' : unavailable,
                 child: DesignSwitch(

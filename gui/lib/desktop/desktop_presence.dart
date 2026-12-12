@@ -135,7 +135,7 @@ class DesktopPresence extends ChangeNotifier {
       if (!_disposed) notifyListeners();
       return true;
     } on Object {
-      _feedback = '桌面行为未能应用；当前关闭行为保持之前的设置。';
+      _feedback = '未能应用窗口设置，关闭窗口时仍按原设置处理。';
       if (!_disposed) notifyListeners();
       return false;
     }
@@ -149,7 +149,7 @@ class DesktopPresence extends ChangeNotifier {
       await _channel!.invokeMethod<void>(method);
       return true;
     } on Object {
-      _feedback = '无法开始退出，连接保持不变，请重试。';
+      _feedback = '暂时无法退出，连接保持不变，请重试。';
       if (!_disposed) notifyListeners();
       return false;
     }

@@ -223,7 +223,7 @@ sys.stdout.write('x' * ((2 << 20) + 1))
         isA<IntegrationFailure>().having(
           (failure) => failure.message,
           'message',
-          '更新检查返回了过大的结果。',
+          '更新检查返回的数据过大。',
         ),
       ),
     );
@@ -574,7 +574,7 @@ sys.stdout.write('x' * ((2 << 20) + 1))
       });
       await tester.pumpAndSettle();
       expect(find.textContaining('~/.local/bin'), findsOneWidget);
-      expect(find.textContaining('仅后台模式没有托盘'), findsOneWidget);
+      expect(find.textContaining('仅启动后台时不显示托盘图标'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
     skip: !Platform.isLinux,

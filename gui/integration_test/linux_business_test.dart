@@ -227,7 +227,7 @@ void main() {
       expect(find.text('系统密钥环'), findsOneWidget);
       await tapControl(tester, storage);
       expect(tester.widget<DesignSwitch>(storage).value, isFalse);
-      expect(find.text('本地明文'), findsOneWidget);
+      expect(find.text('本地明文存储'), findsOneWidget);
       expect(c.snapshot!.configurations, isEmpty);
       await tapControl(tester, find.widgetWithText(FilledButton, '保存修改'));
       await tapControl(tester, find.widgetWithText(TextButton, '保存'));
@@ -376,7 +376,7 @@ void main() {
       await fillCredential(tester, '账号', _otherAccount);
       await fillCredential(tester, '密码', _password);
       await tapControl(tester, storage);
-      expect(find.text('本地明文'), findsOneWidget);
+      expect(find.text('本地明文存储'), findsOneWidget);
       await tapControl(tester, find.widgetWithText(FilledButton, '保存修改'));
       await tapControl(tester, find.widgetWithText(TextButton, '保存'));
       await waitNative(
@@ -581,7 +581,7 @@ void main() {
       );
       expect(c.snapshot!.configurations.length, 2);
       await tapControl(tester, delete);
-      await tapControl(tester, find.widgetWithText(TextButton, '确认'));
+      await tapControl(tester, find.widgetWithText(FilledButton, '确认'));
       await waitNative(
         tester,
         'selected second configuration removed and ordinary target advanced',

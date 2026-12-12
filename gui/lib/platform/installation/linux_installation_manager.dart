@@ -47,7 +47,7 @@ class LinuxInstallationManager
   Future<T> _withManagementWork<T>(Future<T> Function() action) async {
     _checkOpen();
     if (_startupWork != null) {
-      throw const IntegrationFailure('正在处理后台或自启设置，请稍后重试。');
+      throw const IntegrationFailure('正在处理后台或自动启动设置，请稍后重试。');
     }
     final completion = Completer<void>();
     _startupWork = completion.future;
@@ -76,14 +76,14 @@ class LinuxInstallationManager
       final value = result['userService'];
       if (value is! Map<String, dynamic>) {
         if (action == 'status') return UserServiceStatus.unknown;
-        throw const IntegrationFailure('无法取得用户服务状态。');
+        throw const IntegrationFailure('无法读取用户服务状态。');
       }
       return _decodeService(value, commandSucceeded: succeeded);
     } on IntegrationFailure {
       rethrow;
     } on Object {
       if (action == 'status') return UserServiceStatus.unknown;
-      throw const IntegrationFailure('无法取得用户服务状态。');
+      throw const IntegrationFailure('无法读取用户服务状态。');
     }
   }
 
@@ -122,7 +122,7 @@ class LinuxInstallationManager
       );
       if (_closed) throw const IntegrationFailure('检查更新已取消。');
       if (output.isEmpty) {
-        throw const IntegrationFailure('无法运行更新检查，请检查安装状态后重试。');
+        throw const IntegrationFailure('无法启动更新检查，请检查安装状态后重试。');
       }
       return decodeUpdateCheckResponse(code, output);
     } on IntegrationFailure {
@@ -137,7 +137,7 @@ class LinuxInstallationManager
     _checkOpen();
     throw IntegrationFailure(switch (_updateMethod) {
       'system' => '请使用系统包管理器更新。',
-      'manual' => '便携版请从发行页下载新版，并解包到新目录。',
+      'manual' => '请从发布页下载新版便携包，并解压到新目录。',
       _ => '无法确认当前程序布局，请检查安装是否完整。',
     });
   }
@@ -248,7 +248,7 @@ class LinuxInstallationManager
       autostartNeedsRepair: result['autostartNeedsRepair'] == true,
       pathNotice: switch (result['pathNotice']) {
         'path_system_package' => '命令由系统软件包安装到 /usr/bin，请使用系统包管理器维护。',
-        'path_link_conflict' => '用户命令名存在冲突，未接管其他安装；关闭只移除本安装的链接。',
+        'path_link_conflict' => '用户命令名称冲突，未接管其他安装。关闭此选项只会移除当前安装的链接。',
         'path_links_incomplete' => '命令登记不完整，请关闭后重新启用。',
         'path_missing' =>
           '通过 ~/.local/bin 登记命令；该目录不在当前 PATH 中，请重新登录或按所用 shell 配置 PATH。',
@@ -257,14 +257,14 @@ class LinuxInstallationManager
         _ => '在 ~/.local/bin 登记本安装的命令；关闭只移除对应链接。',
       },
       autostartNotice: service?.registrationKnown == false
-          ? '无法确认后台管理方式，请检查高级排障或重新读取。'
+          ? '无法确认后台管理方式，请查看「高级排障」或重新读取。'
           : mode == 'conflict'
-          ? '自启项或后台登记存在冲突。'
+          ? '自动启动项或后台登记存在冲突。'
           : result['managementMode'] == 'service'
           ? 'systemd 启动后台。选用图形界面时，登录桌面后也会打开界面。'
           : daemonAvailable
-          ? '登录桌面会话后启动；仅后台模式没有托盘，可通过 CTL 停止。'
-          : '包内 CTL 不存在或不可执行，无法设置仅后台自启。',
+          ? '登录桌面后启动。仅启动后台时不显示托盘图标，可用 sidraviactl 停止后台。'
+          : '安装包中的 sidraviactl 不存在或无法执行，无法设置仅启动后台。',
     );
   }
 

@@ -115,7 +115,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
           _service = null;
           _error = mutationFailure == null
               ? (error is IntegrationFailure ? error.message : '无法读取系统集成状态。')
-              : '$mutationFailure 当前状态尚未确认，请重试查询。';
+              : '$mutationFailure 尚未确认当前状态，请重新查询。';
         });
       }
     } finally {
@@ -159,9 +159,9 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
           action.startsWith('linger')
               ? '此设置影响当前用户的所有 systemd 用户服务。'
               : action == 'discard-damaged'
-              ? '清除损坏的切换记录。保留当前后台、登记和账号配置。'
+              ? '清除损坏的切换记录，保留当前后台、登记信息和账号配置。'
               : action == 'discard'
-              ? '放弃恢复，停止后台并解除登记；各安装的账号配置会保留。'
+              ? '放弃恢复会停止后台并解除登记。各安装的账号配置都会保留。'
               : action == 'takeover' || action == 'release'
               ? '切换会短暂中断认证。一次性认证需要重新输入。'
               : action == 'stop'
@@ -215,8 +215,10 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
       if (!state.controlOnly)
         DesignRow(
           title: '后台管理方式',
-          subtitle: _serviceError ?? (needsRecovery ? '请到连接与诊断的高级排障处理。' : null),
+          subtitle:
+              _serviceError ?? (needsRecovery ? '请前往「连接与诊断」中的「高级排障」' : null),
           trailing: SettingsDropdown<String>(
+            title: '选择后台管理方式',
             frameKey: const ValueKey('user-service-frame'),
             dropdownKey: const ValueKey('user-service-selector'),
             value: canChoose
@@ -275,7 +277,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
         'recover': '恢复原管理方式',
         if (state.canDiscardReplacement) 'discard': '放弃恢复并解绑',
       } else if (state.directory != null) ...{
-        if (state.available && !state.matchesInstallation) 'replace': '更换为本安装',
+        if (state.available && !state.matchesInstallation) 'replace': '切换到当前安装',
         if (state.canControl && state.running) 'restart': '重启后台',
         if (state.canControl) 'unregister': '解除当前安装登记',
       },
@@ -342,8 +344,8 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
           _error ??
           status?.pathNotice ??
           (status?.userPathSupported == false
-              ? 'Linux 暂不支持通过 GUI 修改 PATH'
-              : '使新打开的终端可以直接使用命令'),
+              ? 'Linux 暂不支持在界面中修改 PATH'
+              : '新打开的终端可直接使用命令'),
       trailing: status == null
           ? Text(unknownState)
           : DesignSwitch(
@@ -363,15 +365,16 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
       subtitle:
           _error ??
           (status?.autostart == 'conflict'
-                  ? status?.autostartNotice ?? '自启登记存在冲突'
+                  ? status?.autostartNotice ?? '自动启动设置存在冲突'
                   : (status?.autostartNotice ??
                         (status?.daemonAutostartSupported == false
-                            ? '当前安装不支持仅后台自启'
-                            : '启用前，建议关闭其他认证器及其开机自启'))) +
+                            ? '当前安装不支持仅启动后台'
+                            : '建议先关闭其他认证工具及其自动启动功能'))) +
               (status != null && !status.guiAvailable
                   ? '\n当前安装没有可启动的图形界面'
                   : ''),
       trailing: SettingsDropdown<String>(
+        title: '选择自动启动方式',
         frameKey: const ValueKey('autostart-frame'),
         dropdownKey: const ValueKey('autostart-selector'),
         value:
@@ -380,7 +383,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
                 status.autostartNeedsRepair
             ? null
             : status.autostart,
-        hint: status?.autostartNeedsRepair == true ? '自启待确认' : unknownState,
+        hint: status?.autostartNeedsRepair == true ? '自动启动设置待确认' : unknownState,
         labels: const {'disabled': '关闭', 'gui': '图形界面和后台', 'daemon': '仅后台'},
         disabledValues: {
           if (serviceUnknown) ...const {'disabled', 'gui', 'daemon'},

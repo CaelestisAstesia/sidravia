@@ -245,9 +245,11 @@ class FileGuiSettingsStore implements GuiSettingsStore {
       final source = utf8.decode(original);
       if (coordinateCleanup) _expectedSettings = source;
       final settings = decodeGuiSettings(source);
-      if (!const {6, 7}.contains(
-        (jsonDecode(source) as Map<String, dynamic>)['schemaVersion'],
-      )) {
+      // The codec has already validated the version. Only pre-notification
+      // settings need the legacy migration backup.
+      final version =
+          (jsonDecode(source) as Map<String, dynamic>)['schemaVersion'] as int;
+      if (version < 6) {
         _migrationOriginal = original;
       }
       _writable = true;

@@ -1,7 +1,10 @@
+import 'package:sidravia_gui/shared/theme/design_motion.dart';
+import 'package:sidravia_gui/shared/widgets/design_ink.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:sidravia_gui/shared/theme/design_metrics.dart';
 
+import 'design_form_row.dart';
 import 'design_groups.dart' show shortUiText;
 
 class DesignSwitch extends StatelessWidget {
@@ -23,7 +26,8 @@ class DesignSwitch extends StatelessWidget {
       label: label,
       toggled: value,
       enabled: onChanged != null,
-      child: InkWell(
+      child: DesignInk(
+        feedbackColor: value ? scheme.onPrimary : null,
         onTap: onChanged == null ? null : () => onChanged!(!value),
         borderRadius: BorderRadius.circular(22),
         child: SizedBox(
@@ -32,14 +36,21 @@ class DesignSwitch extends StatelessWidget {
           child: Center(
             child: Opacity(
               opacity: onChanged == null ? .6 : 1,
-              child: Container(
+              child: AnimatedContainer(
+                duration: DesignMotion.duration(context),
+                curve: Curves.easeOut,
                 width: DesignMetrics.switchWidth,
                 height: 22,
                 decoration: BoxDecoration(
-                  color: value ? scheme.primary : scheme.outline,
+                  color: value
+                      ? scheme.primary
+                      : scheme.surfaceContainerHighest,
+                  border: value ? null : Border.all(color: scheme.outline),
                   borderRadius: BorderRadius.circular(22),
                 ),
-                child: Align(
+                child: AnimatedAlign(
+                  duration: DesignMotion.duration(context),
+                  curve: Curves.easeOut,
                   alignment: value
                       ? Alignment.centerRight
                       : Alignment.centerLeft,
@@ -48,8 +59,13 @@ class DesignSwitch extends StatelessWidget {
                     child: Container(
                       width: 16,
                       height: 16,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
+                      decoration: BoxDecoration(
+                        color: value
+                            ? scheme.onPrimary
+                            : scheme.surfaceContainerLow,
+                        border: value
+                            ? null
+                            : Border.all(color: scheme.outline),
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -71,23 +87,24 @@ class DesignInputRow extends StatelessWidget {
     required this.controller,
     required this.enabled,
     this.obscureText = false,
-    this.outlinedInput = false,
+    this.largeHint = false,
     this.hint,
     this.error,
     this.helper,
     this.trailing,
+    this.trailingWidth,
   });
   final String label;
   final TextEditingController controller;
-  final bool enabled, obscureText, outlinedInput;
+  final bool enabled, obscureText, largeHint;
   final String? hint, error, helper;
   final Widget? trailing;
+  final double? trailingWidth;
 
   bool _rejectMultiline(BuildContext context, String text) {
     if (!text.contains('\n') && !text.contains('\r')) return false;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('输入内容包含换行，已拒绝本次输入；输入框内容未更改。')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('输入中包含换行，已拒绝本次输入。原内容未更改。')));
     return true;
   }
 
@@ -98,7 +115,7 @@ class DesignInputRow extends StatelessWidget {
     } on PlatformException {
       if (context.mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('无法读取剪贴板，输入框内容未更改。')));
+            .showSnackBar(const SnackBar(content: Text('无法读取剪贴板，原内容未更改。')));
       }
       return;
     }
@@ -120,37 +137,17 @@ class DesignInputRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final accessorySize =
-        DesignMetrics.isTouchPlatform(Theme.of(context).platform)
-        ? DesignMetrics.touchTarget
-        : 38.0;
+    const fieldHeight = DesignMetrics.formControlMinHeight;
+    final touch = DesignMetrics.isTouchPlatform(Theme.of(context).platform);
+    final hintStyle = largeHint
+        ? DesignFormRow.valueStyle.copyWith(fontSize: touch ? 16 : 14)
+        : DesignFormRow.valueStyle;
     final restingBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(DesignMetrics.actionRadius),
-      borderSide: BorderSide(color: scheme.outline),
-    );
-    final name = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: DesignMetrics.bodyFont,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        if (helper != null && error == null) ...[
-          const SizedBox(height: DesignMetrics.subtitleGap),
-          Text(
-            shortUiText(helper!),
-            style: TextStyle(
-              fontSize: DesignMetrics.captionFont,
-              height: 1.35,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ],
+      borderRadius: BorderRadius.circular(DesignMetrics.formRadius),
+      borderSide: BorderSide(
+        color: error == null ? scheme.outline : scheme.error,
+      ),
+      gapPadding: 0,
     );
     final field = Semantics(
       onPaste: enabled ? () => _pasteCredential(context) : null,
@@ -197,103 +194,75 @@ class DesignInputRow extends StatelessWidget {
                       item,
                 ],
               ),
-          textAlign: TextAlign.right,
-          style: const TextStyle(fontSize: DesignMetrics.valueFont),
+          textAlign: TextAlign.start,
+          style: DesignFormRow.valueStyle,
+          strutStyle: StrutStyle.fromTextStyle(DesignFormRow.valueStyle),
           textAlignVertical: TextAlignVertical.center,
           decoration: InputDecoration(
             hintText: hint,
-            hintStyle: TextStyle(
-              fontSize: DesignMetrics.valueFont,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            hintStyle: hintStyle.copyWith(color: scheme.onSurfaceVariant),
+            visualDensity: VisualDensity.standard,
+            filled: true,
+            fillColor: enabled
+                ? scheme.surfaceContainerLow
+                : scheme.surfaceContainerHighest,
+            border: restingBorder,
+            enabledBorder: restingBorder,
+            focusedBorder: restingBorder.copyWith(
+              borderSide: BorderSide(
+                color: error == null ? scheme.primary : scheme.error,
+                width: 2,
+              ),
             ),
-            isDense: true,
-            filled: outlinedInput,
-            fillColor: outlinedInput ? scheme.surfaceContainerLow : null,
-            border: outlinedInput ? restingBorder : InputBorder.none,
-            enabledBorder: outlinedInput ? restingBorder : InputBorder.none,
-            focusedBorder: outlinedInput
-                ? restingBorder.copyWith(
-                    borderSide: BorderSide(color: scheme.primary, width: 2),
-                  )
-                : InputBorder.none,
-            disabledBorder: outlinedInput ? restingBorder : InputBorder.none,
-            contentPadding: outlinedInput
-                ? EdgeInsetsDirectional.fromSTEB(
-                    8,
-                    12,
-                    trailing == null ? 8 : accessorySize,
-                    12,
-                  )
-                : const EdgeInsets.symmetric(vertical: 12),
+            disabledBorder: restingBorder,
+            contentPadding: EdgeInsetsDirectional.fromSTEB(
+              DesignMetrics.textFieldInset,
+              8,
+              trailing == null
+                  ? DesignMetrics.textFieldInset
+                  : trailingWidth ?? fieldHeight,
+              8,
+            ),
+            constraints: BoxConstraints(minHeight: fieldHeight),
           ),
         ),
       ),
     );
     final textField = MergeSemantics(child: field);
-    final input = outlinedInput
-        ? Stack(
-            alignment: AlignmentDirectional.centerEnd,
-            children: [
-              textField,
-              if (trailing != null)
-                SizedBox(
-                  width: accessorySize,
-                  height: accessorySize,
-                  child: trailing,
-                ),
-            ],
-          )
-        : Row(
-            children: [
-              Expanded(child: textField),
-              ?trailing,
-            ],
-          );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: DesignMetrics.rowPadding),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(
-              minHeight: DesignMetrics.rowMinHeight,
+    final input = Stack(
+      alignment: AlignmentDirectional.centerEnd,
+      children: [
+        textField,
+        if (trailing != null)
+          SizedBox(
+            width: trailingWidth ?? fieldHeight,
+            height: fieldHeight,
+            child: trailing,
+          ),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DesignFormRow(
+          title: label,
+          helper: error == null ? helper : null,
+          control: input,
+        ),
+        if (error != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              DesignMetrics.formInset,
+              0,
+              DesignMetrics.formInset,
+              8,
             ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final inlineWidth =
-                    190 + MediaQuery.textScalerOf(context).scale(52);
-                if (outlinedInput && constraints.maxWidth < inlineWidth) {
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [name, const SizedBox(height: 8), input],
-                    ),
-                  );
-                }
-                return Row(
-                  children: [
-                    Expanded(child: name),
-                    const SizedBox(width: 16),
-                    Expanded(child: input),
-                  ],
-                );
-              },
+            child: Text(
+              shortUiText(error!),
+              style: DesignFormRow.valueStyle.copyWith(color: scheme.error),
             ),
           ),
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                shortUiText(error!),
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.error,
-                  fontSize: DesignMetrics.valueFont,
-                ),
-              ),
-            ),
-        ],
-      ),
+      ],
     );
   }
 }

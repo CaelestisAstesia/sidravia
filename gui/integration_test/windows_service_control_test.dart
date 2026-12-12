@@ -60,7 +60,7 @@ void main() {
       await until(readonly);
       final initial = await observe();
       stage = 'settings';
-      await click(find.byKey(const ValueKey('home-settings-button')));
+      await click(find.byTooltip('设置'));
       final stop = find.widgetWithText(OutlinedButton, '停止后台');
       final start = find.widgetWithText(OutlinedButton, '启动后台');
       await until(() => stop.evaluate().isNotEmpty);

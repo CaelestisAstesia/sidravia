@@ -73,7 +73,7 @@ void main() {
     expect(c.snapshot!.sessions, isEmpty);
     expect(c.snapshot!.network!.available, false);
     final conflict = c.connectionPresentation.actionError!;
-    expect(conflict, '旧版有多份配置启用了自动登录，请选好连接配置后重新开启');
+    expect(conflict, '旧版中有多份配置启用了自动登录。请选择一份配置，再开启自动登录');
     expect(c.legacyAutoLoginConflictIds, ['one', 'two']);
     c.dismissNotice(conflict);
     expect(c.connectionPresentation.actionError, isNot(conflict));
@@ -128,7 +128,7 @@ void main() {
     expect(c.connectionPresentation.actionError, conflict);
 
     for (final (revision, code, guidance) in [
-      (4, 'credential_missing', '找不到这份配置保存的密码，请编辑配置并重新输入密码'),
+      (4, 'credential_missing', '找不到此配置的已保存密码，请编辑配置并重新输入密码'),
       (5, 'credential_locked', '系统密钥环已锁定，请解锁后重试'),
       (6, 'credential_store_unavailable', '系统密钥环暂不可用，请检查密码存储服务后重试'),
     ]) {

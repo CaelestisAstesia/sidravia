@@ -17,6 +17,65 @@ import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 import '../../support/offline_gui_controller.dart';
 
 void main() {
+  testWidgets(
+    'last palette is reachable in a short narrow window',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 480));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final prefs = GuiPreferences();
+      final client = OfflineDemoClient();
+      final controller = offlineGuiController(client);
+      await controller.start();
+      await tester.pumpWidget(
+        GuiPreferencesScope(
+          appearance: prefs,
+          child: ValueListenableBuilder<ThemeMode>(
+            valueListenable: prefs,
+            builder: (_, mode, _) => MaterialApp(
+              theme: AppTheme.light(prefs.palette),
+              home: SettingsPage(
+                controller: controller,
+                onNavigate: (_) {},
+                onBack: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final picker = find.byKey(const ValueKey('palette-selector'));
+      await tester.ensureVisible(picker);
+      await tester.pumpAndSettle();
+      expect(
+        find.bySemanticsLabel(RegExp(r"选择配色.*经典蓝", dotAll: true)),
+        findsOneWidget,
+      );
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      final last = find.text('天青');
+      await tester.ensureVisible(last);
+      await tester.pumpAndSettle();
+      await tester.tap(last);
+      await tester.pumpAndSettle();
+      expect(prefs.palette, GuiPalette.sky);
+      expect(
+        Theme.of(tester.element(picker)).colorScheme.primary,
+        AppTheme.accent(GuiPalette.sky, Brightness.light),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await prefs.settled;
+      prefs.dispose();
+      controller.dispose();
+      client.dispose();
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
   for (final enabled in [true, false]) {
     testWidgets(
       'desktop settings enabled=$enabled preserve backend and fit narrow text',
@@ -119,12 +178,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('home-settings-button')));
+      await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
-      expect(find.text('普通后台启动时使用选中的配置'), findsOneWidget);
-      expect(find.textContaining('普通连接意外断开时自动重试'), findsOneWidget);
+      expect(find.text('后台以普通模式启动时使用所选配置'), findsOneWidget);
+      expect(find.textContaining('普通连接意外中断后自动重试'), findsOneWidget);
       expect(find.textContaining('修改后从下次连接生效'), findsNothing);
-      expect(find.text('核心、会话与故障信息'), findsOneWidget);
+      expect(find.text('连接状态、会话和日志'), findsOneWidget);
       expect(find.text('技术诊断'), findsNothing);
       final toggle = find.byKey(const ValueKey('auto-reconnect-switch'));
       final old = controller.capabilities.ordinaryAutomation!;
@@ -217,7 +276,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('尚未选中配置'), findsOneWidget);
-    expect(find.textContaining('普通连接意外断开时自动重试'), findsOneWidget);
+    expect(find.textContaining('普通连接意外中断后自动重试'), findsOneWidget);
     expect(
       tester
           .widget<DesignSwitch>(

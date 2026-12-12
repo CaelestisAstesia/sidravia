@@ -1,3 +1,4 @@
+import 'package:sidravia_gui/features/settings/license_browser.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -107,16 +108,16 @@ void main() {
       ),
     );
     expect(find.text('1.2.3'), findsOneWidget);
-    await tester.tap(find.text('许可信息'));
+    await tester.tap(find.text('开源许可'));
     await tester.pumpAndSettle();
-    expect(find.text('开源许可'), findsOneWidget);
+    expect(find.widgetWithText(LicenseBrowser, '开源许可'), findsOneWidget);
     await tester.tap(find.text('field-ui-test-package'));
     await tester.pumpAndSettle();
     expect(find.text('Test permission text'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('design-back-button')).last);
     await tester.pumpAndSettle();
     expect(find.text('Test permission text'), findsNothing);
-    expect(find.text('开源许可'), findsOneWidget);
+    expect(find.widgetWithText(LicenseBrowser, '开源许可'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('design-back-button')).last);
     await tester.pumpAndSettle();
     expect(find.text('软件版本'), findsOneWidget);

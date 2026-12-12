@@ -147,7 +147,7 @@ class ConnectionNotificationController extends ChangeNotifier {
         _send(
           const ConnectionNotice(
             ConnectionNoticeKind.trayUnavailable,
-            '托盘界面暂不可用',
+            '系统托盘暂不可用',
             '点击打开主界面',
           ),
           _generation,

@@ -126,10 +126,9 @@ void main() {
     final client = BusinessClient();
     final at = DateTime.utc(2026, 11, 14, 1);
     final panel = find.byType(ServerMessagesPanel);
-    final divider = find.byKey(const ValueKey('home-messages-divider'));
+    final card = find.byKey(const ValueKey('home-messages-card'));
     final heading = find.text('服务器消息');
-    final expand = find.text('查看其余 1 条消息');
-    final stats = find.text('余额 ·');
+    final stats = find.text('余额');
     var revision = 0;
     c.update(
       connection: client,
@@ -143,7 +142,7 @@ void main() {
           body: Column(
             children: [
               ConnectionInformationView(controller: c),
-              ServerMessagesPanel(controller: c, followsAnnouncement: true),
+              ServerMessagesPanel(controller: c),
             ],
           ),
         ),
@@ -173,7 +172,7 @@ void main() {
 
     void expectEmptyPanel() {
       expect(heading, findsNothing);
-      expect(divider, findsNothing);
+      expect(card, findsNothing);
       expect(find.text('暂无消息'), findsNothing);
       expect(tester.getSize(panel).height, 0);
     }
@@ -182,7 +181,7 @@ void main() {
     await deliver();
     expectEmptyPanel();
     expect(stats, findsOneWidget);
-    expect(find.text('历史计费流量 ·'), findsOneWidget);
+    expect(find.text('历史计费流量'), findsOneWidget);
 
     final older = ServerTextMessage('1', at, 'Hello');
     final latest = ServerTextMessage(
@@ -192,18 +191,24 @@ void main() {
     );
     await deliver(messages: [latest]);
     expect(heading, findsOneWidget);
-    expect(divider, findsOneWidget);
+    expect(card, findsOneWidget);
     expect(find.text('Latest'), findsOneWidget);
-    expect(expand, findsNothing);
+    expect(find.byType(SelectableText), findsNothing);
+    await tester.tap(heading);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(SelectableText, 'Latest'), findsOneWidget);
+    await tester.tap(heading);
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectableText), findsNothing);
 
     await deliver(messages: [older, latest]);
     expect(find.text('Latest'), findsOneWidget);
     expect(find.text('Hello'), findsNothing);
-    await tester.tap(expand);
+    await tester.tap(heading);
     await tester.pumpAndSettle();
     expect(find.text('Hello'), findsOneWidget);
     expect(
-      tester.getTopLeft(find.text('Latest')).dy,
+      tester.getTopLeft(find.widgetWithText(SelectableText, 'Latest')).dy,
       lessThan(tester.getTopLeft(find.text('Hello')).dy),
     );
 
@@ -225,14 +230,14 @@ void main() {
       const IpcRequestFailure('session_business_unavailable'),
     );
     await tester.pumpAndSettle();
-    expect(find.text('业务数据暂未更新'), findsOneWidget);
+    expect(find.text('暂未更新账户数据'), findsOneWidget);
     expect(heading, findsNothing);
     await tester.pump(c.pollDelay);
     client.queries.last.done.completeError(
       const IpcRequestFailure('unknown_method'),
     );
     await tester.pumpAndSettle();
-    expect(find.text('当前后台不支持账户业务'), findsOneWidget);
+    expect(find.text('当前后台不支持账户服务'), findsOneWidget);
     expect(heading, findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await c.close();
@@ -267,6 +272,9 @@ void main() {
     expect(find.text('暂无数据'), findsOneWidget);
     expect(find.text('0.00\u00a0MiB'), findsOneWidget);
     expect(find.text('Hello'), findsOneWidget);
+    expect(find.byType(SelectableText), findsNothing);
+    await tester.tap(find.text('服务器消息'));
+    await tester.pumpAndSettle();
     expect(find.byType(SelectableText), findsOneWidget);
     c.dispose();
   });

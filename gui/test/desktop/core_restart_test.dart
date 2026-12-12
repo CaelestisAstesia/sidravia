@@ -216,7 +216,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.ensureVisible(find.byKey(const ValueKey('log-level-row')));
         await tester.pumpAndSettle();
-        final label = tester.getRect(find.text('日志等级'));
+        final label = tester.getRect(find.text('日志级别'));
         expect(label.height, lessThanOrEqualTo(20 * scale));
         final frame = tester.getRect(
           find.byKey(const ValueKey('log-level-frame')),
@@ -225,8 +225,8 @@ void main() {
           find.widgetWithText(OutlinedButton, '重启核心'),
         );
         final row = tester.getRect(find.byKey(const ValueKey('log-level-row')));
-        expect(frame.right, closeTo(row.right - 12, 1));
-        expect(restart.left, greaterThanOrEqualTo(row.left + 12));
+        expect(frame.right, closeTo(row.right - 16, 1));
+        expect(restart.left, greaterThanOrEqualTo(row.left + 16));
         expect(frame.bottom, lessThanOrEqualTo(row.bottom));
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());

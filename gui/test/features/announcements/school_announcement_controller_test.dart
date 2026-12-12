@@ -378,7 +378,7 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 2100));
         }
         await settleWork();
-        expect(owner.feedback, '公告暂未显示，无法确认窗口状态，可在首页查看');
+        expect(owner.feedback, '无法确认窗口状态，公告暂未显示。可在首页查看');
         expect(opens, isEmpty);
         expect(notices.where((c) => c.method == 'show'), isEmpty);
         expect(preferences.lastAutomaticAnnouncementDate, '2026-10-10');
@@ -659,7 +659,7 @@ void main() {
       await callback(notificationChannel, 'clicked', token);
       await settleWork();
       expect(opens, isEmpty);
-      expect(owner.feedback, '当前学校公告暂不可用');
+      expect(owner.feedback, '暂时无法查看该校公告');
       await success(revision: 2);
       expect(notices.where((c) => c.method == 'show'), hasLength(1));
       await success(revision: 3, minutes: 1);

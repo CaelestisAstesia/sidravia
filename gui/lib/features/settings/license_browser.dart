@@ -53,7 +53,7 @@ class _LicenseBrowserState extends State<LicenseBrowser> {
                   return Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text('许可加载失败'),
+                      const Text('无法加载开源许可'),
                       TextButton(
                         onPressed: () => setState(() => _licenses = _load()),
                         child: const Text('重试'),
@@ -80,7 +80,7 @@ class _LicenseBrowserState extends State<LicenseBrowser> {
                   return Padding(
                     padding: const EdgeInsets.all(16),
                     child: Text(
-                      groups.isEmpty ? '暂无许可信息' : '未找到匹配组件',
+                      groups.isEmpty ? '暂无许可信息' : '未找到匹配的组件',
                       style: TextStyle(
                         fontSize: 12,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -88,7 +88,8 @@ class _LicenseBrowserState extends State<LicenseBrowser> {
                     ),
                   );
                 }
-                return ListView.builder(
+                return ListView.separated(
+                  separatorBuilder: (_, _) => const DesignDivider(),
                   // Reset to the top of a new query instead of leaving its results offscreen.
                   key: ValueKey(query),
                   shrinkWrap: true,

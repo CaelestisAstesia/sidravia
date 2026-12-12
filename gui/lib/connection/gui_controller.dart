@@ -102,7 +102,7 @@ class GuiController extends ChangeNotifier {
       return null;
     }
     if (legacyAutoLoginConflictIds.isNotEmpty) {
-      return '旧版有多份配置启用了自动登录，请选好连接配置后重新开启';
+      return '旧版中有多份配置启用了自动登录。请选择一份配置，再开启自动登录';
     }
     final credential = issues.startupCredentialCode;
     return credential == null
@@ -339,7 +339,7 @@ class GuiController extends ChangeNotifier {
         return true;
       }
       if (state != GuiConnectionState.ready) {
-        _notice = '后台操作已完成，但图形界面尚未连接到后台。';
+        _notice = '后台操作已完成，但主界面尚未连接到后台。';
         return false;
       }
       return true;
@@ -451,7 +451,7 @@ class GuiController extends ChangeNotifier {
         _setFailure(boot.failure!);
         _notice = boot.failure!.code == 'service_restart_unconfirmed'
             ? boot.failure!.message
-            : '核心重启失败，请检查状态后手动重试。';
+            : '核心重启失败，请检查状态后重试。';
         return;
       }
       // The core launch committed. Subsequent failures belong to IPC or
@@ -613,7 +613,7 @@ class GuiController extends ChangeNotifier {
           canConnectSelectedConfiguration(target, generation: generation),
     );
     if (!ok && !_disposed && !_exitRequested && _notice == null) {
-      _notice = '无法连接所选配置，请查看当前连接状态后重新选择。';
+      _notice = '无法使用所选配置连接，请检查连接状态后重新选择。';
       _notify();
     }
     return ok;
@@ -762,7 +762,7 @@ class GuiController extends ChangeNotifier {
   String? get networkBindingUnavailable {
     if (state != GuiConnectionState.ready) return '通信尚未就绪，网络绑定暂不可编辑。';
     if (_client is! SidraviaNetworkClient) return '当前客户端不提供网络绑定；离线预览暂不可用。';
-    if (snapshot?.network?.available != true) return '尚无可用网络观察，暂时无法编辑网络绑定。';
+    if (snapshot?.network?.available != true) return '暂未获取网络信息，无法修改网卡设置。';
     return null;
   }
 
@@ -807,7 +807,7 @@ class GuiController extends ChangeNotifier {
       },
       changedConfigurationId: configurationId,
       operation: GuiOperation.updateConfiguration,
-      fallback: '网络绑定保存失败，请检查当前网卡和 IPv4 后重试。',
+      fallback: '无法保存网卡设置，请检查网卡和 IPv4 地址后重试。',
       onInsecureStorageConfirmation: onInsecureStorageConfirmation,
       allowed: (_) => canSaveNetworkBinding(configurationId, policy),
     );
@@ -1155,7 +1155,7 @@ class GuiController extends ChangeNotifier {
       if (_ownsClient(generation, client)) {
         await _invalidate(generation, client, error);
         if (_current(generation)) {
-          _notice = '操作结果未确认，请在通信恢复后查看状态。';
+          _notice = '尚未确认操作结果，请在通信恢复后查看状态。';
           _notify();
         }
       }
@@ -1263,27 +1263,27 @@ class GuiController extends ChangeNotifier {
       switch (code) {
         'configuration_session_invalidation_failed' =>
           '配置已提交，旧会话清理未完成。请在“连接与诊断”中移除当前会话。',
-        'profile_not_found' => '学校配置已不存在，请刷新。',
-        'configuration_version_conflict' => '配置已变化，请重新读取后再继续。',
-        'configuration_conflict' => '登录配置已存在，请刷新。',
-        'credential_missing' => '找不到这份配置保存的密码，请编辑配置并重新输入密码',
+        'profile_not_found' => '找不到该机构的配置，请刷新。',
+        'configuration_version_conflict' => '配置已更改，请重新读取后再继续。',
+        'configuration_conflict' => '连接配置已存在，请刷新。',
+        'credential_missing' => '找不到此配置的已保存密码，请编辑配置并重新输入密码',
         'credential_locked' => '系统密钥环已锁定，请解锁后重试',
         'credential_store_unavailable' => '系统密钥环暂不可用，请检查密码存储服务后重试',
         'credential_store_no_provider' ||
         'credential_store_unsupported' => '当前环境没有可用的系统密钥环。',
         'credential_store_timeout' => '访问密码存储超时，请重试。',
         'credential_operation_canceled' => '已取消密码存储操作。',
-        'credential_helper_failure' => '密码存储组件缺失或运行失败，请检查应用安装。',
+        'credential_helper_failure' => '密码存储组件缺失或运行异常，请检查安装是否完整。',
         'credential_insecure_transport' => '无法与系统密钥环建立加密会话。',
         'credential_store_failure' => '无法访问密码存储，请查看诊断后重试。',
         'insecure_storage_confirmation_required' =>
           operation.insecureStorageGuidance,
-        'maintenance_active' => '后台正在维护，请等待维护完成后重试。',
+        'maintenance_active' => '后台正在维护，请稍后重试。',
         'session_state_conflict' => '当前状态无法执行此操作。',
         'session_active_conflict' => '已有认证会话，请刷新。',
-        'session_not_found' => '会话已不存在，请刷新。',
-        'configuration_not_found' => '登录配置已不存在，请刷新。',
-        'configuration_auto_login_conflict' => '其他配置已启用自动登录，请先处理。',
+        'session_not_found' => '找不到该会话，请刷新。',
+        'configuration_not_found' => '找不到该连接配置，请刷新。',
+        'configuration_auto_login_conflict' => '其他配置已开启自动登录，请先检查自动登录设置。',
         _ => fallback,
       };
 

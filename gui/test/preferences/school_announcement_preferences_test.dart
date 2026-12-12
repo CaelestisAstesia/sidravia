@@ -421,7 +421,7 @@ void main() {
         GuiHiddenAnnouncementBehavior.onRestore,
       );
       expect(owner.lastAutomaticAnnouncementDate, '2026-10-10');
-      expect(owner.feedback, contains('原文件保留'));
+      expect(owner.feedback, contains('原文件已保留'));
       expect(File(path).readAsStringSync(), damaged);
       owner.dispose();
     },

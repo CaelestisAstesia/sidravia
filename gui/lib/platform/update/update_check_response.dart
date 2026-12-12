@@ -18,8 +18,8 @@ PackageUpdate decodeUpdateCheckResponse(int exitCode, String output) {
       'maintenance_active' => '安装或更新正在进行，请稍后重试。',
       'timeout' => '检查更新超时，请重试。',
       'source_unavailable' => '暂时无法访问更新来源，请稍后重试',
-      'incomplete_query' => '未获取到完整的发行信息，请稍后重试',
-      'no_compatible_release' => '未找到适用于此安装的发行包',
+      'incomplete_query' => '未能获取完整的版本信息，请稍后重试',
+      'no_compatible_release' => '未找到适用于当前安装的更新包',
       _ => '无法检查更新，请稍后重试。',
     });
   }
@@ -61,9 +61,7 @@ PackageUpdate decodeUpdateCheckResponse(int exitCode, String output) {
 
 final _candidateId = RegExp(r'^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$');
 
-const _unknownInstall = IntegrationFailure(
-  '更新结果尚未确认，请重新打开应用，核对已安装版本。',
-);
+const _unknownInstall = IntegrationFailure('更新结果尚未确认，请重新打开应用，核对已安装版本。');
 
 void requireUpdateOperationResponse(
   int? exitCode,
@@ -92,13 +90,11 @@ void requireUpdateOperationResponse(
     throw unknown;
   }
   throw IntegrationFailure(switch (code) {
-    'candidate_changed' => '候选版本已变化，请重新检查更新。',
+    'candidate_changed' => '可用版本已变化，请重新检查更新。',
     'rate_limited' => 'GitHub 请求受限，请稍后重试。',
     'source_proof_unavailable' => '无法验证当前安装，请从发行页手动更新。',
-    'update_busy' ||
-    'maintenance_active' => '正在执行另一项更新操作，请等待当前操作完成后再检查更新。',
+    'update_busy' || 'maintenance_active' => '正在执行另一项更新操作，请等待当前操作完成后再检查更新。',
     'preparation_rejected' => '请先保存或取消未完成的编辑，再重试更新。',
-    _ =>
-      installing ? '安装更新未完成，请重新打开应用，核对已安装版本。' : '下载更新未完成，请重试。',
+    _ => installing ? '安装更新未完成，请重新打开应用，核对已安装版本。' : '下载更新未完成，请重试。',
   });
 }

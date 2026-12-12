@@ -1,3 +1,8 @@
+import 'package:sidravia_gui/preferences/gui_settings.dart';
+import 'package:sidravia_gui/preferences/gui_preferences.dart';
+import 'package:sidravia_gui/shared/widgets/design_controls.dart';
+import 'package:sidravia_gui/shared/theme/app_theme.dart';
+
 import 'dart:async';
 
 import '../support/announcement_shell_fixture.dart' as school_dispatch;
@@ -22,6 +27,142 @@ import 'package:sidravia_gui/app/sidravia_shell.dart';
 import '../support/offline_gui_controller.dart';
 
 void main() {
+  testWidgets('desktop motion follows preferences and system across sizes', (
+    tester,
+  ) async {
+    final client = OfflineCatalogDemoClient();
+    final controller = offlineGuiController(client);
+    final prefs = GuiPreferences();
+    await controller.start();
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.binding.setSurfaceSize(const Size(1440, 1000));
+    Future<void> render(bool system) async {
+      await tester.pumpWidget(
+        GuiPreferencesScope(
+          appearance: prefs,
+          child: MaterialApp(
+            theme: AppTheme.dark(),
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: const Size(1440, 1000),
+                disableAnimations: system,
+              ),
+              child: SidraviaShell(controller: controller),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await render(false);
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pump();
+    final transition = find
+        .ancestor(of: find.byType(SettingsPage), matching: find.byType(Opacity))
+        .first;
+    expect(tester.widget<Opacity>(transition).opacity, lessThan(1));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Opacity>(transition).opacity, 1);
+    final picker = find.byKey(const ValueKey("palette-selector"));
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("鸢尾紫"));
+    await tester.pumpAndSettle();
+    expect(prefs.palette, GuiPalette.iris);
+    final toggle = find.byWidgetPredicate(
+      (widget) => widget is DesignSwitch && widget.label == '减少动效',
+    );
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(prefs.reduceMotion, isTrue);
+    await tester.tap(find.byTooltip('仪表盘'));
+    await tester.pump();
+    expect(
+      tester
+          .widget<Opacity>(
+            find
+                .ancestor(
+                  of: find.byType(HomePage),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          )
+          .opacity,
+      1,
+    );
+    prefs.reduceMotion = false;
+    await render(true);
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<DesignSwitch>(toggle).onChanged, isNull);
+    expect(tester.widget<DesignSwitch>(toggle).value, isTrue);
+    expect(prefs.reduceMotion, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await prefs.settled;
+    prefs.dispose();
+    controller.dispose();
+    client.dispose();
+  }, variant: TargetPlatformVariant({TargetPlatform.linux}));
+  testWidgets(
+    'desktop sidebar preserves drafts and separates editing from selection',
+    (tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.binding.setSurfaceSize(const Size(960, 800));
+      final client = OfflineCatalogDemoClient()
+        ..selectScenario('multiple_configurations');
+      final controller = offlineGuiController(client);
+      await controller.start();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark().copyWith(platform: TargetPlatform.windows),
+          home: SidraviaShell(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      Rect rect(String key) => tester.getRect(find.byKey(ValueKey(key)));
+      final status = rect('home-status');
+      expect(rect('home-actions').center.dy, status.center.dy);
+      expect(rect('home-header').center.dy, status.center.dy);
+      await tap(find.byTooltip('配置'));
+      expect(rect('configuration-demo-config').left, status.left + 7);
+      await tap(find.byKey(const ValueKey('configuration-demo-lab')));
+      expect(controller.capabilities.selectedConfiguration?.id, 'demo-config');
+      expect(find.text('选择配置'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, 'draft-user');
+      await tester.pumpAndSettle();
+      await tap(find.byTooltip('设置'));
+      await tap(find.text('继续编辑'));
+      for (final width in [680.0, 760.0, 960.0]) {
+        await tester.binding.setSurfaceSize(Size(width, 800));
+        await tester.pumpAndSettle();
+        expect(find.text('draft-user'), findsOneWidget);
+      }
+      await tap(find.byKey(const ValueKey('configuration-demo-config')));
+      await tap(find.text('放弃修改'));
+      expect(find.text('draft-user'), findsNothing);
+      await tap(find.byKey(const ValueKey('configuration-demo-lab')));
+      await tap(find.text('选择配置'));
+      expect(controller.capabilities.selectedConfiguration?.id, 'demo-lab');
+      await tap(find.byTooltip('设置'));
+      final appearance = rect('appearance-selector');
+      final log = rect('log-level-selector');
+      expect(appearance.size, log.size);
+      expect(log.right, status.right - 16);
+      expect(rect('announcement-frequency-selector').right, appearance.right);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await controller.close();
+      controller.dispose();
+      client.dispose();
+    },
+  );
   testWidgets('HTML MVP uses a single surface without the legacy sidebar', (
     tester,
   ) async {
@@ -273,21 +414,28 @@ void main() {
           find.byKey(const ValueKey('home-configuration-button')),
         );
         expect(find.byType(ConfigurationPage), findsOneWidget);
-        await tapVisible(find.byTooltip('返回'));
+        final wide = size.width >= 760;
+        await tapVisible(find.byTooltip(wide ? '仪表盘' : '返回'));
         expect(find.byType(HomePage), findsOneWidget);
 
         await tapVisible(find.byTooltip('设置'));
         expect(find.byType(SettingsPage), findsOneWidget);
-        await tapVisible(find.text('连接配置'));
-        expect(find.byType(ConfigurationCatalogPage), findsOneWidget);
-        await tapVisible(find.byTooltip('返回'));
-        expect(find.byType(SettingsPage), findsOneWidget);
+        if (wide) {
+          await tapVisible(find.byTooltip('配置'));
+          expect(find.byType(ConfigurationPage), findsOneWidget);
+          await tapVisible(find.byTooltip('设置'));
+        } else {
+          await tapVisible(find.text('连接配置'));
+          expect(find.byType(ConfigurationCatalogPage), findsOneWidget);
+          await tapVisible(find.byTooltip('返回'));
+          expect(find.byType(SettingsPage), findsOneWidget);
+        }
         await tapVisible(find.text('连接与诊断'));
         expect(find.byType(ConnectionDiagnosticsPage), findsOneWidget);
         expect(find.byType(ConnectionDiagnosticsPage), findsOneWidget);
         await tapVisible(find.byTooltip('返回'));
         expect(find.byType(SettingsPage), findsOneWidget);
-        await tapVisible(find.byTooltip('返回'));
+        await tapVisible(find.byTooltip(wide ? '仪表盘' : '返回'));
         expect(find.byType(HomePage), findsOneWidget);
 
         await tapVisible(find.byTooltip('设置'));

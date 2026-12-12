@@ -1,4 +1,9 @@
+import 'package:sidravia_gui/shared/theme/design_motion.dart';
 import 'package:flutter/material.dart';
+
+import 'navigation/desktop_sidebar.dart';
+import '../shared/widgets/desktop_layout.dart';
+
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/desktop/connection_notifications.dart';
 import 'package:flutter/services.dart';
@@ -48,7 +53,7 @@ class SidraviaShellState extends State<SidraviaShell> {
   bool _editorFromCatalog = false;
   bool get _editingConfiguration =>
       _createConfiguration || _editConfigurationId != null;
-  final _configurationKey = GlobalKey<ConfigurationPageState>();
+  var _configurationKey = GlobalKey<ConfigurationPageState>();
   final _history = <AppPage>[];
 
   bool get canExitWithoutPrompt =>
@@ -78,13 +83,55 @@ class SidraviaShellState extends State<SidraviaShell> {
   void _go(AppPage page) {
     if (_page == page) return;
     setState(() {
-      _history.add(_page);
+      if (_wide && page != AppPage.diagnostics) {
+        _history.clear();
+        if (page != AppPage.home) _history.add(AppPage.home);
+      } else {
+        _history.add(_page);
+      }
       _page = page;
       _createConfiguration = false;
       _editConfigurationId = null;
       _editorFromCatalog = false;
     });
+    if (page == AppPage.configuration && _wide) _openDesktopTarget();
     _syncBusinessVisibility();
+  }
+
+  bool _wide = false;
+
+  void _openDesktopTarget() {
+    final caps = widget.controller.capabilities;
+    if (!caps.catalogReady) return;
+    final items = caps.snapshot!.configurations;
+    final target =
+        caps.selectedConfiguration ?? caps.configuration ?? items.firstOrNull;
+    if (target == null
+        ? !caps.canCreate
+        : caps.editableTarget(target.id) == null) {
+      return;
+    }
+    _openConfigurationEditor(id: target?.id);
+  }
+
+  Future<void> _browse(String? id) async {
+    final key = _configurationKey;
+    if (_editingConfiguration &&
+        !(await key.currentState?.mayLeave() ?? false)) {
+      return;
+    }
+    if (!mounted ||
+        key != _configurationKey ||
+        _page != AppPage.configuration) {
+      return;
+    }
+    final caps = widget.controller.capabilities;
+    if (id == null
+        ? !caps.canCreate
+        : caps.editableTarget(id) == null || widget.controller.busy) {
+      return;
+    }
+    _openConfigurationEditor(id: id);
   }
 
   void _syncBusinessVisibility() =>
@@ -100,7 +147,7 @@ class SidraviaShellState extends State<SidraviaShell> {
 
   void _openHomeConfiguration(AppPage page) {
     _go(page);
-    if (page != AppPage.configuration) return;
+    if (page != AppPage.configuration || _wide) return;
     final caps = widget.controller.capabilities;
     final configurations = caps.snapshot?.configurations;
     if (caps.catalogReady && configurations!.length <= 1) {
@@ -113,6 +160,7 @@ class SidraviaShellState extends State<SidraviaShell> {
 
   void _openConfigurationEditor({String? id, bool fromCatalog = true}) {
     setState(() {
+      _configurationKey = GlobalKey<ConfigurationPageState>();
       _editConfigurationId = id;
       _createConfiguration = id == null;
       _editorFromCatalog = fromCatalog;
@@ -126,7 +174,7 @@ class SidraviaShellState extends State<SidraviaShell> {
       _createConfiguration = false;
       _editorFromCatalog = false;
     });
-    if (!fromCatalog) _back();
+    if (!fromCatalog || _wide) _back();
   }
 
   void _back() {
@@ -155,62 +203,105 @@ class SidraviaShellState extends State<SidraviaShell> {
         autofocus: true,
         child: Scaffold(
           body: SafeArea(
-            child: AnimatedBuilder(
-              animation: Listenable.merge([
-                widget.controller,
-                widget.controller.presentationClock,
-                if (widget.announcements != null) widget.announcements!,
-              ]),
-              builder: (context, _) => switch (_page) {
-                AppPage.home => HomePage(
-                  controller: widget.controller,
-                  announcements: widget.announcements,
-                  connectionNotifications: widget.connectionNotifications,
-                  desktopPresence: widget.desktopPresence,
-                  onNavigate: _openHomeConfiguration,
-                ),
-                AppPage.settings => SettingsPage(
-                  createIntegrationManager: widget.createIntegrationManager,
-                  integrationManager: widget.integrationManager,
-                  updateCheck: widget.updateCheck,
-                  desktopPresence: widget.desktopPresence,
-                  controller: widget.controller,
-                  onNavigate: _go,
-                  onBack: _back,
-                ),
-                AppPage.configuration =>
-                  _editingConfiguration
-                      ? ConfigurationPage(
-                          key: _configurationKey,
-                          createNew: _createConfiguration,
-                          configurationId: _editConfigurationId,
-                          fromCatalog: _editorFromCatalog,
-                          controller: widget.controller,
-                          onBack: _closeConfigurationEditor,
-                        )
-                      : ConfigurationCatalogPage(
-                          controller: widget.controller,
-                          onBack: _back,
-                          onAdd: _openConfigurationEditor,
-                          onEdit: (id) => _openConfigurationEditor(id: id),
-                        ),
-                AppPage.diagnostics => ConnectionDiagnosticsPage(
-                  websiteLatencyEnabled: widget.websiteLatencyEnabled,
-                  onOpenLogDirectory: widget.onOpenLogDirectory,
-                  controller: widget.controller,
-                  userServiceMaintenance:
-                      widget.integrationManager is UserServiceManager
-                      ? IntegrationSettings(
-                          manager: widget.integrationManager,
-                          advancedOnly: true,
-                          onManagedAction:
-                              widget.controller.performManagedServiceAction,
-                          onServiceChanged:
-                              widget.controller.refreshManagedMode,
-                        )
-                      : null,
-                  onBack: _back,
-                ),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                _wide = DesktopLayout.fits(context, box.maxWidth);
+                return AnimatedBuilder(
+                  animation: Listenable.merge([
+                    widget.controller,
+                    widget.controller.presentationClock,
+                    if (widget.announcements != null) widget.announcements!,
+                  ]),
+                  builder: (context, _) {
+                    final wide = _wide;
+                    final content = switch (_page) {
+                      AppPage.home => HomePage(
+                        controller: widget.controller,
+                        announcements: widget.announcements,
+                        connectionNotifications: widget.connectionNotifications,
+                        desktopPresence: widget.desktopPresence,
+                        onNavigate: _openHomeConfiguration,
+                      ),
+                      AppPage.settings => SettingsPage(
+                        createIntegrationManager:
+                            widget.createIntegrationManager,
+                        integrationManager: widget.integrationManager,
+                        updateCheck: widget.updateCheck,
+                        desktopPresence: widget.desktopPresence,
+                        controller: widget.controller,
+                        onNavigate: _go,
+                        onBack: _back,
+                      ),
+                      AppPage.configuration =>
+                        _editingConfiguration
+                            ? ConfigurationPage(
+                                key: _configurationKey,
+                                onBrowse: wide ? _browse : null,
+                                createNew: _createConfiguration,
+                                configurationId: _editConfigurationId,
+                                fromCatalog: _editorFromCatalog,
+                                controller: widget.controller,
+                                onBack: _closeConfigurationEditor,
+                              )
+                            : ConfigurationCatalogPage(
+                                controller: widget.controller,
+                                onBack: _back,
+                                onAdd: _openConfigurationEditor,
+                                onEdit: (id) =>
+                                    _openConfigurationEditor(id: id),
+                              ),
+                      AppPage.diagnostics => ConnectionDiagnosticsPage(
+                        websiteLatencyEnabled: widget.websiteLatencyEnabled,
+                        onOpenLogDirectory: widget.onOpenLogDirectory,
+                        controller: widget.controller,
+                        userServiceMaintenance:
+                            widget.integrationManager is UserServiceManager
+                            ? IntegrationSettings(
+                                manager: widget.integrationManager,
+                                advancedOnly: true,
+                                onManagedAction: widget
+                                    .controller
+                                    .performManagedServiceAction,
+                                onServiceChanged:
+                                    widget.controller.refreshManagedMode,
+                              )
+                            : null,
+                        onBack: _back,
+                      ),
+                    };
+                    return DesktopLayout(
+                      enabled: wide,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (wide)
+                            DesktopSidebar(
+                              page: _page,
+                              onSelect: (target) {
+                                if (target != _page) {
+                                  navigateFromTray(target);
+                                }
+                              },
+                            ),
+                          Expanded(
+                            key: const ValueKey('workspace'),
+                            // Only the incoming page lives here. Retaining the
+                            // outgoing editor would also retain its focus and keys.
+                            child: TweenAnimationBuilder<double>(
+                              key: ValueKey((_page, _editingConfiguration)),
+                              duration: DesignMotion.duration(context),
+                              tween: Tween(begin: .72, end: 1),
+                              curve: Curves.easeOut,
+                              builder: (context, opacity, child) =>
+                                  Opacity(opacity: opacity, child: child),
+                              child: content,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                );
               },
             ),
           ),

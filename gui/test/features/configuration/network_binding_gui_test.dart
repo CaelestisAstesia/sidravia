@@ -74,7 +74,7 @@ void main() {
         );
         expect(find.textContaining('if-down'), findsNothing);
         expect(find.textContaining('192.168.1.3'), findsNothing);
-        await tester.tap(find.text('自动选择可用网卡'));
+        await tester.tap(find.text('自动选择网卡'));
         await tester.pumpAndSettle();
         expect(draft, const NetworkBindingPolicy.automatic());
         expect(client.operations, isNot(contains('configuration.update')));
@@ -95,7 +95,7 @@ void main() {
             ),
           ),
         );
-        expect(find.textContaining('不会自动回退'), findsOneWidget);
+        expect(find.textContaining('系统不会自动切换'), findsOneWidget);
         expect(find.textContaining('if-1'), findsOneWidget);
         expect(draft, _explicit);
       } finally {

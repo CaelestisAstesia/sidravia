@@ -106,7 +106,7 @@ class _SnapshotCodeViewState extends State<SnapshotCodeView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
           child: DesignSearchField(
             controller: _query,
             hint: '查找字段或内容',
@@ -115,7 +115,7 @@ class _SnapshotCodeViewState extends State<SnapshotCodeView> {
         ),
         if (_query.text.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(left: 14, right: 4),
+            padding: const EdgeInsets.only(left: 16, right: 4),
             child: Row(
               children: [
                 Expanded(
@@ -162,7 +162,7 @@ class _SnapshotCodeViewState extends State<SnapshotCodeView> {
               );
               return SingleChildScrollView(
                 controller: _scroll,
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(16),
                 child: SelectableText.rich(
                   TextSpan(children: spans),
                   key: const ValueKey('runtime-snapshot-text'),

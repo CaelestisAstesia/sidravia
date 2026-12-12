@@ -1,4 +1,5 @@
 import 'package:sidravia_gui/shared/theme/design_metrics.dart';
+import 'package:sidravia_gui/shared/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 
 /// Shared compact search control for local, already loaded information.
@@ -28,14 +29,24 @@ class DesignSearchField extends StatelessWidget {
           style: const TextStyle(fontSize: 12, height: 1.45),
           decoration: InputDecoration(
             hintText: hint,
+            hintStyle: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+            fillColor: Theme.of(context).colorScheme.surfaceContainerLow,
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
+              horizontal: DesignMetrics.textFieldInset,
               vertical: 11,
             ),
-            prefixIcon: const Icon(Icons.search, size: 18),
+            prefixIcon: const Padding(
+              padding: EdgeInsetsDirectional.only(
+                start: DesignMetrics.textFieldInset,
+                end: 7,
+              ),
+              child: Icon(Icons.search, size: 18),
+            ),
             prefixIconConstraints: BoxConstraints(
-              minWidth: 38,
+              minWidth: 0,
               minHeight: minimumHeight,
             ),
             constraints: BoxConstraints(minHeight: minimumHeight),
@@ -45,17 +56,27 @@ class DesignSearchField extends StatelessWidget {
             ),
             suffixIcon: controller.text.isEmpty
                 ? null
-                : IconButton(
-                    tooltip: '清除查找',
-                    constraints: BoxConstraints.tightFor(
-                      width: minimumHeight,
-                      height: minimumHeight,
+                : Padding(
+                    padding: const EdgeInsetsDirectional.only(
+                      end:
+                          DesignMetrics.textFieldInset -
+                          AppButtonStyles.inlineActionHorizontalPadding,
                     ),
-                    onPressed: () {
-                      controller.clear();
-                      onChanged('');
-                    },
-                    icon: const Icon(Icons.close, size: 17),
+                    child: Tooltip(
+                      message: '清空搜索内容',
+                      child: TextButton(
+                        style: AppButtonStyles.inlineAction(context).copyWith(
+                          minimumSize: WidgetStatePropertyAll(
+                            Size(0, minimumHeight),
+                          ),
+                        ),
+                        onPressed: () {
+                          controller.clear();
+                          onChanged('');
+                        },
+                        child: const Text('清空'),
+                      ),
+                    ),
                   ),
           ),
         ),

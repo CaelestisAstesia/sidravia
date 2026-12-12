@@ -139,7 +139,7 @@ void main() {
       );
       for (final page in ['home', 'settings']) {
         if (page == 'settings') {
-          await tester.tap(find.byKey(const ValueKey('home-settings-button')));
+          await tester.tap(find.byTooltip('设置'));
           await tester.pumpAndSettle();
         }
         Rect? previous;
@@ -153,16 +153,22 @@ void main() {
           final r = tester.getRect(
             page == 'home'
                 ? find.byKey(const ValueKey('home-header'))
+                : w >= 760
+                ? find.text('设置').last
                 : find.byType(DesignHeader),
           );
           if (previous != null &&
               previousWidth != null &&
+              w != 760 &&
               w == previousWidth + 1) {
             expect((r.top - previous.top).abs(), lessThan(.04));
             expect((r.width - previous.width).abs(), lessThan(1.001));
             expect((r.left - previous.left).abs(), lessThan(.60));
           }
-          if (page == 'home') {
+          if (w >= 760) {
+            expect(tester.getRect(find.byTooltip('设置')).center.dx, 82);
+            expect(r.left, greaterThan(164));
+          } else if (page == 'home') {
             expect(
               tester.getSize(find.byKey(const ValueKey('home-page'))).width,
               w.toDouble().clamp(0, 520),
@@ -197,9 +203,9 @@ void main() {
       expect(position.pixels, greaterThan(0));
       expect(find.byType(Scrollbar), findsNothing);
       expect(find.byType(RawScrollbar), findsNothing);
-      await tester.ensureVisible(find.text('项目地址'));
+      await tester.ensureVisible(find.text('项目主页'));
       await tester.pumpAndSettle();
-      expect(tester.getRect(find.text('项目地址')).bottom, lessThanOrEqualTo(220));
+      expect(tester.getRect(find.text('项目主页')).bottom, lessThanOrEqualTo(220));
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();
       client.dispose();

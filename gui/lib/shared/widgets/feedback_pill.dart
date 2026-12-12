@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'design_groups.dart' show shortUiText;
+
 /// Dismisses only this presentation; session failures retain their own state.
 class FeedbackPill extends StatefulWidget {
   const FeedbackPill({super.key, required this.message, this.onDismiss});
@@ -21,9 +23,7 @@ class _FeedbackPillState extends State<FeedbackPill> {
   Widget build(BuildContext context) {
     if (_dismissed) return const SizedBox.shrink();
     final colors = Theme.of(context).colorScheme;
-    final message = widget.message
-        .replaceAll('。', '')
-        .replaceAll(RegExp(r'\.+$'), '');
+    final message = shortUiText(widget.message);
     return Align(
       alignment: Alignment.center,
       child: DecoratedBox(

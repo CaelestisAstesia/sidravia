@@ -53,6 +53,8 @@ class HomePage extends StatelessWidget {
   Widget _build(BuildContext context) {
     final p = controller.connectionPresentation;
     final caps = controller.capabilities;
+    final current = caps.isReady && p.tone == HomeTone.success;
+    final detail = current ? '' : p.statusDetail;
     final configurationId = caps.configuration?.id;
     final multiple =
         caps.catalogReady && caps.snapshot!.configurations.length > 1;
@@ -86,15 +88,17 @@ class HomePage extends StatelessWidget {
               announcements!.openManually();
             },
           );
+    final messages = ServerMessagesPanel(controller: controller.business);
     return HomeView(
       data: HomeViewData(
         institution: unconfigured ? 'Sidravia' : p.institution,
         username: unconfigured ? '校园网接入认证' : p.username,
         state: p.statusTitle,
-        detail: p.statusDetail,
+        detail: detail,
         context: p.statusContext,
         tone: p.tone,
         authenticating: p.authenticating,
+        signal: p.signal,
         secondaryLabel: p.secondaryLabel,
         primaryLabel: p.primaryLabel,
         primaryEnabled: p.primaryEnabled,
@@ -130,15 +134,22 @@ class HomePage extends StatelessWidget {
             configuration?.overrideState == 'unavailable' ||
             related?.any((s) => s.cleanupRequired) == true,
         announcement: announcement,
-        serverMessages: ServerMessagesPanel(
-          controller: controller.business,
-          followsAnnouncement: announcement != null,
-        ),
+        serverMessages: messages,
         information: ConnectionInformationView(
+          desktopNotices: [
+            if (announcement != null)
+              HomeAnnouncementEntryView(entry: announcement),
+            messages,
+          ],
           controller: controller.business,
-          contextText: p.statusContext,
-          detailText: p.statusDetail,
+          contextText: current && p.networkBinding != null
+              ? p.configurationHint ?? ''
+              : p.statusContext,
+          detailText: detail,
           issue: p.issue,
+          networkBinding: current ? p.networkBinding : null,
+          establishedAt: current ? p.establishedAt : null,
+          duration: current ? p.connectedDuration : null,
         ),
       ),
     );
@@ -185,20 +196,20 @@ String? projectOverrideStatus(
           state == 'empty' ||
           state == 'invalid')) {
     status = state == 'none' || state == 'empty'
-        ? '保存的覆写已清除或停用，旧会话清理未完成。请在连接与诊断中移除当前会话。'
-        : '覆写配置已更改，旧会话清理未完成。请在连接与诊断中移除当前会话。';
+        ? '已清除或停用保存的覆写，但旧会话尚未清理。请在「连接与诊断」中移除当前会话。'
+        : '协议覆写已更改，但旧会话尚未清理。请在「连接与诊断」中移除当前会话。';
   } else if (usesOverride && session?.state == SessionState.authenticated) {
-    status = '当前连接使用自定义协议覆写规则';
+    status = '当前连接使用自定义协议覆写';
   } else if (usesOverride) {
-    status = '当前会话使用自定义协议覆写规则';
+    status = '当前会话使用自定义协议覆写';
   } else {
     status = switch (state) {
       'enabled'
           when session == null || session.state == SessionState.suspended =>
-        '自定义协议覆写规则已启用',
-      'enabled' => '已保存自定义协议覆写规则',
-      'invalid' => '自定义协议覆写规则无效',
-      'unavailable' => '自定义协议覆写规则暂不可用',
+        '已启用自定义协议覆写',
+      'enabled' => '已保存自定义协议覆写',
+      'invalid' => '自定义协议覆写无效',
+      'unavailable' => '自定义协议覆写暂不可用',
       _ => null,
     };
   }

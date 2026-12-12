@@ -1,8 +1,39 @@
+import 'package:sidravia_gui/preferences/gui_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
 
 void main() {
+  test('palette text contrast on both surfaces and selected controls', () {
+    for (final palette in GuiPalette.values) {
+      for (final theme in [AppTheme.light(palette), AppTheme.dark(palette)]) {
+        final c = theme.colorScheme;
+        for (final (fg, bg) in [
+          (c.onSurface, c.surfaceContainer),
+          (c.onSurfaceVariant, c.surfaceContainer),
+          (c.onPrimary, c.primary),
+          (c.primary, c.primaryContainer),
+          (c.primary, c.surfaceDim),
+          (
+            c.primary,
+            c.brightness == Brightness.dark
+                ? Color.alphaBlend(
+                    c.primary.withValues(alpha: .17),
+                    c.surfaceDim,
+                  )
+                : Colors.white,
+          ),
+        ]) {
+          final pair = [fg.computeLuminance(), bg.computeLuminance()]..sort();
+          expect(
+            (pair.last + .05) / (pair.first + .05),
+            greaterThanOrEqualTo(4.5),
+            reason: '$palette ${c.brightness} $fg on $bg',
+          );
+        }
+      }
+    }
+  });
   for (final platform in [TargetPlatform.linux, TargetPlatform.windows]) {
     testWidgets('ordinary text inherits platform typography on $platform', (
       tester,

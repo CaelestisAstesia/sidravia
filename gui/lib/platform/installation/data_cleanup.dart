@@ -37,11 +37,11 @@ abstract interface class DataCleanupManager {
 void requireCleanupSuccess(Map<String, dynamic> response) {
   if (response['ok'] == true) return;
   throw IntegrationFailure(switch (response['code']) {
-    'cleanup_busy' => '后台或安装维护正在运行。请停止后台后重试。',
+    'cleanup_busy' => '后台正在运行或安装正在维护。请停止后台或等待维护结束后重试。',
     'cleanup_preview_expired' || 'cleanup_scope_changed' => '清理范围已变化，请重新确认。',
     'cleanup_credentials_pending' => '凭据仍待清理。请解锁系统密钥环后重试。',
     'cleanup_files_pending' => '部分文件仍待清理。请关闭其他 Sidravia 窗口后重试。',
-    'cleanup_catalog_unavailable' => '无法读取配置文件。已保留待清理数据。',
+    'cleanup_catalog_unavailable' => '无法读取配置文件，待清理的数据已保留。',
     _ => '无法完成本机数据清理。',
   });
 }

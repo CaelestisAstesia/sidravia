@@ -425,7 +425,7 @@ void main() {
       await _tap(tester, find.text('更改'));
       expect(find.text('系统密钥环'), findsOneWidget);
       await _tap(tester, find.byKey(const ValueKey('password-storage-switch')));
-      expect(find.text('本地明文'), findsOneWidget);
+      expect(find.text('本地明文存储'), findsOneWidget);
       expect(client.submission, isNull);
       await _tap(tester, find.text('取消更改'));
       expect(find.text('密码保存方式'), findsNothing);
@@ -433,7 +433,7 @@ void main() {
       await _tap(tester, find.text('更改'));
       expect(find.text('系统密钥环'), findsOneWidget);
       await _tap(tester, find.byKey(const ValueKey('password-storage-switch')));
-      expect(find.text('本地明文'), findsOneWidget);
+      expect(find.text('本地明文存储'), findsOneWidget);
       expect(client.submission, isNull);
       await tester.enterText(find.byType(TextField).last, 'synthetic-password');
       await tester.pumpAndSettle();
@@ -451,7 +451,7 @@ void main() {
       expect(find.text('密码保存方式'), findsNothing);
       await _tap(tester, find.text('更改'));
       await _tap(tester, find.byKey(const ValueKey('password-storage-switch')));
-      expect(find.text('本地明文'), findsOneWidget);
+      expect(find.text('本地明文存储'), findsOneWidget);
       await tester.enterText(find.byType(TextField).first, 'student02');
       await tester.pumpAndSettle();
       await _tap(tester, find.text('保存修改'));
@@ -635,7 +635,7 @@ void main() {
     );
     expect(
       projectOverrideStatus(config, [session], fresh: true),
-      contains('清理未完成'),
+      contains('旧会话尚未清理'),
     );
     expect(
       projectOverrideStatus(config, [session], fresh: false),
@@ -844,7 +844,7 @@ void main() {
           expect(client.readBackId, 'created-config');
           if (changedAfterCommit) {
             expect(find.textContaining('无法核对已提交的密码'), findsOneWidget);
-            expect(find.textContaining('当前保存内容已核对'), findsNothing);
+            expect(find.textContaining('已核对保存内容'), findsNothing);
             expect(
               tester
                   .widget<TextField>(find.byType(TextField).last)
@@ -853,7 +853,7 @@ void main() {
               'synthetic-password',
             );
           } else {
-            expect(find.textContaining('当前保存内容已核对'), findsOneWidget);
+            expect(find.textContaining('已核对保存内容'), findsOneWidget);
           }
           expect(client.startVersion, isNull);
         } finally {

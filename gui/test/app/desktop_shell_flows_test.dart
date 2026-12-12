@@ -1,3 +1,8 @@
+import 'package:sidravia_gui/preferences/gui_preferences.dart';
+import 'package:sidravia_gui/preferences/gui_settings.dart';
+
+import '../support/offline_gui_controller.dart';
+
 import 'dart:async';
 
 import '../support/configuration_editing.dart';
@@ -43,6 +48,68 @@ class _FailingClient extends OfflineDemoClient {
 }
 
 void main() {
+  testWidgets(
+    'live system contrast and brightness preserve palette and manual overrides',
+    (tester) async {
+      final platform = tester.platformDispatcher;
+      addTearDown(platform.clearPlatformBrightnessTestValue);
+      addTearDown(platform.clearAccessibilityFeaturesTestValue);
+      platform.platformBrightnessTestValue = Brightness.light;
+      final client = OfflineDemoClient();
+      final prefs = GuiPreferences()..palette = GuiPalette.iris;
+      await tester.pumpWidget(
+        SidraviaApp(
+          controller: offlineGuiController(client),
+          appearance: prefs,
+        ),
+      );
+      await tester.pumpAndSettle();
+      ColorScheme colors() =>
+          Theme.of(tester.element(find.byType(HomePage))).colorScheme;
+      final normal = colors();
+      expect(normal.brightness, Brightness.light);
+      platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        highContrast: true,
+      );
+      await tester.pumpAndSettle();
+      expect(colors().onSurfaceVariant, Colors.black);
+      expect(colors().outline, normal.onSurfaceVariant);
+      platform.platformBrightnessTestValue = Brightness.dark;
+      await tester.pumpAndSettle();
+      expect(colors().onSurfaceVariant, Colors.white);
+      expect(
+        colors().primary,
+        AppTheme.dark(GuiPalette.iris).colorScheme.primary,
+      );
+      platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        disableAnimations: true,
+      );
+      await tester.pumpAndSettle();
+      Duration duration() => tester
+          .widget<MaterialApp>(find.byType(MaterialApp))
+          .themeAnimationDuration;
+      expect(duration(), Duration.zero);
+      platform.clearAccessibilityFeaturesTestValue();
+      prefs.reduceMotion = true;
+      prefs.value = ThemeMode.light;
+      await tester.pumpAndSettle();
+      expect(duration(), Duration.zero);
+      expect(colors().brightness, Brightness.light);
+      prefs.value = ThemeMode.dark;
+      platform.platformBrightnessTestValue = Brightness.light;
+      await tester.pumpAndSettle();
+      expect(colors().brightness, Brightness.dark);
+      prefs.reduceMotion = false;
+      prefs.value = ThemeMode.system;
+      await tester.pumpAndSettle();
+      expect(duration(), kThemeAnimationDuration);
+      expect(colors().primary, normal.primary);
+      expect(colors().onSurfaceVariant, normal.onSurfaceVariant);
+      await prefs.settled;
+      await tester.pumpWidget(const SizedBox.shrink());
+      client.dispose();
+    },
+  );
   testWidgets('notification clicks follow event intent and the current token', (
     tester,
   ) async {
@@ -126,7 +193,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
       final failure = notices.last;
-      expect(failure['body'], '服务器拒绝了认证凭据，点击查看处理建议');
+      expect(failure['body'], '服务器拒绝了登录凭据，点击查看处理建议');
       await click(staleTray);
       await click(failure['token'], category: 'announcement');
       expect(restores, 1);
@@ -138,7 +205,7 @@ void main() {
 
       await trayUnavailable();
       final tray = notices.last;
-      expect(tray['title'], '托盘界面暂不可用');
+      expect(tray['title'], '系统托盘暂不可用');
       await click(tray['token']);
       expect(restores, 3);
       expect(find.byType(ConnectionDiagnosticsPage), findsOneWidget);
@@ -185,6 +252,8 @@ void main() {
   testWidgets(
     'Windows formal top edges navigate; Tab Enter and Escape return',
     (tester) async {
+      await tester.binding.setSurfaceSize(const Size(720, 600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final client = OfflineDemoClient();
       final controller = GuiController(
         bootstrapper: OfflineDemoBootstrap(),

@@ -39,7 +39,7 @@ void main() {
           '-c',
           'import os; os.write($descriptor, b"x" * 65537)',
         ], timeout: _deadline),
-        _failure('维护工具返回了过大的结果。'),
+        _failure('维护工具返回的数据过大。'),
       );
     }, skip: !Platform.isLinux);
   }

@@ -309,7 +309,7 @@ void main() {
         isFalse,
       );
       expect(controller.state, GuiConnectionState.ready);
-      expect(controller.notice, '学校配置已不存在，请刷新。');
+      expect(controller.notice, '找不到该机构的配置，请刷新。');
       expect(client.closed, isFalse);
       controller.dispose();
     },
@@ -621,7 +621,7 @@ void main() {
           const IpcRequestFailure('session_not_found'),
           (GuiController c) =>
               c.resetSession('s-a', generation: c.connectionGeneration),
-          '会话已不存在，请刷新。',
+          '找不到该会话，请刷新。',
         ),
         (
           'delete',
@@ -631,14 +631,14 @@ void main() {
             expectedVersion:
                 c.capabilities.configuration?.version ?? 'fixture-version',
           ),
-          '登录配置已不存在，请刷新。',
+          '找不到该连接配置，请刷新。',
         ),
         (
           'auto-login',
           const IpcRequestFailure('configuration_auto_login_conflict'),
           (GuiController c) =>
               c.setAutoLogin(configurationId: 'cfg-a', autoLogin: true),
-          '其他配置已启用自动登录，请先处理。',
+          '其他配置已开启自动登录，请先检查自动登录设置。',
         ),
         (
           'reset fallback',
