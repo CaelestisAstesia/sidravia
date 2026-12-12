@@ -22,6 +22,7 @@ def events(package, names):
         if name == 'TestInstalledPipe':
             for message in ('ordinary_start=true pid=7136', 'other_user_denied=true',
                             'ordinary_dial=true daemon_status=true pid=7136 mode=windows_service',
+                            'ordinary_ctl=true ordinary_aot=true pid=7136',
                             'ordinary_stop=true publication_removed=true'):
                 rows.append(dict(test, Action='output', Output=f'    probe.go:42: {message}\n'))
         rows.append(dict(test, Action='pass'))
@@ -66,6 +67,7 @@ class ServiceReceipt(unittest.TestCase):
         self.assertEqual(code, 0 if success else 1, result)
         if success:
             self.assertEqual(result['facts']['ordinary_start_pid'], 7136)
+            self.assertEqual(result['facts']['client_pid'], 7136)
             self.assertEqual(result['facts']['cleanup'], 'passed')
 
     def test_identity_and_completion(self):
@@ -91,9 +93,19 @@ class ServiceReceipt(unittest.TestCase):
     def test_probe(self):
         original = self.files['probe.jsonl']
         for field in ('ordinary_start', 'other_user_denied', 'ordinary_dial',
-                      'daemon_status', 'ordinary_stop', 'publication_removed',
+                      'daemon_status', 'ordinary_ctl', 'ordinary_aot', 'ordinary_stop', 'publication_removed',
                       'windows_service', 'pid=7136', 'operator_changes_runtime'):
             self.files['probe.jsonl'] = original.replace(field, 'missing', 1)
             self.check()
         self.files['probe.jsonl'] = original.replace('pid=7136', 'pid=7137', 1)
         self.check()
+
+    def test_client_evidence(self):
+        rows = self.files['probe.jsonl'].splitlines()
+        index = next(i for i, row in enumerate(rows) if 'ordinary_ctl=' in row)
+        clients = rows.pop(index)
+        for position, row in ((index, ''), (index, clients.replace('7136', '7137')),
+                              (index - 1, clients), (index + 1, clients)):
+            with self.subTest(position=position, row=row):
+                self.files['probe.jsonl'] = '\n'.join(rows[:position] + ([row] if row else []) + rows[position:])
+                self.check()

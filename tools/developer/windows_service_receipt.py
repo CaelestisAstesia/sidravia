@@ -28,7 +28,7 @@ def verify_probe(events):
             return
         pairs = re.findall(r'(?<!\S)([a-z_]+)=(\S+)', output)
         fields = dict(pairs)
-        for key in ('ordinary_start', 'other_user_denied', 'ordinary_dial', 'ordinary_stop'):
+        for key in ('ordinary_start', 'other_user_denied', 'ordinary_dial', 'ordinary_ctl', 'ordinary_aot', 'ordinary_stop'):
             if key in fields:
                 if len(fields) != len(pairs):
                     raise ValueError('ambiguous ordinary operator evidence')
@@ -36,14 +36,16 @@ def verify_probe(events):
                 break
 
     receipt.verify_events(events, 'sidravia/internal/background/winservice', PROBE, on_output=record)
-    if len(steps) != 4:
+    if len(steps) != 5:
         raise ValueError('missing or duplicate ordinary operator evidence')
-    start, denied, dial, stop = steps
+    start, denied, dial, clients, stop = steps
     pid = start.get('pid', '')
     if (start.get('ordinary_start') != 'true' or not re.fullmatch('[1-9][0-9]{0,9}', pid)
             or int(pid) > 0xffffffff or denied.get('other_user_denied') != 'true'
             or dial.get('ordinary_dial') != 'true' or dial.get('daemon_status') != 'true'
             or dial.get('pid') != pid or dial.get('mode') != 'windows_service'
+            or clients.get('ordinary_ctl') != 'true' or clients.get('ordinary_aot') != 'true'
+            or clients.get('pid') != pid
             or stop.get('ordinary_stop') != 'true' or stop.get('publication_removed') != 'true'):
         raise ValueError('inconsistent ordinary operator evidence')
     return int(pid)
@@ -66,6 +68,7 @@ def inspect(path, expected, machine, digest=None):
     pid = verify_probe(probe)
     facts.update(machine_sha256=machine.lower(), cleanup='passed', registered=True,
                  ordinary_start_pid=pid, other_user_denied=True, daemon_status_pid=pid,
+                 ordinary_ctl=True, ordinary_aot=True, client_pid=pid,
                  ordinary_stop=True, publication_removed=True)
     return {'schema': 1, 'kind': 'native-inspection', 'report': str(path),
             'report_kind': 'windows-service', 'status': 'passed',
