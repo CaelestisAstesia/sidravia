@@ -2,3 +2,4 @@ Signature_	Parent	Path	Depth
 s72	S72	S255	I2
 DrLocator	Signature_	Parent	Path
 ExistingSidraviaFiles		[LocalAppDataFolder]Programs\Sidravia	0
+ExistingMachineFiles		[ProgramFiles64Folder]Sidravia	0
