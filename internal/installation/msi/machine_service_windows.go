@@ -91,7 +91,7 @@ func checkMachineService(owner Product, executable string, requireOwner, require
 	if err != nil {
 		return err
 	}
-	if err := verifyMachineService(config, executable); err != nil {
+	if err := VerifyMachineService(config, executable); err != nil {
 		return err
 	}
 	if requireStopped {
@@ -106,7 +106,9 @@ func checkMachineService(owner Product, executable string, requireOwner, require
 	return nil
 }
 
-func verifyMachineService(config mgr.Config, executable string) error {
+// VerifyMachineService matches an SCM configuration to an already verified
+// machine installation. It does not check MSI registration or caller rights.
+func VerifyMachineService(config mgr.Config, executable string) error {
 	args, err := windows.DecomposeCommandLine(config.BinaryPathName)
 	if err != nil || len(args) != 3 || !strings.EqualFold(args[0], executable) ||
 		args[1] != "--windows-service" || args[2] != machineService ||

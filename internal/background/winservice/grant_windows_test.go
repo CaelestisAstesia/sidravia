@@ -22,9 +22,10 @@ func TestOperatorControlPermissions(t *testing.T) {
 		name, rights string
 		matches      bool
 	}{
-		{"start stop query", "0x34", true},
-		{"extra change config", "0x36", false},
-		{"missing stop", "0x14", false},
+		{"start stop query status and config", "0x35", true},
+		{"missing query config", "0x34", false},
+		{"extra change config", "0x37", false},
+		{"missing stop", "0x15", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want, err := windows.SecurityDescriptorFromString("D:(A;;0xf01ff;;;BA)(A;;0xf01ff;;;SY)(A;;" + tc.rights + ";;;" + user + ")")

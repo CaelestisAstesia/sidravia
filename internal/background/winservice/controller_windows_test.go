@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"sidravia/internal/installation/msi"
 )
 
 func TestSCMControllerInput(t *testing.T) {
@@ -31,5 +33,27 @@ func TestSCMControllerInput(t *testing.T) {
 	}
 	if _, err := controller.Status(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled status: %v", err)
+	}
+}
+
+func TestInstalledControllerInput(t *testing.T) {
+	for _, path := range []string{"", "sidraviad.exe", `C:sidraviad.exe`, `C:\Service\other.exe`, `C:\Service\..\sidraviad.exe`, `\\server\share\sidraviad.exe`, "C:\\Service\\\x00\\sidraviad.exe"} {
+		if _, err := NewInstalledController(path); !errors.Is(err, msi.ErrMachineOwnerMismatch) {
+			t.Errorf("unexpected result for invalid installed executable %q: %v", path, err)
+		}
+	}
+	controller, err := NewInstalledController(`C:\Program Files\Sidravia\sidraviad.exe`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := controller.Status(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal("canceled status reached SCM")
+	}
+	for _, action := range []func(context.Context) (Status, bool, error){controller.Start, controller.Stop} {
+		if _, submitted, err := action(ctx); submitted || !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled installed action: submitted=%t, err=%v", submitted, err)
+		}
 	}
 }

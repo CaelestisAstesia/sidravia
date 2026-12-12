@@ -161,20 +161,9 @@ type Peer struct {
 // DialStream confirms the registered local operator and the live service
 // generation. The caller owns the connected stream on success.
 func DialStream(ctx context.Context, buildID, productVersion string) (net.Conn, Peer, error) {
-	service, err := serviceIdentity()
+	service, err := checkOperator()
 	if err != nil {
 		return nil, Peer{}, err
-	}
-	operator, err := readOperator(service)
-	if err != nil {
-		return nil, Peer{}, err
-	}
-	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
-	if err != nil {
-		return nil, Peer{}, err
-	}
-	if user.User.Sid.String() != operator {
-		return nil, Peer{}, ErrAccessDenied
 	}
 	read := func() (pipePublication, error) { return readPublication(service) }
 	h := pipeHandshake{hello: identifyHello, accept: identifyAccept, generationSize: base32.StdEncoding.WithPadding(base32.NoPadding).EncodedLen(generationBytes)}
