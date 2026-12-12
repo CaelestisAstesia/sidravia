@@ -21,10 +21,14 @@ class ScopeReceipt(unittest.TestCase):
         rows = []
         for scope in ('user', 'machine'):
             user = scope == 'user'
-            for case, local, machine, code in [('clean', False, False, 0), ('same', user, not user, 0),
+            for case, local, machine, code in [('clean', False, False, 0), ('same', user, not user, 0 if user else 1603),
                                                ('cross', not user, user, 1603),
                                                ('cross-upgrade', not user, user, 1603)]:
-                rows.append(dict(scope=scope, case=case, user=local, machine=machine, result=code))
+                prop = 'SIDRAVIA_REPLACED_PRODUCTS' if user else 'SIDRAVIA_MACHINE_PRODUCTS'
+                rows.append(dict(scope=scope, case=case, user=local, machine=machine, result=code,
+                                 property=prop if case in ('same', 'cross-upgrade') else None))
+        rows.append(dict(scope='machine', case='registered-only', user=False, machine=False,
+                         result=1603, property='SIDRAVIA_MACHINE_PRODUCTS'))
         self.report = dict(schema=1, sha=self.sha, actions=rows, sha256=dict(user='1'*64, machine='2'*64))
         package = dict(Package='sidravia/internal/installation/msi')
         parent = dict(package, Test='TestNativePackageScope')
@@ -69,6 +73,13 @@ class ScopeReceipt(unittest.TestCase):
         self.verify()
         rows.append(rows[0])
         self.verify()
+
+    def test_old_machine_upgrade_property(self):
+        for row in self.report['actions']:
+            if row['scope'] == 'machine' and row['property']:
+                row['property'] = 'SIDRAVIA_REPLACED_PRODUCTS'
+                self.verify()
+                row['property'] = 'SIDRAVIA_MACHINE_PRODUCTS'
 
     def test_reads(self):
         self.events[3]['Action'] = 'skip'

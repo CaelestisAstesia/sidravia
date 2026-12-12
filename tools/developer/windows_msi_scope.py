@@ -13,7 +13,9 @@ import windows_go_receipt as receipt
 
 
 SCOPES = ('user', 'machine')
-CASES = ('clean', 'same', 'cross', 'cross-upgrade')
+CASES = [(scope, case) for scope in SCOPES for case in ('clean', 'same', 'cross', 'cross-upgrade')]
+CASES.append(('machine', 'registered-only'))
+PRODUCTS = {'user': 'SIDRAVIA_REPLACED_PRODUCTS', 'machine': 'SIDRAVIA_MACHINE_PRODUCTS'}
 PACKAGE = 'sidravia/internal/installation/msi'
 ENV = {scope: f'SIDRAVIA_TEST_{scope.upper()}_MSI' for scope in SCOPES}
 TEST = 'TestNativePackageScope'
@@ -33,7 +35,7 @@ def inspect(path, expected, digest=None):
     actions = report.get('actions')
     if not isinstance(actions, list):
         raise ValueError('missing MSI actions')
-    pending = {(scope, case) for scope in SCOPES for case in CASES}
+    pending = set(CASES)
     for row in actions:
         if (not isinstance(row, dict) or not isinstance(row.get('scope'), str)
                 or not isinstance(row.get('case'), str)
@@ -46,7 +48,11 @@ def inspect(path, expected, digest=None):
             present = (case == 'same' and name == scope) or (cross and name != scope)
             if row.get(name) is not present:
                 raise ValueError(f'AppSearch mismatch: {scope} {case} {name}')
-        if type(row.get('result')) is not int or row['result'] != (1603 if cross else 0):
+        registered = case in ('same', 'cross-upgrade', 'registered-only')
+        if row.get('property') != (PRODUCTS[scope] if registered else None):
+            raise ValueError(f'product detection mismatch: {scope} {case}')
+        blocked = cross or (scope == 'machine' and registered)
+        if type(row.get('result')) is not int or row['result'] != (1603 if blocked else 0):
             raise ValueError(f'LaunchConditions mismatch: {scope} {case}')
     if pending:
         raise ValueError('incomplete MSI actions')
@@ -66,7 +72,7 @@ def exercise(msi, package, scope, case):
         root = Path(tmp)
         files = {'user': root / 'local/Programs/Sidravia/sidraviactl.exe',
                  'machine': root / 'program/Sidravia/sidraviactl.exe'}
-        if case != 'clean':
+        if case not in ('clean', 'registered-only'):
             other = 'machine' if scope == 'user' else 'user'
             target = files[scope if case == 'same' else other]
             target.parent.mkdir(parents=True)
@@ -77,11 +83,13 @@ def exercise(msi, package, scope, case):
         try:
             for key, folder in [('LocalAppDataFolder', 'local'), ('ProgramFiles64Folder', 'program')]:
                 check(msi.MsiSetPropertyW(handle, key, str(root / folder) + os.sep))
-            if case in ('same', 'cross-upgrade'):
-                check(msi.MsiSetPropertyW(handle, 'SIDRAVIA_REPLACED_PRODUCTS',
+            product_property = None
+            if case in ('same', 'cross-upgrade', 'registered-only'):
+                product_property = PRODUCTS[scope]
+                check(msi.MsiSetPropertyW(handle, product_property,
                                           '{12345678-1234-4234-8234-123456789ABC}'))
             check(msi.MsiDoActionW(handle, 'AppSearch'))
-            row = dict(scope=scope, case=case)
+            row = dict(scope=scope, case=case, property=product_property)
             for key, name in [('SIDRAVIAEXISTINGFILES', 'user'),
                               ('SIDRAVIAEXISTINGMACHINEFILES', 'machine')]:
                 value = ctypes.create_unicode_buffer(1024)
@@ -117,7 +125,7 @@ def main():
     receipt.verify_events(receipt.read(args.output / EVENTS), PACKAGE, REQUIRED)
     msi = ctypes.WinDLL('msi.dll')
     msi.MsiSetInternalUI(2, None)
-    actions = [exercise(msi, paths[scope], scope, case) for scope in SCOPES for case in CASES]
+    actions = [exercise(msi, paths[scope], scope, case) for scope, case in CASES]
     if fingerprints(paths) != before:
         raise ValueError('MSI fixtures changed during checks')
     report = dict(schema=1, sha=args.sha, sha256=before, actions=actions)
