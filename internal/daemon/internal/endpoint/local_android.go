@@ -2,6 +2,6 @@ package endpoint
 
 import "context"
 
-func listenLinuxCandidate(context.Context, Config) (*linuxCandidateHost, error) {
+func listenLinuxCandidate(context.Context, Config) (*localHost, error) {
 	return nil, nil
 }

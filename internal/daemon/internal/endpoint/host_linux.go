@@ -27,13 +27,6 @@ func Run(ctx context.Context, cfg Config) error {
 	return runLinuxHost(ctx, cfg, defaultLinuxHostDeps())
 }
 
-// linuxCandidateHost is the optional desktop Unix listener. Android shares
-// this host's Linux build tag, but assembles its local endpoint separately.
-type linuxCandidateHost struct {
-	result       <-chan error
-	closeAndWait func() error
-}
-
 // linuxHostDeps bundles the platform operations runLinuxHost depends on, so
 // tests can inject private replacements for listener, store, signal or lock
 // behavior. It is not an exported seam.
@@ -90,9 +83,9 @@ func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) (result e
 	if err != nil {
 		return &startupFailure{"ipc_listen", err}
 	}
-	var nativeError <-chan error
+	var nativeDone <-chan struct{}
 	if local != nil {
-		nativeError = local.result
+		nativeDone = local.done
 		defer func() { result = errors.Join(result, local.closeAndWait()) }()
 	}
 
@@ -122,10 +115,8 @@ func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) (result e
 		if err != nil && err != http.ErrServerClosed {
 			return fmt.Errorf("host: server: %w", err)
 		}
-	case err := <-nativeError:
-		if err != nil {
-			return err
-		}
+	case <-nativeDone:
+		// Deferred closeAndWait collects the listener failure after HTTP shutdown.
 	}
 	cancelHost()
 
