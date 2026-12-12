@@ -39,6 +39,8 @@ jobs:
                   (work/"sidravia-brand.ico").write_bytes(build.INSTALLER_ICON.read_bytes())
                   args = ["--ext","ui","--extdir",tools/"source/data/ext",*build.WIZARD_FRAGMENTS]
               subprocess.run([tools/"build/tools/wixl/wixl","-a","x64","-o",Path("fixtures",label+".msi").resolve(),"package.wxs",*args],cwd=work,check=True)
+              for table in ("AppSearch","Signature","DrLocator"):
+                  subprocess.run([tools/"build/tools/msibuild",Path("fixtures",label+".msi"),"-i",build.AUTHORING/"existing_installation"/(table+".idt")],check=True)
           PY
           (cd fixtures && sha256sum *.msi)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -70,3 +72,45 @@ jobs:
           Get-FileHash fixtures/*.msi | Format-List
           go test -count=1 -v ./internal/installation/msi
           exit $LASTEXITCODE
+      - name: Exercise AppSearch and LaunchConditions with restricted Installer sessions
+        shell: python
+        run: |
+          import ctypes as c, tempfile
+          from pathlib import Path
+          msi = c.WinDLL("msi.dll")
+          msi.MsiSetInternalUI(2, None)
+          def check(code):
+              if code: raise c.WinError(code)
+          def verify(scope, case):
+              with tempfile.TemporaryDirectory() as tmp:
+                  root = Path(tmp)
+                  files = {"user": root/"local"/"Programs"/"Sidravia"/"sidraviactl.exe",
+                           "machine": root/"program"/"Sidravia"/"sidraviactl.exe"}
+                  other = "machine" if scope=="user" else "user"
+                  if case != "clean":
+                      file = files[scope if case=="same" else other]
+                      file.parent.mkdir(parents=True)
+                      file.write_bytes(b"inert")
+                  h = c.c_uint()
+                  check(msi.MsiOpenPackageExW(str(Path("fixtures",scope+".msi").resolve()),1,c.byref(h)))
+                  try:
+                      for key, name in [("LocalAppDataFolder","local"),("ProgramFiles64Folder","program")]:
+                          check(msi.MsiSetPropertyW(h,key,str(root/name)+chr(92)))
+                      if case in ("same","cross-upgrade"):
+                          check(msi.MsiSetPropertyW(h,"SIDRAVIA_REPLACED_PRODUCTS","{12345678-1234-4234-8234-123456789ABC}"))
+                      check(msi.MsiDoActionW(h,"AppSearch"))
+                      for key,name in [("SIDRAVIAEXISTINGFILES","user"),("SIDRAVIAEXISTINGMACHINEFILES","machine")]:
+                          value = c.create_unicode_buffer(1024)
+                          n = c.c_uint(len(value))
+                          check(msi.MsiGetPropertyW(h,key,value,c.byref(n)))
+                          if bool(value.value) != files[name].exists():
+                              raise RuntimeError((scope,case,key,value.value))
+                      result = msi.MsiDoActionW(h,"LaunchConditions")
+                      print(scope,case,"LaunchConditions",result,flush=True)
+                      if result != (1603 if case.startswith("cross") else 0):
+                          raise RuntimeError((scope,case,result))
+                  finally:
+                      check(msi.MsiCloseHandle(h))
+          for scope in ("user","machine"):
+              for case in ("clean","same","cross","cross-upgrade"):
+                  verify(scope,case)
