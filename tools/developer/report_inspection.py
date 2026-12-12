@@ -120,15 +120,16 @@ def run(args):
     import acceptance_summary
     import winservice_receipt
     expected = getattr(args, 'expected_sha', None)
-    if expected is not None and args.kind not in winservice_receipt.PROFILES:
-        raise ValueError('--expected-sha requires a Windows service receipt')
+    digest = getattr(args, 'artifact_digest', None)
+    if (expected is not None or digest is not None) and args.kind not in winservice_receipt.PROFILES:
+        raise ValueError('--expected-sha and --artifact-digest require a Windows service receipt')
     if args.kind == 'stage':
         result = inspect(args.path, args.stage, args.tail_bytes)
     else:
         if args.stage:
             raise ValueError('--stage only applies to stage receipts')
         if args.kind in winservice_receipt.PROFILES:
-            result = winservice_receipt.inspect(args.path, args.kind, expected)
+            result = winservice_receipt.inspect(args.path, args.kind, expected, digest)
         else:
             result = acceptance_summary.native(args.path, args.kind)
     result['acceptance'] = acceptance_summary.combine(result, args.native)

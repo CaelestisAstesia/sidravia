@@ -1,10 +1,12 @@
 import contextlib
+import hashlib
 import io
 import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import dev
@@ -23,15 +25,46 @@ class ServiceReceipt(unittest.TestCase):
         filename, _ = winservice_receipt.PROFILES[kind]
         (self.root / 'runner.json').write_text(json.dumps(self.runner))
         (self.root / filename).write_text('\n'.join(map(json.dumps, events)))
+        self.check_input(kind, self.root, success, sha)
+
+    def check_input(self, kind, path, success, sha=None, digest=None):
+        extra = [] if digest is None else ['--artifact-digest', digest]
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            code = dev.main(['report', str(self.root), '--kind', kind, '--format', 'json',
-                             '--expected-sha', sha or self.sha])
+            code = dev.main(['report', str(path), '--kind', kind, '--format', 'json',
+                             '--expected-sha', sha or self.sha, *extra])
         result = json.loads(output.getvalue())
         self.assertEqual(code, 0 if success else 1, result)
         self.assertEqual(result['status'], 'passed' if success else 'failed')
         if success:
-            self.assertEqual(result['source']['commit'], self.sha)
+            self.assertEqual(result['source']['commit'], sha or self.sha)
+
+            if digest:
+                self.assertEqual(result['facts']['artifact_digest'], digest)
+
+    def check_artifact(self, kind):
+        filename, _ = winservice_receipt.PROFILES[kind]
+        path = self.root / 'receipt.zip'
+
+        def pack(alias=False):
+            with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as archive:
+                archive.write(self.root / 'runner.json', 'runner.json')
+                archive.write(self.root / filename, filename)
+                if alias:
+                    archive.writestr('Runner.json', '{}')
+            return 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest()
+
+        digest = pack()
+        self.check_input(kind, path, True, digest=digest)
+        self.check_input(kind, path, False)
+        self.check_input(kind, path, False, sha='b' * 40, digest=digest)
+        self.check_input(kind, self.root, False, digest=digest)
+        self.check_input(kind, path, False, digest=pack(alias=True))
+        # Both pieces still pass independently after swapping candidate metadata.
+        (self.root / 'runner.json').write_text(json.dumps(dict(self.runner, sha='b' * 40)))
+        pack()
+        self.check_input(kind, self.root, True, sha='b' * 40)
+        self.check_input(kind, path, False, sha='b' * 40, digest=digest)
 
     def test_required_execution(self):
         for kind, (_, tests) in winservice_receipt.PROFILES.items():
@@ -50,6 +83,7 @@ class ServiceReceipt(unittest.TestCase):
                     self.assertIn('same_pid_stale_generation_rejected=true',
                                   tests['TestNativeReadOnlyPipeGUI'])
                 self.check_report(kind, events, True)
+                self.check_artifact(kind)
                 self.check_report(kind, events, False, 'b' * 40)
                 self.check_report(kind, events, False, 'a' * 8)
                 self.check_report(kind, events + events, False)

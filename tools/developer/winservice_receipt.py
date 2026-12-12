@@ -1,7 +1,12 @@
 """Inspect a single hosted Windows winservice go test -json invocation."""
+import hashlib
+import io
 import json
 from pathlib import Path
 import re
+import stat
+import zipfile
+import zlib
 
 
 PROFILES = {
@@ -37,25 +42,57 @@ def read(path):
         data = stream.read(4194305)
     if len(data) > 4194304:
         raise ValueError('oversized service receipt')
-    return data.decode('utf-8-sig')
+    return data
 
 
-def inspect(directory, kind, expected):
+def artifact_inputs(path, filename, digest):
+    if not digest or not re.fullmatch('sha256:[0-9a-f]{64}', digest):
+        raise ValueError('provide the trusted Actions --artifact-digest sha256:...')
+    data = read(path)
+    if 'sha256:' + hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError('artifact digest mismatch')
+    # Parse the same bytes that were checked, without extracting or reopening the ZIP.
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = set()
+            for entry in archive.infolist():
+                name = entry.filename
+                if (name.casefold() in names or not re.fullmatch(r'[A-Za-z0-9_-]+[.][A-Za-z0-9]+', name)
+                        or entry.orig_filename != name or stat.S_ISLNK(entry.external_attr >> 16)
+                        or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)):
+                    raise ValueError('unexpected Windows service ZIP member')
+                names.add(name.casefold())
+            root = zipfile.Path(archive)
+            return read(root / 'runner.json'), read(root / filename)
+    except (zipfile.BadZipFile, RuntimeError, zlib.error, KeyError) as error:
+        raise ValueError('invalid Windows service ZIP') from error
+
+
+def inspect(path, kind, expected, digest=None):
     if not expected or not re.fullmatch('[0-9a-f]{40}', expected):
         raise ValueError('provide a full lowercase --expected-sha')
-    directory = Path(directory).resolve()
-    runner = json.loads(read(directory / 'runner.json'))
+    path = Path(path).resolve()
+    filename, required = PROFILES[kind]
+    facts = {'required_tests': sorted(required)}
+    if path.is_dir():
+        if digest is not None:
+            raise ValueError('--artifact-digest requires the original ZIP')
+        metadata, events = read(path / 'runner.json'), read(path / filename)
+        path = path / filename
+        facts['candidate_identity'] = 'runner.json only'
+    else:
+        metadata, events = artifact_inputs(path, filename, digest)
+        facts.update(candidate_identity='runner.json and supplied ZIP digest', artifact_digest=digest)
+    runner = json.loads(metadata.decode('utf-8-sig'))
     if (not isinstance(runner, dict) or runner.get('sha') != expected
             or runner.get('runner') != 'github-hosted' or runner.get('os') != 'Windows'
             or runner.get('arch') != 'X64' or runner.get('admin') is not True):
         raise ValueError('unexpected candidate or Windows runner')
-    filename, required = PROFILES[kind]
-    path = directory / filename
     active = set()
     passed = set()
     pending = {test: list(messages) for test, messages in required.items()}
     finished = False
-    for number, line in enumerate(read(path).splitlines(), 1):
+    for number, line in enumerate(events.decode('utf-8-sig').splitlines(), 1):
         event = json.loads(line)
         error = ValueError(f'invalid or unsuccessful Go event at line {number}')
         if (finished or not isinstance(event, dict)
@@ -98,4 +135,4 @@ def inspect(directory, kind, expected):
         raise ValueError('missing package pass or required Windows service tests')
     return {'schema': 1, 'kind': 'native-inspection', 'report': str(path),
             'report_kind': kind, 'status': 'passed', 'source': {'commit': expected},
-            'facts': {'required_tests': sorted(required), 'candidate_identity': 'runner.json only'}}
+            'facts': facts}
