@@ -120,7 +120,7 @@ func probeInContext(ctx context.Context, identity Identity, ns productlayout.Nam
 	if errors.Is(statusErr, contract.ErrUnsupportedSessionMode) {
 		return ProbeResult{Info: info, State: ProbeIncompatible}, nil
 	}
-	if statusErr != nil || !validStatusFor(identity, info, status) {
+	if statusErr != nil || !validApplicationMode(status) {
 		if status == nil && deps.singletonBusy != nil {
 			busy, lockErr := inspectSingleton(ns, path, deps)
 			if !busy && lockErr == nil {
@@ -304,9 +304,21 @@ func statusFor(parent context.Context, identity Identity, deps dependencies, inf
 		return nil, err
 	}
 	defer conn.Close()
+	status, err := readDaemonStatus(ctx, conn)
+	// Only connection setup can report an unsupported session mode to discovery.
+	if errors.Is(err, ErrConnectionUnavailable) {
+		return nil, ErrConnectionUnavailable
+	}
+	if err != nil {
+		return nil, err
+	}
+	return status, checkStatusIdentity(identity, info.PID, status)
+}
+
+func readDaemonStatus(ctx context.Context, conn Client) (*contract.StatusResult, error) {
 	response, err := conn.Call(ctx, contract.MethodDaemonStatus, json.RawMessage("{}"))
 	if err != nil || !response.OK {
-		return nil, ErrConnectionUnavailable
+		return nil, errors.Join(ErrConnectionUnavailable, err)
 	}
 	var status contract.StatusResult
 	if err := json.Unmarshal(response.Result, &status); err != nil {
@@ -315,11 +327,20 @@ func statusFor(parent context.Context, identity Identity, deps dependencies, inf
 	return &status, nil
 }
 
-func validStatusFor(identity Identity, info contract.RuntimeInfo, status *contract.StatusResult) bool {
-	if status == nil || status.ProductVersion != identity.ProductVersion || status.BuildID != identity.BuildID ||
-		status.PID <= 0 || status.PID != info.PID {
-		return false
+func checkStatusIdentity(identity Identity, pid int, status *contract.StatusResult) error {
+	if status == nil {
+		return ErrConnectionUnavailable
 	}
+	if status.ProductVersion != identity.ProductVersion || status.BuildID != identity.BuildID {
+		return ErrIncompatibleGeneration
+	}
+	if status.PID <= 0 || status.PID != pid {
+		return ErrConnectionUnavailable
+	}
+	return nil
+}
+
+func validApplicationMode(status *contract.StatusResult) bool {
 	switch status.Mode {
 	case string(launchcontract.ModeHeadless), string(launchcontract.ModeSystemd):
 		return status.DesktopOwnerPID == nil && status.DesktopOwnerStart == ""
