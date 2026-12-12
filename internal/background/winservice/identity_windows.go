@@ -32,14 +32,9 @@ func verifiedServiceIdentity() (*windows.SID, string, error) {
 	}
 	// Virtual service logons may report elevation. Reject effective
 	// administrator membership, regardless of the token's elevation flag.
-	groups, err := token.GetTokenGroups()
-	if err != nil {
-		return nil, "", err
-	}
-	for _, group := range groups.AllGroups() {
-		if group.Attributes&windows.SE_GROUP_ENABLED != 0 && group.Sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
-			return nil, "", ErrAccessDenied
-		}
+	admin, err := enabledAdministrator(token)
+	if err != nil || admin {
+		return nil, "", errors.Join(ErrAccessDenied, err)
 	}
 	operator, err := readOperator(service)
 	return service, operator, err

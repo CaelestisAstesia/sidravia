@@ -37,8 +37,8 @@ void main() {
       ),
     );
     expect(presentation.statusTitle, '无可用网络');
-    expect(presentation.statusDetail, '指定网卡或 IPv4 地址不可用');
-    expect(presentation.statusContext, '请检查网卡和 IPv4，恢复后自动继续认证');
+    expect(presentation.statusDetail, '指定的网卡或 IPv4 地址不可用');
+    expect(presentation.statusContext, '请检查网卡和 IPv4 地址，恢复后将自动继续认证');
     expect(presentation.primaryLabel, '取消等待');
     expect(presentation.primaryAction.kind, GuiConnectionActionKind.stop);
     expect(presentation.secondaryLabel, '连接与诊断');
@@ -67,7 +67,7 @@ void main() {
         ],
       ),
     );
-    expect(p.statusContext, '已尝试 3 次自动恢复，请手动重新连接');
+    expect(p.statusContext, '已自动尝试恢复 3 次，请手动重新连接');
     expect(p.primaryLabel, '重新连接');
     expect(p.primaryAction.kind, GuiConnectionActionKind.reconnect);
   });
@@ -211,6 +211,11 @@ void main() {
       );
       final (title, label, action, secondary, secondaryAction, enabled) =
           entry.value;
+      expect(p.signal, switch (entry.key) {
+        SessionState.waitingBeforeRetry => HomeSignal.retry,
+        SessionState.waitingForNetwork => HomeSignal.offline,
+        _ => HomeSignal.normal,
+      });
       expect(p.statusTitle, title);
       expect(p.primaryLabel, label);
       expect(p.primaryAction.kind, action);
@@ -356,11 +361,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('尚未配置'), findsNothing);
-      expect(find.text('会话关系不明确'), findsAtLeastNWidgets(1));
+      expect(find.text('无法确定当前会话'), findsAtLeastNWidgets(1));
       await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
       expect(find.byType(SettingsPage), findsOneWidget);
-      expect(find.textContaining('会话关系不明确'), findsAtLeastNWidgets(1));
+      expect(find.textContaining('无法确定当前会话'), findsAtLeastNWidgets(1));
       await tester.ensureVisible(find.text('连接与诊断'));
       await tester.pump();
       await tester.tap(find.text('连接与诊断'));

@@ -6,6 +6,33 @@ import 'package:sidravia_gui/preferences/gui_preferences.dart';
 import 'package:sidravia_gui/preferences/gui_settings.dart';
 
 void main() {
+  test(
+    'motion change during load preserves startup and restores old format',
+    () async {
+      for (final backend in [true, false]) {
+        final store = ControlledStore();
+        final prefs = GuiPreferences(store: store);
+        prefs.reduceMotion = true;
+        store.readResult.complete(
+          GuiSettings(startBackend: backend, startHidden: true),
+        );
+        await prefs.settled;
+        final settings = decodeGuiSettings(encodeGuiSettings(store.saved.last));
+        expect(settings.reduceMotion, isTrue);
+        expect(settings.startBackend, backend);
+        expect(settings.startHidden, isTrue);
+        prefs.reduceMotion = false;
+        await prefs.settled;
+        expect(
+          encodeGuiSettings(store.saved.last),
+          encodeGuiSettings(
+            GuiSettings(startBackend: backend, startHidden: true),
+          ),
+        );
+        prefs.dispose();
+      }
+    },
+  );
   test('fresh preferences use Debug and explicit Info remains saved', () async {
     expect(const GuiSettings().logLevel, 'debug');
     final fresh = GuiPreferences(store: MemoryGuiSettingsStore());
@@ -244,7 +271,7 @@ void main() {
     expect(appearance.closeBehavior, GuiCloseBehavior.exit);
     expect(appearance.startHidden, true);
     expect(store.saved, isEmpty);
-    expect(appearance.feedback, contains('原文件保留'));
+    expect(appearance.feedback, contains('原文件已保留'));
     appearance.dispose();
   });
   test(

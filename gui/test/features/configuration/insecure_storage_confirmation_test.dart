@@ -263,7 +263,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('home-configuration-button')));
       await tester.pumpAndSettle();
       if (delete) {
-        await tester.tap(find.text('删除登录配置'));
+        await tester.tap(find.text('删除连接配置'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('确认'));
       } else {
@@ -281,7 +281,10 @@ void main() {
       client.gate.complete();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('允许未受保护的存储？'), delete ? findsNothing : findsOneWidget);
+      expect(
+        find.text('允许本次保存未受保护的凭据？'),
+        delete ? findsNothing : findsOneWidget,
+      );
       if (!delete) {
         await tester.tap(find.text('取消').last);
         await tester.pumpAndSettle();
@@ -395,8 +398,8 @@ void main() {
           );
           await tester.pumpAndSettle();
           if (op == GuiOperation.deleteConfiguration) {
-            await tester.ensureVisible(find.text('删除登录配置'));
-            await tester.tap(find.text('删除登录配置'));
+            await tester.ensureVisible(find.text('删除连接配置'));
+            await tester.tap(find.text('删除连接配置'));
             await tester.pumpAndSettle();
             await tester.tap(find.text('确认'));
           } else {
@@ -416,7 +419,7 @@ void main() {
         if (await tapConfigurationSaveConfirmation(tester)) {
           await tester.pumpAndSettle();
         }
-        expect(find.text('允许未受保护的存储？'), findsOneWidget);
+        expect(find.text('允许本次保存未受保护的凭据？'), findsOneWidget);
         expect(find.text(op.securityWarning), findsOneWidget);
         expect(client.attempts.map((a) => a.$2), [false]);
         expect(identical(c.snapshot, previous), isTrue);

@@ -10,7 +10,7 @@ Future<bool> confirmInsecureStorage(
   return await showDialog<bool>(
         context: context,
         builder: (context) => DesignConfirmationDialog(
-          title: Text('允许未受保护的存储？'),
+          title: Text('允许本次保存未受保护的凭据？'),
           content: Text(operation.securityWarning),
           actions: [
             TextButton(

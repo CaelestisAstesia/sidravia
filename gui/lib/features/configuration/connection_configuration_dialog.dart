@@ -82,7 +82,7 @@ Future<void> chooseConfigurationToConnect(
                       !controller.capabilities.canChooseConfiguration ||
                       generation != controller.connectionGeneration ||
                       controller.sessionNeedsReset)
-                    const DesignHelper('连接状态或配置已变化，请返回后重新选择。'),
+                    const DesignHelper('连接状态或配置已更改，请返回后重新选择。'),
                   const SizedBox(height: 12),
                   FilledButton(
                     onPressed: enabled

@@ -70,15 +70,27 @@ func TestInstalledPipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	operator, other := newSCMProbeAccount(t), newSCMProbeAccount(t)
+	approved, err := ElevatedOperatorSID()
+	if err != nil {
+		t.Fatalf("approving administrator: %v", err)
+	}
+	token, err := windows.GetCurrentProcessToken().GetLinkedToken()
+	if err != nil {
+		t.Fatalf("host lacks linked UAC token: %v", err)
+	}
+	defer token.Close()
+	user, err := token.GetTokenUser()
+	if err != nil || user.User.Sid.String() != approved || token.IsElevated() {
+		t.Fatal("expected filtered token for approving administrator")
+	}
+	operator, other := scmProbeAccount{sid: approved, token: token}, newSCMProbeAccount(t)
+	runAsSCMProbeAccount(t, operator, func() {})
 	const code = "{C4EF4D91-3E7A-5D42-A8E8-0C5077A74CA6}"
 	exe := filepath.Join(root, "sidraviad.exe")
 	if err := GrantOperator("{00000000-0000-0000-0000-000000000000}", exe, operator.sid); !errors.Is(err, msi.ErrMachineOwnerMismatch) {
 		t.Fatalf("wrong product granted control: unexpected result %v", err)
 	}
-	if err := GrantOperator(code, exe, operator.sid); err != nil {
-		t.Fatalf("register confirmed operator: %v", err)
-	}
+	changeViaManager(t, root, "grant", operator.sid, code, exe)
 	granted := true
 	t.Cleanup(func() {
 		if granted {
@@ -87,13 +99,13 @@ func TestInstalledPipe(t *testing.T) {
 			}
 		}
 	})
-	if err := GrantOperator(code, exe, other.sid); !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+	if err := GrantOperator(code, exe, other.sid); !errors.Is(err, ErrAccessDenied) {
 		t.Fatalf("operator replaced without prior revocation: unexpected result %v", err)
 	}
 	if err := RevokeOperator(code, exe, other.sid); !errors.Is(err, ErrAccessDenied) {
 		t.Fatalf("wrong SID removed registration: unexpected result %v", err)
 	}
-	t.Log("operator_registered=true wrong_product_rejected=true replacement_rejected=true")
+	t.Log("operator_registered=true admin_self_confirmed=true filtered_token=true manager_grant=true wrong_product_rejected=true replacement_rejected=true")
 	t.Cleanup(func() {
 		status, err := service.Query()
 		if err == nil && status.State == svc.StartPending {
@@ -246,9 +258,7 @@ func TestInstalledPipe(t *testing.T) {
 	if err := errors.Join(stale.SetBinaryValue(publicationValue, record), stale.Close()); err != nil {
 		t.Fatal(err)
 	}
-	if err := RevokeOperator(code, exe, operator.sid); err != nil {
-		t.Fatalf("revoke confirmed operator: %v", err)
-	}
+	changeViaManager(t, root, "revoke", operator.sid, code, exe)
 	granted = false
 	if key, err := registry.OpenKey(registry.LOCAL_MACHINE, serviceKey, registry.QUERY_VALUE|registry.WOW64_64KEY); !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
 		if err == nil {
@@ -285,7 +295,7 @@ func TestInstalledPipe(t *testing.T) {
 	}
 	granted = false
 	t.Log("stale_publication_recovered=true regrant_revoked=true")
-	t.Log("live_revoke_rejected=true operator_revoked=true former_control_denied=true")
+	t.Log("live_revoke_rejected=true operator_revoked=true manager_revoke=true former_control_denied=true")
 }
 
 func runInstalledClients(t *testing.T, account scmProbeAccount, pid uint32, build, mode string) {
@@ -339,11 +349,18 @@ func runInstalledClients(t *testing.T, account scmProbeAccount, pid uint32, buil
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok, _, err := scmAccessAdvapi.NewProc("CreateProcessWithLogonW").Call(
-		uintptr(unsafe.Pointer(account.username)), uintptr(unsafe.Pointer(local)),
-		uintptr(unsafe.Pointer(&account.password[0])), logonWithProfile,
-		uintptr(unsafe.Pointer(app)), uintptr(unsafe.Pointer(&cmd[0])), windows.CREATE_NO_WINDOW|windows.CREATE_SUSPENDED,
-		0, uintptr(unsafe.Pointer(cwd)), uintptr(unsafe.Pointer(&startup)), uintptr(unsafe.Pointer(&process)))
+	var ok uintptr
+	if account.username == nil {
+		ok, _, err = scmAccessAdvapi.NewProc("CreateProcessWithTokenW").Call(
+			uintptr(account.token), 0, uintptr(unsafe.Pointer(app)), uintptr(unsafe.Pointer(&cmd[0])), windows.CREATE_NO_WINDOW|windows.CREATE_SUSPENDED,
+			0, uintptr(unsafe.Pointer(cwd)), uintptr(unsafe.Pointer(&startup)), uintptr(unsafe.Pointer(&process)))
+	} else {
+		ok, _, err = scmAccessAdvapi.NewProc("CreateProcessWithLogonW").Call(
+			uintptr(unsafe.Pointer(account.username)), uintptr(unsafe.Pointer(local)),
+			uintptr(unsafe.Pointer(&account.password[0])), logonWithProfile,
+			uintptr(unsafe.Pointer(app)), uintptr(unsafe.Pointer(&cmd[0])), windows.CREATE_NO_WINDOW|windows.CREATE_SUSPENDED,
+			0, uintptr(unsafe.Pointer(cwd)), uintptr(unsafe.Pointer(&startup)), uintptr(unsafe.Pointer(&process)))
+	}
 	runtime.KeepAlive(cmd)
 	runtime.KeepAlive(account)
 	if ok == 0 {
@@ -613,4 +630,28 @@ func runGUIWorker(root, initial string) int {
 		return 156
 	}
 	return 42
+}
+
+func changeViaManager(t *testing.T, root, action, sid, code, exe string) {
+	t.Helper()
+	run := func(extra ...string) string {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		args := append([]string{"service", "operator", action}, extra...)
+		out, err := exec.CommandContext(ctx, filepath.Join(root, "sidraviamanager.exe"), args...).Output()
+		var r struct {
+			SchemaVersion                                                                    int
+			OK, Applied                                                                      bool
+			Action, OperatorSID, ProductCode, ProductVersion, Executable, Confirmation, Code string
+		}
+		if json.Unmarshal(out, &r) != nil || err != nil || !r.OK || r.SchemaVersion != 1 || r.Action != action || r.OperatorSID != sid || !strings.EqualFold(r.ProductCode, code) || r.ProductVersion == "" || !strings.EqualFold(r.Executable, exe) || r.Applied != (len(extra) > 0) {
+			t.Fatalf("installed manager %s applied=%v failed: %v code=%s", action, len(extra) > 0, err, r.Code)
+		}
+		return r.Confirmation
+	}
+	confirmation := run()
+	if len(confirmation) != 64 {
+		t.Fatal("invalid confirmation")
+	}
+	run("--confirm", confirmation)
 }

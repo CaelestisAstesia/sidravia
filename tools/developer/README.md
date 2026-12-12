@@ -862,7 +862,7 @@ is copied into native product font resources. Font bytes and the SDK license are
 checked before/after the run; input changes invalidate the capture.
 
 The default matrix is 400×800 and 960×700, each light/dark at text scale 1 and
-DPR 1: 108 actual page/control screenshots. `--request` accepts this optional
+DPR 1: 128 actual page/control screenshots. `--request` accepts this optional
 UTF-8 JSON matrix (unknown fields/duplicate frame ids are rejected):
 
 ```json
@@ -876,14 +876,15 @@ UTF-8 JSON matrix (unknown fields/duplicate frame ids are rejected):
 }
 ```
 
-Each frame captures the same 27 states, including messages, announcement,
-configuration/editing/confirmation, settings, licenses/search and diagnostics.
+Captures use production shadow blur. Compare with other scenario version 4 captures.
+Each frame captures the same 32 states, including idle, authentication, retry, multiple configurations, messages, announcement,
+configuration/editing/confirmation, settings and notification choices, licenses/search and diagnostics.
 Choose relevant frames without duplicating the page implementation. Width and
 height are 280..1600, text scale .8..3, at most 16 frames. The fixed timestamp
 requires a timezone and is normalized to UTC. Capture verifies actual local-time
 conversion is UTC; setting `TZ=UTC` alone is not assumed to configure every OS.
-`platform` selects a Linux/Windows *theme in a widget test*, not native platform
-acceptance. The renderer, actual host, Flutter engine, fonts, fixed time and
+`platform` selects a Linux, Windows, Android or iOS target in a widget test,
+not native platform acceptance. The renderer, actual host, Flutter engine, fonts, fixed time and
 scenario contract are recorded, so mismatched environments cannot silently pass.
 
 The demo freezes its existing in-memory data and display clock. Default product

@@ -82,7 +82,7 @@ class _UpdateSettingsState extends State<UpdateSettings> {
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(canInstall ? '下载并安装更新' : '查看发行与下载'),
+              child: Text(canInstall ? '下载并安装更新' : '查看发布与下载页面'),
             ),
           ],
         ),
@@ -126,7 +126,7 @@ class _UpdateSettingsState extends State<UpdateSettings> {
                 UpdateCheckState.available => '发现新版本 ${result?.version}',
                 UpdateCheckState.upToDate => '当前已是最新版本',
                 UpdateCheckState.aheadOfChannel => '当前版本高于此通道已发布的版本',
-                UpdateCheckState.noCompatibleRelease => '未找到适用于此安装的发行包',
+                UpdateCheckState.noCompatibleRelease => '未找到适用于当前安装的更新包',
                 null =>
                   _checking
                       ? '正在检查…'
@@ -146,12 +146,8 @@ class _UpdateSettingsState extends State<UpdateSettings> {
           ),
         ),
         if (!_checking && !_installing && version != null) ...[
-          Divider(
-            height: 1,
-            thickness: 1,
-            color: Theme.of(context).dividerColor,
-          ),
-          DesignRow(title: '查看发行与下载', onTap: () => _openRelease(version)),
+          const DesignDivider(),
+          DesignRow(title: '查看发布与下载页面', onTap: () => _openRelease(version)),
         ],
       ],
     );

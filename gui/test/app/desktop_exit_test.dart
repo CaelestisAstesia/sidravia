@@ -340,7 +340,7 @@ void main() {
         expect(events, ['beginExit', 'stop', 'destroy']);
       } else {
         expect(events, ['beginExit', 'cancelExit']);
-        expect(find.text('无法开始退出，连接保持不变，请重试。'), findsOneWidget);
+        expect(find.text('暂时无法退出，连接保持不变，请重试。'), findsOneWidget);
       }
       await cleanup(tester, controller, client);
     });

@@ -1,3 +1,5 @@
+import '../../shared/widgets/desktop_layout.dart';
+
 import 'package:sidravia_gui/shared/theme/design_metrics.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
 import 'package:sidravia_gui/features/settings/project_settings.dart';
@@ -54,15 +56,73 @@ class SettingsPage extends StatelessWidget {
       Widget? path,
       Widget? update,
       Widget? cleanup,
-    }) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    }) {
+      final desktop = DesktopLayout.active(context);
+      final groupGap = SizedBox(height: desktop ? 16 : 24);
+      final left = <Widget>[
+        ConnectionSettings(
+          controller: controller,
+          onManage: desktop ? null : () => onNavigate(AppPage.configuration),
+        ),
+        groupGap,
+        const DesignSectionTitle('公告'),
+        DesignGroup(
+          children: [
+            _AnnouncementSelector<GuiAnnouncementFrequency>(
+              dropdownKey: const ValueKey('announcement-frequency-selector'),
+              label: '公告显示频率',
+              value:
+                  appearance?.announcementFrequency ??
+                  GuiAnnouncementFrequency.dailyFirstConnection,
+              options: const [
+                (GuiAnnouncementFrequency.everyConnection, '每次连接成功后'),
+                (GuiAnnouncementFrequency.dailyFirstConnection, '每日首次连接成功后'),
+                (GuiAnnouncementFrequency.manualOnly, '仅手动查看'),
+              ],
+              onChanged: appearance == null
+                  ? null
+                  : (value) => appearance.announcementFrequency = value,
+            ),
+            if ((appearance?.announcementFrequency ??
+                    GuiAnnouncementFrequency.dailyFirstConnection) !=
+                GuiAnnouncementFrequency.manualOnly)
+              _AnnouncementSelector<GuiHiddenAnnouncementBehavior>(
+                dropdownKey: const ValueKey(
+                  'hidden-announcement-behavior-selector',
+                ),
+                label: '主窗口隐藏时',
+                helper:
+                    (appearance?.hiddenAnnouncementBehavior ??
+                                GuiHiddenAnnouncementBehavior.notify) ==
+                            GuiHiddenAnnouncementBehavior.notify &&
+                        appearance?.notificationMode ==
+                            GuiNotificationMode.silent
+                    ? '系统通知已关闭，可在首页查看公告'
+                    : null,
+                value:
+                    appearance?.hiddenAnnouncementBehavior ??
+                    GuiHiddenAnnouncementBehavior.notify,
+                options: const [
+                  (GuiHiddenAnnouncementBehavior.showImmediately, '直接显示公告'),
+                  (
+                    GuiHiddenAnnouncementBehavior.notify,
+                    notificationClickLabel,
+                  ),
+                  (GuiHiddenAnnouncementBehavior.onRestore, '恢复窗口后显示'),
+                ],
+                onChanged: appearance == null
+                    ? null
+                    : (value) => appearance.hiddenAnnouncementBehavior = value,
+              ),
+          ],
+        ),
+        groupGap,
         const DesignSectionTitle('常规'),
         DesignGroup(
           children: [
             DesignRow(
               key: const ValueKey('appearance-row'),
-              title: '外观模式',
+              title: '外观',
               subtitle: preferencesReason,
               trailing: AppearanceSelector(
                 value: mode,
@@ -72,18 +132,61 @@ class SettingsPage extends StatelessWidget {
               ),
             ),
             DesignRow(
-              title: '通知提醒',
+              title: '配色',
+              subtitle: preferencesReason,
+              trailing: SettingsDropdown<GuiPalette>(
+                title: '选择配色',
+                frameKey: const ValueKey('palette-selector'),
+                labels: const {
+                  GuiPalette.classic: '经典蓝',
+                  GuiPalette.graphite: '石墨蓝',
+                  GuiPalette.lagoon: '青碧',
+                  GuiPalette.iris: '鸢尾紫',
+                  GuiPalette.rose: '玫瑰',
+                  GuiPalette.amber: '琥珀',
+                  GuiPalette.pine: '松绿',
+                  GuiPalette.sky: '天青',
+                },
+                swatch: (palette) =>
+                    AppTheme.accent(palette, Theme.of(context).brightness),
+                value: appearance?.palette ?? GuiPalette.classic,
+                onChanged: appearance == null
+                    ? null
+                    : (value) => appearance.palette = value,
+              ),
+            ),
+            if (!DesignMetrics.isTouchPlatform(Theme.of(context).platform))
+              DesignRow(
+                title: '减少动效',
+                subtitle: MediaQuery.disableAnimationsOf(context)
+                    ? '已跟随系统开启'
+                    : preferencesReason,
+                trailing: DesignSwitch(
+                  label: '减少动效',
+                  value:
+                      MediaQuery.disableAnimationsOf(context) ||
+                      (appearance?.reduceMotion ?? false),
+                  onChanged:
+                      appearance == null ||
+                          MediaQuery.disableAnimationsOf(context)
+                      ? null
+                      : (v) => appearance.reduceMotion = v,
+                ),
+              ),
+            DesignRow(
+              title: '系统通知',
               subtitle: preferencesReason,
               trailing: SettingsDropdown<GuiNotificationMode>(
+                title: '选择通知范围',
                 frameKey: const ValueKey('notification-mode-frame'),
                 dropdownKey: const ValueKey('notification-mode-selector'),
                 value:
                     appearance?.notificationMode ??
                     GuiNotificationMode.abnormal,
                 labels: const {
-                  GuiNotificationMode.silent: '不提醒',
-                  GuiNotificationMode.abnormal: '常规成功除外',
-                  GuiNotificationMode.all: '全部提醒',
+                  GuiNotificationMode.silent: '关闭',
+                  GuiNotificationMode.abnormal: '仅重要通知',
+                  GuiNotificationMode.all: '全部通知',
                 },
                 onChanged: appearance == null
                     ? null
@@ -92,27 +195,28 @@ class SettingsPage extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 24),
-        const DesignSectionTitle('启动与窗口行为'),
+      ];
+      final right = <Widget>[
+        const DesignSectionTitle('启动与窗口'),
         DesignGroup(
           children: [
             ...startupRows,
             if (desktopEnabled && !controlOnly)
               DesignRow(
-                title: '打开图形界面时自动启动后台',
+                title: '打开主界面时启动后台',
                 trailing: DesignSwitch(
-                  label: '打开图形界面时自动启动后台',
+                  label: '打开主界面时启动后台',
                   value: appearance.startBackend,
                   onChanged: (value) => appearance.startBackend = value,
                 ),
               ),
             DesignRow(
               key: const ValueKey('start-hidden-row'),
-              title: '图形界面启动时隐藏到托盘',
+              title: '启动时隐藏到托盘',
               subtitle: desktopEnabled ? null : trayReason,
               trailing: DesignSwitch(
                 key: const ValueKey('start-hidden-switch'),
-                label: '图形界面启动时隐藏到托盘',
+                label: '启动时隐藏到托盘',
                 value: appearance?.startHidden ?? false,
                 onChanged: desktopEnabled
                     ? (v) => appearance.startHidden = v
@@ -120,9 +224,10 @@ class SettingsPage extends StatelessWidget {
               ),
             ),
             DesignRow(
-              title: '关闭主窗口',
+              title: '关闭主窗口时',
               subtitle: desktopEnabled ? null : trayReason,
               trailing: SettingsDropdown<GuiCloseBehavior>(
+                title: '选择关闭主窗口时的操作',
                 frameKey: const ValueKey('close-behavior-frame'),
                 dropdownKey: const ValueKey('close-behavior-selector'),
                 value: appearance?.closeBehavior ?? GuiCloseBehavior.hideToTray,
@@ -138,7 +243,7 @@ class SettingsPage extends StatelessWidget {
             ?path,
           ],
         ),
-        const SizedBox(height: 24),
+        groupGap,
         const DesignSectionTitle('诊断与更多信息'),
         DesignGroup(
           children: [
@@ -168,6 +273,7 @@ class SettingsPage extends StatelessWidget {
                     const SizedBox(width: 8),
                   ],
                   SettingsDropdown<String>(
+                    title: '选择日志级别',
                     frameKey: const ValueKey('log-level-frame'),
                     dropdownKey: const ValueKey('log-level-selector'),
                     value: appearance?.logLevel ?? 'debug',
@@ -211,7 +317,7 @@ class SettingsPage extends StatelessWidget {
             ),
             DesignRow(
               title: '连接与诊断',
-              subtitle: '核心、会话与故障信息',
+              subtitle: '连接状态、会话和日志',
               onTap: () => onNavigate(AppPage.diagnostics),
             ),
             ?update,
@@ -222,101 +328,82 @@ class SettingsPage extends StatelessWidget {
             ),
           ],
         ),
-      ],
-    );
+      ];
+      if (!desktop) {
+        return DesignPage(
+          maxWidth: 720,
+          horizontalPadding: 24,
+          children: [
+            DesignHeader(title: '设置', onBack: onBack),
+            ...left,
+            groupGap,
+            ...right,
+          ],
+        );
+      }
+      return DesktopPage(
+        title: '设置',
+        children: [
+          LayoutBuilder(
+            builder: (context, box) {
+              final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+              final split =
+                  box.maxWidth >= 626 * scale.clamp(1.0, double.infinity);
+              final width = split
+                  ? ((box.maxWidth - 18) / 2 * .44).clamp(
+                      152.0,
+                      180.0 * scale.clamp(1.0, 1.4),
+                    )
+                  : (180 * scale).clamp(180.0, 252.0);
+              Widget column(List<Widget> children) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              );
+              return SettingsColumnWidth(
+                width: width,
+                child: split
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: column(left)),
+                          const SizedBox(width: 18),
+                          Expanded(child: column(right)),
+                        ],
+                      )
+                    : column([...left, groupGap, ...right]),
+              );
+            },
+          ),
+        ],
+      );
+    }
+
     return ListenableBuilder(
       listenable: desktopPresence ?? const AlwaysStoppedAnimation(false),
-      builder: (context, _) => DesignPage(
-        maxWidth: 720,
-        horizontalPadding: 24,
-        children: [
-          DesignHeader(title: '设置', onBack: onBack),
-          ConnectionSettings(
-            controller: controller,
-            onManage: () => onNavigate(AppPage.configuration),
-          ),
-          const SizedBox(height: 24),
-          const DesignSectionTitle('公告'),
-          DesignGroup(
-            children: [
-              _AnnouncementSelector<GuiAnnouncementFrequency>(
-                dropdownKey: const ValueKey('announcement-frequency-selector'),
-                label: '自动显示公告',
-                helper: switch (appearance?.announcementFrequency ??
-                    GuiAnnouncementFrequency.dailyFirstConnection) {
-                  GuiAnnouncementFrequency.everyConnection => '连接成功后显示公告',
-                  GuiAnnouncementFrequency.dailyFirstConnection => null,
-                  GuiAnnouncementFrequency.manualOnly => '需要时手动查看',
-                },
-                value:
-                    appearance?.announcementFrequency ??
-                    GuiAnnouncementFrequency.dailyFirstConnection,
-                options: const [
-                  (GuiAnnouncementFrequency.everyConnection, '每次连接成功后'),
-                  (GuiAnnouncementFrequency.dailyFirstConnection, '每天首次连接成功后'),
-                  (GuiAnnouncementFrequency.manualOnly, '仅手动查看'),
-                ],
-                onChanged: appearance == null
-                    ? null
-                    : (value) => appearance.announcementFrequency = value,
-              ),
-              if ((appearance?.announcementFrequency ??
-                      GuiAnnouncementFrequency.dailyFirstConnection) !=
-                  GuiAnnouncementFrequency.manualOnly)
-                _AnnouncementSelector<GuiHiddenAnnouncementBehavior>(
-                  dropdownKey: const ValueKey(
-                    'hidden-announcement-behavior-selector',
-                  ),
-                  label: '主窗口隐藏时',
-                  helper: switch (appearance?.hiddenAnnouncementBehavior ??
-                      GuiHiddenAnnouncementBehavior.notify) {
-                    GuiHiddenAnnouncementBehavior.notify =>
-                      appearance?.notificationMode == GuiNotificationMode.silent
-                          ? '系统通知已关闭，可在首页查看公告'
-                          : null,
-                    GuiHiddenAnnouncementBehavior.onRestore => '恢复主窗口时显示公告',
-                    GuiHiddenAnnouncementBehavior.showImmediately =>
-                      '可在主窗口隐藏时直接查看公告',
-                  },
-                  value:
-                      appearance?.hiddenAnnouncementBehavior ??
-                      GuiHiddenAnnouncementBehavior.notify,
-                  options: const [
-                    (GuiHiddenAnnouncementBehavior.showImmediately, '直接显示公告'),
-                    (GuiHiddenAnnouncementBehavior.notify, '发送系统通知点击查看'),
-                    (GuiHiddenAnnouncementBehavior.onRestore, '恢复主窗口时显示'),
-                  ],
-                  onChanged: appearance == null
-                      ? null
-                      : (value) =>
-                            appearance.hiddenAnnouncementBehavior = value,
+      builder: (context, _) {
+        if (showIntegration || (desktopPresence?.supported ?? false)) {
+          return IntegrationSettings(
+            manager: integrationManager,
+            onManagedAction: controller.performManagedServiceAction,
+            machineService: controller.machineService,
+            onServiceChanged: controller.refreshManagedMode,
+            createManager:
+                createIntegrationManager ??
+                () => createInstallationManager(updateCheck: updateCheck),
+            builder: (startupRows, path, update, cleanup, controlOnly) =>
+                applicationGroup(
+                  controlOnly: controlOnly,
+                  startupRows: showIntegration || controlOnly
+                      ? startupRows
+                      : const [],
+                  path: showIntegration ? path : null,
+                  update: update,
+                  cleanup: cleanup,
                 ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          if (showIntegration || (desktopPresence?.supported ?? false))
-            IntegrationSettings(
-              manager: integrationManager,
-              onManagedAction: controller.performManagedServiceAction,
-              onServiceChanged: controller.refreshManagedMode,
-              createManager:
-                  createIntegrationManager ??
-                  () => createInstallationManager(updateCheck: updateCheck),
-              builder: (startupRows, path, update, cleanup, controlOnly) =>
-                  applicationGroup(
-                    controlOnly: controlOnly,
-                    startupRows: showIntegration || controlOnly
-                        ? startupRows
-                        : const [],
-                    path: showIntegration ? path : null,
-                    update: update,
-                    cleanup: cleanup,
-                  ),
-            )
-          else
-            applicationGroup(),
-        ],
-      ),
+          );
+        }
+        return applicationGroup();
+      },
     );
   }
 }

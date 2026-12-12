@@ -139,7 +139,7 @@ bool announcement_window_open(AnnouncementWebKit* s,const char* uri,int width,in
   // A new native/WebKit generation prevents delayed old loads replacing it.
   announcement_window_close(s);
   s->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-  gtk_window_set_title(GTK_WINDOW(s->window),"Sidravia · 校园公告");
+  gtk_window_set_title(GTK_WINDOW(s->window),"Sidravia · 校园网公告");
   gtk_window_set_transient_for(GTK_WINDOW(s->window),s->parent);
   gtk_window_set_default_size(GTK_WINDOW(s->window),width,height);
   if (!s->icon.empty()) gtk_window_set_icon_from_file(GTK_WINDOW(s->window),s->icon.c_str(),nullptr);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
 import 'package:sidravia_gui/shared/theme/design_metrics.dart';
+import 'package:sidravia_gui/shared/widgets/design_form_row.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
 /// Owns only editing/reveal presentation; the page owns the password draft.
@@ -40,6 +41,8 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
     if (!widget.enabled) _revealed = false;
   }
 
+  void _toggleReveal() => setState(() => _revealed = !_revealed);
+
   void _cancel() {
     widget.controller.clear();
     setState(() {
@@ -52,7 +55,7 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
   Widget _storageRow(Widget? cancel) {
     const title = '密码保存方式';
     final keyring = widget.storage == ConfigurationPasswordStorage.keyring;
-    final subtitle = keyring ? '系统密钥环' : '本地明文';
+    final subtitle = keyring ? '系统密钥环' : '本地明文存储';
     final toggle = DesignSwitch(
       key: const ValueKey('password-storage-switch'),
       label: '使用系统密钥环',
@@ -151,35 +154,49 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
     if (widget.credentialStored &&
         !_editing &&
         widget.controller.text.isEmpty) {
-      return LayoutBuilder(
-        builder: (context, constraints) => DesignRow(
-          title: '密码',
-          trailing: SizedBox(
-            width: (constraints.maxWidth - 40) * .65,
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              children: [
-                Text(
-                  switch (widget.savedStorage) {
-                    ConfigurationPasswordStorage.keyring => '已保存密码（系统密钥环）',
-                    ConfigurationPasswordStorage.plaintext => '已保存密码（明文）',
-                    null => '已保存密码',
-                  },
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+      final colors = Theme.of(context).colorScheme;
+      return DesignFormRow(
+        title: '密码',
+        control: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerLow,
+            border: Border.all(color: colors.outline),
+            borderRadius: BorderRadius.circular(DesignMetrics.formRadius),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: DesignMetrics.formControlMinHeight,
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(
+                start: DesignMetrics.textFieldInset,
+                end:
+                    DesignMetrics.textFieldInset -
+                    AppButtonStyles.inlineActionHorizontalPadding,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      switch (widget.savedStorage) {
+                        ConfigurationPasswordStorage.keyring => '已保存密码（系统密钥环）',
+                        ConfigurationPasswordStorage.plaintext => '已保存密码（明文）',
+                        null => '已保存密码',
+                      },
+                      style: DesignFormRow.valueStyle.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
                   ),
-                ),
-                OutlinedButton(
-                  style: AppButtonStyles.inlineAction(context),
-                  onPressed: widget.enabled
-                      ? () => setState(() => _editing = true)
-                      : null,
-                  child: const Text('更改'),
-                ),
-              ],
+                  TextButton(
+                    style: AppButtonStyles.inlineAction(context),
+                    onPressed: widget.enabled
+                        ? () => setState(() => _editing = true)
+                        : null,
+                    child: const Text('更改'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -200,32 +217,49 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
           controller: widget.controller,
           enabled: widget.enabled,
           obscureText: !_revealed,
-          outlinedInput: true,
-          hint: '输入密码',
+          largeHint: true,
+          hint: widget.credentialStored ? '输入新密码' : '输入密码',
           error: widget.error,
           helper: widget.credentialStored ? null : '首次连接请填写账号和密码',
-          trailing: IconButton(
-            tooltip: _revealed ? '隐藏密码' : '显示密码',
-            onPressed: widget.enabled
-                ? () => setState(() => _revealed = !_revealed)
-                : null,
-            icon: Icon(
-              _revealed
-                  ? Icons.visibility_off_outlined
-                  : Icons.visibility_outlined,
-              size: 18,
+          trailingWidth:
+              MediaQuery.textScalerOf(context)
+                  .scale(2 * DesignMetrics.valueFont) +
+              AppButtonStyles.inlineActionHorizontalPadding +
+              DesignMetrics.textFieldInset,
+          trailing: Padding(
+            padding: const EdgeInsetsDirectional.only(
+              end:
+                  DesignMetrics.textFieldInset -
+                  AppButtonStyles.inlineActionHorizontalPadding,
+            ),
+            child: Semantics(
+              container: true,
+              child: Tooltip(
+                message: _revealed ? '隐藏密码' : '显示密码',
+                child: TextButton(
+                  style: AppButtonStyles.inlineAction(context),
+                  onPressed: widget.enabled ? _toggleReveal : null,
+                  child: Text(_revealed ? '隐藏' : '显示'),
+                ),
+              ),
             ),
           ),
         ),
         if (widget.onStorageChanged != null)
           Padding(
             key: const ValueKey('password-storage-options'),
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 12, 8),
+            padding: const EdgeInsetsDirectional.fromSTEB(
+              DesignMetrics.formInset,
+              0,
+              DesignMetrics.formInset,
+              8,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Divider(
-                  height: 1,
+                  height: 0,
+                  thickness: 0,
                   color: Theme.of(context).colorScheme.outlineVariant,
                 ),
                 const SizedBox(height: 8),
@@ -237,7 +271,10 @@ class _ConfigurationPasswordRowState extends State<ConfigurationPasswordRow> {
           Align(
             alignment: AlignmentDirectional.centerEnd,
             child: Padding(
-              padding: const EdgeInsets.only(right: 12, bottom: 4),
+              padding: const EdgeInsets.only(
+                right: DesignMetrics.formInset,
+                bottom: 4,
+              ),
               child: cancel,
             ),
           ),

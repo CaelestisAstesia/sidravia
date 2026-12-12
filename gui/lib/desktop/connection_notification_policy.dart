@@ -91,7 +91,7 @@ class ConnectionNotificationPolicy {
       notices.add(
         ConnectionNotice(
           ConnectionNoticeKind.delayed,
-          e.hadConnected ? '暂未恢复连接' : '暂未连接',
+          e.hadConnected ? '连接尚未恢复' : '尚未连接',
           e.hadConnected ? '仍在尝试重连，点击查看诊断' : '仍在尝试认证，点击查看诊断',
         ),
       );
@@ -178,7 +178,7 @@ class ConnectionNotificationPolicy {
   }
 
   static String _failureBody(String? code) => switch (code) {
-    'credential_invalid' => '服务器拒绝了认证凭据，点击查看处理建议',
+    'credential_invalid' => '服务器拒绝了登录凭据，点击查看处理建议',
     'authentication_rejected' => '认证被服务器拒绝，点击查看处理建议',
     'binding_rejected' => '当前网卡或地址未通过校验，点击查看详情',
     'protocol_response_invalid' => '服务器响应异常，点击查看详情',

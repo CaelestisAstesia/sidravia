@@ -4,6 +4,43 @@ import 'package:sidravia_gui/shared/theme/app_theme.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
 void main() {
+  testWidgets(
+    'mobile selection does not apply an option that became unavailable',
+    (tester) async {
+      final available = ValueNotifier(true);
+      addTearDown(available.dispose);
+      String? selection;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light().copyWith(platform: TargetPlatform.android),
+          home: Scaffold(
+            body: ValueListenableBuilder<bool>(
+              valueListenable: available,
+              builder: (context, enabled, _) => DesignChoice<String>(
+                title: '选择网卡',
+                value: 'auto',
+                options: [
+                  const DesignChoiceOption('auto', '自动选择'),
+                  DesignChoiceOption('wired', '以太网', enabled: enabled),
+                ],
+                onChanged: (value) => selection = value,
+                trigger: (open) =>
+                    TextButton(onPressed: open, child: const Text('打开')),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      available.value = false;
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('以太网'));
+      await tester.pumpAndSettle();
+      expect(selection, isNull);
+    },
+  );
+
   for (final scale in [1.0, 2.0]) {
     testWidgets('long selection keeps return reachable at text scale $scale', (
       tester,
@@ -15,25 +52,22 @@ void main() {
       String? selected = 'unchanged';
       await tester.pumpWidget(
         MaterialApp(
-          theme: AppTheme.light().copyWith(platform: TargetPlatform.windows),
+          theme: AppTheme.light().copyWith(platform: TargetPlatform.android),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(textScaler: TextScaler.linear(scale)),
             child: child!,
           ),
           home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () async {
-                  selected = await showDesignChoice<String>(
-                    context,
-                    title: '机构',
-                    value: '0',
-                    options: [for (var n = 0; n < 50; n++) ('$n', '选项 $n')],
-                  );
-                },
-                child: const Text('打开'),
-              ),
+            body: DesignChoice<String>(
+              title: '机构',
+              value: '0',
+              options: [
+                for (var n = 0; n < 50; n++) DesignChoiceOption('$n', '选项 $n'),
+              ],
+              onChanged: (value) => selected = value,
+              trigger: (open) =>
+                  TextButton(onPressed: open, child: const Text('打开')),
             ),
           ),
         ),
@@ -55,7 +89,7 @@ void main() {
       expect(tester.getRect(back), before);
       await tester.tap(back);
       await tester.pumpAndSettle();
-      expect(selected, isNull);
+      expect(selected, 'unchanged');
       expect(find.byType(Dialog), findsNothing);
       expect(tester.takeException(), isNull);
     });

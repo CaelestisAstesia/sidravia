@@ -47,12 +47,12 @@ class ConfigurationCatalogPage extends StatelessWidget {
         if (configurations.isEmpty)
           DesignHelper(
             caps.catalogReady
-                ? '尚无连接配置'
+                ? '还没有连接配置'
                 : switch (caps.capability) {
                     GuiCapabilityState.unsupported => '当前平台暂不支持连接配置',
                     GuiCapabilityState.daemonUnavailable =>
-                      '核心服务未运行，暂时无法读取连接配置',
-                    _ => '通信尚未就绪，暂时无法读取连接配置',
+                      '后台服务未运行，暂时无法读取连接配置',
+                    _ => '暂时无法与后台通信，无法读取连接配置',
                   },
           )
         else

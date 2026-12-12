@@ -37,7 +37,7 @@ class WebsiteLatencySection extends StatelessWidget {
                     subtitle: !controller.available
                         ? '当前环境不支持直连测试'
                         : timeLabel == null
-                        ? '应用直连 · 不代表校园网认证状态'
+                        ? '应用直连 · 不代表校园网已认证'
                         : '测试于 $timeLabel · 应用直连',
                     trailing: SizedBox(
                       width: resultWidth,

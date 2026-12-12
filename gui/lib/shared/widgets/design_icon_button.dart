@@ -36,7 +36,7 @@ class DesignIconButton extends StatelessWidget {
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           visualDensity: VisualDensity.standard,
           foregroundColor: theme.colorScheme.onSurfaceVariant,
-          backgroundColor: theme.colorScheme.surface,
+          backgroundColor: theme.colorScheme.surfaceContainerHighest,
           shape: CircleBorder(
             side: BorderSide(color: theme.colorScheme.outline),
           ),

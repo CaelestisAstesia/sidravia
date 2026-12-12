@@ -16,6 +16,11 @@ import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 import 'package:sidravia_gui/shared/widgets/feedback_pill.dart';
 
+import '../../shared/widgets/desktop_layout.dart';
+import '../../shared/theme/design_effects.dart';
+import '../../shared/theme/app_theme.dart';
+
+part 'desktop_configuration.dart';
 part 'configuration_fields.dart';
 
 class ConfigurationPage extends StatefulWidget {
@@ -24,6 +29,7 @@ class ConfigurationPage extends StatefulWidget {
     required this.controller,
     required this.onBack,
     this.onSaved,
+    this.onBrowse,
     this.createNew = false,
     this.configurationId,
     this.fromCatalog = false,
@@ -31,6 +37,7 @@ class ConfigurationPage extends StatefulWidget {
   final GuiController controller;
   final VoidCallback onBack;
   final VoidCallback? onSaved;
+  final ValueChanged<String?>? onBrowse;
   final bool createNew;
   final String? configurationId;
   final bool fromCatalog;
@@ -148,7 +155,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         : '{\n  "schemaVersion": $_schemaVersion\n}';
     _setOverrideText(document ?? (_documentUnavailable ? '' : _template!));
     _overrideLoaded = true;
-    _overrideError = _documentUnavailable ? '已保存的覆写无法完整读取，仍可恢复协议默认值' : null;
+    _overrideError = _documentUnavailable ? '无法完整读取已保存的覆写，仍可恢复协议默认值' : null;
   }
 
   void _setOverrideText(String text) {
@@ -191,7 +198,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
     final profile = _profile;
     final error = overrideSyntaxError(text);
     if (error != null || profile == null || _schemaVersion == 0) {
-      setState(() => _overrideError = error ?? '所选机构的协议不可用或不支持覆写');
+      setState(() => _overrideError = error ?? '所选机构的协议不可用，或不支持覆写');
       return;
     }
     setState(() => _overrideBusy = true);
@@ -213,7 +220,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         _overrideError = result == null
             ? '暂时无法校验协议覆写'
             : result.field == null
-            ? '协议拒绝了此覆写，请检查字段和版本'
+            ? '协议未接受此覆写，请检查字段和版本'
             : '协议覆写字段 ${result.field} 无效';
       }
     });
@@ -239,7 +246,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
       final config = read.configuration;
       final current = _target;
       if (config.id != current?.id || config.version != current?.version) {
-        _saveResult = '核对期间配置已变化，草稿仍保留。';
+        _saveResult = '核对时配置已更改，草稿已保留。';
         return;
       }
       final matches =
@@ -257,7 +264,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         return;
       }
       if (!matches) {
-        _saveResult = '无法确认提交目标与当前配置一致。草稿仍保留，请核对后重新打开配置。';
+        _saveResult = '无法确认提交的目标是否为当前配置。草稿已保留，请核对后重新打开配置。';
         return;
       }
       _version = config.version;
@@ -278,8 +285,8 @@ class ConfigurationPageState extends State<ConfigurationPage> {
           widget.controller.capabilities.resettableSession?.configurationId ==
                   id &&
               widget.controller.sessionNeedsReset
-          ? '当前保存内容已核对。请在“连接与诊断”中移除当前会话。'
-          : '当前保存内容已核对。请按需手动连接。';
+          ? '已核对保存内容。请在「连接与诊断」中移除当前会话。'
+          : '已核对保存内容。如需连接，请手动连接。';
     });
   }
 
@@ -553,13 +560,13 @@ class ConfigurationPageState extends State<ConfigurationPage> {
     }
     if (!_hydrated) {
       final guidance = switch (capability) {
-        GuiCapabilityState.ambiguousSessions => '配置或会话关系不明确，请查看连接与诊断。',
+        GuiCapabilityState.ambiguousSessions => '无法确定配置与会话的对应关系，请查看「连接与诊断」。',
         GuiCapabilityState.pendingSessionCleanup =>
           widget.controller.capabilities.settingsDisabledReason!,
-        GuiCapabilityState.daemonUnavailable => '核心服务未运行，暂时无法读取连接配置。',
+        GuiCapabilityState.daemonUnavailable => '后台服务未运行，暂时无法读取连接配置。',
         GuiCapabilityState.unsupported => '当前平台暂不支持连接配置。',
         GuiCapabilityState.createOnly => '正在准备机构信息，请稍后再试。',
-        _ => '通信尚未就绪，暂时无法读取连接配置。',
+        _ => '暂时无法与后台通信，无法读取连接配置。',
       };
       return DesignPage(
         children: [
@@ -571,112 +578,112 @@ class ConfigurationPageState extends State<ConfigurationPage> {
     final snapshot = widget.controller.snapshot;
     final profiles = snapshot?.profiles ?? const <InstitutionProfile>[];
     final creating = _creating;
+    final desktop = widget.onBrowse != null;
+    Widget buttons() => ListenableBuilder(
+      listenable: Listenable.merge([_username, _displayName, _password]),
+      builder: (context, _) {
+        final save = FilledButton(
+          onPressed: _saving || !_canSave || !_dirty || !_validOverrideDraft
+              ? null
+              : _submit,
+          child: Text(_saving ? '正在保存…' : '保存修改'),
+        );
+        if (desktop) return _desktopActions(save);
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: SizedBox(width: double.infinity, child: save),
+          ),
+        );
+      },
+    );
+    final content = <Widget>[
+      if (_targetChanged)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 8),
+          child: DesignHelper(_changedTargetGuidance),
+        ),
+      if (unavailable) const DesignHelper('暂时无法通信或读取配置。草稿已保留，请在恢复后保存。'),
+      if (!desktop) const DesignSectionTitle('基础配置'),
+      _configurationFields(
+        profiles,
+        setState,
+        footer: desktop ? buttons() : null,
+      ),
+      if (widget.controller.supportsOverrideEditing &&
+          (_schemaVersion > 0 ||
+              const {
+                'empty',
+                'enabled',
+                'invalid',
+                'unavailable',
+              }.contains(_target?.overrideState) ||
+              _overrideDirty)) ...[
+        const SizedBox(height: 24),
+        const DesignSectionTitle('高级'),
+        DesignGroup(
+          children: [
+            DesignRow(
+              title: '协议上报覆写',
+              subtitle: _overrideDirty
+                  ? (_validOverrideDraft ? '未保存' : '覆写草稿未完成')
+                  : switch (_target?.overrideState) {
+                      'enabled' => '已设置',
+                      'empty' => '已保存，未设置覆写字段',
+                      'invalid' => '覆写无效',
+                      'unavailable' => '覆写暂不可用',
+                      'none' => '使用默认值',
+                      _ => _creating ? '使用默认值' : '覆写状态暂不可用',
+                    },
+              onTap: _canSave ? _openOverride : null,
+            ),
+          ],
+        ),
+      ],
+      if (!desktop) ...[const SizedBox(height: 18), buttons()],
+      if (_saveResult ?? widget.controller.notice case final String message)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: FeedbackPill(
+            message: message,
+            onDismiss: () {
+              if (_saveResult == message) setState(() => _saveResult = null);
+              widget.controller.dismissNotice(message);
+            },
+          ),
+        ),
+      if (_saveUnconfirmed && _boundConfigurationId != null && _editable)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: _overrideBusy ? null : _confirmSavedOverride,
+            child: const Text('核对已保存的配置'),
+          ),
+        ),
+      if (!desktop && !creating && !widget.fromCatalog) ...[
+        const SizedBox(height: 24),
+        const DesignSectionTitle('删除'),
+        DesignGroup(
+          children: [
+            DesignRow(
+              title: '删除连接配置',
+              subtitle: !_targetChanged && _canDelete
+                  ? '删除已保存的账号与凭据'
+                  : '当前无法删除',
+              danger: true,
+              onTap: !_targetChanged && _canDelete
+                  ? () => _confirmDelete()
+                  : null,
+            ),
+          ],
+        ),
+      ],
+    ];
+    if (desktop) return _desktopConfiguration(content);
     return DesignPage(
       children: [
         DesignHeader(title: '连接配置', onBack: requestLeave),
-        if (_targetChanged)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 8),
-            child: DesignHelper(_changedTargetGuidance),
-          ),
-        if (unavailable) const DesignHelper('通信或配置状态暂不可用；草稿已保留，请恢复后再保存。'),
-        const DesignSectionTitle('基础配置'),
-        _configurationFields(profiles, setState),
-        if (widget.controller.supportsOverrideEditing &&
-            (_schemaVersion > 0 ||
-                const {
-                  'empty',
-                  'enabled',
-                  'invalid',
-                  'unavailable',
-                }.contains(_target?.overrideState) ||
-                _overrideDirty)) ...[
-          const SizedBox(height: 24),
-          const DesignSectionTitle('高级'),
-          DesignGroup(
-            children: [
-              DesignRow(
-                title: '协议上报覆写',
-                subtitle: _overrideDirty
-                    ? (_validOverrideDraft ? '未保存' : '覆写草稿未完成')
-                    : switch (_target?.overrideState) {
-                        'enabled' => '已设置',
-                        'empty' => '已保存，无覆写字段',
-                        'invalid' => '覆写无效',
-                        'unavailable' => '覆写暂不可用',
-                        'none' => '使用默认',
-                        _ => _creating ? '使用默认' : '覆写状态暂不可用',
-                      },
-                onTap: _canSave ? _openOverride : null,
-              ),
-            ],
-          ),
-        ],
-        const SizedBox(height: 18),
-        ListenableBuilder(
-          listenable: Listenable.merge([_username, _displayName, _password]),
-          builder: (context, _) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Align(
-                alignment: Alignment.center,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 320),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed:
-                          _saving ||
-                              !_canSave ||
-                              !_dirty ||
-                              !_validOverrideDraft
-                          ? null
-                          : _submit,
-                      child: Text(_saving ? '正在保存…' : '保存修改'),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (_saveResult ?? widget.controller.notice case final String message)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: FeedbackPill(
-              message: message,
-              onDismiss: () {
-                if (_saveResult == message) setState(() => _saveResult = null);
-                widget.controller.dismissNotice(message);
-              },
-            ),
-          ),
-        if (_saveUnconfirmed && _boundConfigurationId != null && _editable)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: _overrideBusy ? null : _confirmSavedOverride,
-              child: const Text('核对已保存的配置'),
-            ),
-          ),
-        if (!creating && !widget.fromCatalog) ...[
-          const SizedBox(height: 24),
-          const DesignSectionTitle('删除'),
-          DesignGroup(
-            children: [
-              DesignRow(
-                title: '删除登录配置',
-                subtitle: !_targetChanged && _canDelete
-                    ? '删除已保存的账号与凭据'
-                    : '当前状态不允许删除',
-                danger: true,
-                onTap: !_targetChanged && _canDelete
-                    ? () => _confirmDelete()
-                    : null,
-              ),
-            ],
-          ),
-        ],
+        ...content,
       ],
     );
   }
@@ -736,7 +743,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
     }
     String? usernameError;
     String? passwordError;
-    const inputRule = '仅允许英文字母、数字和半角符号，不允许空格或其他字符。';
+    const inputRule = '只能输入英文字母、数字和半角符号，不能包含空格。';
     bool allowed(String value) =>
         value.codeUnits.every((c) => c >= 0x21 && c <= 0x7e);
     if (_username.text.isEmpty) {
@@ -746,7 +753,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
       usernameError = inputRule;
     }
     if (_password.text.isEmpty && !_credentialStored) {
-      passwordError = '首次配置需要填写密码。';
+      passwordError = '首次配置请填写密码。';
     } else if (_password.text.isNotEmpty && !allowed(_password.text)) {
       passwordError = inputRule;
     }
@@ -988,17 +995,17 @@ class ConfigurationPageState extends State<ConfigurationPage> {
         setState(
           () => _saveResult = unknown
               ? readBackId == null
-                    ? '保存结果未知。通信恢复后请重新打开连接配置检查是否已创建。'
-                    : '保存结果未知，请恢复通信后确认配置；未自动连接。'
+                    ? '尚未确认保存结果。通信恢复后，请重新打开连接配置，检查是否已创建。'
+                    : '尚未确认保存结果，未自动连接。请在通信恢复后核对配置。'
               : result?.committed == true
               ? result?.errorCode == 'configuration_session_invalidation_failed'
-                    ? '配置已提交，但旧会话清理失败；请清理会话后再连接。'
-                    : '配置已保存，但刷新失败；请恢复通信后确认，未自动连接。'
+                    ? '配置已提交，但旧会话清理失败。请先清理会话，再连接。'
+                    : '配置已保存，但刷新失败，未自动连接。请在通信恢复后核对配置。'
               : _clearOverride &&
                     !clearOnly &&
                     (result?.errorCode == 'profile_not_found' ||
                         result?.errorCode == 'protocol_not_found')
-              ? '仅清除覆写需要先撤销其他配置修改，或修正配置后一起保存。'
+              ? '如只需清除覆写，请先撤销其他修改。也可以修正配置后一起保存。'
               : controller.notice,
         );
       }

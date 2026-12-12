@@ -1,3 +1,5 @@
+import 'package:sidravia_gui/features/settings/license_browser.dart';
+
 import '../support/announcement_shell_fixture.dart' as school_dispatch;
 
 import 'package:sidravia_gui/ipc/ipc_models.dart';
@@ -15,6 +17,7 @@ import 'package:sidravia_gui/features/home/home_page.dart';
 import 'package:sidravia_gui/features/settings/settings_page.dart';
 import 'package:sidravia_gui/app/sidravia_shell.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
+import 'package:sidravia_gui/shared/widgets/design_form_row.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
 import '../support/offline_gui_controller.dart';
@@ -35,23 +38,27 @@ void main() {
 
     await choose('已连接 · 账户业务');
     expect(find.text('服务器消息'), findsOneWidget);
-    expect(find.text('查看其余 1 条消息'), findsOneWidget);
+    expect(find.text('已连接'), findsOneWidget);
+    expect(find.textContaining('认证成功'), findsNothing);
+    expect(find.text('连接时间'), findsOneWidget);
+    expect(find.text('连接时长'), findsOneWidget);
+    expect(find.byType(ExpansionTile), findsOneWidget);
     await choose('已连接 · 一条服务器消息');
     expect(find.text('服务器消息'), findsOneWidget);
-    expect(find.text('查看其余 1 条消息'), findsNothing);
+    expect(find.byType(ExpansionTile), findsOneWidget);
     await choose('已连接 · 无服务器消息');
     expect(find.text('服务器消息'), findsNothing);
     expect(find.text('暂无消息'), findsNothing);
-    expect(find.byKey(const ValueKey('home-messages-divider')), findsNothing);
-    expect(find.text('余额 ·'), findsOneWidget);
-    expect(find.text('历史计费流量 ·'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-messages-card')), findsNothing);
+    expect(find.text('余额'), findsOneWidget);
+    expect(find.text('历史计费流量'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('startup notices use the real removable home pill', (
     tester,
   ) async {
-    const legacy = '旧版有多份配置启用了自动登录，请选好连接配置后重新开启';
+    const legacy = '旧版中有多份配置启用了自动登录。请选择一份配置，再开启自动登录';
     const multi = '多会话模式正在运行，请使用命令行（sidraviactl）管理';
     await tester.pumpWidget(const OfflineDemoApp());
     await tester.pumpAndSettle();
@@ -96,7 +103,7 @@ void main() {
   testWidgets('repair a missing saved password through the existing editor', (
     tester,
   ) async {
-    const missing = '找不到这份配置保存的密码，请编辑配置并重新输入密码';
+    const missing = '找不到此配置的已保存密码，请编辑配置并重新输入密码';
     const locked = '系统密钥环已锁定，请解锁后重试';
     await tester.pumpWidget(const OfflineDemoApp());
     await tester.pumpAndSettle();
@@ -361,13 +368,13 @@ void main() {
       expect(Focus.of(tester.element(delete)).hasPrimaryFocus, isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(find.text('删除登录配置？'), findsOneWidget);
+      expect(find.text('删除连接配置？'), findsOneWidget);
       expect(find.textContaining('实验室备用'), findsWidgets);
       final beforeDelete = controller.capabilities.selectedConfiguration;
       final operations = client.operations.length;
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
-      expect(find.text('删除登录配置？'), findsNothing);
+      expect(find.text('删除连接配置？'), findsNothing);
       expect(controller.capabilities.selectedConfiguration, same(beforeDelete));
       expect(controller.snapshot!.sessions.single.id, session);
       expect(client.operations, hasLength(operations));
@@ -427,15 +434,15 @@ void main() {
     final point = tester.getCenter(find.byTooltip('最小化'));
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('许可信息'));
+    await tester.ensureVisible(find.text('开源许可'));
     await tester.pump();
-    await tester.tap(find.text('许可信息'));
+    await tester.tap(find.text('开源许可'));
     await tester.pumpAndSettle();
-    expect(find.text('开源许可'), findsOneWidget);
+    expect(find.widgetWithText(LicenseBrowser, '开源许可'), findsOneWidget);
     await tester.tapAt(point);
     await tester.pumpAndSettle();
     expect(calls, isNot(contains('minimize')));
-    expect(find.text('开源许可'), findsNothing);
+    expect(find.widgetWithText(LicenseBrowser, '开源许可'), findsNothing);
     await tester.tapAt(point);
     await tester.pumpAndSettle();
     expect(calls.where((call) => call == 'minimize'), hasLength(1));
@@ -606,7 +613,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('无可用网络'), findsOneWidget);
         expect(find.text('暂无可用于认证的网络'), findsOneWidget);
-        expect(find.text('网络可用后自动继续认证'), findsOneWidget);
+        expect(find.text('网络恢复后将自动继续认证'), findsOneWidget);
         expect(find.text('取消等待'), findsOneWidget);
         await tester.tap(find.byTooltip('演示场景'));
         await tester.pumpAndSettle();
@@ -680,6 +687,33 @@ void main() {
       await tester.tap(find.text('吉林大学'));
       await tester.pumpAndSettle();
       expect(find.byType(ConfigurationPage), findsOneWidget);
+
+      Rect controlBounds(String title) {
+        final row = tester.widget<DesignFormRow>(
+          find.widgetWithText(DesignFormRow, title),
+        );
+        return tester.getRect(find.byWidget(row.control));
+      }
+
+      final account = controlBounds('账号');
+      final labelLeft = tester.getTopLeft(find.text('账号')).dx;
+      expect(tester.getTopLeft(find.text('删除连接配置')).dx, labelLeft);
+      for (final title in ['机构', '密码', '网卡']) {
+        final control = controlBounds(title);
+        expect(tester.getTopLeft(find.text(title)).dx, labelLeft);
+        expect(
+          tester.getCenter(find.text(title)).dy,
+          closeTo(control.center.dy, 1),
+        );
+        expect(control.left, account.left);
+        expect(control.size, account.size);
+      }
+      await tester.tap(find.text('更改'));
+      await tester.pumpAndSettle();
+      expect(controlBounds('密码').size, account.size);
+      await tester.tap(find.text('取消更改'));
+      await tester.pumpAndSettle();
+
       await tester.enterText(find.byType(TextField).first, 'demo-student02');
       await tester.ensureVisible(find.text('保存修改'));
       await tester.pump();

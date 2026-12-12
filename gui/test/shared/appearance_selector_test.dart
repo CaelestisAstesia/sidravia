@@ -14,6 +14,7 @@ void main() {
     addTearDown(mode.dispose);
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.light().copyWith(platform: TargetPlatform.linux),
         home: Scaffold(
           body: ValueListenableBuilder<ThemeMode>(
             valueListenable: mode,
@@ -99,7 +100,7 @@ void main() {
               );
               final arrow = find.descendant(
                 of: find.byKey(const ValueKey('appearance-selector')),
-                matching: find.byIcon(Icons.arrow_drop_down),
+                matching: find.byIcon(Icons.unfold_more),
               );
               expect(
                 tester.getRect(arrow).center.dy,
@@ -128,11 +129,23 @@ void main() {
             expect(
               start.height,
               greaterThanOrEqualTo(
-                platform == TargetPlatform.windows ? 30 : 48,
+                platform == TargetPlatform.windows ? 42 : 48,
               ),
             );
             await tester.tap(find.byKey(const ValueKey('appearance-selector')));
             await tester.pumpAndSettle();
+            expect(
+              find.byType(Dialog),
+              platform == TargetPlatform.windows
+                  ? findsNothing
+                  : findsOneWidget,
+            );
+            expect(
+              find.byType(MenuItemButton),
+              platform == TargetPlatform.windows
+                  ? findsNWidgets(3)
+                  : findsNothing,
+            );
             await tester.tap(find.text('浅色').last);
             await tester.pumpAndSettle();
             expect(mode.value, ThemeMode.light);

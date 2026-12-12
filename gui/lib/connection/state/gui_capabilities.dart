@@ -174,7 +174,7 @@ class GuiCapabilities {
   static String? configurationProblem(ConfigurationSummary target) {
     if (target.runtimeAvailability !=
         ConfigurationRuntimeAvailability.available) {
-      return '连接所需的学校配置或协议不可用，请检查连接配置。';
+      return '机构配置或认证协议不可用，请检查连接配置。';
     }
     if (!target.credentialStored) return '请先保存连接凭据。';
     return null;
@@ -197,11 +197,11 @@ class GuiCapabilities {
       GuiCapabilityState.unsupported => '当前平台暂不支持连接设置。',
       GuiCapabilityState.bootstrapping ||
       GuiCapabilityState.stale ||
-      GuiCapabilityState.failed => '通信尚未就绪，暂时无法修改连接设置。',
-      GuiCapabilityState.daemonUnavailable => '核心服务未运行，暂时无法修改连接设置。',
+      GuiCapabilityState.failed => '暂时无法与后台通信，无法修改连接设置。',
+      GuiCapabilityState.daemonUnavailable => '后台服务未运行，暂时无法修改连接设置。',
       GuiCapabilityState.createOnly => '请先添加连接配置',
       GuiCapabilityState.multipleConfigurations => null,
-      GuiCapabilityState.pendingSessionCleanup => '请先在连接与诊断中移除旧会话。',
+      GuiCapabilityState.pendingSessionCleanup => '请先在「连接与诊断」中移除旧会话。',
       GuiCapabilityState.ambiguousSessions => '配置或会话关系不明确，暂时无法修改连接设置。',
     };
   }
@@ -209,10 +209,10 @@ class GuiCapabilities {
   String get configurationDescription => switch (capability) {
     GuiCapabilityState.manageable =>
       '${configuration!.institutionDisplayName} · ${configuration!.username}',
-    GuiCapabilityState.createOnly => '尚未配置 · 点击添加',
+    GuiCapabilityState.createOnly => '尚未配置 · 立即添加',
     GuiCapabilityState.multipleConfigurations => '管理已保存的连接配置',
     GuiCapabilityState.pendingSessionCleanup => '旧会话待清理',
-    GuiCapabilityState.ambiguousSessions => '会话关系不明确 · 请查看连接与诊断',
+    GuiCapabilityState.ambiguousSessions => '无法确定当前会话 · 查看「连接与诊断」',
     _ => '配置状态暂不可用',
   };
 

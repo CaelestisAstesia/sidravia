@@ -149,7 +149,7 @@ void main() {
     }
     expect(p.due(base.add(const Duration(seconds: 20))), isEmpty);
     final delayed = p.due(base.add(const Duration(seconds: 30))).single;
-    expect(delayed.title, '暂未恢复连接');
+    expect(delayed.title, '连接尚未恢复');
     expect(delayed.action, ConnectionNoticeAction.openDiagnostics);
     expect(p.due(base.add(const Duration(minutes: 5))), isEmpty);
   });
@@ -312,7 +312,7 @@ void main() {
       now: base,
     );
     expect(p.due(base.add(const Duration(seconds: 5))), isEmpty);
-    expect(p.due(base.add(const Duration(seconds: 30))).single.title, '暂未连接');
+    expect(p.due(base.add(const Duration(seconds: 30))).single.title, '尚未连接');
   });
   test('late deadline callback emits only useful current notice', () {
     final p = ConnectionNotificationPolicy(startedAt: base);
@@ -326,7 +326,7 @@ void main() {
       session: session(SessionState.waitingForNetwork, 2),
       now: base,
     );
-    expect(p.due(base.add(const Duration(minutes: 1))).single.title, '暂未恢复连接');
+    expect(p.due(base.add(const Duration(minutes: 1))).single.title, '连接尚未恢复');
   });
   TestWidgetsFlutterBinding.ensureInitialized();
   test(

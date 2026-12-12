@@ -43,7 +43,7 @@ void main() {
       Future<void> openConfirmation() async {
         await tester.tap(find.text('清理本机数据'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('连接配置和保存的密码、应用日志'), findsOneWidget);
+        expect(find.textContaining('连接配置和已保存的密码、应用日志'), findsOneWidget);
       }
 
       await openConfirmation();
@@ -60,7 +60,7 @@ void main() {
       await openConfirmation();
       await tester.tap(find.text('删除'));
       await tester.pumpAndSettle();
-      expect(find.text('本机数据已清理，保留共享公告缓存'), findsOneWidget);
+      expect(find.text('本机数据已清理，已保留共享公告缓存'), findsOneWidget);
       expect(manager.confirmations, [
         'fixture-confirmation',
         'fixture-confirmation',

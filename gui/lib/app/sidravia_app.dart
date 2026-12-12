@@ -1,3 +1,4 @@
+import 'package:sidravia_gui/shared/theme/design_motion.dart';
 import 'package:sidravia_gui/features/configuration/connection_configuration_dialog.dart';
 import 'package:sidravia_gui/shared/localization/app_locale.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
@@ -65,6 +66,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
   late final ConnectionNotificationController _connectionNotifications;
   bool _exiting = false;
   bool _lifecycleVisible = true;
+  bool _refocusPending = false;
   void _syncBusinessWindowVisibility() {
     widget.controller.setPresentationVisible(
       _lifecycleVisible && widget.desktopPresence?.isMainWindowVisible != false,
@@ -153,7 +155,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
       if (mounted && !_exiting) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _messengerKey.currentState?.showSnackBar(
-            const SnackBar(content: Text('自启设置需要确认，请前往设置查看当前状态。')),
+            const SnackBar(content: Text('请在设置中确认自动启动状态。')),
           );
         });
       }
@@ -163,6 +165,12 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _refocusPending &&
+        widget.desktopPresence?.isMainWindowVisible != false) {
+      unawaited(widget.controller.refreshMachineService());
+    }
+    _refocusPending = state == AppLifecycleState.inactive && _lifecycleVisible;
     _lifecycleVisible =
         state != AppLifecycleState.hidden &&
         state != AppLifecycleState.paused &&
@@ -229,7 +237,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
       final accepted = await controller.performConnectionAction(action);
       if (!accepted && mounted) {
         _messengerKey.currentState?.showSnackBar(
-          const SnackBar(content: Text('此托盘操作已失效，请打开主界面查看当前状态。')),
+          const SnackBar(content: Text('托盘操作已失效，请打开主界面查看当前状态。')),
         );
       }
       _publishTrayPresentation();
@@ -291,7 +299,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
       }
       if (!moved) {
         _messengerKey.currentState?.showSnackBar(
-          const SnackBar(content: Text('已保留未保存的连接配置。')),
+          const SnackBar(content: Text('已保留连接配置草稿。')),
         );
       }
     } else if (mounted) {
@@ -446,7 +454,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
       }
       if (!await desktop.beginExit()) {
         _messengerKey.currentState?.showSnackBar(
-          SnackBar(content: Text(desktop.feedback ?? '无法开始退出，连接保持不变。')),
+          SnackBar(content: Text(desktop.feedback ?? '暂时无法退出，连接保持不变。')),
         );
         return;
       }
@@ -512,8 +520,13 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
         title: 'Sidravia',
         navigatorObservers: [_windowObserver],
         debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
+        theme: AppTheme.forView(context, Brightness.light, _appearance.palette),
+        darkTheme: AppTheme.forView(
+          context,
+          Brightness.dark,
+          _appearance.palette,
+        ),
+        themeAnimationDuration: DesignMotion.themeDuration(context),
         themeMode: mode,
         builder: (context, child) {
           WidgetsBinding.instance.addPostFrameCallback((_) {

@@ -77,9 +77,9 @@ void main() {
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField), 'missing-component');
         await tester.pumpAndSettle();
-        expect(find.text('未找到匹配组件'), findsOneWidget);
+        expect(find.text('未找到匹配的组件'), findsOneWidget);
         expect(tester.getRect(find.byType(TextField)), searchRect);
-        await tester.tap(find.byTooltip('清除查找'));
+        await tester.tap(find.byTooltip('清空搜索内容'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Beta'));
         await tester.pumpAndSettle();

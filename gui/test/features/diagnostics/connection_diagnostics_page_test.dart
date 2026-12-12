@@ -148,7 +148,7 @@ void main() {
       );
       result.complete(false);
       await tester.pumpAndSettle();
-      expect(find.text('打开日志目录失败，请确认日志目录存在后重试'), findsOneWidget);
+      expect(find.text('无法打开日志目录，请确认目录存在后重试'), findsOneWidget);
       expect(
         tester
             .widget<DesignRow>(find.widgetWithText(DesignRow, '打开日志目录'))
@@ -176,7 +176,7 @@ void main() {
           await tester.tap(find.text('打开日志目录'));
           await tester.pumpAndSettle();
           expect(
-            find.text('打开日志目录失败，请确认日志目录存在后重试'),
+            find.text('无法打开日志目录，请确认目录存在后重试'),
             throws ? findsOneWidget : findsNothing,
           );
           expect(find.textContaining('secret path'), findsNothing);

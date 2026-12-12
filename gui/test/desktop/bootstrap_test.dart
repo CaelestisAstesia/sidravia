@@ -390,7 +390,7 @@ void main() {
       12,
       stdout: utf8.encode(valid),
       stderr: utf8.encode(
-        '{"schemaVersion":1,"error":{"code":"mode_conflict","message":"另一运行模式正在使用 daemon"}}',
+        '{"schemaVersion":1,"error":{"code":"mode_conflict","message":"其他运行模式正在使用后台服务"}}',
       ),
     );
     final result = await ProcessGuiBootstrap(

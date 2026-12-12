@@ -80,3 +80,9 @@ func TestRegistrationMustBeAbsent(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceTargetRejectsUninstalledProcess(t *testing.T) {
+	if _, _, err := InstalledServiceTarget(); !errors.Is(err, ErrMachineOwnerMismatch) {
+		t.Fatalf("test executable accepted or unexpected error: %v", err)
+	}
+}

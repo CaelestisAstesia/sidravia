@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
+import 'package:sidravia_gui/desktop/tray_popover_contract.dart';
 import 'package:sidravia_gui/features/settings/integration_settings.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
@@ -29,7 +30,9 @@ class Machine extends FakeManager
     implements UserServiceManager, GuiBootstrapper, GuiManagedBootstrapper {
   bool running = true;
   int observations = 0;
+  int failedObservations = 0;
   bool authorized = true;
+  int opens = 0;
   final actions = <String>[];
   @override
   Future<IntegrationStatus> status() async => IntegrationStatus(
@@ -49,10 +52,18 @@ class Machine extends FakeManager
   }
 
   @override
-  Future<GuiBootstrapResult> bootstrap() => connectManagedBackend();
+  Future<GuiBootstrapResult> bootstrap() {
+    opens++;
+    return connectManagedBackend();
+  }
+
   @override
   Future<GuiBootstrapResult> connectManagedBackend() async {
     observations++;
+    if (failedObservations > 0) {
+      failedObservations--;
+      return const GuiBootstrapResult.failure(GuiBootstrapFailure.failed);
+    }
     return running
         ? const GuiBootstrapResult.success(
             WindowsServiceBootstrap(
@@ -83,6 +94,107 @@ class _Client implements SidraviaIpcClient {
 }
 
 void main() {
+  for (final failures in [1, 2]) {
+    testWidgets(
+      'late running receipt resumes one observation after $failures pipe failures',
+      (tester) async {
+        final manager = Machine()..running = false;
+        final controller = GuiController(
+          bootstrapper: manager,
+          connector: (_) async => _Client(),
+          reconnectDelay: const Duration(seconds: 5),
+        )..bindUserService(manager);
+        await controller.start();
+        await tester.pump();
+        expect(controller.connectionPresentation.statusTitle, '后台已停止');
+        final before = manager.observations;
+        manager
+          ..running = true
+          ..failedObservations = failures;
+        await controller.retry();
+        await tester.pump();
+        expect(manager.observations, before + 2);
+        expect(
+          controller.failure?.code == 'service_status_only',
+          failures == 1,
+        );
+        expect(manager.actions, isEmpty);
+        await controller.close();
+      },
+    );
+  }
+
+  testWidgets(
+    'external service changes refresh home, settings and tray without starting',
+    (tester) async {
+      final manager = Machine();
+      var connections = 0;
+      final controller = GuiController(
+        bootstrapper: manager,
+        connector: (_) async {
+          connections++;
+          return _Client();
+        },
+      )..bindUserService(manager);
+      await controller.start();
+      await tester.pump();
+      final opens = manager.opens;
+      TrayPopoverData tray() => TrayPopoverData.fromPresentation(
+        controller.connectionPresentation,
+        dark: false,
+      );
+      Future<void> restore() async {
+        controller.setPresentationVisible(false);
+        controller.setPresentationVisible(true);
+        await tester.pumpAndSettle();
+      }
+
+      manager.running = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => IntegrationSettings(
+                manager: manager,
+                machineService: controller.machineService,
+                onManagedAction: controller.performManagedServiceAction,
+                onServiceChanged: controller.refreshManagedMode,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('启动后台'), findsOneWidget);
+      expect(controller.connectionPresentation.statusTitle, '后台已停止');
+      expect(tray().primaryLabel, '启动后台');
+      final stoppedAt = manager.observations;
+      await tester.pump(const Duration(minutes: 1));
+      expect(manager.observations, stoppedAt);
+      manager.running = true;
+      await restore();
+      expect(find.text('停止后台'), findsOneWidget);
+      expect(tray().statusTitle, '上次查询时运行中');
+      expect(connections, 2);
+      await restore();
+      expect(connections, 3);
+      manager.running = false;
+      await restore();
+      expect(find.text('启动后台'), findsOneWidget);
+      expect(tray().statusTitle, '后台已停止');
+      manager.authorized = false;
+      await restore();
+      expect(find.text('启动后台'), findsNothing);
+      expect(find.text('自动启动'), findsNothing);
+      expect(tray().primaryLabel, isNot('启动后台'));
+      expect(manager.actions, isEmpty);
+      expect(manager.opens, opens);
+      await controller.close();
+      expect(connections, 3);
+    },
+  );
+
   testWidgets('denied service cannot fall back to login startup', (
     tester,
   ) async {

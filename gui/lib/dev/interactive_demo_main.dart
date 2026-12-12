@@ -1,3 +1,4 @@
+import 'package:sidravia_gui/shared/theme/design_motion.dart';
 import 'package:sidravia_gui/shared/localization/app_locale.dart';
 import 'package:sidravia_gui/licensing/bundled_font_licenses.dart';
 
@@ -127,8 +128,13 @@ class _OfflineDemoAppState extends State<OfflineDemoApp> {
         navigatorKey: _navigator,
         navigatorObservers: [_windowObserver],
         debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
+        theme: AppTheme.forView(context, Brightness.light, _appearance.palette),
+        darkTheme: AppTheme.forView(
+          context,
+          Brightness.dark,
+          _appearance.palette,
+        ),
+        themeAnimationDuration: DesignMotion.themeDuration(context),
         themeMode: mode,
         onGenerateRoute: (_) => _PreviewPageRoute(
           builder: (context) => SidraviaWindowFrame(

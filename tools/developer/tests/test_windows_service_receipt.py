@@ -20,7 +20,8 @@ def events(package, names):
         test = dict(base, Test=name)
         rows.append(dict(test, Action='run'))
         if name == 'TestInstalledPipe':
-            for message in ('operator_registered=true wrong_product_rejected=true replacement_rejected=true',
+            for message in ('operator_registered=true wrong_product_rejected=true replacement_rejected=true '
+                            'admin_self_confirmed=true filtered_token=true manager_grant=true',
                             'ordinary_start=true pid=7136', 'other_user_denied=true',
                             'ordinary_dial=true daemon_status=true pid=7136 mode=windows_service',
                             'ordinary_ctl=true ordinary_aot=true pid=7136',
@@ -31,7 +32,7 @@ def events(package, names):
                             'gui_control=true gui_initial_pid=8100 gui_final_pid=9100 '
                             'gui_stop_confirmed=true gui_service_survived=true',
                             'stale_publication_recovered=true regrant_revoked=true',
-                            'live_revoke_rejected=true operator_revoked=true former_control_denied=true'):
+                            'live_revoke_rejected=true operator_revoked=true former_control_denied=true manager_revoke=true'):
                 rows.append(dict(test, Action='output', Output=f'    probe.go:42: {message}\n'))
         rows.append(dict(test, Action='pass'))
     rows.append(dict(base, Action='pass'))
@@ -82,7 +83,8 @@ class ServiceReceipt(unittest.TestCase):
             self.assertEqual(result['facts']['ordinary_start_pid'], 7136)
             self.assertEqual(result['facts']['client_pid'], 7136)
             self.assertEqual(result['facts']['cleanup'], 'passed')
-            for key in ('provisioned_removal_rejected', 'transaction_recovery',
+            for key in ('admin_self_confirmed', 'filtered_token', 'manager_grant', 'manager_revoke',
+                        'provisioned_removal_rejected', 'transaction_recovery',
                         'gui_control', 'gui_stop_confirmed', 'gui_service_survived',
                         'verified_control', 'config_write_denied', 'ctl_lifecycle',
                         'manager_lifecycle', 'unauthorized_control_denied'):
@@ -158,6 +160,7 @@ class ServiceReceipt(unittest.TestCase):
     def test_registration_and_revocation(self):
         original = self.files['probe.jsonl']
         for field in ('operator_registered', 'wrong_product_rejected', 'replacement_rejected',
+                      'admin_self_confirmed', 'filtered_token', 'manager_grant', 'manager_revoke',
                       'verified_control', 'config_write_denied', 'ctl_lifecycle',
                       'manager_lifecycle', 'unauthorized_control_denied',
                       'provisioned_removal_rejected', 'transaction_recovery',

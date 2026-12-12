@@ -19,7 +19,7 @@ void main() {
         await tester.tap(find.byTooltip('设置'));
         await tester.pumpAndSettle();
 
-        for (final label in ['自动重连', '自动显示公告', '外观模式']) {
+        for (final label in ['自动重连', '公告显示频率', '外观']) {
           final text = find.text(label);
           final context = tester.element(text);
           expect(

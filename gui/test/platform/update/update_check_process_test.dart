@@ -128,7 +128,7 @@ esac
         isA<IntegrationFailure>().having(
           (error) => error.message,
           'message',
-          '候选版本已变化，请重新检查更新。',
+          '可用版本已变化，请重新检查更新。',
         ),
       ),
     );

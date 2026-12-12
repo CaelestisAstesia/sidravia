@@ -43,7 +43,7 @@ class _CleanupSettingsState extends State<CleanupSettings> {
       final categories = preview.categories
           .map(
             (category) => switch (category) {
-              'configurations_and_credentials' => '连接配置和保存的密码',
+              'configurations_and_credentials' => '连接配置和已保存的密码',
               'gui_settings' => '界面设置',
               'runtime' => '后台运行信息',
               'logs' => '应用日志',
@@ -82,7 +82,7 @@ class _CleanupSettingsState extends State<CleanupSettings> {
       }
       if (mounted) {
         setState(
-          () => _status = retained.isEmpty ? '本机数据已清理' : '本机数据已清理，保留$retained',
+          () => _status = retained.isEmpty ? '本机数据已清理' : '本机数据已清理，已保留$retained',
         );
       }
     } on IntegrationFailure catch (error) {

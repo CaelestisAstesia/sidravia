@@ -16,7 +16,8 @@ Future<bool> confirmConfigurationRemoval(
   final generation = controller.connectionGeneration;
   final confirmed = await showDesignConfirmation(
     context,
-    title: const Text('删除登录配置？'),
+    dangerous: true,
+    title: const Text('删除连接配置？'),
     content: Text(
       '将删除「${configurationLabel(target)}」（${configurationIdentity(target)}）'
       '以及已保存的凭据。',

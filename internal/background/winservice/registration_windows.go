@@ -108,12 +108,8 @@ func readOperator(service *windows.SID) (string, error) {
 	if typ != registry.SZ || err != nil || sid.String() != value || windows.EqualSid(sid, service) {
 		return "", ErrAccessDenied
 	}
-	_, _, kind, err := sid.LookupAccount("")
-	if err != nil {
+	if err := localAdministrator(value); err != nil {
 		return "", fmt.Errorf("resolve service operator: %w", err)
-	}
-	if kind != windows.SidTypeUser {
-		return "", ErrAccessDenied
 	}
 	return value, nil
 }

@@ -55,8 +55,8 @@ void main() {
       await tester.pumpAndSettle();
       for (final item in find.byType(MenuItemButton).evaluate()) {
         final rect = tester.getRect(find.byWidget(item.widget));
-        expect(rect.width, lessThanOrEqualTo(frame.width + .01));
-        expect(rect.height, lessThanOrEqualTo(frame.height + .01));
+        expect(rect.width, closeTo(frame.width - 8, .01));
+        expect(rect.height, greaterThanOrEqualTo(42));
       }
       await tester.tap(find.text('退出程序'));
       await tester.pumpAndSettle();
@@ -71,7 +71,7 @@ void main() {
       (tester) async {
         await tester.binding.setSurfaceSize(Size(width, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        const labels = {'notice': '发送系统通知点击查看', 'daily': '每天首次连接成功后'};
+        const labels = {'notice': '发送通知，点击查看', 'daily': '每日首次连接成功后'};
         await tester.pumpWidget(
           MaterialApp(
             theme: AppTheme.light().copyWith(platform: TargetPlatform.windows),
@@ -104,8 +104,8 @@ void main() {
         for (final item in find.byType(MenuItemButton).evaluate()) {
           final finder = find.byWidget(item.widget);
           final rect = tester.getRect(finder);
-          expect(rect.width, lessThanOrEqualTo(frame.width + .01));
-          expect(rect.height, lessThanOrEqualTo(frame.height + .01));
+          expect(rect.width, closeTo(frame.width - 8, .01));
+          expect(rect.height, greaterThanOrEqualTo(42));
           final text = tester.getRect(
             find.descendant(of: finder, matching: find.byType(Text)),
           );
@@ -155,17 +155,15 @@ void main() {
     (tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: TextButton(
-                onPressed: () => showDesignChoice<String>(
-                  context,
-                  title: '机构',
-                  value: 'jlu',
-                  options: [('jlu', '吉林大学')],
-                ),
-                child: const Text('选择机构'),
-              ),
+          theme: AppTheme.light().copyWith(platform: TargetPlatform.android),
+          home: Scaffold(
+            body: DesignChoice<String>(
+              title: '机构',
+              value: 'jlu',
+              options: const [DesignChoiceOption('jlu', '吉林大学')],
+              onChanged: (_) {},
+              trigger: (open) =>
+                  TextButton(onPressed: open, child: const Text('选择机构')),
             ),
           ),
         ),
@@ -187,14 +185,13 @@ void main() {
       final option = tester.getRect(find.text('吉林大学'));
       expect(back.left, dialog.left + 16);
       expect(title.center.dx, dialog.center.dx);
-      expect(option.left, dialog.left + 29);
-      expect(
-        find.ancestor(
-          of: find.text('吉林大学'),
-          matching: find.byType(DesignGroup),
-        ),
-        findsOneWidget,
+      expect(option.left, dialog.left + 28);
+      final optionButton = find.ancestor(
+        of: find.text('吉林大学'),
+        matching: find.byType(TextButton),
       );
+      expect(optionButton, findsOneWidget);
+      expect(tester.getSize(optionButton).height, greaterThanOrEqualTo(48));
       expect(back.center.dy, closeTo(title.center.dy, 1));
       await tester.tap(find.byKey(const ValueKey('design-back-button')));
       await tester.pumpAndSettle();
@@ -242,10 +239,10 @@ void main() {
       );
       expect(
         tester.getTopLeft(find.text('常规')).dy,
-        lessThan(tester.getTopLeft(find.text('启动与窗口行为')).dy),
+        lessThan(tester.getTopLeft(find.text('启动与窗口')).dy),
       );
       expect(
-        tester.getTopLeft(find.text('启动与窗口行为')).dy,
+        tester.getTopLeft(find.text('启动与窗口')).dy,
         lessThan(tester.getTopLeft(find.text('诊断与更多信息')).dy),
       );
       final back = find.byKey(const ValueKey('design-back-button'));
@@ -259,14 +256,22 @@ void main() {
         find.byKey(const ValueKey('close-behavior-frame')),
       );
       expect(closeBox.height, appearanceBox.height);
+      final logControl = tester.getRect(
+        find.byKey(const ValueKey('log-level-frame')),
+      );
+      final logRow = tester.getRect(
+        find.byKey(const ValueKey('log-level-row')),
+      );
+      expect(logControl.center.dy, closeTo(logRow.center.dy, .01));
+      expect(logControl.height, appearanceBox.height);
       expect(
-        tester.getSize(find.byKey(const ValueKey('log-level-row'))).height,
         tester.getSize(find.byKey(const ValueKey('auto-login-row'))).height,
+        greaterThanOrEqualTo(56),
       );
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('auto-reconnect-row')),
-          matching: find.text('普通连接意外断开时自动重试'),
+          matching: find.text('普通连接意外中断后自动重试'),
         ),
         findsOneWidget,
       );
@@ -279,7 +284,7 @@ void main() {
       expect(find.text('每天只显示一次。'), findsNothing);
       expect(find.text('通知可点击查看公告。'), findsNothing);
       expect(find.text('自动重连成功也计入连接成功。'), findsNothing);
-      final announcement = find.text('自动显示公告');
+      final announcement = find.text('公告显示频率');
       final announcementCard = find.ancestor(
         of: announcement,
         matching: find.byType(DesignGroup),
@@ -295,17 +300,35 @@ void main() {
       expect(theme.dialogTheme.contentTextStyle!.fontFamily, platformFont);
       expect(find.text('桌面托盘不可用；关闭与启动隐藏设置暂不可操作。'), findsNothing);
       expect(find.text('离线演示：外观只保存在演示内存中。'), findsNothing);
-      for (final key in [
-        'close-behavior-frame',
-        'log-level-frame',
-        'announcement-自动显示公告-frame',
-        'announcement-主窗口隐藏时-frame',
-      ]) {
-        final frame = tester.getRect(find.byKey(ValueKey(key)));
-        expect(frame.width, appearanceBox.width);
-        expect(frame.height, appearanceBox.height);
-        expect(frame.right, appearanceBox.right);
+      final switchSize = tester.getSize(
+        find.byKey(const ValueKey('auto-login-switch')),
+      );
+      expect(switchSize, const Size(38, 22));
+      for (final scale in [1.0, 2.0]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpAndSettle();
+        final reference = tester.getRect(
+          find.byKey(const ValueKey('appearance-selector')),
+        );
+        expect(
+          tester.getSize(find.byKey(const ValueKey('auto-login-switch'))),
+          switchSize,
+        );
+        for (final key in [
+          'notification-mode-frame',
+          'close-behavior-frame',
+          'log-level-frame',
+          'announcement-公告显示频率-frame',
+          'announcement-主窗口隐藏时-frame',
+        ]) {
+          final frame = tester.getRect(find.byKey(ValueKey(key)));
+          expect(frame.size, reference.size, reason: key);
+          expect(frame.right, reference.right, reason: key);
+        }
       }
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
       await tester.pumpAndSettle();
       expect(tester.getRect(back), before);

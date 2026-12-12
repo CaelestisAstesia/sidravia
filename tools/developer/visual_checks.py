@@ -15,7 +15,8 @@ import sys
 import validation_run as runner
 from verification_commands import worktree_lock
 
-SCENARIO_VERSION = 1
+SCENARIO_VERSION = 4
+CASES_PER_FRAME = 32
 DEFAULT_FRAMES = [
     {'id': f'{width}-{theme}', 'width': width, 'height': height, 'scale': 1.0, 'dark': theme == 'dark'}
     for width, height in ((400, 800), (960, 700)) for theme in ('light', 'dark')
@@ -46,8 +47,10 @@ def capture_input(path):
         raise ValueError('fixedTime requires an explicit timezone')
     fixed = moment.astimezone(datetime.timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
     target = request.get('platform', 'linux')
-    if target not in ('linux', 'windows'):
-        raise ValueError('capture platform is a simulated linux/windows theme, not native acceptance')
+    if target == 'ios':
+        target = 'iOS'
+    if target not in ('linux', 'windows', 'android', 'iOS'):
+        raise ValueError('capture platform must be linux, windows, android or ios; only widget rendering is captured')
     frames = request.get('frames', DEFAULT_FRAMES)
     validate_frames(frames)
     return {'schema': 1, 'fixedTime': fixed, 'platform': target, 'frames': frames}
@@ -142,8 +145,8 @@ def capture(root, args, identity):
                 if inputs['fonts'] != font_hashes or font_input(args.font_manifest)[1] != font_hashes or sha(sdk_license) != inputs['license']:
                     raise ValueError('external font/SDK license inputs changed during capture')
                 inventory = runner.read_json(images/'cases.json')['cases']
-                if len(inventory) != 27 * len(config['frames']):
-                    raise ValueError('actual-page capture inventory is incomplete (27 cases per frame)')
+                if len(inventory) != CASES_PER_FRAME * len(config['frames']):
+                    raise ValueError(f'actual-page capture inventory is incomplete ({CASES_PER_FRAME} cases per frame)')
                 for families in {tuple(c.get('fontFamilies', [])) for c in inventory}:
                     validate_cjk_coverage(fonts, families)
                 frames = {f['id']: f for f in config['frames']}
@@ -160,7 +163,7 @@ def capture(root, args, identity):
                     if size != [frame['width'], frame['height']]:
                         raise ValueError('capture dimensions do not match frame')
                     report['cases'].append(dict(case, file='images/'+name, sha256=sha(path), size=size, frame=frame))
-                if any(sum(c['frame']['id'] == frame_id for c in report['cases']) != 27 for frame_id in frames):
+                if any(sum(c['frame']['id'] == frame_id for c in report['cases']) != CASES_PER_FRAME for frame_id in frames):
                     raise ValueError('capture matrix frame coverage is incomplete')
                 report['context'] = {
                     'scenarioVersion': SCENARIO_VERSION, 'fixedTime': config['fixedTime'], 'timezone': 'UTC',

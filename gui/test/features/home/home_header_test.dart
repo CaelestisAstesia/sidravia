@@ -119,7 +119,11 @@ void main() {
           final announcement = tester.getRect(notice);
           expect(announcement.left, margin);
           expect(announcement.right, width - margin);
-          expect(announcement.height, 48);
+          expect(announcement.height, greaterThanOrEqualTo(48));
+          expect(
+            tester.getCenter(find.text('吉林大学公告')).dy,
+            closeTo(announcement.center.dy, 1),
+          );
           expect(find.text('吉林大学公告'), findsOneWidget);
           expect(find.text('公告'), findsNothing);
           await tester.tap(notice);

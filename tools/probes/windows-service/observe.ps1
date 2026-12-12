@@ -1,5 +1,7 @@
 $ErrorActionPreference = 'Stop'
 if (!$env:SIDRAVIA_TEST_MACHINE_MSI_DIR -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Missing hosted installation' }
+go test -v -count=1 -run '^Test(ServiceDataPaths|OperatorRejectsExternalTarget|OperatorConfirmationBindsTarget)$' ./internal/installation/layout ./cmd/sidraviamanager
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
 go test -json -count=1 -run '^Test(InstalledControllerInput|GrantTransactionInterruption|OperatorControlPermissions|OperatorGrantRequiresConfirmation|OperatorRevocationAfterCrash)$' ./internal/background/winservice > service-receipt/operator.jsonl
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $env:PYTHONPATH = 'tools/developer'

@@ -200,7 +200,7 @@ void main() {
           await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
           await tester.pumpAndSettle();
           expect(tester.widget<TextField>(field).controller!.text, before);
-          expect(find.textContaining('输入内容包含换行'), findsOneWidget);
+          expect(find.textContaining('输入中包含换行'), findsOneWidget);
         }
         final semanticField = find
             .ancestor(of: field, matching: find.byType(MergeSemantics))
@@ -276,7 +276,7 @@ void main() {
           await tester.pump();
           await tester.tap(find.text('保存修改'));
           await tester.pumpAndSettle();
-          expect(find.textContaining('仅允许英文字母、数字和半角符号'), findsOneWidget);
+          expect(find.textContaining('只能输入英文字母、数字和半角符号'), findsOneWidget);
           expect(find.byType(AlertDialog), findsNothing);
           expect(client.operations, isNot(contains('configuration.update')));
           expect(
@@ -338,7 +338,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('保存修改'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('仅允许英文字母、数字和半角符号'), findsNothing);
+      expect(find.textContaining('只能输入英文字母、数字和半角符号'), findsNothing);
       await tester.tap(find.widgetWithText(TextButton, '保存').last);
       await tester.pumpAndSettle();
       expect(c.snapshot!.configurations.single.username, legacy);
@@ -559,10 +559,10 @@ void main() {
             'retained-password',
           );
           final message = mode == 'cleanup'
-              ? '配置已提交，但旧会话清理失败；请清理会话后再连接'
+              ? '配置已提交，但旧会话清理失败。请先清理会话，再连接'
               : mode == 'unknown'
-              ? '保存结果未知，请恢复通信后确认配置；未自动连接'
-              : '配置已保存，但刷新失败；请恢复通信后确认，未自动连接';
+              ? '尚未确认保存结果，未自动连接。请在通信恢复后核对配置'
+              : '配置已保存，但刷新失败，未自动连接。请在通信恢复后核对配置';
           await tester.ensureVisible(find.text(message));
           expect(find.text(message), findsOneWidget);
           if (mode != 'cleanup') {

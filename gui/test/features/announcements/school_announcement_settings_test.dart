@@ -64,9 +64,11 @@ void main() {
 
       final frequencyKey = const ValueKey('announcement-frequency-selector');
       final hiddenKey = const ValueKey('hidden-announcement-behavior-selector');
-      expect(find.text('自动显示公告'), findsOneWidget);
-      expect(find.text('连接成功后显示公告'), findsOneWidget);
-      expect(find.text('恢复主窗口时显示公告'), findsOneWidget);
+      expect(find.text('公告显示频率'), findsOneWidget);
+      expect(find.text('连接成功后显示公告'), findsNothing);
+      expect(find.text('每次连接成功后'), findsOneWidget);
+      expect(find.text('恢复主窗口时显示公告'), findsNothing);
+      expect(find.text('恢复窗口后显示'), findsOneWidget);
       expect(
         tester
             .widget<SettingsDropdown<GuiAnnouncementFrequency>>(
@@ -108,7 +110,7 @@ void main() {
       await tester.ensureVisible(find.byKey(frequencyKey));
       await tester.tap(find.byKey(frequencyKey));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('每天首次连接成功后').last);
+      await tester.tap(find.text('每日首次连接成功后').last);
       await tester.pumpAndSettle();
       await appearance.settled;
       expect(
@@ -221,7 +223,7 @@ void main() {
           await tester.tap(frequency);
           await tester.pumpAndSettle();
           expect(find.text('每次连接成功后'), findsWidgets);
-          expect(find.text('每天首次连接成功后'), findsWidgets);
+          expect(find.text('每日首次连接成功后'), findsWidgets);
           expect(find.text('仅手动查看'), findsWidgets);
           expect(tester.takeException(), isNull);
           await tester.tapAt(const Offset(10, 10));
@@ -232,8 +234,8 @@ void main() {
           await tester.tap(hidden);
           await tester.pumpAndSettle();
           expect(find.text('直接显示公告'), findsWidgets);
-          expect(find.text('发送系统通知点击查看'), findsWidgets);
-          expect(find.text('恢复主窗口时显示'), findsWidgets);
+          expect(find.text('发送通知，点击查看'), findsWidgets);
+          expect(find.text('恢复窗口后显示'), findsWidgets);
           expect(tester.takeException(), isNull);
           await tester.tapAt(const Offset(10, 10));
           await tester.pumpAndSettle();

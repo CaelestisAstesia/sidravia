@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+enum GuiPalette { classic, graphite, lagoon, iris, rose, amber, pine, sky }
+
 enum GuiAppearanceMode { system, light, dark }
 
 enum GuiCloseBehavior { hideToTray, exit }
@@ -20,6 +22,8 @@ class GuiSettings {
     this.diagnosticsExpanded = false,
     this.closeBehavior = GuiCloseBehavior.hideToTray,
     this.startHidden = false,
+    this.reduceMotion = false,
+    this.palette = GuiPalette.classic,
     this.startBackend = true,
     this.announcementFrequency = GuiAnnouncementFrequency.dailyFirstConnection,
     this.hiddenAnnouncementBehavior = GuiHiddenAnnouncementBehavior.notify,
@@ -32,6 +36,8 @@ class GuiSettings {
   final bool diagnosticsExpanded;
   final GuiCloseBehavior closeBehavior;
   final bool startHidden;
+  final bool reduceMotion;
+  final GuiPalette palette;
   final bool startBackend;
   final GuiAnnouncementFrequency announcementFrequency;
   final GuiHiddenAnnouncementBehavior hiddenAnnouncementBehavior;
@@ -86,20 +92,14 @@ GuiSettings decodeGuiSettings(String source) {
     );
   }
   if ((version == 3 && value.length == 5 ||
-          (version == 4 || version == 5 || version == 6 || version == 7) &&
-              value.length ==
-                  (version == 7
-                      ? 11
-                      : version == 6
-                      ? 10
-                      : version == 5
-                      ? 9
-                      : 8) &&
+          (version >= 4 && version <= 8) &&
+              value.length == (version == 8 ? 13 : version + 4) &&
               value.containsKey('lastAutomaticAnnouncementDate')) &&
       value['diagnosticsExpanded'] is bool &&
       value['closeBehavior'] is String &&
       value['startHidden'] is bool &&
-      (version != 7 || value['startBackend'] is bool)) {
+      (version < 7 || value['startBackend'] is bool) &&
+      (version < 8 || value['reduceMotion'] is bool)) {
     return GuiSettings(
       appearanceMode: mode,
       diagnosticsExpanded: value['diagnosticsExpanded'] as bool,
@@ -115,6 +115,13 @@ GuiSettings decodeGuiSettings(String source) {
         (behavior) => behavior.name == value['closeBehavior'],
         orElse: () => throw const FormatException('Invalid close behavior'),
       ),
+      palette: version == 8
+          ? GuiPalette.values.firstWhere(
+              (palette) => palette.name == value['palette'],
+              orElse: () => throw const FormatException('Invalid palette'),
+            )
+          : GuiPalette.classic,
+      reduceMotion: version == 8 && value['reduceMotion'] == true,
       startHidden: value['startHidden'] as bool,
       startBackend: version < 7 || value['startBackend'] == true,
       announcementFrequency: version == 3
@@ -162,8 +169,35 @@ String? _announcementDate(Object? date) {
   return date;
 }
 
-String encodeGuiSettings(GuiSettings settings) =>
-    '${jsonEncode({'schemaVersion': settings.startBackend ? 6 : 7, if (!settings.startBackend) 'startBackend': false, 'notificationMode': settings.notificationMode.name, 'logLevel': _logLevel(settings.logLevel), 'appearanceMode': settings.appearanceMode.name, 'diagnosticsExpanded': settings.diagnosticsExpanded, 'closeBehavior': settings.closeBehavior.name, 'startHidden': settings.startHidden, 'announcementFrequency': settings.announcementFrequency.name, 'hiddenAnnouncementBehavior': settings.hiddenAnnouncementBehavior.name, 'lastAutomaticAnnouncementDate': _announcementDate(settings.lastAutomaticAnnouncementDate)})}\n';
+String encodeGuiSettings(GuiSettings settings) {
+  // Keep the previous wire format unless the new preference is used.
+  final version =
+      settings.reduceMotion || settings.palette != GuiPalette.classic
+      ? 8
+      : settings.startBackend
+      ? 6
+      : 7;
+  final fields = {
+    'schemaVersion': version,
+    if (version >= 7) 'startBackend': settings.startBackend,
+    if (version == 8) ...{
+      'reduceMotion': settings.reduceMotion,
+      'palette': settings.palette.name,
+    },
+    'notificationMode': settings.notificationMode.name,
+    'logLevel': _logLevel(settings.logLevel),
+    'appearanceMode': settings.appearanceMode.name,
+    'diagnosticsExpanded': settings.diagnosticsExpanded,
+    'closeBehavior': settings.closeBehavior.name,
+    'startHidden': settings.startHidden,
+    'announcementFrequency': settings.announcementFrequency.name,
+    'hiddenAnnouncementBehavior': settings.hiddenAnnouncementBehavior.name,
+    'lastAutomaticAnnouncementDate': _announcementDate(
+      settings.lastAutomaticAnnouncementDate,
+    ),
+  };
+  return '${jsonEncode(fields)}\n';
+}
 
 String _logLevel(Object? value) {
   if (!const {'info', 'debug', 'trace'}.contains(value)) {

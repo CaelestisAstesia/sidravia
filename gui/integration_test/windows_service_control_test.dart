@@ -34,7 +34,11 @@ void main() {
     }
 
     Future<void> click(Finder item) async {
-      await until(() => item.evaluate().length == 1);
+      await until(() {
+        if (item.evaluate().length != 1) return false;
+        final target = tester.widget(item);
+        return target is! OutlinedButton || target.enabled;
+      });
       await tester.ensureVisible(item);
       await tester.pump(const Duration(milliseconds: 350));
       await tester.tap(item);
@@ -60,7 +64,7 @@ void main() {
       await until(readonly);
       final initial = await observe();
       stage = 'settings';
-      await click(find.byKey(const ValueKey('home-settings-button')));
+      await click(find.byTooltip('设置'));
       final stop = find.widgetWithText(OutlinedButton, '停止后台');
       final start = find.widgetWithText(OutlinedButton, '启动后台');
       await until(() => stop.evaluate().isNotEmpty);

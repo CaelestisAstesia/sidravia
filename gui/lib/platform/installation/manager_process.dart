@@ -91,7 +91,7 @@ class ManagerProcess {
           throw const IntegrationFailure('维护操作已取消。');
         }),
         overflow.future.then<void>((_) {
-          throw const IntegrationFailure('维护工具返回了过大的结果。');
+          throw const IntegrationFailure('维护工具返回的数据过大。');
         }),
         Future.wait<void>([
           exit.then<void>((_) {}),

@@ -41,6 +41,8 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     _queueCurrent(loading, revision);
   }
 
+  int _reduceMotionRevision = 0;
+  int _paletteRevision = 0;
   int _closeRevision = 0, _startHiddenRevision = 0, _startBackendRevision = 0;
   int _frequencyRevision = 0,
       _hiddenBehaviorRevision = 0,
@@ -52,6 +54,8 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
   String? _lastAutomaticAnnouncementDate;
   GuiCloseBehavior _closeBehavior = GuiCloseBehavior.hideToTray;
   bool _startHidden = false;
+  bool _reduceMotion = false;
+  GuiPalette _palette = GuiPalette.classic;
   bool _startBackend = true;
   bool _disposed = false, _canSave = true;
   bool _diagnosticsExpanded = false;
@@ -88,6 +92,28 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     final revision = ++_revision;
     final changed = _startHidden != next;
     _startHidden = next;
+    if (!_disposed && changed) notifyListeners();
+    _queueCurrent(loading, revision);
+  }
+
+  bool get reduceMotion => _reduceMotion;
+  set reduceMotion(bool next) {
+    final loading = initialize();
+    _reduceMotionRevision++;
+    final revision = ++_revision;
+    final changed = _reduceMotion != next;
+    _reduceMotion = next;
+    if (!_disposed && changed) notifyListeners();
+    _queueCurrent(loading, revision);
+  }
+
+  GuiPalette get palette => _palette;
+  set palette(GuiPalette next) {
+    final loading = initialize();
+    _paletteRevision++;
+    final revision = ++_revision;
+    final changed = _palette != next;
+    _palette = next;
     if (!_disposed && changed) notifyListeners();
     _queueCurrent(loading, revision);
   }
@@ -151,6 +177,8 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     diagnosticsExpanded: _diagnosticsExpanded,
     closeBehavior: _closeBehavior,
     startHidden: _startHidden,
+    reduceMotion: _reduceMotion,
+    palette: _palette,
     startBackend: _startBackend,
     announcementFrequency: _announcementFrequency,
     hiddenAnnouncementBehavior: _hiddenAnnouncementBehavior,
@@ -165,6 +193,8 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     _diagnosticsRevision,
     _closeRevision,
     _startHiddenRevision,
+    _reduceMotionRevision,
+    _paletteRevision,
     _startBackendRevision,
     _frequencyRevision,
     _hiddenBehaviorRevision,
@@ -180,6 +210,8 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     final diagnosticsRevision = _diagnosticsRevision;
     final closeRevision = _closeRevision;
     final startHiddenRevision = _startHiddenRevision;
+    final reduceMotionRevision = _reduceMotionRevision;
+    final paletteRevision = _paletteRevision;
     final startBackendRevision = _startBackendRevision;
     final frequencyRevision = _frequencyRevision;
     final hiddenBehaviorRevision = _hiddenBehaviorRevision;
@@ -217,6 +249,15 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
             diagnosticsChanged || _startHidden != stored.startHidden;
         _startHidden = stored.startHidden;
       }
+      if (reduceMotionRevision == _reduceMotionRevision) {
+        diagnosticsChanged =
+            diagnosticsChanged || _reduceMotion != stored.reduceMotion;
+        _reduceMotion = stored.reduceMotion;
+      }
+      if (paletteRevision == _paletteRevision) {
+        diagnosticsChanged = diagnosticsChanged || _palette != stored.palette;
+        _palette = stored.palette;
+      }
       if (startBackendRevision == _startBackendRevision) {
         diagnosticsChanged =
             diagnosticsChanged || _startBackend != stored.startBackend;
@@ -244,7 +285,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
       if (!_disposed && diagnosticsChanged) notifyListeners();
     } on Object {
       _canSave = false;
-      _feedback = '无法读取偏好设置，已安全回退；原文件保留，本次选择不会写入。';
+      _feedback = '无法读取偏好设置，已使用备用设置。原文件已保留，本次更改不会写入。';
       if (!_disposed) notifyListeners();
     }
   }
@@ -266,6 +307,8 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     int diagnosticsRevision,
     int closeRevision,
     int startHiddenRevision,
+    int reduceMotionRevision,
+    int paletteRevision,
     int startBackendRevision,
     int frequencyRevision,
     int hiddenBehaviorRevision,
@@ -295,6 +338,10 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
             startHidden: startHiddenRevision == 0
                 ? _startHidden
                 : queued.startHidden,
+            reduceMotion: reduceMotionRevision == 0
+                ? _reduceMotion
+                : queued.reduceMotion,
+            palette: paletteRevision == 0 ? _palette : queued.palette,
             startBackend: startBackendRevision == 0
                 ? _startBackend
                 : queued.startBackend,
@@ -312,7 +359,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
         if (revision == _revision) _feedback = null;
       } on Object {
         if (revision == _revision) {
-          _feedback = '本次偏好已生效，但未能保存；下次启动可能恢复之前的选择。';
+          _feedback = '本次更改已生效，但未能保存。下次启动时可能恢复原设置。';
         }
       }
       if (!_disposed && revision == _revision) notifyListeners();
@@ -334,6 +381,8 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
       _diagnosticsExpanded = false;
       _closeBehavior = GuiCloseBehavior.hideToTray;
       _startHidden = false;
+      _reduceMotion = false;
+      _palette = GuiPalette.classic;
       _startBackend = true;
       _announcementFrequency = GuiAnnouncementFrequency.dailyFirstConnection;
       _hiddenAnnouncementBehavior = GuiHiddenAnnouncementBehavior.notify;

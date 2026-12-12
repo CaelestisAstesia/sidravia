@@ -35,9 +35,6 @@ func sameDACL(a, b *windows.SECURITY_DESCRIPTOR) bool {
 }
 
 func grantOperator(h windows.Handle, sid string, service *windows.SID) error {
-	if err := ordinaryOperator(sid); err != nil {
-		return err
-	}
 	next, err := operatorACL(sid)
 	if err != nil {
 		return err

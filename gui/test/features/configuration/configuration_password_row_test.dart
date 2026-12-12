@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/features/configuration/configuration_password_row.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
+import 'package:sidravia_gui/shared/theme/design_metrics.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
 void main() {
@@ -64,8 +65,22 @@ void main() {
             await tester.pumpAndSettle();
             final field = find.byType(TextField);
             expect(tester.widget<TextField>(field).obscureText, isTrue);
+            expect(
+              tester.widget<TextField>(field).style?.fontSize,
+              DesignMetrics.valueFont,
+            );
             expect(find.text('系统密钥环'), findsOneWidget);
-            final show = find.byTooltip('显示密码');
+            final show = find.text('显示');
+            final editor = find.descendant(
+              of: field,
+              matching: find.byType(EditableText),
+            );
+            final outline = InputDecorator.containerOf(tester.element(editor))!;
+            expect(outline.size.height, greaterThanOrEqualTo(42));
+            expect(
+              outline.localToGlobal(outline.size.center(Offset.zero)).dy,
+              closeTo(tester.getCenter(show).dy, 1),
+            );
             final inputSemantics = tester.getSemantics(field);
             final showSemantics = tester.getSemantics(show);
             expect(showSemantics.id, isNot(inputSemantics.id));
@@ -73,9 +88,7 @@ void main() {
               showSemantics.getSemanticsData().flagsCollection.isButton,
               isTrue,
             );
-            final reveal = Focus.of(
-              tester.element(find.byIcon(Icons.visibility_outlined)),
-            );
+            final reveal = Focus.of(tester.element(find.text('显示')));
             await tester.tap(field);
             await tester.pumpAndSettle();
             await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -84,6 +97,10 @@ void main() {
             await tester.sendKeyEvent(LogicalKeyboardKey.enter);
             await tester.pumpAndSettle();
             expect(tester.widget<TextField>(field).obscureText, isFalse);
+            expect(
+              tester.widget<TextField>(field).style?.fontSize,
+              DesignMetrics.valueFont,
+            );
             await tester.sendKeyEvent(LogicalKeyboardKey.enter);
             await tester.pumpAndSettle();
             expect(tester.widget<TextField>(field).obscureText, isTrue);
@@ -167,7 +184,7 @@ void main() {
                   .isToggled,
               Tristate.isFalse,
             );
-            expect(find.text('本地明文'), findsOneWidget);
+            expect(find.text('本地明文存储'), findsOneWidget);
             expect(tester.widget<DesignSwitch>(toggle).value, isFalse);
 
             final focus = Focus.of(
@@ -202,7 +219,7 @@ void main() {
             await tester.enterText(field, 'new-fixture-only');
             expect(
               tester
-                  .getSemantics(find.byTooltip('显示密码'))
+                  .getSemantics(find.text('显示'))
                   .getSemanticsData()
                   .flagsCollection
                   .isButton,
@@ -216,7 +233,7 @@ void main() {
             expect(tester.widget<TextField>(field).obscureText, isTrue);
             expect(tester.widget<TextField>(field).enabled, isFalse);
             expect(tester.widget<DesignSwitch>(toggle).onChanged, isNull);
-            expect(find.text('本地明文'), findsOneWidget);
+            expect(find.text('本地明文存储'), findsOneWidget);
             expect(controller.text, 'new-fixture-only');
             update(() => enabled = true);
             await tester.pumpAndSettle();

@@ -43,7 +43,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(query, 'component');
           expect(tester.getSize(field), before);
-          final clear = find.widgetWithIcon(IconButton, Icons.close);
+          final clear = find.widgetWithText(TextButton, '清空');
           expect(tester.getSize(clear).height, greaterThanOrEqualTo(minimum));
           await tester.tap(clear);
           await tester.pumpAndSettle();

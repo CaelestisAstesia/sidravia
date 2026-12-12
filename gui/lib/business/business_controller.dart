@@ -25,9 +25,9 @@ class BusinessController extends ChangeNotifier {
   Future<void>? _flight;
   Future<void>? _closing;
   String? get feedback => _unsupported
-      ? '当前后台不支持账户业务'
+      ? '当前后台不支持账户服务'
       : _stale
-      ? '业务数据暂未更新'
+      ? '暂未更新账户数据'
       : null;
   void update({
     required Object? connection,
