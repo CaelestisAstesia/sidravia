@@ -25,6 +25,7 @@ def events(package, names):
                             'ordinary_dial=true daemon_status=true pid=7136 mode=windows_service',
                             'ordinary_ctl=true ordinary_aot=true pid=7136',
                             'ordinary_stop=true publication_removed=true',
+                            'stale_publication_recovered=true regrant_revoked=true',
                             'live_revoke_rejected=true operator_revoked=true former_control_denied=true'):
                 rows.append(dict(test, Action='output', Output=f'    probe.go:42: {message}\n'))
         rows.append(dict(test, Action='pass'))
@@ -115,6 +116,7 @@ class ServiceReceipt(unittest.TestCase):
     def test_registration_and_revocation(self):
         original = self.files['probe.jsonl']
         for field in ('operator_registered', 'wrong_product_rejected', 'replacement_rejected',
+                      'stale_publication_recovered', 'regrant_revoked',
                       'live_revoke_rejected', 'operator_revoked', 'former_control_denied'):
             for change in ('', field + '=false'):
                 with self.subTest(field=field, change=change):
