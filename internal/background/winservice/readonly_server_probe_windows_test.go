@@ -180,9 +180,13 @@ func (l *readonlyProbeListener) identify(conn net.Conn) error {
 	if hello[0] != probeIdentifyHello {
 		return errors.New("unexpected read-only identification message")
 	}
-	sid, _, err := identifyPipeProbeCaller(windows.Handle(handle.Fd()), l.serviceSID)
-	if err != nil || sid != l.expectedClient {
-		return errors.New("read-only service caller did not match the designated SID")
+	// Verify both decisions on the message just read, without widening the pipe ACL.
+	pipe := windows.Handle(handle.Fd())
+	if err := verifyPipeCaller(pipe, l.serviceSID, l.serviceSID.String()); !errors.Is(err, ErrAccessDenied) {
+		return errors.New("expected the incorrect caller SID to be rejected")
+	}
+	if err := verifyPipeCaller(pipe, l.serviceSID, l.expectedClient); err != nil {
+		return err
 	}
 	reply := append([]byte{probeIdentifyAccept}, l.generation...)
 	if n, err := conn.Write(reply); n != len(reply) || err != nil {

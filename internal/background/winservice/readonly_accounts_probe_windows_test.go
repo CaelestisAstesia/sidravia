@@ -4,9 +4,6 @@ package winservice
 
 import (
 	"crypto/rand"
-	"errors"
-	"fmt"
-	"os"
 	"runtime"
 	"testing"
 	"unsafe"
@@ -141,55 +138,4 @@ func runAsSCMProbeAccount(t *testing.T, account scmProbeAccount, operation func(
 		}
 	}
 	operation()
-}
-
-func identifyPipeProbeCaller(pipe windows.Handle, serviceSID *windows.SID) (string, uint32, error) {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	ok, _, err := scmAccessAdvapi.NewProc("ImpersonateNamedPipeClient").Call(uintptr(pipe))
-	if ok == 0 {
-		return "", 0, fmt.Errorf("identify the last message's pipe caller: %w", err)
-	}
-	sid, level, queryErr := queryPipeProbeThreadToken()
-	if err := windows.RevertToSelf(); err != nil {
-		// We cannot reuse this native thread or continue serving if Windows
-		// failed to restore the process identity.
-		os.Exit(65)
-	}
-	if queryErr != nil {
-		return "", 0, queryErr
-	}
-	var token windows.Token
-	if err := windows.OpenThreadToken(windows.CurrentThread(), windows.TOKEN_QUERY, true, &token); !errors.Is(err, windows.ERROR_NO_TOKEN) {
-		if err == nil {
-			token.Close()
-		}
-		return "", 0, errors.New("thread still has an impersonation token after reversion")
-	}
-	effectiveUser, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
-	if err != nil || !windows.EqualSid(effectiveUser.User.Sid, serviceSID) {
-		return "", 0, errors.New("service identity was not restored on the locked thread")
-	}
-	if level != windows.SecurityIdentification {
-		return "", 0, fmt.Errorf("expected SecurityIdentification token, got %d", level)
-	}
-	return sid, level, nil
-}
-
-func queryPipeProbeThreadToken() (sid string, level uint32, resultErr error) {
-	var token windows.Token
-	if err := windows.OpenThreadToken(windows.CurrentThread(), windows.TOKEN_QUERY, true, &token); err != nil {
-		return "", 0, err
-	}
-	defer func() { resultErr = errors.Join(resultErr, token.Close()) }()
-	user, err := token.GetTokenUser()
-	if err != nil {
-		return "", 0, err
-	}
-	var returned uint32
-	if err := windows.GetTokenInformation(token, windows.TokenImpersonationLevel,
-		(*byte)(unsafe.Pointer(&level)), uint32(unsafe.Sizeof(level)), &returned); err != nil {
-		return "", 0, err
-	}
-	return user.User.Sid.String(), level, nil
 }

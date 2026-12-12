@@ -71,21 +71,17 @@ func openPlatformServiceProbe(ctx context.Context, identity Identity) (*client.C
 }
 
 func inspectPlatformServiceProbe(ctx context.Context, conn *client.Client, identity Identity, publication winservice.ProbePublication) (*contract.StatusResult, error) {
-	response, err := conn.Call(ctx, contract.MethodDaemonStatus, nil)
-	if err != nil || !response.OK {
-		return nil, errors.Join(ErrConnectionUnavailable, err)
-	}
-	var status contract.StatusResult
-	if err := json.Unmarshal(response.Result, &status); err != nil {
+	status, err := readDaemonStatus(ctx, conn)
+	if err != nil {
 		return nil, err
 	}
-	if status.ProductVersion != identity.ProductVersion || status.BuildID != identity.BuildID {
-		return nil, ErrIncompatibleGeneration
+	if err := checkStatusIdentity(identity, int(publication.PID), status); err != nil {
+		return nil, err
 	}
-	if status.PID != int(publication.PID) || status.Mode != contract.DaemonModeWindowsService || status.Status != "running" {
+	if status.Mode != contract.DaemonModeWindowsService || status.Status != "running" {
 		return nil, ErrConnectionUnavailable
 	}
-	return &status, nil
+	return status, nil
 }
 
 type probeObservationClient struct{ client *client.Client }

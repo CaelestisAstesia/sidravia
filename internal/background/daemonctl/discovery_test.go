@@ -22,6 +22,8 @@ func TestProbeRejectsInvalidAuthoritativeStatus(t *testing.T) {
 		name   string
 		status contract.StatusResult
 	}{
+		{"version", contract.StatusResult{ProductVersion: "2.0.0", BuildID: "build", PID: 1, Mode: "headless"}},
+		{"build", contract.StatusResult{ProductVersion: "1.0.0", BuildID: "other", PID: 1, Mode: "headless"}},
 		{"pid", contract.StatusResult{ProductVersion: "1.0.0", BuildID: "build", PID: 2, Mode: "headless"}},
 		{"mode", contract.StatusResult{ProductVersion: "1.0.0", BuildID: "build", PID: 1, Mode: "unknown"}},
 		{"windows-service-is-not-an-application-discovery-target", contract.StatusResult{ProductVersion: "1.0.0", BuildID: "build", PID: 1, Mode: contract.DaemonModeWindowsService}},
@@ -300,5 +302,30 @@ func TestExistingConnectionPreservesCancellationAfterSuccessfulProbe(t *testing.
 		}
 	case <-time.After(time.Second):
 		t.Fatal("final connection ignored cancellation")
+	}
+}
+
+func TestProbeDistinguishesUnsupportedSessionAtConnectFromStatusFailure(t *testing.T) {
+	for _, tc := range []struct {
+		stage string
+		want  ProbeState
+	}{
+		{"connect", ProbeIncompatible},
+		{"status", ProbeUnreachable},
+	} {
+		t.Run(tc.stage, func(t *testing.T) {
+			deps := testDependencies(func(string) (contract.RuntimeInfo, error) { return runtime(1), nil }, func(context.Context, contract.RuntimeInfo, Identity) (Client, error) {
+				if tc.stage == "connect" {
+					return nil, contract.ErrUnsupportedSessionMode
+				}
+				return &fakeClient{call: func(string, json.RawMessage) (contract.Response, error) {
+					return contract.Response{}, contract.ErrUnsupportedSessionMode
+				}}, nil
+			})
+			result, err := probe(testIdentity(t), deps)
+			if err != nil || result.State != tc.want {
+				t.Fatalf("probe=%+v err=%v, want %v", result, err, tc.want)
+			}
+		})
 	}
 }
