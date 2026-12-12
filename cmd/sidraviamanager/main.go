@@ -24,7 +24,7 @@ import (
 var ProductVersion = "0.5.0-alpha.1"
 var BuildID = "dev"
 
-const usage = "sidraviamanager: status [--directory absolute-path | --layout] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported user services. Installation, upgrade and uninstall belong to the installer. Use cleanup status or cleanup apply --confirm TOKEN for installed user data.\n"
+const usage = "sidraviamanager: status [--directory absolute-path | --layout] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nOn Windows x64, the machine MSI supports service status, start and stop for the designated operator.\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported background services. Installation, upgrade and uninstall belong to the installer. Use cleanup status or cleanup apply --confirm TOKEN for installed user data.\n"
 
 func main() {
 	ctx := context.Background()
