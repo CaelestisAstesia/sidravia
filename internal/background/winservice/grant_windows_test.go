@@ -52,3 +52,26 @@ func TestOperatorGrantRequiresConfirmation(t *testing.T) {
 		}
 	}
 }
+
+func TestOperatorRevocationAfterCrash(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		subkeys uint32
+		values  []string
+		allow   bool
+	}{
+		{"clean stop", 0, nil, true},
+		{"crashed service", 0, []string{"Publication"}, true},
+		{"unrecognized value", 0, []string{"Other"}, false},
+		{"default value", 0, []string{""}, false},
+		{"additional value", 0, []string{"Publication", "Other"}, false},
+		{"unexpected subkey", 1, nil, false},
+		{"crash with subkey", 1, []string{"Publication"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if removableRuntime(tc.subkeys, tc.values) != tc.allow {
+				t.Fatal("unexpected runtime deletion decision")
+			}
+		})
+	}
+}

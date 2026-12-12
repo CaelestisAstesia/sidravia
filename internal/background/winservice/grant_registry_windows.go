@@ -135,6 +135,12 @@ func grantOperator(h windows.Handle, sid string, service *windows.SID) (result e
 	return nil
 }
 
+// A crash may leave Publication behind. Its contents are not trusted or
+// used as proof of ownership. The stopped service and pipe reservation are.
+func removableRuntime(subkeys uint32, names []string) bool {
+	return subkeys == 0 && (len(names) == 0 || len(names) == 1 && names[0] == publicationValue)
+}
+
 func revokeOperator(h windows.Handle, sid string, service *windows.SID) (result error) {
 	next, err := operatorACL(sid)
 	if err != nil {
@@ -167,10 +173,17 @@ func revokeOperator(h windows.Handle, sid string, service *windows.SID) (result 
 			return err
 		}
 		info, err := rt.Stat()
+		if err != nil {
+			return errors.Join(err, rt.Close())
+		}
+		if info.ValueCount > 1 {
+			return errors.Join(ErrAccessDenied, rt.Close())
+		}
+		names, err := rt.ReadValueNames(0)
 		if err = errors.Join(err, rt.Close()); err != nil {
 			return err
 		}
-		if info.SubKeyCount != 0 || info.ValueCount != 0 {
+		if !removableRuntime(info.SubKeyCount, names) {
 			return ErrAccessDenied
 		}
 	}
