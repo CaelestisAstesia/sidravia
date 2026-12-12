@@ -1,4 +1,4 @@
-"""Author one per-user Sidravia MSI from a validated native Windows distribution."""
+"""Author a Sidravia MSI (per-user by default) from a validated native Windows distribution."""
 
 from argparse import ArgumentParser
 import hashlib
@@ -13,6 +13,8 @@ import xml.etree.ElementTree as ET
 
 
 UPGRADE = uuid.UUID("54eba942-659c-4599-b4c0-5099f2df81e6")
+MACHINE_UPGRADE = uuid.uuid5(UPGRADE, "perMachine")
+MACHINE_CONDITION = 'ALLUSERS = "1" AND NOT MSIINSTALLPERUSER AND UILevel = 2'
 ARCHITECTURES = {"amd64": "x64", "arm64": "arm64"}
 INSTALL_DIRECTORY = "SidraviaFolder"
 GENERATION_KEY = r"Software\Sidravia\Installer\Products"
@@ -69,8 +71,8 @@ def element(parent, tag, **attributes):
     return ET.Element(name, attributes) if parent is None else ET.SubElement(parent, name, attributes)
 
 
-def component_id(relative):
-    return uuid.uuid5(UPGRADE, relative.casefold()).hex
+def component_id(relative, namespace=UPGRADE):
+    return uuid.uuid5(namespace, relative.casefold()).hex
 
 
 def license_rtf():
@@ -141,57 +143,7 @@ def author_localized_ui(product, ui_sequence, work):
         raise ValueError(f"unused installer translations: {translations.keys() - used}")
 
 
-def author(payload, inputs, desktop_paths, work):
-    version = inputs["productVersion"]
-    target = ARCHITECTURES[inputs["target"].split("-")[1]]
-    if "Sidravia.exe" not in desktop_paths:
-        raise ValueError("the Desktop feature requires the native Sidravia executable")
-    root = element(None, "Wix")
-    product = element(root, "Product", Name="Sidravia", Manufacturer="Sidravia",
-                      Id=guid(uuid.uuid5(UPGRADE, f"{target}:{version}")), UpgradeCode=guid(UPGRADE),
-                      Version=version, Language="1033", Codepage="936")
-    element(product, "Package", Id="*", InstallerVersion="500", Compressed="yes", InstallScope="perUser")
-    element(product, "Media", Id="1", Cabinet="payload.cab", EmbedCab="yes")
-
-    upgrade = element(product, "Upgrade", Id=guid(UPGRADE))
-    element(upgrade, "UpgradeVersion", Minimum="0.0.0", IncludeMinimum="yes", Maximum=version,
-            IncludeMaximum="no", MigrateFeatures="yes", Property="SIDRAVIA_REPLACED_PRODUCTS")
-    element(upgrade, "UpgradeVersion", Minimum=version, IncludeMinimum="yes", OnlyDetect="yes",
-            Property="SIDRAVIA_NEWER_PRODUCTS")
-    element(product, "Condition", Message="已经安装了更高版本的 Sidravia / A later Sidravia version is already installed.").text = "Installed OR NOT SIDRAVIA_NEWER_PRODUCTS"
-    element(product, "Property", Id="ARPNOMODIFY", Value="1")
-    element(product, "Property", Id="SIDRAVIACOREONLY", Secure="yes")
-    for option in SECURE_INSTALL_OPTIONS:
-        element(product, "Property", Id=option, Secure="yes")
-    element(product, "Property", Id="SidraviaLaunchAfterInstall", Value="1")
-    element(product, "Property", Id=GENERATION_PROPERTY, Value="manual", Secure="yes")
-    element(product, "Property", Id="SIDRAVIAPRESERVEUSERINTEGRATION", Secure="yes")
-    # ExecuteAction forwards feature values produced by the native UI costing
-    # in a second sequence. Reject externally preselected features in the
-    # first sequence and allow the service to receive the accepted selection.
-    element(product, "Condition", Message="仅在首次安装时选择安装类型 / Select the installation type only when first installing Sidravia.").text = (
-        '(SECONDSEQUENCE = "1") OR (NOT ADDLOCAL AND NOT ADDSOURCE AND NOT ADDDEFAULT AND NOT REINSTALL '
-        'AND NOT ADVERTISE AND NOT COMPADDLOCAL AND NOT COMPADDSOURCE AND NOT COMPADDDEFAULT '
-        'AND NOT FILEADDLOCAL AND NOT FILEADDSOURCE AND NOT FILEADDDEFAULT '
-        'AND (NOT REMOVE OR (Installed AND REMOVE="ALL")))'
-    )
-    element(product, "Condition", Message="请先卸载旧版 Sidravia / Uninstall the earlier Sidravia before installing here.").text = (
-        "Installed OR SIDRAVIA_REPLACED_PRODUCTS OR NOT SIDRAVIAEXISTINGFILES"
-    )
-    element(product, "Property", Id="SIDRAVIACLEANUPACCEPTED", Secure="yes")
-    element(product, "Property", Id="SIDRAVIACLEANUPREQUEST", Secure="yes")
-    element(product, "Binary", Id="SidraviaBrandRule", SourceFile="sidravia-brand-rule.bmp")
-    element(product, "Binary", Id="SidraviaBrandIcon", SourceFile="sidravia-brand.ico")
-    element(product, "UIRef", Id="SidraviaFirstInstall")
-    element(product, "UIRef", Id="SidraviaUninstallUI")
-    sequence = element(product, "InstallExecuteSequence")
-    element(sequence, "AppSearch", Sequence="75")
-    ui_sequence = element(product, "InstallUISequence")
-    element(ui_sequence, "AppSearch", Sequence="75")
-    element(ui_sequence, "LaunchConditions", Sequence="100")
-    element(product, "CustomAction", Id="SetInstallLocation", Property="ARPINSTALLLOCATION", Value=f"[{INSTALL_DIRECTORY}]")
-    element(sequence, "Custom", Action="SetInstallLocation", After="CostFinalize")
-    element(sequence, "RemoveExistingProducts", After="InstallFinalize")
+def author_user_actions(product, sequence, ui_sequence):
     for offset, (action, choice, condition) in enumerate((
             ("DefaultDesktopChoice", "SidraviaInstallGUI", "NOT SIDRAVIACOREONLY"),
             ("DefaultStartMenuChoice", "SidraviaCreateStartMenu", 'SIDRAVIANOSTARTMENU <> "1"'))):
@@ -213,26 +165,11 @@ def author(payload, inputs, desktop_paths, work):
         'UILevel >= 5 AND Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE '
         'AND SidraviaCleanData="1" AND SIDRAVIACLEANUPACCEPTED="1" AND NOT RollbackDisabled')
 
-    target = element(product, "Directory", Id="TARGETDIR", Name="SourceDir")
-    user = element(target, "Directory", Id="LocalAppDataFolder")
-    programs = element(user, "Directory", Id="UserPrograms", Name="Programs")
-    install = element(programs, "Directory", Id=INSTALL_DIRECTORY, Name="Sidravia")
+
+def author_user_shortcuts(target, desktop):
     menu = element(target, "Directory", Id="ProgramMenuFolder")
     menu = element(menu, "Directory", Id="SidraviaProgramMenu", Name="Sidravia")
     desktop_folder = element(target, "Directory", Id="DesktopFolder")
-    core = element(product, "Feature", Id="Core", Title="Sidravia Core", Level="1")
-    # Unlike the shared payload components, these registrations belong to one
-    # ProductCode, so two versions can remain active after a failed removal.
-    registry_id = component_id(product.attrib["Id"] + "/InstallGeneration")
-    generation = element(install, "Component", Id="c" + registry_id,
-                         Guid=guid(uuid.UUID(registry_id)), Win64="yes")
-    element(generation, "RegistryValue", Root="HKCU", Key=GENERATION_KEY,
-            Name=product.attrib["Id"], Type="string", Value=f"[{GENERATION_PROPERTY}]", KeyPath="yes")
-    element(core, "ComponentRef", Id="c" + registry_id)
-    desktop = element(product, "Feature", Id="Desktop", Title="Sidravia Desktop", Level="1")
-    element(desktop, "Condition", Level="200").text = (
-        f"SIDRAVIACOREONLY AND {FIRST_INSTALL}"
-    )
     shortcuts = (
         (menu, "SidraviaStartMenu", "StartMenuShortcut", "StartMenu", "1",
          f'(SIDRAVIACOREONLY OR SIDRAVIANOSTARTMENU = "1") AND {FIRST_INSTALL}'),
@@ -253,10 +190,100 @@ def author(payload, inputs, desktop_paths, work):
             element(shortcut, "RemoveFolder", Id="RemoveSidraviaProgramMenu", On="uninstall")
         element(feature, "ComponentRef", Id="c" + shortcut_id)
 
+
+def author(payload, inputs, desktop_paths, work, *, machine=False):
+    namespace = MACHINE_UPGRADE if machine else UPGRADE
+    version = inputs["productVersion"]
+    target = ARCHITECTURES[inputs["target"].split("-")[1]]
+    if "Sidravia.exe" not in desktop_paths:
+        raise ValueError("the Desktop feature requires the native Sidravia executable")
+    root = element(None, "Wix")
+    product = element(root, "Product", Name="Sidravia", Manufacturer="Sidravia",
+                      Id=guid(uuid.uuid5(namespace, f"{target}:{version}")), UpgradeCode=guid(namespace),
+                      Version=version, Language="1033", Codepage="936")
+    element(product, "Package", Id="*", InstallerVersion="500", Compressed="yes", InstallScope="perMachine" if machine else "perUser")
+    if machine:
+        element(product, "Condition", Message="Machine test requires a silent per-machine install.").text = MACHINE_CONDITION
+        # The original locator can see only the invoking user's installation.
+        element(product, "Condition", Message="Remove the current user installation first.").text = (
+            'Installed OR NOT SIDRAVIAEXISTINGFILES'
+        )
+    element(product, "Media", Id="1", Cabinet="payload.cab", EmbedCab="yes")
+
+    upgrade = element(product, "Upgrade", Id=guid(namespace))
+    element(upgrade, "UpgradeVersion", Minimum="0.0.0", IncludeMinimum="yes", Maximum=version,
+            IncludeMaximum="no", MigrateFeatures="yes", Property="SIDRAVIA_REPLACED_PRODUCTS")
+    element(upgrade, "UpgradeVersion", Minimum=version, IncludeMinimum="yes", OnlyDetect="yes",
+            Property="SIDRAVIA_NEWER_PRODUCTS")
+    element(product, "Condition", Message="已经安装了更高版本的 Sidravia / A later Sidravia version is already installed.").text = "Installed OR NOT SIDRAVIA_NEWER_PRODUCTS"
+    element(product, "Property", Id="ARPNOMODIFY", Value="1")
+    element(product, "Property", Id="SIDRAVIACOREONLY", Secure="yes")
+    if not machine:
+        for option in SECURE_INSTALL_OPTIONS:
+            element(product, "Property", Id=option, Secure="yes")
+        element(product, "Property", Id="SidraviaLaunchAfterInstall", Value="1")
+    element(product, "Property", Id=GENERATION_PROPERTY, Value="manual", Secure="yes")
+    if not machine:
+        element(product, "Property", Id="SIDRAVIAPRESERVEUSERINTEGRATION", Secure="yes")
+    # ExecuteAction forwards feature values produced by the native UI costing
+    # in a second sequence. Reject externally preselected features in the
+    # first sequence and allow the service to receive the accepted selection.
+    element(product, "Condition", Message="仅在首次安装时选择安装类型 / Select the installation type only when first installing Sidravia.").text = (
+        '(SECONDSEQUENCE = "1") OR (NOT ADDLOCAL AND NOT ADDSOURCE AND NOT ADDDEFAULT AND NOT REINSTALL '
+        'AND NOT ADVERTISE AND NOT COMPADDLOCAL AND NOT COMPADDSOURCE AND NOT COMPADDDEFAULT '
+        'AND NOT FILEADDLOCAL AND NOT FILEADDSOURCE AND NOT FILEADDDEFAULT '
+        'AND (NOT REMOVE OR (Installed AND REMOVE="ALL")))'
+    )
+    existing = "SIDRAVIAEXISTINGMACHINEFILES" if machine else "SIDRAVIAEXISTINGFILES"
+    element(product, "Condition", Message="请先卸载旧版 Sidravia / Uninstall the earlier Sidravia before installing here.").text = (
+        f"Installed OR SIDRAVIA_REPLACED_PRODUCTS OR NOT {existing}"
+    )
+    if not machine:
+        element(product, "Property", Id="SIDRAVIACLEANUPACCEPTED", Secure="yes")
+        element(product, "Property", Id="SIDRAVIACLEANUPREQUEST", Secure="yes")
+        element(product, "Binary", Id="SidraviaBrandRule", SourceFile="sidravia-brand-rule.bmp")
+        element(product, "Binary", Id="SidraviaBrandIcon", SourceFile="sidravia-brand.ico")
+        element(product, "UIRef", Id="SidraviaFirstInstall")
+        element(product, "UIRef", Id="SidraviaUninstallUI")
+    sequence = element(product, "InstallExecuteSequence")
+    element(sequence, "AppSearch", Sequence="75")
+    ui_sequence = element(product, "InstallUISequence")
+    element(ui_sequence, "AppSearch", Sequence="75")
+    element(ui_sequence, "LaunchConditions", Sequence="100")
+    element(product, "CustomAction", Id="SetInstallLocation", Property="ARPINSTALLLOCATION", Value=f"[{INSTALL_DIRECTORY}]")
+    element(sequence, "Custom", Action="SetInstallLocation", After="CostFinalize")
+    element(sequence, "RemoveExistingProducts", After="InstallFinalize")
+    if not machine:
+        author_user_actions(product, sequence, ui_sequence)
+
+    target = element(product, "Directory", Id="TARGETDIR", Name="SourceDir")
+    if machine:
+        programs = element(target, "Directory", Id="ProgramFiles64Folder")
+    else:
+        user = element(target, "Directory", Id="LocalAppDataFolder")
+        programs = element(user, "Directory", Id="UserPrograms", Name="Programs")
+    install = element(programs, "Directory", Id=INSTALL_DIRECTORY, Name="Sidravia")
+    core = element(product, "Feature", Id="Core", Title="Sidravia Core", Level="1")
+    # Unlike the shared payload components, these registrations belong to one
+    # ProductCode, so two versions can remain active after a failed removal.
+    registry_id = component_id(product.attrib["Id"] + "/InstallGeneration", namespace)
+    generation = element(install, "Component", Id="c" + registry_id,
+                         Guid=guid(uuid.UUID(registry_id)), Win64="yes")
+    registry_root = "HKLM" if machine else "HKCU"
+    element(generation, "RegistryValue", Root=registry_root, Key=GENERATION_KEY,
+            Name=product.attrib["Id"], Type="string", Value=f"[{GENERATION_PROPERTY}]", KeyPath="yes")
+    element(core, "ComponentRef", Id="c" + registry_id)
+    desktop = element(product, "Feature", Id="Desktop", Title="Sidravia Desktop", Level="1")
+    element(desktop, "Condition", Level="200").text = (
+        f"SIDRAVIACOREONLY AND {FIRST_INSTALL}"
+    )
+    if not machine:
+        author_user_shortcuts(target, desktop)
+
     directories = {Path("."): install}
     for path in sorted(payload.rglob("*")):
         relative = path.relative_to(payload)
-        stable_id = component_id(relative.as_posix())
+        stable_id = component_id(relative.as_posix(), namespace)
         parent = directories[relative.parent]
         if path.is_symlink():
             raise ValueError(f"symbolic link in payload: {relative}")
@@ -267,11 +294,12 @@ def author(payload, inputs, desktop_paths, work):
                                 Guid=guid(uuid.UUID(stable_id)), Win64="yes")
             element(component, "File", Id="f" + stable_id, Name=path.name,
                     Source=str(Path("payload", relative)))
-            element(component, "RegistryValue", Root="HKCU", Key=r"Software\Sidravia\Installer\Files",
+            element(component, "RegistryValue", Root=registry_root, Key=r"Software\Sidravia\Installer\Files",
                     Name=stable_id, Type="string", Value="1", KeyPath="yes")
             feature = desktop if relative.as_posix() in desktop_paths else core
             element(feature, "ComponentRef", Id="c" + stable_id)
-    author_localized_ui(product, ui_sequence, work)
+    if not machine:
+        author_localized_ui(product, ui_sequence, work)
     tree = ET.ElementTree(root)
     tree.write(work / "package.wxs", encoding="utf-8", xml_declaration=True)
 
@@ -349,29 +377,40 @@ def verify_wizard(msiinfo, package):
         raise ValueError("MSI shortcut choices must be optional children of the desktop feature")
 
 
-def verify_tables(msiinfo, package, inputs, payload):
+def verify_tables(msiinfo, package, inputs, payload, *, machine=False):
+    namespace = MACHINE_UPGRADE if machine else UPGRADE
     files = {row[0]: row for row in msi_table(msiinfo, package, "File")}
     hashed = {row[0] for row in msi_table(msiinfo, package, "MsiFileHash")}
-    expected = {"f" + component_id(p.relative_to(payload).as_posix()) for p in payload.rglob("*") if p.is_file()}
+    expected = {"f" + component_id(p.relative_to(payload).as_posix(), namespace) for p in payload.rglob("*") if p.is_file()}
     if set(files) != expected or hashed != {key for key, row in files.items() if not row[4]}:
         raise ValueError("MSI file version and hash coverage does not match the staged payload")
-    product_code = dict(row[:2] for row in msi_table(msiinfo, package, "Property"))["ProductCode"]
-    expected_generation = ["1", GENERATION_KEY, product_code, f"[{GENERATION_PROPERTY}]",
-                           "c" + component_id(product_code + "/InstallGeneration")]
+    properties = dict(row[:2] for row in msi_table(msiinfo, package, "Property"))
+    product_code = properties["ProductCode"]
+    arch = ARCHITECTURES[inputs["target"].split("-")[1]]
+    if (properties["UpgradeCode"] != guid(namespace) or
+            product_code != guid(uuid.uuid5(namespace, f'{arch}:{inputs["productVersion"]}')) or
+            properties.get("ALLUSERS") != ("1" if machine else None) or "MSIINSTALLPERUSER" in properties):
+        raise ValueError("MSI product identity or scope mismatch")
+    expected_generation = ["2" if machine else "1", GENERATION_KEY, product_code, f"[{GENERATION_PROPERTY}]",
+                           "c" + component_id(product_code + "/InstallGeneration", namespace)]
     if not any(row[1:] == expected_generation for row in msi_table(msiinfo, package, "Registry")):
         raise ValueError("MSI must own a per-product installation generation")
-    desktop = files["f" + component_id("Sidravia.exe")]
+    desktop = files["f" + component_id("Sidravia.exe", namespace)]
     exact_version = inputs["version"].split("-")[0] + "." + str(inputs["fileBuild"])
     if desktop[4] != exact_version or desktop[5] != "1033":
         raise ValueError(f"native Sidravia PE version/language must be {exact_version}/1033, got {desktop[4:6]}")
     ui_actions = {row[0]: int(row[2]) for row in msi_table(msiinfo, package, "InstallUISequence")}
-    if not ui_actions["FindRelatedProducts"] < ui_actions["AppSearch"] < ui_actions["LaunchConditions"] < ui_actions["SidraviaLicense"] < ui_actions["CostInitialize"]:
+    if not machine and not (ui_actions["FindRelatedProducts"] < ui_actions["AppSearch"] <
+                            ui_actions["LaunchConditions"] < ui_actions["SidraviaLicense"] < ui_actions["CostInitialize"]):
         raise ValueError("MSI must check local ownership before showing the first-install choice")
     execute_actions = {row[0]: int(row[2]) for row in msi_table(msiinfo, package, "InstallExecuteSequence")}
     if not execute_actions["FindRelatedProducts"] < execute_actions["AppSearch"] < execute_actions["LaunchConditions"]:
         raise ValueError("MSI unattended installations must check local ownership")
     if not execute_actions["InstallFinalize"] < execute_actions["RemoveExistingProducts"]:
         raise ValueError("MSI must commit the new product before removing the old version")
+    if machine:
+        verify_machine(msiinfo, package, expected, expected_generation[-1])
+        return
     uninstall = next((row for row in msi_table(msiinfo, package, "CustomAction") if row[0] == UNINSTALL_ACTION), None)
     if uninstall is None or uninstall[1:4] != [str(UNINSTALL_ACTION_TYPE), UNINSTALL_MANAGER, UNINSTALL_COMMAND]:
         raise ValueError("MSI must run its impersonated integration cleanup only on commit")
@@ -424,8 +463,34 @@ def verify_tables(msiinfo, package, inputs, payload):
     verify_wizard(msiinfo, package)
 
 
+def verify_machine(msiinfo, package, files, generation):
+    directory = next(row for row in msi_table(msiinfo, package, "Directory") if row[0] == INSTALL_DIRECTORY)
+    if directory[1:] != ["ProgramFiles64Folder", "Sidravia"]:
+        raise ValueError("Machine test requires the fixed 64-bit Program Files directory")
+    if any(row[1] != "2" for row in msi_table(msiinfo, package, "Registry")):
+        raise ValueError("Machine test must not own user registry entries")
+    components = {row[0]: row[1] for row in msi_table(msiinfo, package, "Component")}
+    identities = {generation} | {"c" + key[1:] for key in files}
+    if components != {key: guid(uuid.UUID(key[1:])) for key in identities}:
+        raise ValueError("Machine test component identity mismatch")
+    if MACHINE_CONDITION not in {row[0] for row in msi_table(msiinfo, package, "LaunchCondition")}:
+        raise ValueError("Machine test must reject scope overrides and interactive installation")
+    actions = msi_table(msiinfo, package, "CustomAction")
+    if actions != [["SetInstallLocation", "51", "ARPINSTALLLOCATION", f"[{INSTALL_DIRECTORY}]", ""]]:
+        raise ValueError("Machine test cannot run user integration or executable actions")
+    if {row[0] for row in msi_table(msiinfo, package, "Upgrade")} != {guid(MACHINE_UPGRADE)}:
+        raise ValueError("Machine test cannot upgrade a per-user product")
+    paths = {row[0]: row[2] for row in msi_table(msiinfo, package, "DrLocator")}
+    searches = dict(msi_table(msiinfo, package, "AppSearch"))
+    if (paths.get(searches.get("SIDRAVIAEXISTINGMACHINEFILES")) != r"[ProgramFiles64Folder]Sidravia" or
+            paths.get(searches.get("SIDRAVIAEXISTINGFILES")) != r"[LocalAppDataFolder]Programs\Sidravia"):
+        raise ValueError("Machine test must check both visible installation directories")
+
+
 def main():
-    parser = ArgumentParser(description=__doc__)
+    parser = ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--experimental-machine", action="store_true",
+                        help="internal x64 static test only, without user actions, wizard or service")
     parser.add_argument("--wixl", type=Path, required=True)
     parser.add_argument("--wixl-extensions", type=Path, required=True)
     parser.add_argument("--msiinfo", type=Path, required=True)
@@ -441,8 +506,12 @@ def main():
     receipt = args.receipt.absolute()
     payload = source / "payload"
     inputs = json.loads((source / "installer.json").read_bytes())
-    if output.exists() or output.is_symlink() or output.name != f'sidravia-v{inputs["version"]}-{inputs["target"]}-setup.msi':
-        parser.error("expected a new canonical Sidravia setup.msi output")
+    machine = args.experimental_machine
+    if machine and inputs["target"] != "windows-amd64":
+        parser.error("the machine test is limited to windows-amd64")
+    suffix = "machine-test" if machine else "setup"
+    if output.exists() or output.is_symlink() or output.name != f'sidravia-v{inputs["version"]}-{inputs["target"]}-{suffix}.msi':
+        parser.error(f"expected a new canonical Sidravia {suffix}.msi output")
     if receipt.parent != output.parent or receipt.exists() or receipt.is_symlink():
         parser.error("expected a new receipt beside the MSI output")
     if subprocess.check_output([args.wixl.resolve(), "--version"], text=True).strip() != "0.106-fa7662a":
@@ -453,38 +522,49 @@ def main():
         work = Path(tmp)
         (work / "payload").symlink_to(payload, target_is_directory=True)
         desktop = validate_payload(payload, inputs, args.build_id)
-        author(payload, inputs, desktop, work)
-        (work / "sidravia-license.rtf").write_text(license_rtf(), encoding="ascii")
-        (work / "sidravia-brand-rule.bmp").write_bytes(brand_rule_bitmap())
-        (work / "sidravia-brand.ico").write_bytes(INSTALLER_ICON.read_bytes())
+        author(payload, inputs, desktop, work, machine=machine)
+        if not machine:
+            (work / "sidravia-license.rtf").write_text(license_rtf(), encoding="ascii")
+            (work / "sidravia-brand-rule.bmp").write_bytes(brand_rule_bitmap())
+            (work / "sidravia-brand.ico").write_bytes(INSTALLER_ICON.read_bytes())
         package = work / "candidate.msi"
-        subprocess.run([args.wixl.resolve(), "-a", target, "--ext", "ui", "--extdir",
-                        args.wixl_extensions.resolve(), "-o", package, "package.wxs", *WIZARD_FRAGMENTS],
+        extensions = [] if machine else ["--ext", "ui", "--extdir", args.wixl_extensions.resolve()]
+        fragments = () if machine else WIZARD_FRAGMENTS
+        subprocess.run([args.wixl.resolve(), "-a", target, *extensions, "-o", package, "package.wxs", *fragments],
                        cwd=work, check=True)
         # Wixl does not yet author DirectorySearch. Add the standard Installer
         # tables before signing so an unmanaged payload is never overwritten.
         subprocess.run([args.msibuild.resolve(), package, "-i", authoring / "existing_installation" / "AppSearch.idt",
                         "-i", authoring / "existing_installation" / "DrLocator.idt",
                         "-i", authoring / "existing_installation" / "Signature.idt"], check=True)
-        # The pinned Wixl supports Binary streams but emits Type 50 for EXE
-        # actions with no FileKey. Type 2 formats the executable's command line
-        # while scheduling it. Passing [CustomActionData] as Target loses the
-        # command line even when the script captures CustomActionData itself.
-        subprocess.run([args.msibuild.resolve(), package, "-q",
-                        f"INSERT INTO CustomAction (Action, Type, Source, Target) VALUES "
-                        f"('{UNINSTALL_ACTION}',{UNINSTALL_ACTION_TYPE},'{UNINSTALL_MANAGER}','{UNINSTALL_COMMAND}')",
-                        "-q", f"INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
-                        f"('{UNINSTALL_ACTION}','{UNINSTALL_CONDITION}',{UNINSTALL_ACTION_SEQUENCE})",
-                        "-q", "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES "
-                        f"('{CLEANUP_ACTION}',{UNINSTALL_ACTION_TYPE},'{UNINSTALL_MANAGER}','{CLEANUP_COMMAND}')",
-                        "-q", "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
-                        f"('{CLEANUP_ACTION}','{CLEANUP_CONDITION}',{CLEANUP_ACTION_SEQUENCE})",
-                        "-q", "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES "
-                        f"('{CLEANUP_AUTHORIZE}',{CLEANUP_AUTHORIZE_TYPE},'{UNINSTALL_MANAGER}','{CLEANUP_AUTHORIZE_COMMAND}')",
-                        "-q", "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
-                        f"('{CLEANUP_AUTHORIZE}','{CLEANUP_CONDITION}',{CLEANUP_AUTHORIZE_SEQUENCE})"], check=True)
-        verify_tables(args.msiinfo.resolve(), package, inputs, payload)
-        path_prefix = "Programs/Sidravia/"
+        if not machine:
+            # The pinned Wixl supports Binary streams but emits Type 50 for EXE
+            # actions with no FileKey. Type 2 formats the executable's command line
+            # while scheduling it. Passing [CustomActionData] as Target loses the
+            # command line even when the script captures CustomActionData itself.
+            subprocess.run([args.msibuild.resolve(), package, "-q",
+                            f"INSERT INTO CustomAction (Action, Type, Source, Target) VALUES "
+                            f"('{UNINSTALL_ACTION}',{UNINSTALL_ACTION_TYPE},'{UNINSTALL_MANAGER}','{UNINSTALL_COMMAND}')",
+                            "-q", f"INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
+                            f"('{UNINSTALL_ACTION}','{UNINSTALL_CONDITION}',{UNINSTALL_ACTION_SEQUENCE})",
+                            "-q", "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES "
+                            f"('{CLEANUP_ACTION}',{UNINSTALL_ACTION_TYPE},'{UNINSTALL_MANAGER}','{CLEANUP_COMMAND}')",
+                            "-q", "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
+                            f"('{CLEANUP_ACTION}','{CLEANUP_CONDITION}',{CLEANUP_ACTION_SEQUENCE})",
+                            "-q", "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES "
+                            f"('{CLEANUP_AUTHORIZE}',{CLEANUP_AUTHORIZE_TYPE},'{UNINSTALL_MANAGER}','{CLEANUP_AUTHORIZE_COMMAND}')",
+                            "-q", "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
+                            f"('{CLEANUP_AUTHORIZE}','{CLEANUP_CONDITION}',{CLEANUP_AUTHORIZE_SEQUENCE})"], check=True)
+        else:
+            subprocess.run([args.msibuild.resolve(), package,
+                            "-q", "INSERT INTO Signature (Signature, FileName) VALUES "
+                            "('ExistingMachineFiles','sidraviactl.exe')",
+                            "-q", "INSERT INTO DrLocator (Signature_, Path, Depth) VALUES "
+                            "('ExistingMachineFiles','[ProgramFiles64Folder]Sidravia',0)",
+                            "-q", "INSERT INTO AppSearch (Property, Signature_) VALUES "
+                            "('SIDRAVIAEXISTINGMACHINEFILES','ExistingMachineFiles')"], check=True)
+        verify_tables(args.msiinfo.resolve(), package, inputs, payload, machine=machine)
+        path_prefix = "Sidravia/" if machine else "Programs/Sidravia/"
         expected = {path_prefix + path.relative_to(payload).as_posix() for path in payload.rglob("*") if path.is_file()}
         listed = subprocess.check_output([args.msiextract.resolve(), "-l", package], text=True).splitlines()
         if len(listed) != len(expected) or set(listed) != expected:
