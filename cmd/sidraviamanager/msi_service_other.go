@@ -2,4 +2,4 @@
 
 package main
 
-func checkMSIService(string, string, bool) int { return 2 }
+func checkMSIService(string, string, string) int { return 2 }
