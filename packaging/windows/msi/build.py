@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 
 UPGRADE = uuid.UUID("54eba942-659c-4599-b4c0-5099f2df81e6")
 MACHINE_UPGRADE = uuid.uuid5(UPGRADE, "perMachine")
+USER_CONDITION = "NOT ALLUSERS AND NOT MSIINSTALLPERUSER"
 MACHINE_CONDITION = 'ALLUSERS = "1" AND NOT MSIINSTALLPERUSER AND UILevel = 2'
 ARCHITECTURES = {"amd64": "x64", "arm64": "arm64"}
 INSTALL_DIRECTORY = "SidraviaFolder"
@@ -204,10 +205,15 @@ def author(payload, inputs, desktop_paths, work, *, machine=False):
     element(product, "Package", Id="*", InstallerVersion="500", Compressed="yes", InstallScope="perMachine" if machine else "perUser")
     if machine:
         element(product, "Condition", Message="Machine test requires a silent per-machine install.").text = MACHINE_CONDITION
-        # The original locator can see only the invoking user's installation.
-        element(product, "Condition", Message="Remove the current user installation first.").text = (
-            'Installed OR NOT SIDRAVIAEXISTINGFILES'
-        )
+        conflict = "SIDRAVIAEXISTINGFILES"
+        message = "请先卸载当前用户安装的 Sidravia / Uninstall the current user's Sidravia first."
+    else:
+        element(product, "Condition", Message="此安装包仅供当前用户安装 / This package is per-user only.").text = USER_CONDITION
+        conflict = "SIDRAVIAEXISTINGMACHINEFILES"
+        message = "请先卸载系统级 Sidravia / Uninstall the machine-wide Sidravia first."
+    # The other visible path also blocks a major upgrade, but never removal.
+    # LocalAppDataFolder cannot establish whether another user has installed it.
+    element(product, "Condition", Message=message).text = f"Installed OR NOT {conflict}"
     element(product, "Media", Id="1", Cabinet="payload.cab", EmbedCab="yes")
 
     upgrade = element(product, "Upgrade", Id=guid(namespace))
@@ -408,6 +414,7 @@ def verify_tables(msiinfo, package, inputs, payload, *, machine=False):
         raise ValueError("MSI unattended installations must check local ownership")
     if not execute_actions["InstallFinalize"] < execute_actions["RemoveExistingProducts"]:
         raise ValueError("MSI must commit the new product before removing the old version")
+    verify_scope(msiinfo, package, machine, inputs["productVersion"])
     if machine:
         verify_machine(msiinfo, package, expected, expected_generation[-1])
         return
@@ -456,10 +463,6 @@ def verify_tables(msiinfo, package, inputs, payload, *, machine=False):
     if set(shortcuts) != {"SidraviaStartMenu", "SidraviaDesktopShortcut"} or any(
             row[4] != f"[#f{component_id('Sidravia.exe')}]" for row in shortcuts.values()):
         raise ValueError("MSI shortcuts must start the installed desktop directly")
-    if ["SIDRAVIAEXISTINGFILES", "ExistingSidraviaFiles"] not in msi_table(msiinfo, package, "AppSearch"):
-        raise ValueError("MSI is missing the preexisting installation search")
-    if not any(row[0:2] == ["ExistingSidraviaFiles", "sidraviactl.exe"] for row in msi_table(msiinfo, package, "Signature")):
-        raise ValueError("MSI is missing the file signature for the existing installation search")
     verify_wizard(msiinfo, package)
 
 
@@ -473,18 +476,42 @@ def verify_machine(msiinfo, package, files, generation):
     identities = {generation} | {"c" + key[1:] for key in files}
     if components != {key: guid(uuid.UUID(key[1:])) for key in identities}:
         raise ValueError("Machine test component identity mismatch")
-    if MACHINE_CONDITION not in {row[0] for row in msi_table(msiinfo, package, "LaunchCondition")}:
-        raise ValueError("Machine test must reject scope overrides and interactive installation")
     actions = msi_table(msiinfo, package, "CustomAction")
     if actions != [["SetInstallLocation", "51", "ARPINSTALLLOCATION", f"[{INSTALL_DIRECTORY}]", ""]]:
         raise ValueError("Machine test cannot run user integration or executable actions")
-    if {row[0] for row in msi_table(msiinfo, package, "Upgrade")} != {guid(MACHINE_UPGRADE)}:
-        raise ValueError("Machine test cannot upgrade a per-user product")
-    paths = {row[0]: row[2] for row in msi_table(msiinfo, package, "DrLocator")}
-    searches = dict(msi_table(msiinfo, package, "AppSearch"))
-    if (paths.get(searches.get("SIDRAVIAEXISTINGMACHINEFILES")) != r"[ProgramFiles64Folder]Sidravia" or
-            paths.get(searches.get("SIDRAVIAEXISTINGFILES")) != r"[LocalAppDataFolder]Programs\Sidravia"):
-        raise ValueError("Machine test must check both visible installation directories")
+
+
+def verify_scope(msiinfo, package, machine, version):
+    searches = {tuple(row) for row in msi_table(msiinfo, package, "AppSearch")}
+    directories = {tuple(row) for row in msi_table(msiinfo, package, "DrLocator")}
+    # No restrictions on the existing executable's version, size, date or language.
+    signatures = {row[0] for row in msi_table(msiinfo, package, "Signature")
+                  if row[1] == "sidraviactl.exe" and not any(row[2:])}
+    for prop, signature, path in (
+            ("SIDRAVIAEXISTINGFILES", "ExistingSidraviaFiles", r"[LocalAppDataFolder]Programs\Sidravia"),
+            ("SIDRAVIAEXISTINGMACHINEFILES", "ExistingMachineFiles", "[ProgramFiles64Folder]Sidravia")):
+        if ((prop, signature) not in searches or (signature, "", path, "0") not in directories or
+                signature not in signatures):
+            raise ValueError(f"MSI must check for sidraviactl.exe directly under {path}")
+
+    own, other = "SIDRAVIAEXISTINGFILES", "SIDRAVIAEXISTINGMACHINEFILES"
+    if machine:
+        own, other = other, own
+    conditions = {row[0] for row in msi_table(msiinfo, package, "LaunchCondition")}
+    if not {
+        MACHINE_CONDITION if machine else USER_CONDITION,
+        f"Installed OR NOT {other}",
+        f"Installed OR SIDRAVIA_REPLACED_PRODUCTS OR NOT {own}",
+        "Installed OR NOT SIDRAVIA_NEWER_PRODUCTS",
+    } <= conditions:
+        raise ValueError("MSI must keep its scope and block a conflicting installation even during upgrade")
+
+    code = guid(MACHINE_UPGRADE if machine else UPGRADE)
+    if {tuple(row) for row in msi_table(msiinfo, package, "Upgrade")} != {
+        (code, "0.0.0", version, "", "257", "", "SIDRAVIA_REPLACED_PRODUCTS"),
+        (code, version, "", "", "258", "", "SIDRAVIA_NEWER_PRODUCTS"),
+    }:
+        raise ValueError("MSI must migrate only older products in the same scope")
 
 
 def main():
@@ -555,14 +582,6 @@ def main():
                             f"('{CLEANUP_AUTHORIZE}',{CLEANUP_AUTHORIZE_TYPE},'{UNINSTALL_MANAGER}','{CLEANUP_AUTHORIZE_COMMAND}')",
                             "-q", "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
                             f"('{CLEANUP_AUTHORIZE}','{CLEANUP_CONDITION}',{CLEANUP_AUTHORIZE_SEQUENCE})"], check=True)
-        else:
-            subprocess.run([args.msibuild.resolve(), package,
-                            "-q", "INSERT INTO Signature (Signature, FileName) VALUES "
-                            "('ExistingMachineFiles','sidraviactl.exe')",
-                            "-q", "INSERT INTO DrLocator (Signature_, Path, Depth) VALUES "
-                            "('ExistingMachineFiles','[ProgramFiles64Folder]Sidravia',0)",
-                            "-q", "INSERT INTO AppSearch (Property, Signature_) VALUES "
-                            "('SIDRAVIAEXISTINGMACHINEFILES','ExistingMachineFiles')"], check=True)
         verify_tables(args.msiinfo.resolve(), package, inputs, payload, machine=machine)
         path_prefix = "Sidravia/" if machine else "Programs/Sidravia/"
         expected = {path_prefix + path.relative_to(payload).as_posix() for path in payload.rglob("*") if path.is_file()}
