@@ -6,30 +6,56 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
 const machineService = "Sidravia"
 
 var (
-	ErrMachineOwnerMismatch = errors.New("machine service has no matching unique owning product")
-	ErrMachineServiceActive = errors.New("machine service is not stopped")
+	ErrMachineRegistrationPresent = errors.New("machine service registration must be revoked before removal or replacement")
+	ErrMachineOwnerMismatch       = errors.New("machine service has no matching unique owning product")
+	ErrMachineServiceActive       = errors.New("machine service is not stopped")
 )
 
 // CheckMachineService is the read-only preflight for the trial MSI. The
 // Installer owns the actual service transaction. A preflight does not lock
 // out other administrators changing SCM configuration after the check.
 func CheckMachineService(code, executable string, removing bool) error {
-	return checkMachineService(Product{Code: code}, executable, removing, false)
+	owner := Product{Code: code}
+	if removing {
+		return checkUnprovisionedMachine(owner, executable, true)
+	}
+	return checkMachineService(owner, executable, false)
+}
+
+// Removing or replacing a service must never implicitly revoke or transfer
+// an operator grant. Only the absence of the entire registration is sufficient.
+func checkUnprovisionedMachine(owner Product, executable string, requireOwner bool) error {
+	if err := checkMachineService(owner, executable, requireOwner); err != nil {
+		return err
+	}
+	return requireRegistrationAbsent(registry.LOCAL_MACHINE, `SOFTWARE\Sidravia\Service`)
+}
+
+func requireRegistrationAbsent(root registry.Key, path string) error {
+	key, err := registry.OpenKey(root, path, registry.READ|registry.WOW64_64KEY)
+	if errors.Is(err, registry.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return errors.Join(ErrMachineRegistrationPresent, key.Close())
 }
 
 // CheckStoppedMachineService requires one registered product owning a stopped
 // service. Operator authorization is separate from installation ownership.
 func CheckStoppedMachineService(code, executable string) error {
-	return checkMachineService(Product{Code: code}, executable, true, true)
+	return checkMachineService(Product{Code: code}, executable, true)
 }
 
-func checkMachineService(owner Product, executable string, requireOwner, requireStopped bool) (result error) {
+func checkMachineService(owner Product, executable string, requireOwner bool) (result error) {
 	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
 	if err != nil {
 		return err
@@ -72,7 +98,7 @@ func checkMachineService(owner Product, executable string, requireOwner, require
 	}
 	defer func() { result = errors.Join(result, windows.CloseServiceHandle(scm)) }()
 	access := uint32(windows.SERVICE_QUERY_CONFIG)
-	if requireStopped {
+	if requireOwner {
 		access |= windows.SERVICE_QUERY_STATUS
 	}
 	handle, err := windows.OpenService(scm, msiString(machineService), access)
@@ -94,14 +120,13 @@ func checkMachineService(owner Product, executable string, requireOwner, require
 	if err := VerifyMachineService(config, executable); err != nil {
 		return err
 	}
-	if requireStopped {
-		status, err := service.Query()
-		if err != nil {
-			return err
-		}
-		if status.State != windows.SERVICE_STOPPED {
-			return ErrMachineServiceActive
-		}
+
+	status, err := service.Query()
+	if err != nil {
+		return err
+	}
+	if status.State != windows.SERVICE_STOPPED {
+		return ErrMachineServiceActive
 	}
 	return nil
 }
