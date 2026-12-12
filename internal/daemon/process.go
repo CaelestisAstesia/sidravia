@@ -39,7 +39,12 @@ func RunWindowsService(ctx context.Context, productVersion, buildID string, onRe
 }
 
 func runProcess(ctx context.Context, productVersion, buildID string, onReady func(), windowsService bool) (code int) {
-	releaseStart, startErr := startgate.AcquireDaemonRun()
+	acquire := startgate.AcquireDaemonRun
+	if windowsService {
+		// The service never consumes a user's MSI recovery permit.
+		acquire = startgate.AcquireRun
+	}
+	releaseStart, startErr := acquire()
 	if startErr != nil {
 		if code := productlayout.Diagnostic(startErr); code != "" {
 			fmt.Fprintf(os.Stderr, "无法确认程序布局（%s）。请检查安装是否完整。\n", code)
@@ -54,6 +59,17 @@ func runProcess(ctx context.Context, productVersion, buildID string, onReady fun
 	if _, err := productlayout.CurrentInstallation(); err != nil {
 		fmt.Fprintf(os.Stderr, "无法确认程序布局（%s）。请检查安装是否完整。\n", productlayout.ErrorCode(err))
 		return 1
+	}
+	if windowsService {
+		// SCM owns the instance. Never open a managed user log in Session 0.
+		return runMainWith(ctx, newDaemonLogger(os.Stderr, slog.LevelInfo), func(ctx context.Context, logger *slog.Logger) (runtimeLike, error) {
+			rt, err := constructProductionSystem(ctx, logger, productVersion, buildID, true)
+			if err != nil {
+				return nil, err
+			}
+			rt.hostCfg.OnReady = onReady
+			return rt, nil
+		})
 	}
 	releaseInstance, err := acquireUserInstance()
 	if errors.Is(err, host.ErrAlreadyRunning) {
@@ -86,12 +102,7 @@ func runProcess(ctx context.Context, productVersion, buildID string, onReady fun
 		logger.Warn(msgTraceLoggingSensitive, slog.String("event", eventTraceLoggingSensitive))
 	}
 	code = runMainWith(ctx, logger, func(ctx context.Context, logger *slog.Logger) (runtimeLike, error) {
-		runtime, err := constructProductionSystem(ctx, logger, productVersion, buildID, windowsService)
-		if err != nil {
-			return nil, err
-		}
-		runtime.hostCfg.OnReady = onReady
-		return runtime, nil
+		return constructProductionSystem(ctx, logger, productVersion, buildID, false)
 	})
 	if output != nil {
 		if err := output.Close(); err != nil {

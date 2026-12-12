@@ -34,22 +34,37 @@ func maintenanceFailure(code string) (json.RawMessage, *contract.Error) {
 	return nil, &contract.Error{Code: code, Message: "更新准备未完成，请取消更新或正常退出后重试。"}
 }
 
-func (dispatcher *ipcDispatcher) maintenanceStatus() (json.RawMessage, *contract.Error) {
-	data, err := json.Marshal(dispatcher.state.Status())
+func (state *maintenanceState) marshalStatus() (json.RawMessage, *contract.Error) {
+	data, err := json.Marshal(state.Status())
 	if err != nil {
 		return maintenanceFailure(contract.ErrorCodeInternalError)
 	}
 	return data, nil
 }
 
+// ServiceStatus needs no Application, credentials, or recovery state.
+func ServiceStatus(version, build string, options launchcontract.Options, ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
+	switch method {
+	case contract.MethodDaemonStatus:
+		return dispatchStatus(version, build, options, ctx, method, payload)
+	case contract.MethodUpdateStatus:
+		return (&maintenanceState{}).readStatus(payload)
+	default:
+		return nil, &contract.Error{Code: contract.ErrorCodeMaintenance, Message: "Windows 服务目前仅提供只读运行状态。"}
+	}
+}
+
+func (state *maintenanceState) readStatus(payload json.RawMessage) (json.RawMessage, *contract.Error) {
+	if contract.DecodeEmptyPayload(payload) != nil {
+		return maintenanceFailure(contract.ErrorCodeInvalidArgument)
+	}
+	return state.marshalStatus()
+}
+
 // Maintenance admission and typed dispatch share one serialized scope.
 func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
-	if dispatcher.options.OwnedByWindowsService() &&
-		method != contract.MethodDaemonStatus && method != contract.MethodUpdateStatus {
-		return nil, &contract.Error{
-			Code:    contract.ErrorCodeMaintenance,
-			Message: "Windows 服务目前仅提供只读运行状态。",
-		}
+	if dispatcher.options.OwnedByWindowsService() {
+		return ServiceStatus(dispatcher.productVersion, dispatcher.buildID, dispatcher.options, ctx, method, payload)
 	}
 	// The exclusive maintenance path drains requests that were already
 	// admitted to an advanced target lane. In ordinary use those lanes
@@ -85,10 +100,7 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 	}
 	switch method {
 	case contract.MethodUpdateStatus:
-		if contract.DecodeEmptyPayload(payload) != nil {
-			return maintenanceFailure(contract.ErrorCodeInvalidArgument)
-		}
-		return dispatcher.maintenanceStatus()
+		return dispatcher.state.readStatus(payload)
 	case contract.MethodUpdateResume:
 		return dispatcher.resumeSessions(ctx, payload)
 	case contract.MethodUpdatePrepare:
@@ -113,26 +125,26 @@ func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payl
 			return maintenanceFailure(contract.ErrorCodeMaintenance)
 		}
 		dispatcher.alive, dispatcher.closeOwner = live, close
-		return dispatcher.maintenanceStatus()
+		return dispatcher.state.marshalStatus()
 	case contract.MethodUpdateAcknowledge:
 		var input contract.UpdateAcknowledgePayload
 		if jsondoc.DecodeStrict(payload, &input) != nil || input.Accepted == nil || input.Visible == nil || dispatcher.state.Acknowledge(input.OperationID, *input.Accepted, *input.Visible) != nil {
 			return maintenanceFailure(contract.ErrorCodeInvalidArgument)
 		}
-		return dispatcher.maintenanceStatus()
+		return dispatcher.state.marshalStatus()
 	case contract.MethodUpdateAbort:
 		var input contract.UpdateOperationPayload
 		if jsondoc.DecodeStrict(payload, &input) != nil || dispatcher.state.Abort(input.OperationID) != nil {
 			return maintenanceFailure(contract.ErrorCodeInvalidArgument)
 		}
 		dispatcher.resetOwner()
-		return dispatcher.maintenanceStatus()
+		return dispatcher.state.marshalStatus()
 	case contract.MethodUpdateCommit:
 		var input contract.UpdateOperationPayload
 		if jsondoc.DecodeStrict(payload, &input) != nil || dispatcher.state.Commit(input.OperationID) != nil {
 			return maintenanceFailure(contract.ErrorCodeInvalidArgument)
 		}
-		return dispatcher.maintenanceStatus()
+		return dispatcher.state.marshalStatus()
 	}
 	if dispatcher.state.Status().Phase != "idle" {
 		switch method {

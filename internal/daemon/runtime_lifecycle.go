@@ -64,8 +64,10 @@ func (rt *composedRuntime) run(ctx context.Context) error {
 			}
 		})
 	}
-	snapshotCh := make(chan environment.Snapshot, 1)
-	activityCount := 3
+	activityCount := 1
+	if rt.observer != nil {
+		activityCount += 2
+	}
 	if rt.desktopOwner != nil {
 		activityCount++
 	}
@@ -84,21 +86,24 @@ func (rt *composedRuntime) run(ctx context.Context) error {
 		}()
 	}
 
-	go func() {
-		results <- runtimeActivityResult{
-			activity: runtimeActivityObserver,
-			err:      rt.observer.Observe(childCtx, snapshotCh),
-		}
-	}()
-
 	var credentialLog automaticLoginCredentialLog
-	go func() {
-		results <- runtimeActivityResult{
-			activity: runtimeActivityDelivery,
-			err:      rt.deliverSnapshots(childCtx, snapshotCh, hostReady, &credentialLog),
-		}
-	}()
+	if rt.observer != nil {
+		snapshotCh := make(chan environment.Snapshot, 1)
+		go func() {
+			results <- runtimeActivityResult{
+				activity: runtimeActivityObserver,
+				err:      rt.observer.Observe(childCtx, snapshotCh),
+			}
+		}()
 
+		go func() {
+			results <- runtimeActivityResult{
+				activity: runtimeActivityDelivery,
+				err:      rt.deliverSnapshots(childCtx, snapshotCh, hostReady, &credentialLog),
+			}
+		}()
+
+	}
 	var initiator error
 	received := 0
 	inspectRemaining := false
@@ -211,6 +216,9 @@ func classifyRuntimeResult(ctx context.Context, result runtimeActivityResult) er
 }
 
 func (rt *composedRuntime) closeAndWait(initiator error) error {
+	if rt.shutdown == nil {
+		return initiator
+	}
 	closeErr := rt.shutdown.Close()
 	rt.shutdown.Wait()
 	if closeErr == nil {

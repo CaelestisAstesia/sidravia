@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -135,6 +136,30 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 		return nil, errors.New("sidraviad: BuildID is required")
 	}
 
+	if windowsService {
+		// The pipe authenticates peers directly. Keep the server token private
+		// and never publish a user endpoint, subscriptions or mutation hooks.
+		options := launchcontract.WindowsService()
+		options.LogLevel = "info"
+		if err := options.Validate(); err != nil {
+			return nil, &runtimeFailure{"parse_launch", err}
+		}
+		token, err := host.GenerateToken()
+		if err != nil {
+			return nil, fmt.Errorf("sidraviad: generate token: %w", err)
+		}
+		srv, err := server.NewServer(token, buildID, func(ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
+			return app.ServiceStatus(productVersion, buildID, options, ctx, method, payload)
+		}, logger, nil, nil)
+		if err != nil {
+			return nil, fmt.Errorf("sidraviad: create ipc server: %w", err)
+		}
+		return &composedRuntime{
+			logger: logger, productVersion: productVersion, buildID: buildID, launchOptions: options,
+			hostRunner: host.Run, ipcShutdown: srv,
+			hostCfg: host.Config{WindowsService: true, ProductVersion: productVersion, BuildID: buildID, ServeLocal: srv.ServeLocal},
+		}, nil
+	}
 	launchOptions, err := launchcontract.Parse(
 		os.Getenv(launchcontract.EnvMode),
 		os.Getenv(launchcontract.EnvDesktopOwnerPID),
@@ -148,9 +173,6 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 	launchOptions.MSIRecoveryOperation = os.Getenv(launchcontract.EnvMSIRecoveryOperation)
 	if launchOptions.Mode == launchcontract.ModeDesktop {
 		launchOptions.DesktopOwnerStart = os.Getenv(launchcontract.EnvDesktopOwnerStart)
-	}
-	if windowsService {
-		launchOptions = launchcontract.WindowsService()
 	}
 	if err := launchOptions.Validate(); err != nil {
 		return nil, &runtimeFailure{"parse_launch", err}
@@ -274,6 +296,9 @@ func composeObjectGraphWithLaunchOptions(
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("sidraviad: context cancelled: %w", err)
 	}
+	if launchOptions.OwnedByWindowsService() {
+		return nil, errors.New("sidraviad: service cannot open a user runtime")
+	}
 	if store == nil {
 		return nil, errors.New("sidraviad: store is required")
 	}
@@ -351,12 +376,6 @@ func composeObjectGraphWithLaunchOptions(
 		return nil, err
 	}
 
-	// Subscriptions bypass the Application's method dispatcher. Leave them
-	// unavailable on the host probe until the service transport is authorized.
-	var stateSource contract.StateEventSource
-	if !launchOptions.OwnedByWindowsService() {
-		stateSource = application
-	}
 	stopCh := make(chan struct{}, 1)
 	var stopOnce sync.Once
 	srv, err := server.NewServer(token, buildID, application.HandleIPC, logger, func(method string) {
@@ -365,17 +384,16 @@ func composeObjectGraphWithLaunchOptions(
 		// non-blockingly; the runtime then cancels its child context and runs
 		// the existing graceful shutdown path. The server knows nothing about
 		// daemon lifecycle semantics.
-		if !launchOptions.OwnedByWindowsService() &&
-			(method == contract.MethodDaemonStop || (method == contract.MethodUpdateCommit && launchOptions.Mode == launchcontract.ModeHeadless)) {
+		if method == contract.MethodDaemonStop || (method == contract.MethodUpdateCommit && launchOptions.Mode == launchcontract.ModeHeadless) {
 			stopOnce.Do(func() { stopCh <- struct{}{} })
 		}
-	}, stateSource)
+	}, application)
 	if err != nil {
 		return nil, closeAfterCompositionFailure(application, fmt.Errorf("sidraviad: create ipc server: %w", err))
 	}
 
 	hostCfg := host.Config{
-		WindowsService:                     launchOptions.OwnedByWindowsService(),
+
 		ProductVersion:                     productVersion,
 		BuildID:                            buildID,
 		Token:                              token,

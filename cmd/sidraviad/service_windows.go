@@ -2,11 +2,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
-
-	"golang.org/x/sys/windows"
 
 	"sidravia/internal/background/winservice"
 	"sidravia/internal/daemon"
@@ -23,7 +20,7 @@ func runWindowsService(args []string) (int, bool) {
 	}
 
 	err := winservice.Run(args[1], func(ctx context.Context, ready func()) error {
-		if err := checkSCMAccount(windows.GetCurrentProcessToken()); err != nil {
+		if err := winservice.CheckServiceIdentity(); err != nil {
 			return err
 		}
 		if code := daemon.RunWindowsService(ctx, ProductVersion, BuildID, ready); code != 0 {
@@ -36,27 +33,4 @@ func runWindowsService(args []string) (int, bool) {
 		return 1, true
 	}
 	return 0, true
-}
-
-// checkSCMAccount checks effective administrator membership. Windows service
-// logons can report token elevation even for the low-privilege LocalService.
-func checkSCMAccount(token windows.Token) error {
-	user, err := token.GetTokenUser()
-	if err != nil {
-		return err
-	}
-	groups, err := token.GetTokenGroups()
-	if err != nil {
-		return err
-	}
-	privilegedAccount := errors.New("SCM service requires an account without administrator access")
-	if user.User.Sid.IsWellKnown(windows.WinLocalSystemSid) {
-		return privilegedAccount
-	}
-	for _, group := range groups.AllGroups() {
-		if group.Attributes&windows.SE_GROUP_ENABLED != 0 && group.Sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
-			return privilegedAccount
-		}
-	}
-	return nil
 }

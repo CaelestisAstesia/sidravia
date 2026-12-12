@@ -454,6 +454,11 @@ func TestWindowsServiceProbeAcceptsOnlyRunStatus(t *testing.T) {
 	if after := currentConfigurationVersion(t, setup.catalog, "configuration-1"); after != version {
 		t.Fatal("service probe changed the configuration")
 	}
+	for _, method := range []string{contract.MethodUpdateStatus, contract.MethodDaemonStatus} {
+		if _, err := handler(t.Context(), method, json.RawMessage(`{"extra":true}`)); err == nil || err.Code != contract.ErrorCodeInvalidArgument {
+			t.Errorf("unexpected payload accepted by %s: %v", method, err)
+		}
+	}
 	status, statusErr := handler(t.Context(), contract.MethodDaemonStatus, json.RawMessage("{}"))
 	var daemon contract.StatusResult
 	if statusErr != nil || json.Unmarshal(status, &daemon) != nil ||
