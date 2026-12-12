@@ -3,8 +3,10 @@
 package winservice
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -107,7 +109,7 @@ func TestInstalledPipe(t *testing.T) {
 			t.Errorf("cleanup installed service: %v", err)
 		}
 	})
-	ctx, cancel := context.WithTimeout(t.Context(), 160*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 350*time.Second)
 	defer cancel()
 	var pid uint32
 	runAsSCMProbeAccount(t, operator, func() {
@@ -118,6 +120,9 @@ func TestInstalledPipe(t *testing.T) {
 		pid = status.PID
 		t.Logf("ordinary_start=true pid=%d", pid)
 	})
+	if err := msi.CheckMachineService(code, exe, true); !errors.Is(err, msi.ErrMachineServiceActive) {
+		t.Fatalf("live removal: %v", err)
+	}
 	if err := RevokeOperator(code, exe, operator.sid); !errors.Is(err, msi.ErrMachineServiceActive) {
 		t.Fatalf("revoked live service: unexpected result %v", err)
 	}
@@ -192,6 +197,14 @@ func TestInstalledPipe(t *testing.T) {
 		t.Fatalf("publication after stop: %v", err)
 	}
 	t.Log("ordinary_stop=true publication_removed=true")
+	if err := msi.CheckMachineService(code, exe, true); !errors.Is(err, msi.ErrMachineRegistrationPresent) {
+		t.Fatalf("provisioned removal: %v", err)
+	}
+	checkRemovalBlocked(t, ctx)
+	if err := msi.CheckMachineService(code, exe, true); !errors.Is(err, msi.ErrMachineRegistrationPresent) {
+		t.Fatalf("installation changed after blocked removal: %v", err)
+	}
+	t.Log("provisioned_removal_rejected=true transaction_recovery=true")
 	runInstalledClients(t, operator, 0, build, "control")
 	if after, err := service.Query(); err != nil || after.State != svc.Stopped {
 		t.Fatalf("lifecycle final state: %+v / %v", after, err)
@@ -202,6 +215,29 @@ func TestInstalledPipe(t *testing.T) {
 		t.Fatalf("unauthorized action changed state: %+v / %v", after, err)
 	}
 	t.Log("unauthorized_control_denied=true")
+	runAsSCMProbeAccount(t, operator, func() {
+		if _, _, err := controller.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
+	before, err := readPublication(sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runInstalledClients(t, operator, before.PID, build, "gui")
+	after, err := readPublication(sid)
+	if err != nil || before.Generation == after.Generation {
+		t.Fatalf("GUI did not replace generation: %v", err)
+	}
+	if status, e := service.Query(); e != nil || status.State != svc.Running || status.ProcessId != after.PID {
+		t.Fatalf("service did not survive GUI exit: %+v %v", status, e)
+	}
+	t.Logf("gui_control=true gui_initial_pid=%d gui_final_pid=%d gui_stop_confirmed=true gui_service_survived=true", before.PID, after.PID)
+	runAsSCMProbeAccount(t, operator, func() {
+		if status, _, err := controller.Stop(ctx); err != nil || status.State != StateStopped {
+			t.Fatalf("post GUI stop: %+v %v", status, err)
+		}
+	})
 	// Reproduce a stale publication without killing a running service.
 	stale, err := openProtectedKey(runtimeKey, registry.SET_VALUE, sid)
 	if err != nil {
@@ -351,7 +387,11 @@ func runInstalledClients(t *testing.T, account scmProbeAccount, pid uint32, buil
 	if _, err := windows.ResumeThread(process.Thread); err != nil {
 		t.Fatal(err)
 	}
-	wait, err := windows.WaitForSingleObject(process.Process, 55_000)
+	timeout := uint32(55_000)
+	if mode == "gui" {
+		timeout = 200_000
+	}
+	wait, err := windows.WaitForSingleObject(process.Process, timeout)
 	if err != nil || wait != windows.WAIT_OBJECT_0 {
 
 		t.Fatalf("wait for ordinary read-only worker: %d / %v", wait, err)
@@ -377,6 +417,9 @@ func TestInstalledClientsWorker(t *testing.T) {
 		os.Exit(11)
 	}
 	root = filepath.Join(root, "Sidravia")
+	if args[3] == "gui" {
+		os.Exit(runGUIWorker(root, args[1]))
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
 	if args[3] == "control" || args[3] == "denied" {
@@ -487,4 +530,87 @@ func exerciseManagement(ctx context.Context, root string, denied bool) {
 			os.Exit(base + 7)
 		}
 	}
+}
+
+func checkRemovalBlocked(t *testing.T, ctx context.Context) {
+	t.Helper()
+	msiPath := filepath.Join(os.Getenv("GITHUB_WORKSPACE"), "fixtures", "machine.msi")
+	data, err := os.ReadFile(msiPath)
+	if err != nil || !filepath.IsAbs(msiPath) || fmt.Sprintf("%x", sha256.Sum256(data)) != os.Getenv("EXPECTED_MACHINE") {
+		t.Fatal("candidate mismatch")
+	}
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(t.TempDir(), "blocked.log")
+	cmd := exec.CommandContext(ctx, filepath.Join(system, "msiexec.exe"), "/x", msiPath, "/qn", "/norestart", "/l*v", log)
+	var failure *exec.ExitError
+	if err := cmd.Run(); !errors.As(err, &failure) || failure.ExitCode() != 1603 {
+		t.Fatalf("expected rejected uninstall: %v", err)
+	}
+	contents, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows Installer writes ANSI or UTF-16 logs.
+	contents = bytes.ReplaceAll(contents, []byte{0}, nil)
+	if !bytes.Contains(contents, []byte("CheckServiceRemoval. Return value 3.")) {
+		t.Fatal("missing installer refusal at service ownership preflight")
+	}
+}
+
+func runGUIWorker(root, initial string) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	defer cancel()
+	temp, err := os.MkdirTemp("", "sidravia-ui-")
+	if err != nil {
+		return 151
+	}
+	defer os.Remove(temp)
+	report := filepath.Join(temp, "status.json")
+	defer os.Remove(report)
+	defer os.Remove(report + ".stage")
+	ui := exec.CommandContext(ctx, filepath.Join(root, "Sidravia.exe"))
+	ui.Dir = root
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(entry), "SIDRAVIA_") {
+			ui.Env = append(ui.Env, entry)
+		}
+	}
+	ui.Env = append(ui.Env, "SIDRAVIA_TEST_MACHINE_SERVICE=1", "SIDRAVIA_TEST_SERVICE_REPORT="+report)
+	ui.WaitDelay = 3 * time.Second
+	if _, err := ui.Output(); err != nil {
+		stage, _ := os.ReadFile(report + ".stage")
+		var failure *exec.ExitError
+		if errors.As(err, &failure) {
+			for i, name := range []string{"launch", "initial", "settings", "stop", "start", "close"} {
+				if strings.TrimSpace(string(stage)) == name || bytes.Contains(failure.Stderr, []byte("service_control_failed stage="+name)) {
+					return 160 + i
+				}
+			}
+		}
+		if ctx.Err() != nil {
+			return 153
+		}
+		return 152
+	}
+	data, err := os.ReadFile(report)
+	var proof struct {
+		Schema                     int
+		InitialPID, FinalPID       uint32
+		Stopped, Started, Readonly bool
+	}
+	if err != nil || json.Unmarshal(data, &proof) != nil || proof.Schema != 1 || strconv.Itoa(int(proof.InitialPID)) != initial || !proof.Stopped || !proof.Started || !proof.Readonly {
+		return 154
+	}
+	controller, err := NewInstalledController(filepath.Join(root, "sidraviad.exe"))
+	if err != nil {
+		return 155
+	}
+	status, err := controller.Status(ctx)
+	if err != nil || status.State != StateRunning || status.PID != proof.FinalPID {
+		return 156
+	}
+	return 42
 }

@@ -1,10 +1,6 @@
 package msi
 
-import (
-	"errors"
-
-	"golang.org/x/sys/windows/registry"
-)
+import "errors"
 
 // Only these two isolated x64 products participate. Neither is an ordinary
 // machine package. The original product also checks itself on nested removal.
@@ -37,15 +33,5 @@ func CheckUpgradeTrial(code, executable string, removing bool) error {
 	if err != nil {
 		return err
 	}
-	if err := checkMachineService(owner, executable, owner.Code != "", true); err != nil {
-		return err
-	}
-	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Sidravia\Service`, registry.READ|registry.WOW64_64KEY)
-	if errors.Is(err, registry.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return errors.Join(errors.New("service upgrade trial requires an unprovisioned machine"), key.Close())
+	return checkUnprovisionedMachine(owner, executable, owner.Code != "")
 }

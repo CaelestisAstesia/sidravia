@@ -5,25 +5,16 @@ package shellintegration
 import (
 	"errors"
 	"io/fs"
-	"syscall"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"sidravia/internal/installation/registrytx"
 )
 
 type registryPath struct{}
 
 const pathOwnershipKey = `Software\CaelestisAstesia\Sidravia\PathOwnership`
-
-var (
-	ktm                     = windows.NewLazySystemDLL("ktmw32.dll")
-	createPathTransaction   = ktm.NewProc("CreateTransaction")
-	commitPathTransaction   = ktm.NewProc("CommitTransaction")
-	advapi                  = windows.NewLazySystemDLL("advapi32.dll")
-	openPathTransactedKey   = advapi.NewProc("RegOpenKeyTransactedW")
-	createPathTransactedKey = advapi.NewProc("RegCreateKeyTransactedW")
-)
 
 func readPathValue(key registry.Key) (pathValue, error) {
 	text, kind, err := key.GetStringValue("Path")
@@ -78,24 +69,12 @@ func (registryPath) ownership(directory string) (pathOwnership, error) {
 }
 
 func transactedPathKey(transaction windows.Handle, name string, create bool) (registry.Key, error) {
-	path, err := windows.UTF16PtrFromString(name)
-	if err != nil {
-		return 0, err
-	}
 	const access = registry.QUERY_VALUE | registry.SET_VALUE
-	var key registry.Key
-	var status uintptr
 	if create {
-		status, _, _ = createPathTransactedKey.Call(uintptr(registry.CURRENT_USER), uintptr(unsafe.Pointer(path)), 0,
-			0, 0, access, 0, uintptr(unsafe.Pointer(&key)), 0, uintptr(transaction), 0)
-	} else {
-		status, _, _ = openPathTransactedKey.Call(uintptr(registry.CURRENT_USER), uintptr(unsafe.Pointer(path)), 0,
-			access, uintptr(unsafe.Pointer(&key)), uintptr(transaction), 0)
+		key, _, err := registrytx.Create(transaction, registry.CURRENT_USER, name, access, nil)
+		return key, err
 	}
-	if status != 0 {
-		return 0, syscall.Errno(status)
-	}
-	return key, nil
+	return registrytx.Open(transaction, registry.CURRENT_USER, name, access)
 }
 
 func checkTransactedPath(key registry.Key, before pathValue) error {
@@ -149,30 +128,10 @@ func writeTransactedOwnership(key registry.Key, directory string, next pathOwner
 	return key.SetDWordValue(directory, uint32(next))
 }
 
-func startPathTransaction() (windows.Handle, error) {
-	for _, api := range []*windows.LazyProc{createPathTransaction, commitPathTransaction, openPathTransactedKey, createPathTransactedKey} {
-		if err := api.Find(); err != nil {
-			return windows.InvalidHandle, err
-		}
-	}
-	handle, _, err := createPathTransaction.Call(0, 0, 0, 0, 0, 10000, 0)
-	if windows.Handle(handle) == windows.InvalidHandle {
-		return windows.InvalidHandle, err
-	}
-	return windows.Handle(handle), nil
-}
-
-func finishPathTransaction(transaction windows.Handle) error {
-	if result, _, err := commitPathTransaction.Call(uintptr(transaction)); result == 0 {
-		return err
-	}
-	return nil
-}
-
 func (registryPath) replace(directory string, before, desired pathValue, old, next pathOwnership) error {
 	// One transaction commits the registry value and the ownership together.
 	// Closing the transaction on any failure rolls both back.
-	transaction, err := startPathTransaction()
+	transaction, err := registrytx.Begin()
 	if err != nil {
 		return err
 	}
@@ -207,5 +166,5 @@ func (registryPath) replace(directory string, before, desired pathValue, old, ne
 			return err
 		}
 	}
-	return finishPathTransaction(transaction)
+	return registrytx.Commit(transaction)
 }

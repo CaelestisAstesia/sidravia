@@ -1,9 +1,12 @@
 package msi
 
 import (
+	"crypto/rand"
+	"errors"
 	"testing"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
@@ -35,5 +38,45 @@ func TestMachineServiceOwnership(t *testing.T) {
 				t.Fatal("accepted a conflicting service")
 			}
 		})
+	}
+}
+
+func TestRegistrationMustBeAbsent(t *testing.T) {
+	path := `Software\SidraviaTest-` + rand.Text()
+	root := registry.CURRENT_USER
+	if err := requireRegistrationAbsent(root, path); err != nil {
+		t.Fatal(err)
+	}
+	key, exists, err := registry.CreateKey(root, path, registry.ALL_ACCESS|registry.WOW64_64KEY)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := key.Close(); err != nil {
+			t.Error(err)
+		}
+		if !exists {
+			if err := registry.DeleteKey(root, path); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	if exists {
+		t.Fatal("test key already exists")
+	}
+	for _, value := range []string{"", "OperatorSID", "Runtime"} {
+		if value != "" {
+			if err := key.SetStringValue(value, "fixture"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := requireRegistrationAbsent(root, path); !errors.Is(err, ErrMachineRegistrationPresent) {
+			t.Fatalf("registration through %q: %v", value, err)
+		}
+		if value != "" {
+			if got, _, err := key.GetStringValue(value); err != nil || got != "fixture" {
+				t.Fatalf("modified %s: %q, %v", value, got, err)
+			}
+		}
 	}
 }

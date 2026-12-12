@@ -178,6 +178,8 @@ class GuiController extends ChangeNotifier {
       _userBusy || _userServiceAction != null || _maintenanceFrozen;
   bool get _managedBackendStopped =>
       _userServiceStatus?.canControl == true && !_userServiceStatus!.running;
+  bool get _pauseServiceReconnect =>
+      _managedBackendStopped && _userServiceStatus?.controlOnly == true;
   GuiCapabilities get capabilities => GuiCapabilities(
     state: _state,
     snapshot: _snapshot,
@@ -265,6 +267,11 @@ class GuiController extends ChangeNotifier {
     }
     if (_disposed || _exitRequested || revision != _userServiceRevision) return;
     _userServiceStatus = status;
+    // The SCM read may complete after bootstrap has scheduled a retry.
+    if (_pauseServiceReconnect) {
+      _timer?.cancel();
+      _timer = null;
+    }
     if (status?.canControl == true) _managedReconnect = true;
     _notify();
   }
@@ -312,17 +319,25 @@ class GuiController extends ChangeNotifier {
       if (_disposed ||
           _exitRequested ||
           actual?.canControl != true ||
+          (actual?.controlOnly == true && action == 'restart') ||
           actual!.running == (action == 'start')) {
         _notice = '后台状态已变化，请检查当前状态。';
         return false;
       }
-      await manager.userService(action);
+      final result = await manager.userService(action);
+      if (result?.controlOnly == true) {
+        ++_userServiceRevision;
+        _userServiceStatus = result;
+      }
       _managedReconnect = true;
       await _transition;
       if (_disposed || _exitRequested) return false;
       _coreRestartFailed = false;
       await start();
       if (action == 'stop') return true;
+      if (actual.controlOnly && _failure?.code == 'service_status_only') {
+        return true;
+      }
       if (state != GuiConnectionState.ready) {
         _notice = '后台操作已完成，但图形界面尚未连接到后台。';
         return false;
@@ -370,7 +385,9 @@ class GuiController extends ChangeNotifier {
   bool get attachedToHeadless => _backendMode == 'headless';
   bool get ownsDesktopBackend => _backendMode == 'desktop';
   bool get usesSystemdLogs =>
-      _serviceManaged || _userServiceStatus?.canControl == true;
+      _serviceManaged ||
+      (_userServiceStatus?.canControl == true &&
+          !_userServiceStatus!.controlOnly);
 
   bool get supportsCoreRestart => bootstrapper is GuiCoreRestarter;
   bool get canRestartCore =>
@@ -1014,7 +1031,7 @@ class GuiController extends ChangeNotifier {
         _setFailure(
           const GuiBootstrapFailure(
             'service_status_only',
-            '上次查询时 Windows 服务正在运行，当前仅支持状态查询。',
+            '上次查询时 Windows 服务正在运行，暂不支持认证。',
           ),
         );
         return;
@@ -1180,6 +1197,7 @@ class GuiController extends ChangeNotifier {
         _client != null ||
         _failure?.code == 'unsupported_platform' ||
         _failure?.code == 'service_status_only' ||
+        _pauseServiceReconnect ||
         _coreRestartFailed ||
         _timer != null) {
       return;

@@ -26,9 +26,10 @@ class IntegrationSettings extends StatefulWidget {
   final InstallationManager Function()? createManager;
   final Widget Function(
     List<Widget> startupRows,
-    Widget path,
+    Widget? path,
     Widget? update,
     Widget? cleanup,
+    bool controlOnly,
   )?
   builder;
   final Future<bool> Function(String action)? onManagedAction;
@@ -45,6 +46,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
   UserServiceStatus? _service;
   String? _error;
   String? _serviceError;
+  bool _serviceUnavailable = false;
   bool _busy = false;
 
   @override
@@ -76,7 +78,9 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
       final next = await _manager.status();
       final services = _manager;
       var service = next.userService;
-      if (service == null && services is UserServiceManager) {
+      if (!next.serviceChecked &&
+          service == null &&
+          services is UserServiceManager) {
         try {
           service = await (services as UserServiceManager).userService(
             'status',
@@ -88,7 +92,10 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
       if (mounted) {
         setState(() {
           _status = next;
-          if (widget.builder != null && services is DataCleanupManager) {
+          _serviceUnavailable = false;
+          if (service?.controlOnly != true &&
+              widget.builder != null &&
+              services is DataCleanupManager) {
             _cleanupAvailable ??= _canPreviewCleanup(
               services as DataCleanupManager,
             );
@@ -102,6 +109,8 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
       if (mounted) {
         setState(() {
           _status = null;
+          _serviceUnavailable =
+              error is ServiceStatusFailure || _service?.controlOnly == true;
           _cleanupAvailable = null;
           _service = null;
           _error = mutationFailure == null
@@ -156,7 +165,9 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
               : action == 'takeover' || action == 'release'
               ? '切换会短暂中断认证。一次性认证需要重新输入。'
               : action == 'stop'
-              ? '当前连接会断开。再次启动后台后，可重新连接。'
+              ? (_service?.controlOnly == true
+                    ? '将停止此安装的 Windows 服务。'
+                    : '当前连接会断开。再次启动后台后，可重新连接。')
               : action == 'restart'
               ? '当前连接会断开。后台按「启动时自动登录」的设置决定是否重新认证。'
               : '此操作可能中断认证。各安装的账号配置会保留。',
@@ -201,30 +212,35 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
         state.recoveryBlocked ||
         (state.directory != null && !state.matchesInstallation);
     return [
-      DesignRow(
-        title: '后台管理方式',
-        subtitle: _serviceError ?? (needsRecovery ? '请到连接与诊断的高级排障处理。' : null),
-        trailing: SettingsDropdown<String>(
-          frameKey: const ValueKey('user-service-frame'),
-          dropdownKey: const ValueKey('user-service-selector'),
-          value: canChoose
-              ? (state.matchesInstallation ? 'takeover' : 'release')
-              : null,
-          hint: needsRecovery ? '需要处理' : '状态未知',
-          labels: const {'release': '应用管理', 'takeover': 'systemd'},
-          onChanged: _busy || !canChoose
-              ? null
-              : (action) {
-                  if ((action == 'takeover') != state.matchesInstallation) {
-                    unawaited(_changeService(action));
-                  }
-                },
+      if (!state.controlOnly)
+        DesignRow(
+          title: '后台管理方式',
+          subtitle: _serviceError ?? (needsRecovery ? '请到连接与诊断的高级排障处理。' : null),
+          trailing: SettingsDropdown<String>(
+            frameKey: const ValueKey('user-service-frame'),
+            dropdownKey: const ValueKey('user-service-selector'),
+            value: canChoose
+                ? (state.matchesInstallation ? 'takeover' : 'release')
+                : null,
+            hint: needsRecovery ? '需要处理' : '状态未知',
+            labels: const {'release': '应用管理', 'takeover': 'systemd'},
+            onChanged: _busy || !canChoose
+                ? null
+                : (action) {
+                    if ((action == 'takeover') != state.matchesInstallation) {
+                      unawaited(_changeService(action));
+                    }
+                  },
+          ),
         ),
-      ),
       if (state.canControl)
         DesignRow(
           title: '后台运行状态',
-          subtitle: state.running ? '正在运行' : '已停止',
+          subtitle: state.controlOnly
+              ? [state.running ? '上次查询时运行中' : '已停止', ?_serviceError].join('\n')
+              : state.running
+              ? '正在运行'
+              : '已停止',
           trailing: OutlinedButton(
             style: AppButtonStyles.inlineAction(context),
             onPressed: _busy
@@ -233,8 +249,8 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
             child: Text(state.running ? '停止后台' : '启动后台'),
           ),
         ),
-      loginStartup,
-      if (state.available)
+      if (!state.controlOnly) loginStartup,
+      if (!state.controlOnly && state.available)
         DesignRow(
           title: '注销后保留用户服务',
           subtitle: '开启后，设为自启的用户服务也可在登录前启动',
@@ -251,7 +267,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
 
   Widget _advancedServiceRows() {
     final state = _service;
-    if (state == null) return const SizedBox.shrink();
+    if (state == null || state.controlOnly) return const SizedBox.shrink();
     final actions = <String, String>{
       if (state.recoveryBlocked) ...{
         if (state.canDiscardDamaged) 'discard-damaged': '清除损坏的切换记录',
@@ -409,12 +425,30 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
         ? UpdateSettings(checker: checker!)
         : null;
     final buildSettings = widget.builder;
+    if (_serviceUnavailable) {
+      final rows = <Widget>[
+        DesignRow(
+          title: '后台运行状态',
+          subtitle: _error ?? unknownState,
+          trailing: TextButton(
+            onPressed: _busy ? null : () => _perform(),
+            child: const Text('重试'),
+          ),
+        ),
+      ];
+      return buildSettings?.call(rows, null, null, null, true) ??
+          DesignGroup(children: rows);
+    }
+    if (service?.controlOnly == true) {
+      return buildSettings?.call(startupRows, null, null, null, true) ??
+          DesignGroup(children: startupRows);
+    }
     if (buildSettings == null) {
       return DesignGroup(children: [...startupRows, withRetry(pathRow)]);
     }
     final path = withRetry(pathRow);
     if (manager is! DataCleanupManager) {
-      return buildSettings(startupRows, path, update, null);
+      return buildSettings(startupRows, path, update, null, false);
     }
     return FutureBuilder<bool>(
       future: _cleanupAvailable,
@@ -426,6 +460,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
                 snapshot.data == true
             ? CleanupSettings(manager: manager as DataCleanupManager)
             : null,
+        false,
       ),
     );
   }

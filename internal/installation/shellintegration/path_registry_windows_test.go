@@ -12,6 +12,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"sidravia/internal/installation/registrytx"
 )
 
 func TestNativePathTransactionRollsBackOtherKeyAndRetries(t *testing.T) {
@@ -29,7 +31,7 @@ func TestNativePathTransactionRollsBackOtherKeyAndRetries(t *testing.T) {
 	value := pathValue{text: directory, kind: registry.EXPAND_SZ, exists: true}
 	for _, retry := range []bool{false, true} {
 		func() {
-			transaction, err := startPathTransaction()
+			transaction, err := registrytx.Begin()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -56,7 +58,7 @@ func TestNativePathTransactionRollsBackOtherKeyAndRetries(t *testing.T) {
 			if err = writeTransactedOwnership(ownership, directory, pathCreated); err != nil {
 				t.Fatal(err)
 			}
-			if err = finishPathTransaction(transaction); err != nil {
+			if err = registrytx.Commit(transaction); err != nil {
 				t.Fatal(err)
 			}
 		}()

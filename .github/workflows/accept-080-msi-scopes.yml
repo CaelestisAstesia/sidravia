@@ -48,11 +48,18 @@ jobs:
           flutter pub get --enforce-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dart compile exe tool/windows_service_status.dart -o ../service-client.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          flutter build windows --debug --no-pub --target integration_test/windows_service_control_test.dart --build-name 0.8.1 --build-number 1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Move-Item -LiteralPath build/windows/x64/runner/Debug -Destination ../runner
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: gui-client
-          path: service-client.exe
+          path: |
+            service-client.exe
+            runner/
+          if-no-files-found: error
           retention-days: 1
   author:
     outputs:
@@ -88,7 +95,7 @@ jobs:
         run: |
           mkdir fixtures
           PYTHONPATH=packaging/windows/msi python3 - <<'PY'
-          import build, subprocess
+          import build, subprocess, shutil
           from pathlib import Path
           tools = Path("msi-tools").resolve()
           for label, version in [("user","0.8.1"), ("machine","0.8.1"), ("upgrade-a","0.8.1"), ("upgrade-b","0.8.2")]:
@@ -102,13 +109,27 @@ jobs:
                   (payload/name).write_bytes((binaries/name).read_bytes())
               if not trial:
                   (payload/"service-client.exe").write_bytes(Path("core/service-client.exe").read_bytes())
-              for name in ("Sidravia.exe","sidraviaupdater.exe"):
+              desktop = {"Sidravia.exe"}
+              if label == "machine":
+                  runner = Path("core/runner")
+                  desktop = {p.relative_to(runner).as_posix() for p in runner.rglob("*") if p.is_file()}
+                  if not {"Sidravia.exe","flutter_windows.dll","data/flutter_assets/kernel_blob.bin"} <= desktop:
+                      raise RuntimeError("Incomplete Flutter desktop runner")
+                  for relative in desktop:
+                      file = payload/relative
+                      file.parent.mkdir(exist_ok=True,parents=True)
+                      if file.exists():
+                          raise RuntimeError("unexpected overlapping Core and Desktop files")
+                      shutil.copyfile(runner/relative,file)
+              else:
+                  (payload/"Sidravia.exe").write_bytes(b"inert query fixture")
+              for name in ("sidraviaupdater.exe",):
                   (payload/name).write_bytes(b"inert fixture for read-only MSI queries")
               (payload/"sidraviamanager.exe").write_bytes(Path("core/sidraviamanager.exe").read_bytes())
               (payload/"institution-profiles").mkdir()
               (payload/"institution-profiles/jlu.json").write_bytes(Path("internal/daemon/testdata/runtime-jlu-profile.json").read_bytes())
               (payload/"sidravia.layout").write_text("sidravia-layout-v1 installed\n")
-              build.author(payload, {"productVersion":version,"target":"windows-amd64"}, {"Sidravia.exe"}, work, machine=machine, upgrade_trial=trial)
+              build.author(payload, {"productVersion":version,"target":"windows-amd64"}, desktop, work, machine=machine, upgrade_trial=trial)
               args = []
               if not machine:
                   (work/"sidravia-license.rtf").write_text(build.license_rtf(), encoding="ascii")
@@ -140,7 +161,7 @@ jobs:
           for variant in a b fault; do
             echo "upgrade_$variant=$(sha256sum "fixtures/upgrade-$variant.msi" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           done
-          (cd fixtures && sha256sum *.msi)
+          (cd fixtures && sha256sum *.msi upgrade-files.json)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: test-databases

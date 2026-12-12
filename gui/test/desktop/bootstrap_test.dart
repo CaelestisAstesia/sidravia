@@ -195,7 +195,7 @@ void main() {
   });
 
   test(
-    'only ordinary Windows bootstrap accepts a verified service identity',
+    'ordinary and managed Windows bootstrap accept a verified service identity',
     () async {
       final reply = utf8.encode(
         jsonEncode({
@@ -222,7 +222,10 @@ void main() {
         isA<WindowsServiceBootstrap>(),
       );
       expect((await launcher.connectHeadlessBackend()).isSuccess, isFalse);
-      expect((await launcher.connectManagedBackend()).isSuccess, isFalse);
+      expect(
+        (await launcher.connectManagedBackend()).value,
+        isA<WindowsServiceBootstrap>(),
+      );
       expect((await launcher.restartCore('info')).isSuccess, isFalse);
     },
   );

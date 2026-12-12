@@ -10,7 +10,11 @@ import 'installation_manager.dart';
 import 'manager_process.dart';
 
 class WindowsInstallationManager
-    implements InstallationManager, PackageUpdateChecker, DataCleanupManager {
+    implements
+        InstallationManager,
+        UserServiceManager,
+        PackageUpdateChecker,
+        DataCleanupManager {
   WindowsInstallationManager(this._updateCheck);
 
   final UpdateCheckProcess _updateCheck;
@@ -71,33 +75,73 @@ class WindowsInstallationManager
   }
 
   @override
-  Future<IntegrationStatus> status() async =>
-      IntegrationStatus.decode(await _run(const ['status']));
-  @override
-  Future<void> change(IntegrationChange change) async {
-    decodeManagerResponse(await _run(change.managerArguments));
+  Future<IntegrationStatus> status() async {
+    final service = await userService('status');
+    if (service == null) {
+      return IntegrationStatus.fromResponse(
+        await _run(const ['status']),
+        serviceChecked: true,
+      );
+    }
+    // Machine installations do not own per-user PATH or login tasks.
+    return IntegrationStatus(
+      pathEnabled: false,
+      autostart: 'disabled',
+      guiAvailable: true,
+      userPathSupported: false,
+      daemonAutostartSupported: false,
+      userService: service,
+    );
   }
 
-  Future<String> _run(List<String> args, {bool cleanup = false}) async {
-    if (_busy || _closed) {
-      throw const IntegrationFailure('维护操作正在进行或已取消。');
+  @override
+  Future<UserServiceStatus?> userService(String action) async {
+    if (!const {'status', 'start', 'stop'}.contains(action)) {
+      throw const IntegrationFailure('此安装不支持该后台操作。');
     }
+    final args = ['service', action];
+    // Status is read independently by the controller and settings. A read
+    // must not cancel or displace a foreground maintenance operation.
+    final result = action == 'status' ? await _invoke(args) : await _run(args);
+    if (action == 'status' &&
+        result['ok'] == false &&
+        result['code'] == 'unsupported') {
+      return null;
+    }
+    return decodeMachineService(
+      result,
+      File(Platform.resolvedExecutable).parent.path,
+      action,
+    );
+  }
+
+  @override
+  Future<void> change(IntegrationChange change) async {
+    if (await userService('status') != null) {
+      throw const IntegrationFailure('此安装不支持用户集成操作。');
+    }
+    requireIntegrationResponse(await _run(change.managerArguments));
+  }
+
+  Future<Map<String, dynamic>> _invoke(List<String> args) async {
+    if (_closed) throw const IntegrationFailure('维护操作已取消。');
+    final (:code, :output) = await _managerProcess.run(
+      _updateExecutable('sidraviamanager.exe'),
+      args,
+      timeout: const Duration(seconds: 45),
+    );
+    final value = decodeManagerEnvelope(output);
+    if (value['ok'] != (code == 0)) {
+      throw const IntegrationFailure('维护工具退出状态与结果不一致。');
+    }
+    return value;
+  }
+
+  Future<Map<String, dynamic>> _run(List<String> args) async {
+    if (_busy || _closed) throw const IntegrationFailure('维护操作正在进行或已取消。');
     _busy = true;
     try {
-      final (:code, :output) = await _managerProcess.run(
-        _updateExecutable('sidraviamanager.exe'),
-        args,
-        timeout: const Duration(seconds: 45),
-      );
-      if (cleanup) {
-        if (decodeManagerEnvelope(output)['ok'] != (code == 0)) {
-          throw const IntegrationFailure('维护工具退出状态与结果不一致。');
-        }
-      } else if (code != 0) {
-        decodeManagerResponse(output);
-        throw const IntegrationFailure('维护操作未成功完成。');
-      }
-      return output;
+      return await _invoke(args);
     } finally {
       _busy = false;
     }
@@ -105,21 +149,59 @@ class WindowsInstallationManager
 
   @override
   Future<DataCleanupPreview?> previewCleanup() async =>
-      DataCleanupPreview.decode(await _runCleanup(const ['cleanup', 'status']));
+      DataCleanupPreview.decode(await _run(const ['cleanup', 'status']));
 
   @override
   Future<void> applyCleanup(String confirmation) async {
     requireCleanupSuccess(
-      await _runCleanup(['cleanup', 'apply', '--confirm', confirmation]),
+      await _run(['cleanup', 'apply', '--confirm', confirmation]),
     );
   }
-
-  Future<Map<String, dynamic>> _runCleanup(List<String> args) async =>
-      decodeManagerEnvelope(await _run(args, cleanup: true));
 
   @override
   Future<void> close() async {
     _closed = true;
     await Future.wait<void>([_managerProcess.close(), _updateCheck.cancel()]);
   }
+}
+
+UserServiceStatus decodeMachineService(
+  Map<String, dynamic> result,
+  String directory,
+  String action,
+) {
+  if (result['ok'] != true || result['code'] != 'ok') {
+    throw ServiceStatusFailure(
+      result['code'] == 'service_access_denied'
+          ? '当前用户无权管理此后台服务。'
+          : '无法确认后台服务状态，请重新读取。',
+    );
+  }
+  final state = result['userService'];
+  final pid = result['daemonPid'];
+  if (state is! Map<String, dynamic> ||
+      state['supported'] != true ||
+      state['registrationKnown'] != true ||
+      state['registered'] != true ||
+      state['directory'] is! String ||
+      (state['directory'] as String).toLowerCase() != directory.toLowerCase() ||
+      state['running'] is! bool ||
+      (state['running'] == true
+          ? pid is! int || pid <= 0 || action == 'stop'
+          : pid != null || action == 'start')) {
+    throw const ServiceStatusFailure('维护工具返回了无效的后台服务状态。');
+  }
+  return UserServiceStatus(
+    available: true,
+    directory: directory,
+    running: state['running'] as bool,
+    enabled: false,
+    linger: false,
+    matchesInstallation: true,
+    recoveryPending: false,
+    canDiscardReplacement: false,
+    recoveryBlocked: false,
+    canDiscardDamaged: false,
+    controlOnly: true,
+  );
 }
