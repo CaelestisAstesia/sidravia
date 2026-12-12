@@ -73,7 +73,8 @@ func runReadOnlyProbeServer(ctx context.Context, ready func(), name, expectedCli
 		return err
 	}
 	defer runtimeKey.Close()
-	publication, err := json.Marshal(ProbePublication{PID: windows.GetCurrentProcessId(), Generation: rand.Text(), BuildID: nativeCTLProbeBuild, ProductVersion: nativeCTLProbeVersion})
+	generation := rand.Text()
+	publication, err := json.Marshal(ProbePublication{PID: windows.GetCurrentProcessId(), Generation: generation, BuildID: nativeCTLProbeBuild, ProductVersion: nativeCTLProbeVersion})
 	if err != nil {
 		return err
 	}
@@ -81,7 +82,7 @@ func runReadOnlyProbeServer(ctx context.Context, ready func(), name, expectedCli
 		return err
 	}
 
-	trusted := &readonlyProbeListener{Listener: listener, expectedClient: expectedClient, serviceSID: serviceSID}
+	trusted := &readonlyProbeListener{Listener: listener, generation: generation, expectedClient: expectedClient, serviceSID: serviceSID}
 	var workers sync.WaitGroup
 	done := make(chan error, 1)
 	go func() {
@@ -146,6 +147,7 @@ func readonlyProbeIPC() (*ipcserver.Server, error) {
 
 type readonlyProbeListener struct {
 	net.Listener
+	generation     string
 	expectedClient string
 	serviceSID     *windows.SID
 }
@@ -182,7 +184,8 @@ func (l *readonlyProbeListener) identify(conn net.Conn) error {
 	if err != nil || sid != l.expectedClient {
 		return errors.New("read-only service caller did not match the designated SID")
 	}
-	if n, err := conn.Write([]byte{probeIdentifyAccept}); n != 1 || err != nil {
+	reply := append([]byte{probeIdentifyAccept}, l.generation...)
+	if n, err := conn.Write(reply); n != len(reply) || err != nil {
 		return errors.Join(io.ErrShortWrite, err)
 	}
 	return conn.SetDeadline(time.Time{})

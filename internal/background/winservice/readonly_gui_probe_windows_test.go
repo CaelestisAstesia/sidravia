@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"sidravia/internal/background/servicecontrol"
 )
 
@@ -38,6 +39,9 @@ func TestNativeReadOnlyPipeGUI(t *testing.T) {
 	var previous ProbePublication
 	for round := range 2 {
 		pid, process := fixture.start(t)
+		if round > 0 {
+			checkStalePipeGeneration(t, fixture, pid, previous.Generation)
+		}
 		runAsSCMProbeAccount(t, fixture.designated, func() {
 			ctrl, err := NewController(fixture.service.Name)
 			if err != nil {
@@ -85,6 +89,51 @@ func TestNativeReadOnlyPipeGUI(t *testing.T) {
 		fixture.stop(t, process)
 	}
 	t.Log("flutter_message_client=typed_status state_event=session_removed subscription_closed=true bridge_joined=true ordinary_sid=verified scm_generations=2")
+}
+
+// Model PID reuse without racing the Windows PID allocator. Only the isolated
+// administrator fixture can replace the publication; the caller remains ordinary.
+func checkStalePipeGeneration(t *testing.T, fixture readOnlyClientFixture, pid uint32, old string) {
+	t.Helper()
+	current, err := readProbePublication()
+	if err != nil || current.PID != pid || old == current.Generation {
+		t.Fatalf("unexpected test generation: %v", err)
+	}
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, probeRegistry+`\Runtime`, registry.SET_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer key.Close()
+	write := func(value ProbePublication) {
+		data, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := key.SetBinaryValue("Publication", data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stale := current
+	stale.Generation = old
+	defer write(current)
+	write(stale)
+	runAsSCMProbeAccount(t, fixture.designated, func() {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		target, ok, err := FindReadOnlyPipe()
+		if err != nil || !ok {
+			t.Fatalf("registration unavailable: %v", err)
+		}
+		conn, _, err := target.Dial(ctx, current.BuildID, current.ProductVersion)
+		if conn != nil {
+			conn.Close()
+			t.Fatal("accepted stale generation with matching PID")
+		}
+		if !errors.Is(err, errProbeGenerationMismatch) {
+			t.Fatalf("expected generation conflict: %v", err)
+		}
+		t.Log("same_pid_stale_generation_rejected=true")
+	})
 }
 
 func TestReadOnlyPipeGUIWorker(t *testing.T) {

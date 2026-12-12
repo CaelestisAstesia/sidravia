@@ -24,9 +24,12 @@ const (
 	probeRegistry       = `SOFTWARE\SidraviaReadOnlyPipeProbe`
 	probeServicePrefix  = "SidraviaSCMTest-"
 	readOnlyPipeAccess  = 0x00100083
+	probeGenerationSize = 26
 	probeIdentifyHello  = 0x11
 	probeIdentifyAccept = 0x12
 )
+
+var errProbeGenerationMismatch = fmt.Errorf("pipe generation differs from publication: %w", ErrTransition)
 
 type ProbePublication struct {
 	PID            uint32
@@ -69,7 +72,7 @@ func readProbePublication() (ProbePublication, error) {
 		return ProbePublication{}, err
 	}
 	var value ProbePublication
-	if len(data) > 256 || json.Unmarshal(data, &value) != nil || value.PID == 0 || len(value.Generation) != 26 || value.BuildID == "" || value.ProductVersion == "" {
+	if len(data) > 256 || json.Unmarshal(data, &value) != nil || value.PID == 0 || len(value.Generation) != probeGenerationSize || value.BuildID == "" || value.ProductVersion == "" {
 		return ProbePublication{}, errors.New("invalid protected pipe publication")
 	}
 	return value, nil
@@ -90,7 +93,10 @@ func (target ReadOnlyPipeTarget) Dial(ctx context.Context, buildID, productVersi
 		return nil, ProbePublication{}, ErrTransition
 	}
 	expected, err := readProbePublication()
-	if err != nil || expected.PID != before.PID || expected.BuildID != buildID || expected.ProductVersion != productVersion {
+	if err != nil {
+		return nil, ProbePublication{}, err
+	}
+	if expected.PID != before.PID || expected.BuildID != buildID || expected.ProductVersion != productVersion {
 		return nil, ProbePublication{}, errors.New("service and protected pipe publication disagree")
 	}
 
@@ -147,7 +153,7 @@ func (target ReadOnlyPipeTarget) Dial(ctx context.Context, buildID, productVersi
 	if n, err := conn.Write([]byte{probeIdentifyHello}); n != 1 || err != nil {
 		return nil, ProbePublication{}, errors.Join(io.ErrShortWrite, err)
 	}
-	var hello [1]byte
+	var hello [1 + probeGenerationSize]byte
 	if _, err := io.ReadFull(conn, hello[:]); err != nil {
 		return nil, ProbePublication{}, err
 	}
@@ -156,6 +162,10 @@ func (target ReadOnlyPipeTarget) Dial(ctx context.Context, buildID, productVersi
 	}
 	if err := verifyReadOnlyPipe(ctx, controller, expected); err != nil {
 		return nil, ProbePublication{}, err
+	}
+	// The registry may still describe a previous process with the same PID.
+	if string(hello[1:]) != expected.Generation {
+		return nil, ProbePublication{}, errProbeGenerationMismatch
 	}
 	if err := conn.SetDeadline(time.Time{}); err != nil {
 		return nil, ProbePublication{}, err
