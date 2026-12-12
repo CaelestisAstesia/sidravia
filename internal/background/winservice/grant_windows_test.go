@@ -41,12 +41,22 @@ func TestOperatorControlPermissions(t *testing.T) {
 	if err != nil || sameDACL(grant, other) {
 		t.Fatal("distinct operators must not authorize the same change")
 	}
-	if err := ordinaryOperator("S-1-5-18"); !errors.Is(err, ErrAccessDenied) {
+	if err := localAdministrator("S-1-5-18"); !errors.Is(err, ErrAccessDenied) {
 		t.Fatalf("SYSTEM should not be an operator: %v", err)
 	}
 }
 
 func TestOperatorGrantRequiresConfirmation(t *testing.T) {
+	for _, sid := range []string{"S-1-5-18", "S-1-5-32-544", "S-1-5-21-123-456-789-1010"} {
+		if err := GrantOperator("", "", sid); !errors.Is(err, ErrAccessDenied) {
+			t.Fatalf("unexpected grant for %s: %v", sid, err)
+		}
+	}
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		if _, err := ElevatedOperatorSID(); !errors.Is(err, ErrAccessDenied) {
+			t.Fatalf("unelevated setup: %v", err)
+		}
+	}
 	for _, op := range []func(string, string, string) error{GrantOperator, RevokeOperator} {
 		if err := op("", "", ""); !errors.Is(err, ErrAccessDenied) {
 			t.Fatalf("missing explicit confirmation: %v", err)

@@ -11,8 +11,12 @@ import (
 )
 
 // GrantOperator provisions a fresh trial registration. The elevated caller
-// must explicitly confirm the initiating user's SID before calling.
+// must explicitly confirm its own local administrator SID before calling.
 func GrantOperator(productCode, executable, confirmedSID string) error {
+	sid, err := ElevatedOperatorSID()
+	if err != nil || sid != confirmedSID {
+		return errors.Join(ErrAccessDenied, err)
+	}
 	return changeOperator(productCode, executable, confirmedSID, grantOperator)
 }
 

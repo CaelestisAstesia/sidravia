@@ -124,6 +124,9 @@ func (l *Listener) identify(ctx context.Context, raw net.Conn) error {
 	if err := verifyPipeCaller(windows.Handle(handle.Fd()), l.service, l.operator); err != nil {
 		return err
 	}
+	if err := localAdministrator(l.operator); err != nil {
+		return err
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}

@@ -8,9 +8,44 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// This trial only provisions local ordinary accounts. Resolve the confirmed
-// SID back to a local name before asking NetAPI about indirect memberships.
-func ordinaryOperator(value string) (result error) {
+func enabledAdministrator(token windows.Token) (bool, error) {
+	groups, err := token.GetTokenGroups()
+	if err != nil {
+		return false, err
+	}
+	for _, group := range groups.AllGroups() {
+		if group.Attributes&windows.SE_GROUP_ENABLED != 0 && group.Sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// ElevatedOperatorSID identifies the local administrator approving setup.
+// An installer running as SYSTEM cannot stand in for that account.
+func ElevatedOperatorSID() (string, error) {
+	token := windows.GetCurrentProcessToken()
+	if !token.IsElevated() {
+		return "", ErrAccessDenied
+	}
+	admin, err := enabledAdministrator(token)
+	if err != nil || !admin {
+		return "", errors.Join(ErrAccessDenied, err)
+	}
+	user, err := token.GetTokenUser()
+	if err != nil {
+		return "", err
+	}
+	value := user.User.Sid.String()
+	if err := localAdministrator(value); err != nil {
+		return "", err
+	}
+	return value, nil
+}
+
+// Daily clients use filtered tokens. Check live local group membership so
+// a stale logon token cannot keep authorizing a demoted account.
+func localAdministrator(value string) (result error) {
 	sid, err := windows.StringToSid(value)
 	if err != nil || sid.String() != value {
 		return ErrAccessDenied
@@ -58,10 +93,15 @@ func ordinaryOperator(value string) (result error) {
 		return ErrAccessDenied
 	}
 	// LOCALGROUP_USERS_INFO_0 is a single LPWSTR.
+	member := false
 	for _, group := range unsafe.Slice((**uint16)(unsafe.Pointer(data)), count) {
 		if strings.EqualFold(windows.UTF16PtrToString(group), adminName) {
-			return ErrAccessDenied
+			member = true
+			break
 		}
+	}
+	if !member {
+		return ErrAccessDenied
 	}
 	verified, _, _, err := windows.LookupSID("", domain+`\`+name)
 	if err != nil || !windows.EqualSid(sid, verified) {
