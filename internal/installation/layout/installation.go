@@ -31,6 +31,12 @@ type Installation struct {
 	CommandOwner string `json:"commandOwner"`
 }
 
+// IsPerUserMSI reports whether the verified installation supports the
+// existing user-owned MSI operations.
+func (i Installation) IsPerUserMSI() bool {
+	return i.DataMode == ModeInstalled && i.Package == "msi" && i.UpdateMethod == "application" && i.CommandOwner == "user"
+}
+
 type installationError struct {
 	code  string
 	cause error
@@ -122,15 +128,15 @@ func Inspect(directory string) (Installation, error) {
 		return Installation{ModeInstalled, "flatpak", "gui", "unavailable", "unavailable"}, nil
 	}
 	if description == InstalledDescription {
-		profile, err := msiProfile(directory)
+		installed, err := msiInstallation(directory)
 		if err != nil {
 			return Installation{}, err
 		}
-		if profile != "" {
-			if err := checkRunner(directory, profile); err != nil {
+		if installed.Profile != "" {
+			if err := checkRunner(directory, installed.Profile); err != nil {
 				return Installation{}, &installationError{"msi_runner_conflict", err}
 			}
-			return Installation{ModeInstalled, "msi", profile, "application", "user"}, nil
+			return installed, nil
 		}
 	}
 	switch description {

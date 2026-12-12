@@ -54,31 +54,39 @@ func Resolve(kind string, check bool) (productlayout.Layout, string, bool, *Fail
 		}
 		return layout, "", false, &Failure{code, message, nil}
 	}
+	wanted, managed, failure := resolvePackage(facts, kind, check)
+	return layout, wanted, managed, failure
+}
+
+func resolvePackage(facts productlayout.Installation, kind string, check bool) (string, bool, *Failure) {
 	manager := facts.Package
 	wanted := ""
-	switch facts.UpdateMethod {
-	case "system":
+	switch {
+	case manager == "msi":
+		if !facts.IsPerUserMSI() {
+			return "", false, &Failure{"apply_unavailable", "当前 Windows 安装范围暂不支持应用内更新。", nil}
+		}
+		wanted = release.MSIInstaller
+	case facts.UpdateMethod == "system":
 		if !check {
-			return layout, "", true, &Failure{"system_package_managed", "此安装由 " + strings.ToUpper(manager) + " 管理，请使用系统包管理器更新。", nil}
+			return "", true, &Failure{"system_package_managed", "此安装由 " + strings.ToUpper(manager) + " 管理，请使用系统包管理器更新。", nil}
 		}
 		wanted = facts.Profile + "-" + manager
 		if kind != "" {
-			return layout, "", true, &Failure{"invalid_arguments", strings.ToUpper(manager) + " 的更新包类型由当前安装确定。", nil}
+			return "", true, &Failure{"invalid_arguments", strings.ToUpper(manager) + " 的更新包类型由当前安装确定。", nil}
 		}
-	case "manual":
+	case facts.UpdateMethod == "manual":
 		if !check {
-			return layout, "", false, PortableDownloadOnly()
+			return "", false, PortableDownloadOnly()
 		}
 		wanted = facts.Profile + "-portable"
-	case "application":
-		wanted = release.MSIInstaller
 	default:
-		return layout, "", false, &Failure{"apply_unavailable", "当前布局没有适用的发行更新。", nil}
+		return "", false, &Failure{"apply_unavailable", "当前布局没有适用的发行更新。", nil}
 	}
 	if kind != "" && kind != wanted {
-		return layout, "", false, &Failure{"invalid_arguments", "更新包必须与当前安装的组件组合一致。", nil}
+		return "", false, &Failure{"invalid_arguments", "更新包必须与当前安装的组件组合一致。", nil}
 	}
-	return layout, wanted, facts.UpdateMethod == "system", nil
+	return wanted, facts.UpdateMethod == "system", nil
 }
 
 func PortableDownloadOnly() *Failure {
@@ -94,7 +102,7 @@ func ValidApplyTarget(layout productlayout.Layout, kind string) bool {
 		return false
 	}
 	facts, err := productlayout.Inspect(layout.ExecutableDirectory)
-	if err != nil || facts.Package != "msi" || kind != release.MSIInstaller {
+	if err != nil || !facts.IsPerUserMSI() || kind != release.MSIInstaller {
 		return false
 	}
 	updater, err := os.Lstat(filepath.Join(layout.ExecutableDirectory, "sidraviaupdater.exe"))

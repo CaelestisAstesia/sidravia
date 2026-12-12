@@ -10,7 +10,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import dev
-import winservice_receipt
+import windows_go_receipt
 
 
 class ServiceReceipt(unittest.TestCase):
@@ -22,7 +22,7 @@ class ServiceReceipt(unittest.TestCase):
         self.runner = dict(sha=self.sha, runner='github-hosted', os='Windows', arch='X64', admin=True)
 
     def check_report(self, kind, events, success, sha=None):
-        filename, _ = winservice_receipt.PROFILES[kind]
+        filename, _ = windows_go_receipt.PROFILES[kind]
         (self.root / 'runner.json').write_text(json.dumps(self.runner))
         (self.root / filename).write_text('\n'.join(map(json.dumps, events)))
         self.check_input(kind, self.root, success, sha)
@@ -43,7 +43,7 @@ class ServiceReceipt(unittest.TestCase):
                 self.assertEqual(result['facts']['artifact_digest'], digest)
 
     def check_artifact(self, kind):
-        filename, _ = winservice_receipt.PROFILES[kind]
+        filename, _ = windows_go_receipt.PROFILES[kind]
         path = self.root / 'receipt.zip'
 
         def pack(alias=False):
@@ -67,7 +67,7 @@ class ServiceReceipt(unittest.TestCase):
         self.check_input(kind, path, False, sha='b' * 40, digest=digest)
 
     def test_required_execution(self):
-        for kind, (_, tests) in winservice_receipt.PROFILES.items():
+        for kind, (_, tests) in windows_go_receipt.PROFILES.items():
             package = dict(Package='sidravia/internal/background/winservice')
             events = [dict(package, Action='start')]
             for test, messages in tests.items():

@@ -1,11 +1,30 @@
-name: Read both fixed MSI scopes on Windows
+name: Validate MSI scopes and isolated service registration
 on:
   push:
     branches: [codex/accept-080-msi-scopes]
 permissions:
   contents: read
 jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+      - run: GOOS=windows GOARCH=amd64 go build -mod=readonly -trimpath -ldflags "-X main.BuildID=$GITHUB_SHA" -o sidraviad.exe ./cmd/sidraviad
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: core-x64
+          path: sidraviad.exe
+          retention-days: 1
   author:
+    outputs:
+      machine: ${{ steps.compile.outputs.machine }}
+    needs: core
     runs-on: ubuntu-24.04
     container: registry.fedoraproject.org/fedora@sha256:79a29f94101a104e1710b8b512df2b31121d9b2fa3963f925e0a939fd9154800
     timeout-minutes: 12
@@ -17,7 +36,12 @@ jobs:
         with:
           persist-credentials: false
       - run: bash packaging/windows/msi/build-toolchain.sh msi-tools
-      - name: Compile read-only fixtures with both product identities
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: core-x64
+          path: core
+      - id: compile
+        name: Compile both test databases with a real service executable
         shell: bash
         run: |
           mkdir fixtures
@@ -31,6 +55,8 @@ jobs:
               payload.mkdir(parents=True)
               for name in ("Sidravia.exe","sidraviamanager.exe","sidraviactl.exe","sidraviaupdater.exe"):
                   (payload/name).write_bytes(b"inert fixture for read-only MSI queries")
+              (payload/"sidraviad.exe").write_bytes(Path("core/sidraviad.exe").read_bytes())
+              (payload/"sidravia.layout").write_text("sidravia-layout-v1 installed\n")
               build.author(payload, {"productVersion":"0.8.1","target":"windows-amd64"}, {"Sidravia.exe"}, work, machine=machine)
               args = []
               if not machine:
@@ -41,11 +67,23 @@ jobs:
               subprocess.run([tools/"build/tools/wixl/wixl","-a","x64","-o",Path("fixtures",label+".msi").resolve(),"package.wxs",*args],cwd=work,check=True)
               for table in ("AppSearch","Signature","DrLocator"):
                   subprocess.run([tools/"build/tools/msibuild",Path("fixtures",label+".msi"),"-i",build.AUTHORING/"existing_installation"/(table+".idt")],check=True)
+          # The GUI placeholder has no PE version. Reuse all scope, privilege
+          # and service checks from verify_tables on the actual machine database.
+          db = Path("fixtures/machine.msi")
+          info = tools/"build/tools/msiinfo"
+          rows = lambda table: build.msi_table(info,db,table)
+          code = dict(row[:2] for row in rows("Property"))["ProductCode"]
+          generation = "c"+build.component_id(code+"/InstallGeneration",build.MACHINE_UPGRADE)
+          files = {row[0]:row for row in rows("File")}
+          build.verify_scope(info,db,True,"0.8.1")
+          build.verify_machine(info,db,files,generation)
+          build.verify_service(info,db,files,{r[0]:int(r[2]) for r in rows("InstallExecuteSequence")})
           PY
+          echo "machine=$(sha256sum fixtures/machine.msi | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           (cd fixtures && sha256sum *.msi)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: inert-databases
+          name: test-databases
           path: fixtures
           retention-days: 1
           if-no-files-found: error
@@ -62,55 +100,55 @@ jobs:
           go-version-file: go.mod
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: inert-databases
+          name: test-databases
           path: fixtures
-      - name: Read both databases without executing either MSI
+      - name: Inspect both databases and restricted actions
         shell: pwsh
         run: |
-          $env:SIDRAVIA_TEST_USER_MSI = (Resolve-Path fixtures/user.msi).Path
-          $env:SIDRAVIA_TEST_MACHINE_MSI = (Resolve-Path fixtures/machine.msi).Path
-          Get-FileHash fixtures/*.msi | Format-List
-          go test -count=1 -v ./internal/installation/msi
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw "Incorrect candidate" }
+          python tools/developer/windows_msi_scope.py fixtures scope-receipt --sha "$env:GITHUB_SHA"
           exit $LASTEXITCODE
-      - name: Exercise AppSearch and LaunchConditions with restricted Installer sessions
-        shell: python
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: msi-scope-receipt
+          path: scope-receipt
+          retention-days: 7
+          if-no-files-found: error
+      - name: Verify isolated service registration and uninstall
+        env:
+          EXPECTED_MACHINE: ${{ needs.author.outputs.machine }}
+        shell: pwsh
         run: |
-          import ctypes as c, tempfile
-          from pathlib import Path
-          msi = c.WinDLL("msi.dll")
-          msi.MsiSetInternalUI(2, None)
-          def check(code):
-              if code: raise c.WinError(code)
-          def verify(scope, case):
-              with tempfile.TemporaryDirectory() as tmp:
-                  root = Path(tmp)
-                  files = {"user": root/"local"/"Programs"/"Sidravia"/"sidraviactl.exe",
-                           "machine": root/"program"/"Sidravia"/"sidraviactl.exe"}
-                  other = "machine" if scope=="user" else "user"
-                  if case != "clean":
-                      file = files[scope if case=="same" else other]
-                      file.parent.mkdir(parents=True)
-                      file.write_bytes(b"inert")
-                  h = c.c_uint()
-                  check(msi.MsiOpenPackageExW(str(Path("fixtures",scope+".msi").resolve()),1,c.byref(h)))
-                  try:
-                      for key, name in [("LocalAppDataFolder","local"),("ProgramFiles64Folder","program")]:
-                          check(msi.MsiSetPropertyW(h,key,str(root/name)+chr(92)))
-                      if case in ("same","cross-upgrade"):
-                          check(msi.MsiSetPropertyW(h,"SIDRAVIA_REPLACED_PRODUCTS","{12345678-1234-4234-8234-123456789ABC}"))
-                      check(msi.MsiDoActionW(h,"AppSearch"))
-                      for key,name in [("SIDRAVIAEXISTINGFILES","user"),("SIDRAVIAEXISTINGMACHINEFILES","machine")]:
-                          value = c.create_unicode_buffer(1024)
-                          n = c.c_uint(len(value))
-                          check(msi.MsiGetPropertyW(h,key,value,c.byref(n)))
-                          if bool(value.value) != files[name].exists():
-                              raise RuntimeError((scope,case,key,value.value))
-                      result = msi.MsiDoActionW(h,"LaunchConditions")
-                      print(scope,case,"LaunchConditions",result,flush=True)
-                      if result != (1603 if case.startswith("cross") else 0):
-                          raise RuntimeError((scope,case,result))
-                  finally:
-                      check(msi.MsiCloseHandle(h))
-          for scope in ("user","machine"):
-              for case in ("clean","same","cross","cross-upgrade"):
-                  verify(scope,case)
+          $ErrorActionPreference = "Stop"
+          $account = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64' -or !$account.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw "Disposable admin runner required" }
+          $root = Join-Path $env:ProgramFiles Sidravia
+          $msi = (Resolve-Path fixtures/machine.msi).Path
+          $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\Sidravia'
+          if ((Test-Path $root) -or (Test-Path $key) -or (Get-CimInstance Win32_Service -Filter "Name='Sidravia'")) { throw "Existing installation" }
+          function Invoke-FixtureMSI($action, $log) {
+            $run = Start-Process msiexec.exe -ArgumentList "$action `"$msi`" /qn /norestart /l*v $log" -Wait -PassThru
+            if ($run.ExitCode -ne 0) {
+              Select-String -Path $log -Pattern 'Return value 3' -Context 6,0
+              throw "MSI action $action failed: $($run.ExitCode)"
+            }
+          }
+          if (!$env:EXPECTED_MACHINE -or (Get-FileHash $msi).Hash -ne $env:EXPECTED_MACHINE) { throw "Machine package digest mismatch" }
+          $installed = $false
+          try {
+            Invoke-FixtureMSI /i machine-install.log
+            $installed = $true
+            $svc = Get-CimInstance Win32_Service -Filter "Name='Sidravia'"
+            if (!$svc -or $svc.State -ne 'Stopped' -or $svc.StartMode -ne 'Manual' -or $svc.StartName -ne 'NT SERVICE\Sidravia') { throw "Unexpected service registration" }
+            $exe = Join-Path $root sidraviad.exe
+            if ($svc.PathName -ne ('"' + $exe + '" --windows-service Sidravia')) { throw "Unexpected service command: $($svc.PathName)" }
+            $env:SIDRAVIA_TEST_MACHINE_MSI_DIR = $root
+            go test -v -count=1 -run '^TestInstalledMSIScope$/^SIDRAVIA_TEST_MACHINE_MSI_DIR$' ./internal/installation/layout
+            if ($LASTEXITCODE -ne 0) { throw "Machine scope was not recognized" }
+            Write-Output 'machine_service_registered=true account=virtual start=manual state=stopped'
+          } finally {
+            if ($installed) { Invoke-FixtureMSI /x machine-uninstall.log }
+            if ((Test-Path $root) -or (Test-Path $key) -or (Get-CimInstance Win32_Service -Filter "Name='Sidravia'")) { throw "Residual installation" }
+            Write-Output 'service_removed=true directory_removed=true'
+          }

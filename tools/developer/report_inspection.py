@@ -118,25 +118,29 @@ def inspect(path, stage=None, tail_bytes=2000):
 
 def run(args):
     import acceptance_summary
-    import winservice_receipt
+    import windows_go_receipt
+    windows_native = args.kind == 'windows-msi-scope' or args.kind in windows_go_receipt.PROFILES
     expected = getattr(args, 'expected_sha', None)
     digest = getattr(args, 'artifact_digest', None)
-    if (expected is not None or digest is not None) and args.kind not in winservice_receipt.PROFILES:
-        raise ValueError('--expected-sha and --artifact-digest require a Windows service receipt')
+    if (expected is not None or digest is not None) and not windows_native:
+        raise ValueError('--expected-sha and --artifact-digest require a Windows native receipt')
     if args.kind == 'stage':
         result = inspect(args.path, args.stage, args.tail_bytes)
     else:
         if args.stage:
             raise ValueError('--stage only applies to stage receipts')
-        if args.kind in winservice_receipt.PROFILES:
-            result = winservice_receipt.inspect(args.path, args.kind, expected, digest)
+        if args.kind == 'windows-msi-scope':
+            import windows_msi_scope
+            result = windows_msi_scope.inspect(args.path, expected, digest)
+        elif args.kind in windows_go_receipt.PROFILES:
+            result = windows_go_receipt.inspect(args.path, args.kind, expected, digest)
         else:
             result = acceptance_summary.native(args.path, args.kind)
     result['acceptance'] = acceptance_summary.combine(result, args.native)
     if args.format == 'json':
         print(json.dumps(result, ensure_ascii=False))
     else:
-        duration = '' if args.kind in winservice_receipt.PROFILES else f" {result.get('duration_seconds', 0):.3f}s"
+        duration = '' if windows_native else f" {result.get('duration_seconds', 0):.3f}s"
         print(f"{result['status'].upper()} {result['report_kind']}{duration}")
         for key, value in result.get('source', {}).items():
             print(runner.human_text(f"source.{key}: {value}"))

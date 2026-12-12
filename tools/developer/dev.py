@@ -223,11 +223,11 @@ def parse_args(argv=None):
     for command in ("verify", "benchmark", "package", "manifest", "windows", "linux", "preview", "vm", "check", "release", "visual", "report"):
         sub = subs.add_parser(command)
         if command == "report":
-            import winservice_receipt
-            sub.add_argument("path", help="existing report JSON, receipt directory or Windows service artifact ZIP")
-            sub.add_argument("--kind", choices=('stage', 'linux-desktop', 'linux-announcement', 'linux-rpm', 'windows-field', *winservice_receipt.PROFILES), default='stage', help="explicit existing receipt format")
-            sub.add_argument('--artifact-digest', help='trusted Actions sha256:... digest required for Windows service ZIPs')
-            sub.add_argument('--expected-sha', help='required full candidate commit for windows-scm and windows-gui-pipe')
+            import windows_go_receipt
+            sub.add_argument("path", help="existing report JSON, receipt directory or Windows native artifact ZIP")
+            sub.add_argument("--kind", choices=('stage', 'linux-desktop', 'linux-announcement', 'linux-rpm', 'windows-field', 'windows-msi-scope', *windows_go_receipt.PROFILES), default='stage', help="explicit existing receipt format")
+            sub.add_argument('--artifact-digest', help='trusted Actions sha256:... digest required for Windows native ZIPs')
+            sub.add_argument('--expected-sha', help='required full candidate commit for Windows native receipts')
             sub.add_argument("--native", action='append', default=[], metavar='KIND=PATH', help="attach an explicitly selected native receipt; repeatable")
             sub.add_argument("--stage", help="show one exact stage, including successful-stage logs")
             sub.add_argument("--tail-bytes", type=int, choices=range(0, 16385), default=2000, metavar="BYTES")
