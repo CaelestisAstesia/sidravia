@@ -34,7 +34,11 @@ void main() {
     }
 
     Future<void> click(Finder item) async {
-      await until(() => item.evaluate().length == 1);
+      await until(() {
+        if (item.evaluate().length != 1) return false;
+        final target = tester.widget(item);
+        return target is! OutlinedButton || target.enabled;
+      });
       await tester.ensureVisible(item);
       await tester.pump(const Duration(milliseconds: 350));
       await tester.tap(item);

@@ -385,6 +385,7 @@ class SettingsPage extends StatelessWidget {
           return IntegrationSettings(
             manager: integrationManager,
             onManagedAction: controller.performManagedServiceAction,
+            machineService: controller.machineService,
             onServiceChanged: controller.refreshManagedMode,
             createManager:
                 createIntegrationManager ??

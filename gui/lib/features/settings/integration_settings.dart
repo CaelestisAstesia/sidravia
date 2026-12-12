@@ -20,6 +20,7 @@ class IntegrationSettings extends StatefulWidget {
     this.builder,
     this.onManagedAction,
     this.onServiceChanged,
+    this.machineService,
     this.advancedOnly = false,
   });
   final InstallationManager? manager;
@@ -34,6 +35,7 @@ class IntegrationSettings extends StatefulWidget {
   builder;
   final Future<bool> Function(String action)? onManagedAction;
   final Future<void> Function(String? action)? onServiceChanged;
+  final UserServiceStatus? machineService;
   final bool advancedOnly;
   @override
   State<IntegrationSettings> createState() => _IntegrationSettingsState();
@@ -43,7 +45,8 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
   late final InstallationManager _manager;
   IntegrationStatus? _status;
   Future<bool>? _cleanupAvailable;
-  UserServiceStatus? _service;
+  UserServiceStatus? _localService;
+  UserServiceStatus? get _service => widget.machineService ?? _localService;
   String? _error;
   String? _serviceError;
   bool _serviceUnavailable = false;
@@ -57,7 +60,10 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
     unawaited(_perform());
   }
 
-  Future<void> _perform([IntegrationChange? change]) async {
+  Future<void> _perform([
+    IntegrationChange? change,
+    bool afterAction = false,
+  ]) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -65,6 +71,12 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
     });
     String? mutationFailure;
     try {
+      // A fixed service already has a shared snapshot. Route settings
+      // reads through its owner so the home page and tray see it too.
+      if (widget.machineService != null && widget.onServiceChanged != null) {
+        await widget.onServiceChanged!(null);
+        return;
+      }
       if (change != null) {
         try {
           await _manager.change(change);
@@ -101,7 +113,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
             );
           }
           if (mutationFailure != null) _error = '$mutationFailure 已重新读取当前状态。';
-          _service = service;
+          _localService = service;
           if (service != null) _serviceError = null;
         });
       }
@@ -112,7 +124,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
           _serviceUnavailable =
               error is ServiceStatusFailure || _service?.controlOnly == true;
           _cleanupAvailable = null;
-          _service = null;
+          _localService = null;
           _error = mutationFailure == null
               ? (error is IntegrationFailure ? error.message : '无法读取系统集成状态。')
               : '$mutationFailure 尚未确认当前状态，请重新查询。';
@@ -120,6 +132,12 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+    if (mounted &&
+        !afterAction &&
+        widget.machineService == null &&
+        (_service?.controlOnly == true || _serviceUnavailable)) {
+      await widget.onServiceChanged?.call(null);
     }
   }
 
@@ -194,7 +212,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
       if (mounted) setState(() => _busy = false);
     }
     if (!mounted) return;
-    await _perform();
+    if (widget.machineService == null) await _perform(null, true);
     if (mounted && failure != null) setState(() => _serviceError = failure);
     if (mounted) {
       await widget.onServiceChanged?.call(failure == null ? action : null);
@@ -428,11 +446,13 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
         ? UpdateSettings(checker: checker!)
         : null;
     final buildSettings = widget.builder;
-    if (_serviceUnavailable) {
+    if (widget.machineService != null
+        ? !widget.machineService!.canControl
+        : _serviceUnavailable) {
       final rows = <Widget>[
         DesignRow(
           title: '后台运行状态',
-          subtitle: _error ?? unknownState,
+          subtitle: _error ?? (_busy ? unknownState : '无法确认后台管理状态。'),
           trailing: TextButton(
             onPressed: _busy ? null : () => _perform(),
             child: const Text('重试'),

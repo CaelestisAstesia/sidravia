@@ -66,6 +66,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
   late final ConnectionNotificationController _connectionNotifications;
   bool _exiting = false;
   bool _lifecycleVisible = true;
+  bool _refocusPending = false;
   void _syncBusinessWindowVisibility() {
     widget.controller.setPresentationVisible(
       _lifecycleVisible && widget.desktopPresence?.isMainWindowVisible != false,
@@ -164,6 +165,12 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _refocusPending &&
+        widget.desktopPresence?.isMainWindowVisible != false) {
+      unawaited(widget.controller.refreshMachineService());
+    }
+    _refocusPending = state == AppLifecycleState.inactive && _lifecycleVisible;
     _lifecycleVisible =
         state != AppLifecycleState.hidden &&
         state != AppLifecycleState.paused &&

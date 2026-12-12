@@ -67,11 +67,15 @@ class GuiController extends ChangeNotifier {
   UserServiceStatus? _userServiceStatus;
   Future<bool>? _userServiceAction;
   int _userServiceRevision = 0;
+  bool _machineService = false;
+  UserServiceStatus? get machineService =>
+      _machineService ? _userServiceStatus ?? UserServiceStatus.unknown : null;
   bool _firstOpen = true;
   bool _managedReconnect = false;
   bool _explicitStart = false;
   bool get _localStopped =>
       _failure?.code == 'daemon_stopped' &&
+      !_machineService &&
       !attachedToHeadless &&
       !_managedBackendStopped &&
       bootstrapper is GuiExplicitStarter;
@@ -149,6 +153,7 @@ class GuiController extends ChangeNotifier {
   }
 
   void setPresentationVisible(bool visible) {
+    if (visible && !_presentationVisible) unawaited(refreshMachineService());
     _presentationVisible = visible;
     presentationClock.update(
       connectionPresentation.establishedAt,
@@ -255,29 +260,58 @@ class GuiController extends ChangeNotifier {
     unawaited(refreshUserService());
   }
 
-  Future<void> refreshUserService() async {
+  Future<void> refreshMachineService() async {
+    if (!_machineService || busy || _firstOpen) return;
+    await refreshUserService(observeRunning: true);
+  }
+
+  Future<void> refreshUserService({bool observeRunning = false}) async {
     final manager = _userService;
     if (manager == null || _disposed || _exitRequested) return;
     final revision = ++_userServiceRevision;
     UserServiceStatus? status;
+    var denied = false;
     try {
       status = await manager.userService('status');
+    } on ServiceStatusFailure {
+      denied = true;
     } on Object {
       // Unknown state must not authorize a startup.
     }
     if (_disposed || _exitRequested || revision != _userServiceRevision) return;
+    _machineService |= denied || status?.controlOnly == true;
     _userServiceStatus = status;
+    // A service observation has no live session or event stream. Discard
+    // the previous pipe result as soon as SCM no longer confirms it.
+    if (_machineService &&
+        status?.running != true &&
+        _failure?.code == 'service_status_only') {
+      _failure = GuiBootstrapFailure.failed;
+      _state = GuiConnectionState.failed;
+    }
     // The SCM read may complete after bootstrap has scheduled a retry.
     if (_pauseServiceReconnect) {
       _timer?.cancel();
       _timer = null;
     }
     if (status?.canControl == true) _managedReconnect = true;
+    if (observeRunning &&
+        status?.controlOnly == true &&
+        status!.canControl &&
+        status.running &&
+        !_firstOpen &&
+        !busy &&
+        _transition == null &&
+        !_coreRestartFailed) {
+      // Managed bootstrap is observe-only. Never use explicit startup here.
+      await start();
+      return;
+    }
     _notify();
   }
 
   Future<void> refreshManagedMode(String? action) async {
-    await refreshUserService();
+    await refreshUserService(observeRunning: action == null);
     if (action == 'release' && _hasNoManagedRegistration) {
       _managedReconnect = false;
     }

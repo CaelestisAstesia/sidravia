@@ -262,6 +262,8 @@ class SidraviaShellState extends State<SidraviaShell> {
                                 onManagedAction: widget
                                     .controller
                                     .performManagedServiceAction,
+                                machineService:
+                                    widget.controller.machineService,
                                 onServiceChanged:
                                     widget.controller.refreshManagedMode,
                               )
