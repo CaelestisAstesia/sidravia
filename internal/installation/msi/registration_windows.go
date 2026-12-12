@@ -17,14 +17,12 @@ import (
 )
 
 const (
-	msiUpgradeCode      = "{54EBA942-659C-4599-B4C0-5099F2DF81E6}"
-	msiUpdaterComponent = "{C1D64937-EDD0-5E83-91CA-46D7BDDFE4ED}"
-	msiUserManaged      = 1
-	msiUserUnmanaged    = 2
-	msiMachine          = 4
-	msiUnknownProduct   = 1605
-	msiFeatureLocal     = 3
-	msiFeatureAbsent    = 2
+	msiUserManaged    = 1
+	msiUserUnmanaged  = 2
+	msiMachine        = 4
+	msiUnknownProduct = 1605
+	msiFeatureLocal   = 3
+	msiFeatureAbsent  = 2
 )
 
 var (
@@ -35,7 +33,43 @@ var (
 	msiQueryFeatureState = msiDLL.NewProc("MsiQueryFeatureStateExW")
 )
 
-// Product identifies a version of the current per-user Sidravia MSI family.
+// Scope selects the Windows Installer context and matching Sidravia family.
+// Existing package-level entry points remain restricted to per-user installs.
+type Scope uint8
+
+const (
+	PerUser Scope = iota + 1
+	PerMachine
+)
+
+type family struct {
+	context          uintptr
+	upgradeCode      string
+	updaterComponent string
+	allUsers         string
+}
+
+func (s Scope) family() (family, error) {
+	switch s {
+	case PerUser:
+		return family{
+			context:          msiUserUnmanaged,
+			upgradeCode:      "{54EBA942-659C-4599-B4C0-5099F2DF81E6}",
+			updaterComponent: "{C1D64937-EDD0-5E83-91CA-46D7BDDFE4ED}",
+		}, nil
+	case PerMachine:
+		return family{
+			context:          msiMachine,
+			upgradeCode:      "{F9DA4892-E480-5FEF-AA84-E438BBFABC88}",
+			updaterComponent: "{008256EF-5ED1-55B7-9F51-ABD3942E0140}",
+			allUsers:         "1",
+		}, nil
+	default:
+		return family{}, errors.New("invalid MSI installation scope")
+	}
+}
+
+// Product identifies a version within a Sidravia MSI family.
 type Product struct {
 	Code    string `json:"code"`
 	Version string `json:"version"`
@@ -95,31 +129,43 @@ func msiInfo(code string, scope uintptr, name string) (string, error) {
 	return windows.UTF16ToString(buffer[:]), err
 }
 
-func msiFeature(code, name string) (uint32, error) {
+func (f family) msiFeature(code, name string) (uint32, error) {
 	var state uint32
-	err := msiCall(msiQueryFeatureState, uintptr(unsafe.Pointer(msiString(code))), 0, msiUserUnmanaged,
+	err := msiCall(msiQueryFeatureState, uintptr(unsafe.Pointer(msiString(code))), 0, f.context,
 		uintptr(unsafe.Pointer(msiString(name))), uintptr(unsafe.Pointer(&state)))
 	return state, err
 }
 
 // Registration checks an exact ProductCode in the current user context.
 func Registration(code, directory string) (Product, bool, error) {
+	return PerUser.Registration(code, directory)
+}
+
+// Registration checks the exact ProductCode and rejects other visible contexts.
+func (s Scope) Registration(code, directory string) (Product, bool, error) {
+	f, err := s.family()
+	if err != nil {
+		return Product{}, false, err
+	}
 	// A ProductCode is passed to msiexec without a context argument. Refuse
 	// collisions in any other context that this Windows Installer client can see.
-	for _, scope := range []uintptr{msiUserManaged, msiMachine} {
+	for _, scope := range []uintptr{msiUserManaged, msiMachine, msiUserUnmanaged} {
+		if scope == f.context {
+			continue
+		}
 		if _, err := msiInfo(code, scope, "State"); !errors.Is(err, syscall.Errno(msiUnknownProduct)) {
 			return Product{}, false, errors.Join(errors.New("MSI registration has another context"), err)
 		}
 	}
-	state, err := msiInfo(code, msiUserUnmanaged, "State")
+	state, err := msiInfo(code, f.context, "State")
 	if errors.Is(err, syscall.Errno(msiUnknownProduct)) {
 		return Product{}, false, nil
 	}
 	if err != nil {
 		return Product{}, false, err
 	}
-	location, locationErr := msiInfo(code, msiUserUnmanaged, "InstallLocation")
-	version, versionErr := msiInfo(code, msiUserUnmanaged, "VersionString")
+	location, locationErr := msiInfo(code, f.context, "InstallLocation")
+	version, versionErr := msiInfo(code, f.context, "VersionString")
 	product := Product{Code: code, Version: version}
 	if err := errors.Join(locationErr, versionErr); err != nil {
 		return Product{}, false, err
@@ -132,31 +178,68 @@ func Registration(code, directory string) (Product, bool, error) {
 
 // Inventory lists active family registrations and confirms their shared updater component.
 func Inventory(directory string) (map[string]Product, error) {
+	return PerUser.Inventory(directory)
+}
+
+// Inventory checks family registrations and updater ownership in this scope.
+func (s Scope) Inventory(directory string) (map[string]Product, error) {
+	f, err := s.family()
+	if err != nil {
+		return nil, err
+	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	installed := make(map[string]Product)
 	for index := 0; ; index++ {
 		var buffer [39]uint16
-		err := msiCall(msiEnumRelated, uintptr(unsafe.Pointer(msiString(msiUpgradeCode))), 0, uintptr(index), uintptr(unsafe.Pointer(&buffer[0])))
+		err := msiCall(msiEnumRelated, uintptr(unsafe.Pointer(msiString(f.upgradeCode))), 0, uintptr(index), uintptr(unsafe.Pointer(&buffer[0])))
 		if errors.Is(err, windows.ERROR_NO_MORE_ITEMS) {
-			return installed, verifyMSIComponentClients(installed)
+			break
 		}
 		if err != nil {
 			return nil, err
 		}
 		code := windows.UTF16ToString(buffer[:])
-		instance, found, err := Registration(code, directory)
+		instance, found, err := s.Registration(code, directory)
 		if err != nil || !found {
 			return nil, errors.Join(fmt.Errorf("ambiguous MSI family registration %s", code), err)
 		}
 		installed[code] = instance
 	}
+	if err := f.verifyMSIComponentClients(installed); err != nil {
+		return nil, err
+	}
+	// A different ProductCode can still belong to a conflicting installation.
+	// Check only the machine and the current user, never other users' products.
+	if len(installed) > 0 {
+		other := PerMachine
+		if s == PerMachine {
+			other = PerUser
+		}
+		opposite, err := other.family()
+		if err != nil {
+			return nil, err
+		}
+		if err := opposite.verifyMSIComponentClients(nil); err != nil {
+			return nil, fmt.Errorf("cannot exclude conflicting MSI installation scope: %w", err)
+		}
+	}
+	return installed, nil
 }
 
 // HasDesktop checks the registered Core and Desktop feature states.
 func HasDesktop(product Product) (bool, error) {
-	core, coreErr := msiFeature(product.Code, "Core")
-	desktop, desktopErr := msiFeature(product.Code, "Desktop")
+	return PerUser.HasDesktop(product)
+}
+
+// HasDesktop checks Core and Desktop in this scope.
+func (s Scope) HasDesktop(product Product) (bool, error) {
+	f, err := s.family()
+	if err != nil {
+		return false, err
+	}
+	core, coreErr := f.msiFeature(product.Code, "Core")
+	desktop, desktopErr := f.msiFeature(product.Code, "Desktop")
 	if err := errors.Join(coreErr, desktopErr); err != nil {
 		return false, err
 	}
@@ -168,12 +251,12 @@ func HasDesktop(product Product) (bool, error) {
 
 // The updater component is shared by the two feature selections and versions.
 // Windows Installer can retain component clients whose product is unregistered.
-func verifyMSIComponentClients(installed map[string]Product) error {
+func (f family) verifyMSIComponentClients(installed map[string]Product) error {
 	clients := make(map[string]bool)
 	for index := 0; ; index++ {
 		var code [39]uint16
-		err := msiCall(msiEnumClients, uintptr(unsafe.Pointer(msiString(msiUpdaterComponent))),
-			0, msiUserUnmanaged, uintptr(index), uintptr(unsafe.Pointer(&code[0])), 0, 0, 0)
+		err := msiCall(msiEnumClients, uintptr(unsafe.Pointer(msiString(f.updaterComponent))),
+			0, f.context, uintptr(index), uintptr(unsafe.Pointer(&code[0])), 0, 0, 0)
 		if errors.Is(err, windows.ERROR_NO_MORE_ITEMS) || errors.Is(err, syscall.Errno(1607)) {
 			break
 		}
