@@ -49,9 +49,26 @@ function Invoke-FixtureMSI([ValidateSet('/i','/x')][string]$Action, [string]$Log
 }
 
 Assert-EmptyInstallation 'Existing installation'
+New-Item -ItemType Directory -Path 'service-receipt' | Out-Null
+$proof = @{
+    schema = 1
+    sha = $head
+    runner = $env:RUNNER_ENVIRONMENT
+    os = $env:RUNNER_OS
+    arch = $env:RUNNER_ARCH
+    admin = $true
+    machine_sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $msi).Hash.ToLowerInvariant()
+    registered = $false
+    observed = $false
+    cleanup = $false
+}
 $installed = $false
 $previous = $env:SIDRAVIA_TEST_MACHINE_MSI_DIR
 try {
+    if ($Observe) {
+        go test -count=1 -json -run '^TestMachineServiceOwnership$' ./internal/installation/msi > service-receipt/ownership.jsonl
+        if ($LASTEXITCODE -ne 0) { throw 'Machine service ownership test failed' }
+    }
     Invoke-FixtureMSI /i machine-install.log
     $installed = $true
     $svc = Get-CimInstance Win32_Service -Filter "Name='Sidravia'"
@@ -61,6 +78,7 @@ try {
     if ($svc.PathName -ne ('"' + $exe + '" --windows-service Sidravia')) {
         throw 'Unexpected service command'
     }
+    $proof.registered = $true
     $env:SIDRAVIA_TEST_MACHINE_MSI_DIR = $root
     python tools/developer/windows_service_layout.py
     if ($LASTEXITCODE -ne 0) { throw 'Machine scope was not recognized' }
@@ -68,13 +86,26 @@ try {
     if ($Observe) {
         & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -File (Join-Path $repo $probe)
         if ($LASTEXITCODE -ne 0) { throw 'Service observation failed' }
+        $proof.observed = $true
     }
 } finally {
     $env:SIDRAVIA_TEST_MACHINE_MSI_DIR = $previous
     try {
-        if ($installed) { Invoke-FixtureMSI /x machine-uninstall.log }
+        try {
+            if ($installed) { Invoke-FixtureMSI /x machine-uninstall.log }
+        } finally {
+            Assert-EmptyInstallation 'Residual installation'
+        }
+        if ($installed) {
+            $proof.cleanup = $true
+            Write-Output 'service_removed=true directory_removed=true'
+        }
     } finally {
-        Assert-EmptyInstallation 'Residual installation'
+        $proof | ConvertTo-Json | Set-Content -LiteralPath 'service-receipt/service.json' -Encoding utf8
     }
-    if ($installed) { Write-Output 'service_removed=true directory_removed=true' }
+}
+if ($Observe) {
+    python tools/developer/dev.py report service-receipt --kind windows-service --expected-sha $env:GITHUB_SHA `
+        --expected-machine-sha256 $env:EXPECTED_MACHINE --format json
+    if ($LASTEXITCODE -ne 0) { throw 'Incomplete service receipt' }
 }

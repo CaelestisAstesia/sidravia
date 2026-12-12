@@ -12,8 +12,11 @@ import (
 	"sidravia/internal/installation/startgate"
 )
 
-// The one-shot helper never takes the serving process's instance lock.
+// GUI helpers never take the serving process's instance lock.
 func runDesktop(args []string) int {
+	if len(args) == 1 && args[0] == "service-stream" {
+		return runServiceStream()
+	}
 	code, err := desktopRequest(args)
 	if err == nil {
 		return 0

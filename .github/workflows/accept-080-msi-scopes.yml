@@ -17,19 +17,46 @@ jobs:
           go-version-file: go.mod
       - run: |
           export GOOS=windows GOARCH=amd64
+          go build -mod=readonly -trimpath -ldflags "-X main.BuildID=$GITHUB_SHA -X main.ProductVersion=0.8.0-alpha.1" -o sidraviactl.exe ./cmd/sidraviactl
           go build -mod=readonly -trimpath -o sidraviamanager.exe ./cmd/sidraviamanager
           go build -mod=readonly -trimpath -ldflags "-X main.BuildID=$GITHUB_SHA -X main.ProductVersion=0.8.0-alpha.1" -o sidraviad.exe ./cmd/sidraviad
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: core-x64
           path: |
+            sidraviactl.exe
             sidraviad.exe
             sidraviamanager.exe
+          retention-days: 1
+  gui-client:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.47.0'
+          channel: stable
+          cache: true
+      - shell: pwsh
+        working-directory: gui
+        run: |
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dart compile exe tool/windows_service_status.dart -o ../service-client.exe
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gui-client
+          path: service-client.exe
           retention-days: 1
   author:
     outputs:
       machine: ${{ steps.compile.outputs.machine }}
-    needs: core
+      rollback: ${{ steps.compile.outputs.rollback }}
+    needs: [core, gui-client]
     runs-on: ubuntu-24.04
     container: registry.fedoraproject.org/fedora@sha256:79a29f94101a104e1710b8b512df2b31121d9b2fa3963f925e0a939fd9154800
     timeout-minutes: 12
@@ -45,6 +72,10 @@ jobs:
         with:
           name: core-x64
           path: core
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: gui-client
+          path: core
       - id: compile
         name: Compile both test databases with a real service executable
         shell: bash
@@ -58,7 +89,9 @@ jobs:
               work = Path(label)
               payload = work / "payload"
               payload.mkdir(parents=True)
-              for name in ("Sidravia.exe","sidraviactl.exe","sidraviaupdater.exe"):
+              for name in ("sidraviactl.exe","service-client.exe"):
+                  (payload/name).write_bytes((Path("core")/name).read_bytes())
+              for name in ("Sidravia.exe","sidraviaupdater.exe"):
                   (payload/name).write_bytes(b"inert fixture for read-only MSI queries")
               (payload/"sidraviamanager.exe").write_bytes(Path("core/sidraviamanager.exe").read_bytes())
               (payload/"institution-profiles").mkdir()
@@ -89,6 +122,8 @@ jobs:
           build.verify_service(info,db,files,{r[0]:int(r[2]) for r in rows("InstallExecuteSequence")})
           PY
           echo "machine=$(sha256sum fixtures/machine.msi | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          python3 tools/probes/windows-msi-rollback/prepare.py msi-tools fixtures
+          echo "rollback=$(sha256sum fixtures/rollback.msi | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           (cd fixtures && sha256sum *.msi)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -129,6 +164,38 @@ jobs:
           EXPECTED_MACHINE: ${{ needs.author.outputs.machine }}
         shell: pwsh
         run: |
-          go test -count=1 -v -run '^TestMachineServiceOwnership$' ./internal/installation/msi
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tools/developer/windows_service_proof.ps1 -Observe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: service-receipt
+          path: service-receipt/
+          retention-days: 7
+          if-no-files-found: error
+  rollback:
+    needs: author
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: test-databases
+          path: fixtures
+      - name: Check isolated install and removal rollback
+        env:
+          EXPECTED_MACHINE: ${{ needs.author.outputs.machine }}
+          EXPECTED_ROLLBACK: ${{ needs.author.outputs.rollback }}
+        run: python tools/probes/windows-msi-rollback/probe.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: rollback-receipt
+          path: rollback-receipt/result.json
+          retention-days: 7
+          if-no-files-found: error

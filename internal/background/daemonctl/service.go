@@ -2,7 +2,7 @@ package daemonctl
 
 import (
 	"context"
-
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -10,6 +10,33 @@ import (
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/installation/userservice/registration"
 )
+
+var errMachineService = errors.New("Windows 系统服务目前仅支持查询后台状态")
+
+// Only the default status probe may follow a machine installation to its
+// service. User discovery, bootstrap and reconnect must never read a stale
+// runtime record or start an application daemon in its place.
+func applicationRuntimePath(ns productlayout.Namespace) (string, error) {
+	if !ns.IsProduction() {
+		layout, err := productlayout.ResolveNamespace(ns)
+		return layout.RuntimeInfoPath, err
+	}
+	layout, facts, err := productlayout.ResolveInstallation()
+	if err != nil {
+		return "", err
+	}
+	return installedRuntimePath(layout, facts)
+}
+
+func installedRuntimePath(layout productlayout.Layout, facts productlayout.Installation) (string, error) {
+	if facts.Package == "msi" && !facts.IsPerUserMSI() {
+		if facts.DataMode != productlayout.ModeInstalled || facts.CommandOwner != "system" {
+			return "", ErrInstallationMismatch
+		}
+		return "", errMachineService
+	}
+	return layout.RuntimeInfoPath, nil
+}
 
 func serviceLayout(ns productlayout.Namespace) (productlayout.Layout, bool, error) {
 	if !ns.IsProduction() {
@@ -127,7 +154,13 @@ func probeDefault(identity Identity) (ProbeResult, error) {
 	if registered {
 		return ProbeRegisteredService(context.Background(), identity, layout)
 	}
-	return probe(identity, deps)
+	result, err := probeWithNamespace(identity, ns, deps)
+	if errors.Is(err, errMachineService) {
+		ctx, cancel := context.WithTimeout(context.Background(), deps.callTimeout)
+		defer cancel()
+		return probeMachineStatus(ctx, identity)
+	}
+	return result, err
 }
 
 // HasService reports a matching registration, without starting the daemon.

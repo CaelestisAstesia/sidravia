@@ -1,0 +1,111 @@
+import contextlib
+import hashlib
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dev
+import windows_service_receipt as service
+
+
+def events(package, names):
+    base = dict(Package='sidravia/internal/' + package)
+    rows = [dict(base, Action='start')]
+    for name in names:
+        test = dict(base, Test=name)
+        rows.append(dict(test, Action='run'))
+        if name == 'TestInstalledPipe':
+            for message in ('ordinary_start=true pid=7136', 'other_user_denied=true',
+                            'ordinary_dial=true daemon_status=true pid=7136 mode=windows_service',
+                            'ordinary_ctl=true ordinary_aot=true pid=7136',
+                            'ordinary_stop=true publication_removed=true'):
+                rows.append(dict(test, Action='output', Output=f'    probe.go:42: {message}\n'))
+        rows.append(dict(test, Action='pass'))
+    rows.append(dict(base, Action='pass'))
+    return '\n'.join(map(json.dumps, rows))
+
+
+class ServiceReceipt(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.sha = 'a' * 40
+        self.machine = 'b' * 64
+        self.meta = dict(schema=1, sha=self.sha, runner='github-hosted', os='Windows', arch='X64',
+                         admin=True, registered=True, observed=True, cleanup=True,
+                         machine_sha256=self.machine)
+        self.files = {
+            'ownership.jsonl': events('installation/msi', service.OWNERSHIP),
+            'layout.jsonl': events('installation/layout', ['TestInstalledMSIScope',
+                'TestInstalledMSIScope/SIDRAVIA_TEST_MACHINE_MSI_DIR']),
+            'probe.jsonl': events('background/winservice', service.PROBE),
+        }
+
+    def check(self, success=False, archive=False, author=True):
+        path = self.root
+        self.files['service.json'] = json.dumps(self.meta)
+        for name, data in self.files.items():
+            (path / name).write_text(data)
+        extra = ['--expected-machine-sha256', self.machine] if author else []
+        if archive:
+            path = self.root / 'receipt.zip'
+            with zipfile.ZipFile(path, 'w') as output:
+                for name, data in self.files.items():
+                    output.writestr(name, data)
+            extra += ['--artifact-digest', 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest()]
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = dev.main(['report', str(path), '--kind', 'windows-service', '--expected-sha',
+                             self.sha, '--format', 'json', *extra])
+        result = json.loads(output.getvalue())
+        self.assertEqual(code, 0 if success else 1, result)
+        if success:
+            self.assertEqual(result['facts']['ordinary_start_pid'], 7136)
+            self.assertEqual(result['facts']['client_pid'], 7136)
+            self.assertEqual(result['facts']['cleanup'], 'passed')
+
+    def test_identity_and_completion(self):
+        self.check(True)
+        self.check(True, archive=True)
+        self.check(author=False)
+        for key in self.meta:
+            original = self.meta[key]
+            self.meta[key] = {'sha': 'c'*40, 'machine_sha256': 'd'*64}.get(key, False)
+            self.check()
+            self.meta[key] = original
+
+    def test_execution(self):
+        for name in list(self.files):
+            original = self.files[name]
+            for change in ('skip', 'fail'):
+                self.files[name] = original.replace('"pass"', json.dumps(change), 1)
+                self.check()
+            self.files[name] = original
+        del self.files['probe.jsonl']
+        self.check(archive=True)
+
+    def test_probe(self):
+        original = self.files['probe.jsonl']
+        for field in ('ordinary_start', 'other_user_denied', 'ordinary_dial',
+                      'daemon_status', 'ordinary_ctl', 'ordinary_aot', 'ordinary_stop', 'publication_removed',
+                      'windows_service', 'pid=7136', 'operator_changes_runtime'):
+            self.files['probe.jsonl'] = original.replace(field, 'missing', 1)
+            self.check()
+        self.files['probe.jsonl'] = original.replace('pid=7136', 'pid=7137', 1)
+        self.check()
+
+    def test_client_evidence(self):
+        rows = self.files['probe.jsonl'].splitlines()
+        index = next(i for i, row in enumerate(rows) if 'ordinary_ctl=' in row)
+        clients = rows.pop(index)
+        for position, row in ((index, ''), (index, clients.replace('7136', '7137')),
+                              (index - 1, clients), (index + 1, clients)):
+            with self.subTest(position=position, row=row):
+                self.files['probe.jsonl'] = '\n'.join(rows[:position] + ([row] if row else []) + rows[position:])
+                self.check()

@@ -119,7 +119,10 @@ def inspect(path, stage=None, tail_bytes=2000):
 def run(args):
     import acceptance_summary
     import windows_go_receipt
-    windows_native = args.kind == 'windows-msi-scope' or args.kind in windows_go_receipt.PROFILES
+    windows_native = args.kind in ('windows-msi-scope', 'windows-service') or args.kind in windows_go_receipt.PROFILES
+    machine = getattr(args, 'expected_machine_sha256', None)
+    if machine is not None and args.kind != 'windows-service':
+        raise ValueError('--expected-machine-sha256 requires windows-service')
     expected = getattr(args, 'expected_sha', None)
     digest = getattr(args, 'artifact_digest', None)
     if (expected is not None or digest is not None) and not windows_native:
@@ -129,7 +132,10 @@ def run(args):
     else:
         if args.stage:
             raise ValueError('--stage only applies to stage receipts')
-        if args.kind == 'windows-msi-scope':
+        if args.kind == 'windows-service':
+            import windows_service_receipt
+            result = windows_service_receipt.inspect(args.path, expected, machine, digest)
+        elif args.kind == 'windows-msi-scope':
             import windows_msi_scope
             result = windows_msi_scope.inspect(args.path, expected, digest)
         elif args.kind in windows_go_receipt.PROFILES:

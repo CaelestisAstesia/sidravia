@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
-
-	"sidravia/internal/ipc/transport"
 )
 
 // GENERIC_WRITE also grants FILE_CREATE_PIPE_INSTANCE. Clients must never
@@ -154,28 +152,35 @@ func verifyServicePipe(ctx context.Context, controller Controller, expected pipe
 	return ctx.Err()
 }
 
-// Dial confirms the registered local operator and the live service generation.
-func Dial(ctx context.Context, buildID, productVersion string) (transport.Connection, error) {
+// Peer is the service instance verified on the returned pipe handle.
+type Peer struct {
+	PID        uint32
+	Generation string
+}
+
+// DialStream confirms the registered local operator and the live service
+// generation. The caller owns the connected stream on success.
+func DialStream(ctx context.Context, buildID, productVersion string) (net.Conn, Peer, error) {
 	service, err := serviceIdentity()
 	if err != nil {
-		return nil, err
+		return nil, Peer{}, err
 	}
 	operator, err := readOperator(service)
 	if err != nil {
-		return nil, err
+		return nil, Peer{}, err
 	}
 	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
 	if err != nil {
-		return nil, err
+		return nil, Peer{}, err
 	}
 	if user.User.Sid.String() != operator {
-		return nil, ErrAccessDenied
+		return nil, Peer{}, ErrAccessDenied
 	}
 	read := func() (pipePublication, error) { return readPublication(service) }
 	h := pipeHandshake{hello: identifyHello, accept: identifyAccept, generationSize: base32.StdEncoding.WithPadding(base32.NoPadding).EncodedLen(generationBytes)}
-	conn, _, err := dialServicePipe(ctx, serviceName, buildID, productVersion, read, h)
+	conn, publication, err := dialServicePipe(ctx, serviceName, buildID, productVersion, read, h)
 	if err != nil {
-		return nil, err
+		return nil, Peer{}, err
 	}
-	return transport.Stream(conn), nil
+	return conn, Peer{PID: publication.PID, Generation: publication.Generation}, nil
 }

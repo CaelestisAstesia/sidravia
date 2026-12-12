@@ -101,6 +101,7 @@ func TestDaemonStatusLineContract(t *testing.T) {
 func TestDaemonStatusIncludesLogLocationGuidance(t *testing.T) {
 	for _, tc := range []struct{ mode, wantLog string }{
 		{"desktop", "日志：portable 模式为程序目录下 logs/sidraviad.log；安装版为当前用户缓存目录下 Sidravia/logs/sidraviad.log。\n"},
+		{"windows_service", ""},
 		{"systemd", "日志：运行 journalctl --user -u sidravia.service 查看后台日志。\n"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {

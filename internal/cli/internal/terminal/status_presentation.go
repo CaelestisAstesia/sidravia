@@ -36,7 +36,7 @@ func RenderDaemonStatus(p *Presentation, result *contract.StatusResult) string {
 	b.WriteString("\n")
 	if result.Mode == string(launchcontract.ModeSystemd) {
 		b.WriteString("日志：运行 journalctl --user -u sidravia.service 查看后台日志。\n")
-	} else {
+	} else if result.Mode != contract.DaemonModeWindowsService {
 		b.WriteString("日志：portable 模式为程序目录下 logs/sidraviad.log；安装版为当前用户缓存目录下 Sidravia/logs/sidraviad.log。\n")
 	}
 	return b.String()
