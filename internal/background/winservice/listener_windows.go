@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	servicePipe     = `\\.\pipe\` + serviceName
 	identifyHello   = 0x11
 	identifyAccept  = 0x12
 	generationBytes = 16
@@ -73,14 +74,20 @@ func Listen(buildID, productVersion string) (*Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	key, err := openProtectedKey(runtimeKey, registry.SET_VALUE, service)
+	dacl := fmt.Sprintf("D:P(A;;GA;;;SY)(A;;GA;;;%s)(A;;0x%X;;;%s)", service, pipeClientAccess, operator)
+	raw, err := winio.ListenPipe(servicePipe, &winio.PipeConfig{SecurityDescriptor: dacl})
 	if err != nil {
 		return nil, err
 	}
-	dacl := fmt.Sprintf("D:P(A;;GA;;;SY)(A;;GA;;;%s)(A;;0x%X;;;%s)", service, pipeClientAccess, operator)
-	raw, err := winio.ListenPipe(`\\.\pipe\`+serviceName, &winio.PipeConfig{SecurityDescriptor: dacl})
+	// The operator could have changed before the first instance was bound.
+	// Acquire Runtime only now, even when the new grant has the same SID.
+	current, err := readOperator(service)
+	if err != nil || current != operator {
+		return nil, errors.Join(ErrTransition, err, raw.Close())
+	}
+	key, err := openProtectedKey(runtimeKey, registry.SET_VALUE, service)
 	if err != nil {
-		return nil, errors.Join(err, key.Close())
+		return nil, errors.Join(err, raw.Close())
 	}
 	if err := key.SetBinaryValue(publicationValue, data); err != nil {
 		return nil, errors.Join(err, raw.Close(), key.Close())

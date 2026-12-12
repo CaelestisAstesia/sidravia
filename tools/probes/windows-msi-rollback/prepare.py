@@ -15,7 +15,7 @@ def digest(path):
         return sha256(stream.read()).hexdigest()
 
 
-def prepare(tools, fixtures):
+def prepare(tools, fixtures, product=PRODUCT):
     info, edit = (tools / 'build/tools' / name for name in ('msiinfo', 'msibuild'))
     source, package = fixtures / 'machine.msi', fixtures / 'rollback.msi'
 
@@ -25,7 +25,7 @@ def prepare(tools, fixtures):
 
     original = digest(source)
     properties = table(source, 'Property')
-    if properties.get('ProductCode') != [PRODUCT] or properties.get('ALLUSERS') != ['1']:
+    if properties.get('ProductCode') != [product] or properties.get('ALLUSERS') != ['1']:
         raise ValueError('unexpected machine test fixture')
     sequence = table(source, 'InstallExecuteSequence')
     actions = table(source, 'CustomAction')

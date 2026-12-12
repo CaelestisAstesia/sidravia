@@ -17,15 +17,17 @@ jobs:
           go-version-file: go.mod
       - run: |
           export GOOS=windows GOARCH=amd64
-          go build -mod=readonly -trimpath -ldflags "-X main.BuildID=$GITHUB_SHA -X main.ProductVersion=0.8.0-alpha.1" -o sidraviactl.exe ./cmd/sidraviactl
           go build -mod=readonly -trimpath -o sidraviamanager.exe ./cmd/sidraviamanager
-          go build -mod=readonly -trimpath -ldflags "-X main.BuildID=$GITHUB_SHA -X main.ProductVersion=0.8.0-alpha.1" -o sidraviad.exe ./cmd/sidraviad
+          for version in 0.8.0-alpha.1 0.8.1 0.8.2; do
+            for cmd in sidraviactl sidraviad; do
+              go build -mod=readonly -trimpath -ldflags "-X main.BuildID=$GITHUB_SHA -X main.ProductVersion=$version" -o "$version/$cmd.exe" "./cmd/$cmd"
+            done
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: core-x64
           path: |
-            sidraviactl.exe
-            sidraviad.exe
+            0.8.*/**/*.exe
             sidraviamanager.exe
           retention-days: 1
   gui-client:
@@ -56,6 +58,10 @@ jobs:
     outputs:
       machine: ${{ steps.compile.outputs.machine }}
       rollback: ${{ steps.compile.outputs.rollback }}
+      upgrade_a: ${{ steps.compile.outputs.upgrade_a }}
+      upgrade_b: ${{ steps.compile.outputs.upgrade_b }}
+      upgrade_fault: ${{ steps.compile.outputs.upgrade_fault }}
+      upgrade_files: ${{ steps.compile.outputs.upgrade_files }}
     needs: [core, gui-client]
     runs-on: ubuntu-24.04
     container: registry.fedoraproject.org/fedora@sha256:79a29f94101a104e1710b8b512df2b31121d9b2fa3963f925e0a939fd9154800
@@ -85,20 +91,24 @@ jobs:
           import build, subprocess
           from pathlib import Path
           tools = Path("msi-tools").resolve()
-          for machine, label in [(False,"user"), (True,"machine")]:
+          for label, version in [("user","0.8.1"), ("machine","0.8.1"), ("upgrade-a","0.8.1"), ("upgrade-b","0.8.2")]:
+              machine = label != "user"
+              trial = label.startswith("upgrade-")
+              binaries = Path("core", version if trial else "0.8.0-alpha.1")
               work = Path(label)
               payload = work / "payload"
               payload.mkdir(parents=True)
-              for name in ("sidraviactl.exe","service-client.exe"):
-                  (payload/name).write_bytes((Path("core")/name).read_bytes())
+              for name in ("sidraviactl.exe","sidraviad.exe"):
+                  (payload/name).write_bytes((binaries/name).read_bytes())
+              if not trial:
+                  (payload/"service-client.exe").write_bytes(Path("core/service-client.exe").read_bytes())
               for name in ("Sidravia.exe","sidraviaupdater.exe"):
                   (payload/name).write_bytes(b"inert fixture for read-only MSI queries")
               (payload/"sidraviamanager.exe").write_bytes(Path("core/sidraviamanager.exe").read_bytes())
               (payload/"institution-profiles").mkdir()
               (payload/"institution-profiles/jlu.json").write_bytes(Path("internal/daemon/testdata/runtime-jlu-profile.json").read_bytes())
-              (payload/"sidraviad.exe").write_bytes(Path("core/sidraviad.exe").read_bytes())
               (payload/"sidravia.layout").write_text("sidravia-layout-v1 installed\n")
-              build.author(payload, {"productVersion":"0.8.1","target":"windows-amd64"}, {"Sidravia.exe"}, work, machine=machine)
+              build.author(payload, {"productVersion":version,"target":"windows-amd64"}, {"Sidravia.exe"}, work, machine=machine, upgrade_trial=trial)
               args = []
               if not machine:
                   (work/"sidravia-license.rtf").write_text(build.license_rtf(), encoding="ascii")
@@ -108,22 +118,28 @@ jobs:
               subprocess.run([tools/"build/tools/wixl/wixl","-a","x64","-o",Path("fixtures",label+".msi").resolve(),"package.wxs",*args],cwd=work,check=True)
               for table in ("AppSearch","Signature","DrLocator"):
                   subprocess.run([tools/"build/tools/msibuild",Path("fixtures",label+".msi"),"-i",build.AUTHORING/"existing_installation"/(table+".idt")],check=True)
-          # The GUI placeholder has no PE version. Reuse all scope, privilege
-          # and service checks from verify_tables on the actual machine database.
-          db = Path("fixtures/machine.msi")
-          build.add_service_checks(tools/"build/tools/msibuild", db)
-          info = tools/"build/tools/msiinfo"
-          rows = lambda table: build.msi_table(info,db,table)
-          code = dict(row[:2] for row in rows("Property"))["ProductCode"]
-          generation = "c"+build.component_id(code+"/InstallGeneration",build.MACHINE_UPGRADE)
-          files = {row[0]:row for row in rows("File")}
-          build.verify_scope(info,db,True,"0.8.1")
-          build.verify_machine(info,db,files,generation,Path("machine/payload"),{r[0]:int(r[2]) for r in rows("InstallExecuteSequence")})
-          build.verify_service(info,db,files,{r[0]:int(r[2]) for r in rows("InstallExecuteSequence")})
+              if not machine:
+                  continue
+              db = Path("fixtures", label+".msi")
+              build.add_service_checks(tools/"build/tools/msibuild", db, upgrade_trial=trial)
+              info = tools/"build/tools/msiinfo"
+              rows = lambda table: build.msi_table(info,db,table)
+              code = dict(row[:2] for row in rows("Property"))["ProductCode"]
+              generation = "c"+build.component_id(code+"/InstallGeneration",build.MACHINE_UPGRADE)
+              files = {row[0]:row for row in rows("File")}
+              sequence = {r[0]:int(r[2]) for r in rows("InstallExecuteSequence")}
+              build.verify_scope(info,db,True,version,upgrade_trial=trial)
+              build.verify_machine(info,db,files,generation,payload,sequence,upgrade_trial=trial)
+              build.verify_service(info,db,files,sequence,upgrade_trial=trial)
           PY
           echo "machine=$(sha256sum fixtures/machine.msi | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           python3 tools/probes/windows-msi-rollback/prepare.py msi-tools fixtures
           echo "rollback=$(sha256sum fixtures/rollback.msi | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          python3 tools/probes/windows-msi-upgrade/prepare.py msi-tools fixtures
+          echo "upgrade_files=$(sha256sum fixtures/upgrade-files.json | cut -d" " -f1)" >> "$GITHUB_OUTPUT"
+          for variant in a b fault; do
+            echo "upgrade_$variant=$(sha256sum "fixtures/upgrade-$variant.msi" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          done
           (cd fixtures && sha256sum *.msi)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -197,5 +213,41 @@ jobs:
         with:
           name: rollback-receipt
           path: rollback-receipt/result.json
+          retention-days: 7
+          if-no-files-found: error
+  upgrade:
+    needs: author
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: test-databases
+          path: fixtures
+      - name: Verify stopped machine upgrade, recovery and downgrade refusal
+        env:
+          EXPECTED_UPGRADE_A: ${{ needs.author.outputs.upgrade_a }}
+          EXPECTED_UPGRADE_B: ${{ needs.author.outputs.upgrade_b }}
+          EXPECTED_UPGRADE_FAULT: ${{ needs.author.outputs.upgrade_fault }}
+          EXPECTED_UPGRADE_FILES: ${{ needs.author.outputs.upgrade_files }}
+        shell: pwsh
+        run: |
+          go test -json -count=1 -run '^TestUpgradeTrialOwner$' ./internal/installation/msi > owner.jsonl
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PYTHONPATH = 'tools/developer'
+          python -c "from windows_go_receipt import verify_events; from pathlib import Path; verify_events(Path('owner.jsonl').read_bytes(),'sidravia/internal/installation/msi',{'TestUpgradeTrialOwner':()})"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/probes/windows-msi-upgrade/probe.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: upgrade-receipt
+          path: upgrade-receipt/result.json
           retention-days: 7
           if-no-files-found: error

@@ -64,10 +64,11 @@ const (
 )
 
 type ProbeResult struct {
-	Info      contract.RuntimeInfo
-	State     ProbeState
-	Status    *contract.StatusResult
-	leaseBusy bool
+	Info              contract.RuntimeInfo
+	State             ProbeState
+	Status            *contract.StatusResult
+	leaseBusy         bool
+	serviceGeneration string
 }
 
 // Probe is read-only and never starts, stops, removes or rewrites runtime state.

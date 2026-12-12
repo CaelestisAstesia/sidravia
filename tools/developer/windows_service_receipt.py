@@ -17,6 +17,17 @@ PROBE = cases('TestRegistrationPermissions', (
     'operator_changes_runtime', 'service_creates_subkeys', 'untrusted_owner',
     'inheritable_permissions'))
 PROBE['TestInstalledPipe'] = ()
+OPERATOR_STEPS = (
+    ('operator_registered', 'wrong_product_rejected', 'replacement_rejected'),
+    ('ordinary_start',),
+    ('other_user_denied',),
+    ('ordinary_dial', 'daemon_status'),
+    ('ordinary_ctl', 'ordinary_aot'),
+    ('ordinary_stop', 'publication_removed'),
+    ('stale_publication_recovered', 'regrant_revoked'),
+    ('live_revoke_rejected', 'operator_revoked', 'former_control_denied'),
+)
+OPERATOR_FLAGS = {key for step in OPERATOR_STEPS for key in step}
 
 
 def verify_probe(events):
@@ -28,25 +39,23 @@ def verify_probe(events):
             return
         pairs = re.findall(r'(?<!\S)([a-z_]+)=(\S+)', output)
         fields = dict(pairs)
-        for key in ('ordinary_start', 'other_user_denied', 'ordinary_dial', 'ordinary_ctl', 'ordinary_aot', 'ordinary_stop'):
-            if key in fields:
-                if len(fields) != len(pairs):
-                    raise ValueError('ambiguous ordinary operator evidence')
-                steps.append(fields)
-                break
+        flags = OPERATOR_FLAGS.intersection(fields)
+        if not flags:
+            return
+        if len(fields) != len(pairs) or len(steps) >= len(OPERATOR_STEPS):
+            raise ValueError('ambiguous ordinary operator evidence')
+        if flags != set(OPERATOR_STEPS[len(steps)]) or any(fields[key] != 'true' for key in flags):
+            raise ValueError('inconsistent or out-of-order ordinary operator evidence')
+        steps.append(fields)
 
     receipt.verify_events(events, 'sidravia/internal/background/winservice', PROBE, on_output=record)
-    if len(steps) != 5:
-        raise ValueError('missing or duplicate ordinary operator evidence')
-    start, denied, dial, clients, stop = steps
+    if len(steps) != len(OPERATOR_STEPS):
+        raise ValueError('missing ordinary operator evidence')
+    _, start, _, dial, clients, _, _, _ = steps
     pid = start.get('pid', '')
-    if (start.get('ordinary_start') != 'true' or not re.fullmatch('[1-9][0-9]{0,9}', pid)
-            or int(pid) > 0xffffffff or denied.get('other_user_denied') != 'true'
-            or dial.get('ordinary_dial') != 'true' or dial.get('daemon_status') != 'true'
+    if (not re.fullmatch('[1-9][0-9]{0,9}', pid) or int(pid) > 0xffffffff
             or dial.get('pid') != pid or dial.get('mode') != 'windows_service'
-            or clients.get('ordinary_ctl') != 'true' or clients.get('ordinary_aot') != 'true'
-            or clients.get('pid') != pid
-            or stop.get('ordinary_stop') != 'true' or stop.get('publication_removed') != 'true'):
+            or clients.get('pid') != pid):
         raise ValueError('inconsistent ordinary operator evidence')
     return int(pid)
 
@@ -69,7 +78,10 @@ def inspect(path, expected, machine, digest=None):
     facts.update(machine_sha256=machine.lower(), cleanup='passed', registered=True,
                  ordinary_start_pid=pid, other_user_denied=True, daemon_status_pid=pid,
                  ordinary_ctl=True, ordinary_aot=True, client_pid=pid,
-                 ordinary_stop=True, publication_removed=True)
+                 ordinary_stop=True, publication_removed=True,
+                 stale_publication_recovered=True, regrant_revoked=True)
+    for step in (OPERATOR_STEPS[0], OPERATOR_STEPS[-1]):
+        facts.update(dict.fromkeys(step, True))
     return {'schema': 1, 'kind': 'native-inspection', 'report': str(path),
             'report_kind': 'windows-service', 'status': 'passed',
             'source': {'commit': expected}, 'facts': facts}

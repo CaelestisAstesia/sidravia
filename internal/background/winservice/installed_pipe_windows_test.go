@@ -14,7 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sidravia/internal/ipc/transport"
+
 	"strconv"
 	"strings"
 	"testing"
@@ -26,8 +26,10 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
+	"sidravia/internal/installation/msi"
 	"sidravia/internal/ipc/client"
 	"sidravia/internal/ipc/contract"
+	"sidravia/internal/ipc/transport"
 )
 
 func TestInstalledPipe(t *testing.T) {
@@ -65,8 +67,29 @@ func TestInstalledPipe(t *testing.T) {
 		t.Fatal(err)
 	}
 	operator, other := newSCMProbeAccount(t), newSCMProbeAccount(t)
-	installPipeRegistration(t, operator.sid, sid.String())
-	grantFixtureControl(t, service, operator.sid)
+	const code = "{C4EF4D91-3E7A-5D42-A8E8-0C5077A74CA6}"
+	exe := filepath.Join(root, "sidraviad.exe")
+	if err := GrantOperator("{00000000-0000-0000-0000-000000000000}", exe, operator.sid); !errors.Is(err, msi.ErrMachineOwnerMismatch) {
+		t.Fatalf("wrong product granted control: unexpected result %v", err)
+	}
+	if err := GrantOperator(code, exe, operator.sid); err != nil {
+		t.Fatalf("register confirmed operator: %v", err)
+	}
+	granted := true
+	t.Cleanup(func() {
+		if granted {
+			if err := RevokeOperator(code, exe, operator.sid); err != nil {
+				t.Errorf("revoke in cleanup: %v", err)
+			}
+		}
+	})
+	if err := GrantOperator(code, exe, other.sid); !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		t.Fatalf("operator replaced without prior revocation: unexpected result %v", err)
+	}
+	if err := RevokeOperator(code, exe, other.sid); !errors.Is(err, ErrAccessDenied) {
+		t.Fatalf("wrong SID removed registration: unexpected result %v", err)
+	}
+	t.Log("operator_registered=true wrong_product_rejected=true replacement_rejected=true")
 	t.Cleanup(func() {
 		status, err := service.Query()
 		if err == nil && status.State == svc.StartPending {
@@ -93,6 +116,9 @@ func TestInstalledPipe(t *testing.T) {
 		pid = status.PID
 		t.Logf("ordinary_start=true pid=%d", pid)
 	})
+	if err := RevokeOperator(code, exe, operator.sid); !errors.Is(err, msi.ErrMachineServiceActive) {
+		t.Fatalf("revoked live service: unexpected result %v", err)
+	}
 	runAsSCMProbeAccount(t, other, func() {
 		if _, err := controller.Status(ctx); !errors.Is(err, ErrAccessDenied) {
 			t.Fatalf("second user SCM query: %v", err)
@@ -136,6 +162,14 @@ func TestInstalledPipe(t *testing.T) {
 		}
 		t.Logf("ordinary_dial=true daemon_status=true pid=%d mode=%s", result.PID, result.Mode)
 	})
+	published, err := openProtectedKey(runtimeKey, registry.QUERY_VALUE, sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, _, err := published.GetBinaryValue(publicationValue)
+	if err = errors.Join(err, published.Close()); err != nil || len(record) == 0 {
+		t.Fatalf("read live publication: %v", err)
+	}
 	runInstalledClients(t, operator, pid, build)
 	t.Logf("ordinary_ctl=true ordinary_aot=true pid=%d", pid)
 	runAsSCMProbeAccount(t, operator, func() {
@@ -156,86 +190,54 @@ func TestInstalledPipe(t *testing.T) {
 		t.Fatalf("publication after stop: %v", err)
 	}
 	t.Log("ordinary_stop=true publication_removed=true")
-}
-
-func installPipeRegistration(t *testing.T, operator, service string) {
-	t.Helper()
-	create := func(path string, fresh bool) registry.Key {
-		k, exists, err := registry.CreateKey(registry.LOCAL_MACHINE, path, registry.ALL_ACCESS|registry.WOW64_64KEY)
+	// Reproduce a stale publication without killing a running service.
+	stale, err := openProtectedKey(runtimeKey, registry.SET_VALUE, sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(stale.SetBinaryValue(publicationValue, record), stale.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if err := RevokeOperator(code, exe, operator.sid); err != nil {
+		t.Fatalf("revoke confirmed operator: %v", err)
+	}
+	granted = false
+	if key, err := registry.OpenKey(registry.LOCAL_MACHINE, serviceKey, registry.QUERY_VALUE|registry.WOW64_64KEY); !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+		if err == nil {
+			key.Close()
+		}
+		t.Fatalf("operator key after revoke: %v", err)
+	}
+	runAsSCMProbeAccount(t, operator, func() {
+		scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !exists {
-			t.Cleanup(func() {
-				if err := registry.DeleteKey(registry.LOCAL_MACHINE, path); err != nil {
-					t.Errorf("cleanup %s: %v", path, err)
-				}
-			})
+		defer windows.CloseServiceHandle(scm)
+		name, err := windows.UTF16PtrFromString(serviceName)
+		if err != nil {
+			t.Fatal(err)
 		}
-		t.Cleanup(func() {
-			if err := k.Close(); err != nil {
-				t.Error(err)
+		for _, right := range []uint32{windows.SERVICE_START, windows.SERVICE_STOP} {
+			h, err := windows.OpenService(scm, name, right)
+			if err == nil {
+				windows.CloseServiceHandle(h)
 			}
-		})
-		if fresh && exists {
-			t.Fatalf("refusing existing registration %s", path)
-		}
-		return k
-	}
-	create(`SOFTWARE\Sidravia`, false)
-	base := create(serviceKey, true)
-	acl := fmt.Sprintf("O:BAD:P(A;;KA;;;BA)(A;;KA;;;SY)(A;;KR;;;%s)(A;;KR;;;%s)", operator, service)
-	protect := func(k registry.Key, sddl string) {
-		sd, err := windows.SecurityDescriptorFromString(sddl)
-		if err != nil {
-			t.Fatal(err)
-		}
-		owner, _, err := sd.Owner()
-		if err != nil {
-			t.Fatal(err)
-		}
-		dacl, _, err := sd.DACL()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := windows.SetSecurityInfo(windows.Handle(k), windows.SE_REGISTRY_KEY, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, owner, nil, dacl, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	protect(base, acl)
-	runtime := create(runtimeKey, true)
-	protect(runtime, acl+fmt.Sprintf("(A;;0x2;;;%s)", service))
-	if err := base.SetStringValue("OperatorSID", operator); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func grantFixtureControl(t *testing.T, service *mgr.Service, operator string) {
-	t.Helper()
-	old, err := windows.GetSecurityInfo(service.Handle, windows.SE_SERVICE, windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
-		t.Fatal(err)
-	}
-	set := func(sd *windows.SECURITY_DESCRIPTOR) error {
-		dacl, _, err := sd.DACL()
-		if err != nil {
-			return err
-		}
-		return windows.SetSecurityInfo(service.Handle, windows.SE_SERVICE, windows.DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
-	}
-	rights := windows.SERVICE_START | windows.SERVICE_STOP | windows.SERVICE_QUERY_STATUS
-	acl, err := windows.SecurityDescriptorFromString(fmt.Sprintf("D:P(A;;GA;;;BA)(A;;GA;;;SY)(A;;0x%X;;;%s)", rights, operator))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := set(acl); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := set(old); err != nil {
-			t.Errorf("restore installed service DACL: %v", err)
+			if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+				t.Fatalf("revoked service right %#x: %v", right, err)
+			}
 		}
 	})
+	if err := GrantOperator(code, exe, operator.sid); err != nil {
+		t.Fatalf("regrant after stale publication: %v", err)
+	}
+	granted = true
+	if err := RevokeOperator(code, exe, operator.sid); err != nil {
+		t.Fatalf("final revoke: %v", err)
+	}
+	granted = false
+	t.Log("stale_publication_recovered=true regrant_revoked=true")
+	t.Log("live_revoke_rejected=true operator_revoked=true former_control_denied=true")
 }
 
 func runInstalledClients(t *testing.T, account scmProbeAccount, pid uint32, build string) {

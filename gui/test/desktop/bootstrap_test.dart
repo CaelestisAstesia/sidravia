@@ -20,7 +20,10 @@ void main() {
     final result = decodeGuiBootstrap(valid);
 
     expect(result.isSuccess, isTrue);
-    expect(result.value?.endpoint.toString(), 'ws://127.0.0.1:4711/ipc');
+    expect(
+      (result.value as ApplicationBootstrap).endpoint.toString(),
+      'ws://127.0.0.1:4711/ipc',
+    );
     expect(result.value?.daemonPid, 42);
   });
 
@@ -31,10 +34,10 @@ void main() {
     const endpoint = 'unix:///run/user/1000/sidravia/endpoint.sock';
     expect(decodeGuiBootstrap(withEndpoint(endpoint)).isSuccess, isFalse);
     expect(
-      decodeGuiBootstrap(
-        withEndpoint(endpoint),
-        allowUnix: true,
-      ).value?.endpoint.toString(),
+      (decodeGuiBootstrap(withEndpoint(endpoint), allowUnix: true).value
+              as ApplicationBootstrap)
+          .endpoint
+          .toString(),
       endpoint,
     );
     for (final rejected in [
@@ -190,6 +193,39 @@ void main() {
     expect(File(executable!).uri.pathSegments.last, 'sidraviad.exe');
     expect(arguments, ['gui', 'bootstrap', '--owner-pid', '77']);
   });
+
+  test(
+    'only ordinary Windows bootstrap accepts a verified service identity',
+    () async {
+      final reply = utf8.encode(
+        jsonEncode({
+          'schemaVersion': 1,
+          'productVersion': '1.0.0',
+          'buildId': 'build',
+          'mode': 'windows_service',
+          'daemonPid': 42,
+          'serviceGeneration': 'a' * 64,
+        }),
+      );
+      final launcher = ProcessGuiBootstrap(
+        ownerIdentity: _owner,
+        isWindows: () => true,
+        resolvedExecutable: () => '/fixture/Sidravia.exe',
+        launch: (_, args, _) async => _Process.completed(0, stdout: reply),
+      );
+      expect(
+        (await launcher.bootstrap()).value,
+        isA<WindowsServiceBootstrap>(),
+      );
+      expect(
+        (await launcher.bootstrap()).value,
+        isA<WindowsServiceBootstrap>(),
+      );
+      expect((await launcher.connectHeadlessBackend()).isSuccess, isFalse);
+      expect((await launcher.connectManagedBackend()).isSuccess, isFalse);
+      expect((await launcher.restartCore('info')).isSuccess, isFalse);
+    },
+  );
 
   test('MSI recovery overrides startup preference only once', () async {
     final launches = <List<String>>[];

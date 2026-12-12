@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/ipc/message_connection.dart';
 import 'package:sidravia_gui/ipc/message_ipc_client.dart';
@@ -8,11 +9,17 @@ import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 import 'package:sidravia_gui/ipc/stream_framing.dart';
 
 /// A private child owns the verified service handle for this connection.
-/// Only the installed-service status tool opts in to this transport.
-Future<SidraviaIpcClient> connectWindowsServiceIpc() =>
-    MessageIpcClient.connect(_ServiceAttempt.new);
+Future<SidraviaIpcClient> connectWindowsServiceIpc(
+  WindowsServiceBootstrap bootstrap,
+) async {
+  return MessageIpcClient.connect(
+    () => _ServiceAttempt(bootstrap.serviceGeneration),
+  );
+}
 
 class _ServiceAttempt implements IpcConnectionAttempt {
+  _ServiceAttempt(this.generation);
+  final String generation;
   bool _canceled = false;
 
   @override
@@ -29,9 +36,10 @@ class _ServiceAttempt implements IpcConnectionAttempt {
         FileSystemEntityType.file) {
       throw const IpcTransportException('ipc_connection_failed');
     }
-    final process = await Process.start(executable, const [
+    final process = await Process.start(executable, [
       'gui',
       'service-stream',
+      generation,
     ]);
     final connection = _ServiceMessages(process);
     if (_canceled) {

@@ -11,10 +11,25 @@ import (
 
 const machineService = "Sidravia"
 
+var (
+	ErrMachineOwnerMismatch = errors.New("machine service has no matching unique owning product")
+	ErrMachineServiceActive = errors.New("machine service is not stopped")
+)
+
 // CheckMachineService is the read-only preflight for the trial MSI. The
 // Installer owns the actual service transaction. A preflight does not lock
 // out other administrators changing SCM configuration after the check.
-func CheckMachineService(code, executable string, removing bool) (result error) {
+func CheckMachineService(code, executable string, removing bool) error {
+	return checkMachineService(Product{Code: code}, executable, removing, false)
+}
+
+// CheckStoppedMachineService requires one registered product owning a stopped
+// service. Operator authorization is separate from installation ownership.
+func CheckStoppedMachineService(code, executable string) error {
+	return checkMachineService(Product{Code: code}, executable, true, true)
+}
+
+func checkMachineService(owner Product, executable string, requireOwner, requireStopped bool) (result error) {
 	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
 	if err != nil {
 		return err
@@ -35,13 +50,17 @@ func CheckMachineService(code, executable string, removing bool) (result error) 
 	if err != nil {
 		return err
 	}
-	if removing {
-		product, found := products[code]
+	if requireOwner {
+		product, found := products[owner.Code]
 		if !found || len(products) != 1 {
-			return errors.New("machine service has no unique owning product")
+			return ErrMachineOwnerMismatch
 		}
-		if _, err := PerMachine.HasDesktop(product); err != nil {
+		desktop, err := PerMachine.HasDesktop(product)
+		if err != nil {
 			return err
+		}
+		if owner.Version != "" && (owner != product || desktop) {
+			return errors.New("upgrade trial requires the exact Core-only product")
 		}
 	} else if len(products) != 0 {
 		return errors.New("machine product already installed")
@@ -52,8 +71,12 @@ func CheckMachineService(code, executable string, removing bool) (result error) 
 		return err
 	}
 	defer func() { result = errors.Join(result, windows.CloseServiceHandle(scm)) }()
-	handle, err := windows.OpenService(scm, msiString(machineService), windows.SERVICE_QUERY_CONFIG)
-	if !removing && errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+	access := uint32(windows.SERVICE_QUERY_CONFIG)
+	if requireStopped {
+		access |= windows.SERVICE_QUERY_STATUS
+	}
+	handle, err := windows.OpenService(scm, msiString(machineService), access)
+	if !requireOwner && errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return nil
 	}
 	if err != nil {
@@ -61,14 +84,26 @@ func CheckMachineService(code, executable string, removing bool) (result error) 
 	}
 	service := mgr.Service{Handle: handle}
 	defer func() { result = errors.Join(result, service.Close()) }()
-	if !removing {
+	if !requireOwner {
 		return errors.New("machine service name already in use")
 	}
 	config, err := service.Config()
 	if err != nil {
 		return err
 	}
-	return verifyMachineService(config, executable)
+	if err := verifyMachineService(config, executable); err != nil {
+		return err
+	}
+	if requireStopped {
+		status, err := service.Query()
+		if err != nil {
+			return err
+		}
+		if status.State != windows.SERVICE_STOPPED {
+			return ErrMachineServiceActive
+		}
+	}
+	return nil
 }
 
 func verifyMachineService(config mgr.Config, executable string) error {

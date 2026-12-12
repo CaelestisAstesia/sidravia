@@ -20,10 +20,13 @@ def events(package, names):
         test = dict(base, Test=name)
         rows.append(dict(test, Action='run'))
         if name == 'TestInstalledPipe':
-            for message in ('ordinary_start=true pid=7136', 'other_user_denied=true',
+            for message in ('operator_registered=true wrong_product_rejected=true replacement_rejected=true',
+                            'ordinary_start=true pid=7136', 'other_user_denied=true',
                             'ordinary_dial=true daemon_status=true pid=7136 mode=windows_service',
                             'ordinary_ctl=true ordinary_aot=true pid=7136',
-                            'ordinary_stop=true publication_removed=true'):
+                            'ordinary_stop=true publication_removed=true',
+                            'stale_publication_recovered=true regrant_revoked=true',
+                            'live_revoke_rejected=true operator_revoked=true former_control_denied=true'):
                 rows.append(dict(test, Action='output', Output=f'    probe.go:42: {message}\n'))
         rows.append(dict(test, Action='pass'))
     rows.append(dict(base, Action='pass'))
@@ -109,3 +112,22 @@ class ServiceReceipt(unittest.TestCase):
             with self.subTest(position=position, row=row):
                 self.files['probe.jsonl'] = '\n'.join(rows[:position] + ([row] if row else []) + rows[position:])
                 self.check()
+
+    def test_registration_and_revocation(self):
+        original = self.files['probe.jsonl']
+        for field in ('operator_registered', 'wrong_product_rejected', 'replacement_rejected',
+                      'stale_publication_recovered', 'regrant_revoked',
+                      'live_revoke_rejected', 'operator_revoked', 'former_control_denied'):
+            for change in ('', field + '=false'):
+                with self.subTest(field=field, change=change):
+                    self.files['probe.jsonl'] = original.replace(field + '=true', change)
+                    self.check()
+        for field, offset in (('operator_registered', 1), ('operator_revoked', -1)):
+            rows = original.splitlines()
+            i = next(i for i, row in enumerate(rows) if field in row)
+            event = rows.pop(i)
+            self.files['probe.jsonl'] = '\n'.join(rows)
+            self.check()
+            rows.insert(i + offset, event)
+            self.files['probe.jsonl'] = '\n'.join(rows)
+            self.check()

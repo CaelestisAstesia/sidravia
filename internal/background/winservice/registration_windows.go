@@ -29,15 +29,20 @@ func openProtectedKey(path string, access uint32, writer *windows.SID) (registry
 	if err != nil {
 		return 0, err
 	}
+	err = checkGrantKey(k, writer)
+	if err != nil {
+		return 0, errors.Join(fmt.Errorf("verify service registration permissions: %w", err), k.Close())
+	}
+	return k, nil
+}
+
+func checkGrantKey(k registry.Key, writer *windows.SID) error {
 	sd, err := windows.GetSecurityInfo(windows.Handle(k), windows.SE_REGISTRY_KEY,
 		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err == nil {
 		err = checkRegistrationACL(sd, writer)
 	}
-	if err != nil {
-		return 0, errors.Join(fmt.Errorf("verify service registration permissions: %w", err), k.Close())
-	}
-	return k, nil
+	return err
 }
 
 func registrationAdmin(sid *windows.SID) bool {

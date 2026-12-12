@@ -26,6 +26,9 @@ class _WebSocketAttempt implements IpcConnectionAttempt {
 
   Future<IpcMessageConnection> _open(GuiBootstrap bootstrap) async {
     try {
+      if (bootstrap is! ApplicationBootstrap) {
+        throw const IpcTransportException('ipc_handshake_failed');
+      }
       final socket = await WebSocket.connect(
         bootstrap.endpoint.toString(),
         headers: {

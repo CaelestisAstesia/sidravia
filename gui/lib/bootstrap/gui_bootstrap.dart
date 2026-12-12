@@ -4,10 +4,8 @@ const _bootstrapSchemaVersion = 1;
 const _bootstrapFailureCode = 'bootstrap_failed';
 const _bootstrapFailureMessage = 'GUI bootstrap 失败';
 
-class GuiBootstrap {
-  const GuiBootstrap({
-    required this.endpoint,
-    required this.token,
+sealed class GuiBootstrap {
+  const GuiBootstrap._({
     required this.productVersion,
     required this.buildId,
     required this.daemonPid,
@@ -15,13 +13,45 @@ class GuiBootstrap {
     this.logLevel,
   });
 
-  final Uri endpoint;
-  final String token;
+  const factory GuiBootstrap({
+    required Uri endpoint,
+    required String token,
+    required String productVersion,
+    required String buildId,
+    required int daemonPid,
+    required String mode,
+    String? logLevel,
+  }) = ApplicationBootstrap;
+
   final String productVersion;
   final String buildId;
   final int daemonPid;
   final String mode;
   final String? logLevel;
+}
+
+final class ApplicationBootstrap extends GuiBootstrap {
+  const ApplicationBootstrap({
+    required this.endpoint,
+    required this.token,
+    required super.productVersion,
+    required super.buildId,
+    required super.daemonPid,
+    required super.mode,
+    super.logLevel,
+  }) : super._();
+  final Uri endpoint;
+  final String token;
+}
+
+final class WindowsServiceBootstrap extends GuiBootstrap {
+  const WindowsServiceBootstrap({
+    required super.productVersion,
+    required super.buildId,
+    required super.daemonPid,
+    required this.serviceGeneration,
+  }) : super._(mode: 'windows_service');
+  final String serviceGeneration;
 }
 
 class GuiBootstrapFailure {
@@ -142,9 +172,49 @@ class UnsupportedGuiBootstrapper implements GuiBootstrapper {
       const GuiBootstrapResult.failure(GuiBootstrapFailure.unsupportedPlatform);
 }
 
-GuiBootstrapResult decodeGuiBootstrap(String source, {bool allowUnix = false}) {
+GuiBootstrapResult decodeGuiBootstrap(
+  String source, {
+  bool allowUnix = false,
+  bool allowWindowsService = false,
+}) {
   try {
     final decoded = jsonDecode(source);
+    if (allowWindowsService &&
+        decoded is Map<String, dynamic> &&
+        decoded['mode'] == 'windows_service') {
+      final generation = decoded['serviceGeneration'];
+      final version = decoded['productVersion'];
+      final build = decoded['buildId'];
+      final pid = decoded['daemonPid'];
+      if (!_hasExactKeys(decoded, const {
+            'schemaVersion',
+            'mode',
+            'productVersion',
+            'buildId',
+            'daemonPid',
+            'serviceGeneration',
+          }) ||
+          decoded['schemaVersion'] is! int ||
+          decoded['schemaVersion'] != _bootstrapSchemaVersion ||
+          version is! String ||
+          version.isEmpty ||
+          build is! String ||
+          build.isEmpty ||
+          pid is! int ||
+          pid <= 0 ||
+          generation is! String ||
+          !RegExp(r'^[0-9a-f]{64}$').hasMatch(generation)) {
+        return const GuiBootstrapResult.failure(GuiBootstrapFailure.failed);
+      }
+      return GuiBootstrapResult.success(
+        WindowsServiceBootstrap(
+          productVersion: version,
+          buildId: build,
+          daemonPid: pid,
+          serviceGeneration: generation,
+        ),
+      );
+    }
     if (decoded is! Map<String, dynamic> ||
         !_hasExactKeys(decoded, {
           'schemaVersion',

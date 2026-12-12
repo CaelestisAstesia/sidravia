@@ -13,6 +13,7 @@ import 'package:sidravia_gui/connection/state/gui_capabilities.dart';
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
+import 'package:sidravia_gui/ipc/service_status.dart';
 import 'package:sidravia_gui/ipc/web_socket_ipc_client.dart';
 import 'package:sidravia_gui/ipc/state_models.dart';
 import 'package:sidravia_gui/ipc/state_subscription.dart';
@@ -191,6 +192,7 @@ class GuiController extends ChangeNotifier {
         supportsVersionedStart: supportsOverrideEditing,
         generation: _generation,
         managedBackendStopped: _managedBackendStopped || _localStopped,
+        serviceStatusOnly: _failure?.code == 'service_status_only',
         headlessBackendStopped:
             attachedToHeadless && _failure?.code == 'daemon_stopped',
         notice: notice ?? _issueNotice,
@@ -440,13 +442,17 @@ class GuiController extends ChangeNotifier {
       _coreRestartFailed = false;
       final restore = _restoreConfiguration;
       _restoreConfiguration = null;
-      final client = await connector(boot.value!);
+      final bootstrap = boot.value;
+      if (bootstrap is! ApplicationBootstrap) {
+        throw const IpcTransportException('ipc_handshake_failed');
+      }
+      final client = await connector(bootstrap);
       if (!_canContinue(generation)) {
         await _closeQuietly(client);
         return;
       }
-      _backendMode = boot.value!.mode;
-      _attach(client, boot.value!);
+      _backendMode = bootstrap.mode;
+      _attach(client, bootstrap);
       await _refresh(generation, client);
       if (!_canContinue(generation) || _state != GuiConnectionState.ready) {
         return;
@@ -941,7 +947,7 @@ class GuiController extends ChangeNotifier {
     }
   }
 
-  void _attach(SidraviaIpcClient client, GuiBootstrap bootstrap) {
+  void _attach(SidraviaIpcClient client, ApplicationBootstrap bootstrap) {
     if (_daemonToken != bootstrap.token) {
       _dismissedIssueRevision = null;
       _daemonToken = bootstrap.token;
@@ -987,14 +993,33 @@ class GuiController extends ChangeNotifier {
         _setFailure(boot.failure!);
         return;
       }
-      _backendMode = boot.value!.mode;
+      final bootstrap = boot.value!;
+      _backendMode = bootstrap.mode;
       if (_serviceManaged) _managedReconnect = true;
-      final client = await connector(boot.value!);
+      final client = await connector(bootstrap);
       if (!_canContinue(generation)) {
         await _closeQuietly(client);
         return;
       }
-      _attach(client, boot.value!);
+      if (bootstrap is WindowsServiceBootstrap) {
+        // The service does not offer business data or event subscriptions.
+        // Never attach its client to the normal interactive session.
+        try {
+          await readServiceStatus(client, bootstrap);
+        } finally {
+          await _closeQuietly(client);
+        }
+        if (!_canContinue(generation)) return;
+        _snapshot = null;
+        _setFailure(
+          const GuiBootstrapFailure(
+            'service_status_only',
+            '上次查询时 Windows 服务正在运行，当前仅支持状态查询。',
+          ),
+        );
+        return;
+      }
+      _attach(client, bootstrap as ApplicationBootstrap);
       await _refresh(generation, client);
     } on Object catch (error) {
       if (_current(generation)) _setFailure(_ipcFailure(error));
@@ -1154,6 +1179,7 @@ class GuiController extends ChangeNotifier {
         _exitRequested ||
         _client != null ||
         _failure?.code == 'unsupported_platform' ||
+        _failure?.code == 'service_status_only' ||
         _coreRestartFailed ||
         _timer != null) {
       return;
@@ -1268,7 +1294,8 @@ class GuiController extends ChangeNotifier {
     if (failure.code == 'installation_mismatch') _notice = failure.message;
     _state = _snapshot != null
         ? GuiConnectionState.stale
-        : failure.code == 'unsupported_platform'
+        : failure.code == 'unsupported_platform' ||
+              failure.code == 'service_status_only'
         ? GuiConnectionState.unsupported
         : GuiConnectionState.failed;
     _notify();

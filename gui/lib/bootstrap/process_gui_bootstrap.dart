@@ -163,6 +163,12 @@ class ProcessGuiBootstrap
       return decodeGuiBootstrap(
         utf8.decode(stdout, allowMalformed: false),
         allowUnix: _isLinux(),
+        allowWindowsService:
+            _isWindows() &&
+            operation == 'bootstrap' &&
+            !systemdOnly &&
+            !headlessOnly &&
+            recoveryOperation == null,
       );
     } on Object {
       if (child != null && !exited) child.kill();

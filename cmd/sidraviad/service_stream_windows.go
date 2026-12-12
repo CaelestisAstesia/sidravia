@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/launch"
 	"sidravia/internal/background/winservice"
 	"sidravia/internal/installation/layout"
@@ -14,7 +15,7 @@ import (
 
 // runServiceStream is a private GUI child. Neither endpoint nor credentials
 // come from arguments. Only IPC frames may appear on stdout.
-func runServiceStream() int {
+func runServiceStream(expected string) int {
 	ns, err := layout.NewNamespace(os.Getenv(launch.EnvNamespace))
 	if err != nil || !ns.IsProduction() {
 		return 2
@@ -39,10 +40,14 @@ func runServiceStream() int {
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	stream, _, err := winservice.DialStream(ctx, BuildID, ProductVersion)
+	stream, peer, err := winservice.DialStream(ctx, BuildID, ProductVersion)
 	cancel()
 	if err != nil {
 		return 15
+	}
+	if daemonctl.ServiceGenerationID(peer.Generation) != expected {
+		_ = stream.Close()
+		return 13
 	}
 	if err := relayServiceStream(os.Stdin, os.Stdout, stream); err != nil {
 		return 1

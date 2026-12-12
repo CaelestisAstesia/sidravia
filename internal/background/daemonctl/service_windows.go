@@ -2,6 +2,8 @@ package daemonctl
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 
 	"sidravia/internal/background/winservice"
@@ -19,5 +21,13 @@ func probeMachineStatus(ctx context.Context, identity Identity) (ProbeResult, er
 	if err := errors.Join(err, conn.Close()); err != nil {
 		return ProbeResult{}, wrapSafeOperation("核对 Windows 系统服务状态", err)
 	}
+	result.serviceGeneration = ServiceGenerationID(peer.Generation)
 	return result, nil
+}
+
+// ServiceGenerationID binds a subsequent GUI relay to the service observed
+// during bootstrap. It conveys no authorization to open the pipe.
+func ServiceGenerationID(generation string) string {
+	digest := sha256.Sum256([]byte(generation))
+	return hex.EncodeToString(digest[:])
 }

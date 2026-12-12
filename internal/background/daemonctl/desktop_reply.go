@@ -13,19 +13,31 @@ var ErrMultiSession = errors.New("multi-session daemon is managed by CTL")
 var ErrInvalidDesktopReply = errors.New("desktop bootstrap confirmation failed")
 
 type guiBootstrapSuccess struct {
-	LogLevel       string `json:"logLevel,omitempty"`
-	SchemaVersion  int    `json:"schemaVersion"`
-	Endpoint       string `json:"endpoint"`
-	Token          string `json:"token"`
-	ProductVersion string `json:"productVersion"`
-	BuildID        string `json:"buildId"`
-	DaemonPID      int    `json:"daemonPid"`
-	Mode           string `json:"mode"`
+	LogLevel          string `json:"logLevel,omitempty"`
+	SchemaVersion     int    `json:"schemaVersion"`
+	Endpoint          string `json:"endpoint,omitempty"`
+	Token             string `json:"token,omitempty"`
+	ProductVersion    string `json:"productVersion"`
+	BuildID           string `json:"buildId"`
+	DaemonPID         int    `json:"daemonPid"`
+	ServiceGeneration string `json:"serviceGeneration,omitempty"`
+	Mode              string `json:"mode"`
 }
 
 func WriteDesktopReply(output io.Writer, identity Identity, ownerPID int, result DesktopBootstrapResult) error {
 	if result.Status.SessionMode == contract.SessionMulti {
 		return ErrMultiSession
+	}
+	if result.Status.Mode == contract.DaemonModeWindowsService {
+		if result.serviceGeneration == "" || result.Info != (contract.RuntimeInfo{}) ||
+			result.Status.Status != "running" || result.Status.DesktopOwnerPID != nil || result.Status.DesktopOwnerStart != "" ||
+			checkStatusIdentity(identity, result.Status.PID, &result.Status) != nil {
+			return ErrInvalidDesktopReply
+		}
+		return json.NewEncoder(output).Encode(guiBootstrapSuccess{
+			SchemaVersion: 1, ProductVersion: identity.ProductVersion, BuildID: identity.BuildID,
+			Mode: result.Status.Mode, DaemonPID: result.Status.PID, ServiceGeneration: result.serviceGeneration,
+		})
 	}
 	desktop := result.Status.Mode == string(launchcontract.ModeDesktop) &&
 		result.Status.DesktopOwnerPID != nil && *result.Status.DesktopOwnerPID == ownerPID
