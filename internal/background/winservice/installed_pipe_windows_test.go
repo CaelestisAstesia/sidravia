@@ -74,17 +74,7 @@ func TestInstalledPipe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("approving administrator: %v", err)
 	}
-	token, err := windows.GetCurrentProcessToken().GetLinkedToken()
-	if err != nil {
-		t.Fatalf("host lacks linked UAC token: %v", err)
-	}
-	defer token.Close()
-	user, err := token.GetTokenUser()
-	if err != nil || user.User.Sid.String() != approved || token.IsElevated() {
-		t.Fatal("expected filtered token for approving administrator")
-	}
-	operator, other := scmProbeAccount{sid: approved, token: token}, newSCMProbeAccount(t)
-	runAsSCMProbeAccount(t, operator, func() {})
+	operator, other := scmProbeAccount{sid: approved}, newSCMProbeAccount(t)
 	const code = "{C4EF4D91-3E7A-5D42-A8E8-0C5077A74CA6}"
 	exe := filepath.Join(root, "sidraviad.exe")
 	if err := GrantOperator("{00000000-0000-0000-0000-000000000000}", exe, operator.sid); !errors.Is(err, msi.ErrMachineOwnerMismatch) {
@@ -105,7 +95,6 @@ func TestInstalledPipe(t *testing.T) {
 	if err := RevokeOperator(code, exe, other.sid); !errors.Is(err, ErrAccessDenied) {
 		t.Fatalf("wrong SID removed registration: unexpected result %v", err)
 	}
-	t.Log("operator_registered=true admin_self_confirmed=true filtered_token=true manager_grant=true wrong_product_rejected=true replacement_rejected=true")
 	t.Cleanup(func() {
 		status, err := service.Query()
 		if err == nil && status.State == svc.StartPending {
@@ -123,6 +112,46 @@ func TestInstalledPipe(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 350*time.Second)
 	defer cancel()
+	t.Log("elevated_manager_grant_checked=true unrelated_sid_rejected=true")
+	process, err := windows.OpenCurrentProcessToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer process.Close()
+	token, linkErr := process.GetLinkedToken()
+	if linkErr != nil {
+		// Keep setup/profile evidence separate. This must never satisfy the UAC check.
+		status, submitted, err := controller.Start(ctx)
+		if err != nil || !submitted || status.State != StateRunning || status.PID == 0 {
+			t.Fatalf("setup profile startup: %+v submitted=%v err=%v", status, submitted, err)
+		}
+		conn, peer, err := DialStream(ctx, build, version)
+		if err != nil {
+			t.Fatalf("setup profile pipe: %v", err)
+		}
+		if err := conn.Close(); err != nil || peer.PID != status.PID || peer.Generation == "" {
+			t.Fatalf("setup profile identity: %v", err)
+		}
+		t.Log("elevated_profile_start=true elevated_pipe_identity=true")
+		runInstalledClients(t, other, 0, build, "denied")
+		stopped, _, err := controller.Stop(ctx)
+		if err != nil || stopped.State != StateStopped {
+			t.Fatalf("setup stop: %+v err=%v", stopped, err)
+		}
+		checkRemovalBlocked(t, ctx)
+		changeViaManager(t, root, "revoke", operator.sid, code, exe)
+		granted = false
+		t.Log("elevated_manager_revoke_checked=true unrelated_user_denied=true uninstall_guard_checked=true")
+		t.Fatalf("host lacks linked UAC token: %v", linkErr)
+	}
+	defer token.Close()
+	user, err := token.GetTokenUser()
+	if err != nil || user.User.Sid.String() != approved || token.IsElevated() {
+		t.Fatal("expected filtered token for approving administrator")
+	}
+	operator.token = token
+	runAsSCMProbeAccount(t, operator, func() {})
+	t.Log("operator_registered=true admin_self_confirmed=true filtered_token=true manager_grant=true wrong_product_rejected=true replacement_rejected=true")
 	var pid uint32
 	runAsSCMProbeAccount(t, operator, func() {
 		status, submitted, err := controller.Start(ctx)
