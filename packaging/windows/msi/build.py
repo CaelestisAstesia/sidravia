@@ -23,6 +23,17 @@ INSTALL_DIRECTORY = "SidraviaFolder"
 GENERATION_KEY = r"Software\Sidravia\Installer\Products"
 GENERATION_PROPERTY = "SIDRAVIAINSTALLGENERATION"
 NAMESPACE = "http://schemas.microsoft.com/wix/2006/wi"
+SERVICE_CHECK_MANAGER = "SidraviaServiceCheckManager"
+# Immediate, synchronous Type 2 actions use the invoking token and check exit
+# status before the transaction. Never elevate the embedded checker.
+SERVICE_CHECKS = (
+    ("CheckServiceInstall", "NOT Installed", 1451, "check-service-install"),
+    ("CheckServiceRemoval", "Installed", 1452, "check-service-remove"),
+)
+REJECT_SERVICE_CHANGE = (
+    'RollbackDisabled OR UPGRADINGPRODUCTCODE OR PATCH OR REINSTALL OR '
+    '(Installed AND (REMOVE <> "ALL" OR &Core <> 2)) OR (NOT Installed AND &Core <> 3)'
+)
 UNINSTALL_MANAGER = "SidraviaUninstallManager"
 UNINSTALL_ACTION = "RemoveUserIntegration"
 UNINSTALL_COMMAND = "msi uninstall-integration [ProductCode]"
@@ -269,7 +280,9 @@ def author(payload, inputs, desktop_paths, work, *, machine=False):
     element(ui_sequence, "LaunchConditions", Sequence="100")
     element(product, "CustomAction", Id="SetInstallLocation", Property="ARPINSTALLLOCATION", Value=f"[{INSTALL_DIRECTORY}]")
     element(sequence, "Custom", Action="SetInstallLocation", After="CostFinalize")
-    if not machine:
+    if machine:
+        element(product, "Binary", Id=SERVICE_CHECK_MANAGER, SourceFile="payload/sidraviamanager.exe")
+    else:
         element(sequence, "RemoveExistingProducts", After="InstallFinalize")
         author_user_actions(product, sequence, ui_sequence)
 
@@ -433,7 +446,7 @@ def verify_tables(msiinfo, package, inputs, payload, *, machine=False):
         raise ValueError("MSI unattended installations must check local ownership")
     verify_scope(msiinfo, package, machine, inputs["productVersion"])
     if machine:
-        verify_machine(msiinfo, package, expected, expected_generation[-1])
+        verify_machine(msiinfo, package, expected, expected_generation[-1], payload, execute_actions)
         verify_service(msiinfo, package, files, execute_actions)
         return
     tables = subprocess.check_output([msiinfo, "tables", package], text=True).splitlines()
@@ -489,7 +502,7 @@ def verify_tables(msiinfo, package, inputs, payload, *, machine=False):
     verify_wizard(msiinfo, package)
 
 
-def verify_machine(msiinfo, package, files, generation):
+def verify_machine(msiinfo, package, files, generation, payload, sequence):
     directory = next(row for row in msi_table(msiinfo, package, "Directory") if row[0] == INSTALL_DIRECTORY)
     if directory[1:] != ["ProgramFiles64Folder", "Sidravia"]:
         raise ValueError("Machine test requires the fixed 64-bit Program Files directory")
@@ -499,9 +512,45 @@ def verify_machine(msiinfo, package, files, generation):
     identities = {generation} | {"c" + key[1:] for key in files}
     if components != {key: guid(uuid.UUID(key[1:])) for key in identities}:
         raise ValueError("Machine test component identity mismatch")
-    actions = msi_table(msiinfo, package, "CustomAction")
-    if actions != [["SetInstallLocation", "51", "ARPINSTALLLOCATION", f"[{INSTALL_DIRECTORY}]", ""]]:
-        raise ValueError("Machine test cannot run user integration or executable actions")
+    embedded = subprocess.check_output([msiinfo, "extract", package, "Binary." + SERVICE_CHECK_MANAGER])
+    if hashlib.sha256(embedded).hexdigest() != digest(payload / "sidraviamanager.exe"):
+        raise ValueError("Machine preflight must use the exact packaged manager")
+    actions = {row[0]: row[1:] for row in msi_table(msiinfo, package, "CustomAction")}
+    expected = {
+        "SetInstallLocation": ["51", "ARPINSTALLLOCATION", f"[{INSTALL_DIRECTORY}]", ""],
+        "RejectServiceChange": ["19", "", "Unsupported service transaction.", ""],
+    }
+    steps = {row[0]: row[1:] for row in msi_table(msiinfo, package, "InstallExecuteSequence")}
+    if steps.get("RejectServiceChange") != [REJECT_SERVICE_CHANGE, "1450"]:
+        raise ValueError("Machine test must reject unsupported service changes")
+    for action, condition, position, command in SERVICE_CHECKS:
+        expected[action] = ["2", SERVICE_CHECK_MANAGER, service_check_command(command), ""]
+        if steps.get(action) != [condition, str(position)]:
+            raise ValueError("Missing machine service ownership check")
+    if actions != expected or not sequence["InstallValidate"] < 1450 < 1452 < sequence["InstallInitialize"]:
+        raise ValueError("Machine service ownership checks must complete before any change")
+
+
+def service_check_command(command):
+    return f'msi {command} [ProductCode] "[{INSTALL_DIRECTORY}]{SERVICE_EXE}"'
+
+
+def add_service_checks(msibuild, package):
+    # Wixl emits Type 50 instead of Type 2 for an EXE stored in Binary.
+    queries = [
+        "INSERT INTO CustomAction (Action, Type, Target) VALUES "
+        "('RejectServiceChange',19,'Unsupported service transaction.')",
+        "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
+        f"('RejectServiceChange','{REJECT_SERVICE_CHANGE}',1450)",
+    ]
+    for action, condition, position, command in SERVICE_CHECKS:
+        queries.extend([
+            "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES "
+            f"('{action}',2,'{SERVICE_CHECK_MANAGER}','{service_check_command(command)}')",
+            "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
+            f"('{action}','{condition}',{position})",
+        ])
+    subprocess.run([msibuild, package, *(arg for query in queries for arg in ("-q", query))], check=True)
 
 
 def verify_service(msiinfo, package, files, actions):
@@ -615,7 +664,9 @@ def main():
         subprocess.run([args.msibuild.resolve(), package, "-i", authoring / "existing_installation" / "AppSearch.idt",
                         "-i", authoring / "existing_installation" / "DrLocator.idt",
                         "-i", authoring / "existing_installation" / "Signature.idt"], check=True)
-        if not machine:
+        if machine:
+            add_service_checks(args.msibuild.resolve(), package)
+        else:
             # The pinned Wixl supports Binary streams but emits Type 50 for EXE
             # actions with no FileKey. Type 2 formats the executable's command line
             # while scheduling it. Passing [CustomActionData] as Target loses the

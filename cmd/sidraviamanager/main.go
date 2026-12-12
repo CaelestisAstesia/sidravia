@@ -59,6 +59,8 @@ func runCommand(ctx context.Context, args []string) int {
 	}
 	if len(args) == 4 && args[0] == "msi" {
 		switch args[1] {
+		case "check-service-install", "check-service-remove":
+			return checkMSIService(args[2], args[3], args[1] == "check-service-remove")
 		case "authorize-cleanup":
 			return writeCleanup(os.Stdout, management.AuthorizeMSICleanup(ctx, args[2], args[3]), 1)
 		case "cleanup-data":
