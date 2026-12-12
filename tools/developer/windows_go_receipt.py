@@ -1,4 +1,4 @@
-"""Inspect a single hosted Windows winservice go test -json invocation."""
+"""Inspect a single Windows native go test -json invocation."""
 import hashlib
 import io
 import json
@@ -41,11 +41,11 @@ def read(path):
     with path.open('rb') as stream:
         data = stream.read(4194305)
     if len(data) > 4194304:
-        raise ValueError('oversized service receipt')
+        raise ValueError('oversized native receipt')
     return data
 
 
-def artifact_inputs(path, filename, digest):
+def artifact_inputs(path, metadata_name, filename, digest):
     if not digest or not re.fullmatch('sha256:[0-9a-f]{64}', digest):
         raise ValueError('provide the trusted Actions --artifact-digest sha256:...')
     data = read(path)
@@ -60,34 +60,35 @@ def artifact_inputs(path, filename, digest):
                 if (name.casefold() in names or not re.fullmatch(r'[A-Za-z0-9_-]+[.][A-Za-z0-9]+', name)
                         or entry.orig_filename != name or stat.S_ISLNK(entry.external_attr >> 16)
                         or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)):
-                    raise ValueError('unexpected Windows service ZIP member')
+                    raise ValueError('unexpected Windows native ZIP member')
                 names.add(name.casefold())
             root = zipfile.Path(archive)
-            return read(root / 'runner.json'), read(root / filename)
+            return read(root / metadata_name), read(root / filename)
     except (zipfile.BadZipFile, RuntimeError, zlib.error, KeyError) as error:
-        raise ValueError('invalid Windows service ZIP') from error
+        raise ValueError('invalid Windows native ZIP') from error
 
 
-def inspect(path, kind, expected, digest=None):
+def inputs(path, metadata_name, filename, expected, digest):
     if not expected or not re.fullmatch('[0-9a-f]{40}', expected):
         raise ValueError('provide a full lowercase --expected-sha')
     path = Path(path).resolve()
-    filename, required = PROFILES[kind]
-    facts = {'required_tests': sorted(required)}
+    facts = {}
     if path.is_dir():
         if digest is not None:
             raise ValueError('--artifact-digest requires the original ZIP')
-        metadata, events = read(path / 'runner.json'), read(path / filename)
+        metadata, events = read(path / metadata_name), read(path / filename)
         path = path / filename
-        facts['candidate_identity'] = 'runner.json only'
+        facts['candidate_identity'] = metadata_name + ' only'
     else:
-        metadata, events = artifact_inputs(path, filename, digest)
-        facts.update(candidate_identity='runner.json and supplied ZIP digest', artifact_digest=digest)
+        metadata, events = artifact_inputs(path, metadata_name, filename, digest)
+        facts.update(candidate_identity=metadata_name + ' and supplied ZIP digest', artifact_digest=digest)
     runner = json.loads(metadata.decode('utf-8-sig'))
-    if (not isinstance(runner, dict) or runner.get('sha') != expected
-            or runner.get('runner') != 'github-hosted' or runner.get('os') != 'Windows'
-            or runner.get('arch') != 'X64' or runner.get('admin') is not True):
-        raise ValueError('unexpected candidate or Windows runner')
+    if not isinstance(runner, dict) or runner.get('sha') != expected:
+        raise ValueError('unexpected candidate')
+    return path, facts, runner, events
+
+
+def verify_events(events, package, required):
     active = set()
     passed = set()
     pending = {test: list(messages) for test, messages in required.items()}
@@ -96,7 +97,7 @@ def inspect(path, kind, expected, digest=None):
         event = json.loads(line)
         error = ValueError(f'invalid or unsuccessful Go event at line {number}')
         if (finished or not isinstance(event, dict)
-                or event.get('Package') != 'sidravia/internal/background/winservice'):
+                or event.get('Package') != package):
             raise error
         action = event.get('Action')
         test = event.get('Test', '')
@@ -132,7 +133,17 @@ def inspect(path, kind, expected, digest=None):
         else:
             raise error
     if not finished or required.keys() - passed:
-        raise ValueError('missing package pass or required Windows service tests')
+        raise ValueError('missing package pass or required native tests')
+
+
+def inspect(path, kind, expected, digest=None):
+    filename, required = PROFILES[kind]
+    path, facts, runner, events = inputs(path, 'runner.json', filename, expected, digest)
+    if (runner.get('runner') != 'github-hosted' or runner.get('os') != 'Windows'
+            or runner.get('arch') != 'X64' or runner.get('admin') is not True):
+        raise ValueError('unexpected Windows runner')
+    verify_events(events, 'sidravia/internal/background/winservice', required)
+    facts['required_tests'] = sorted(required)
     return {'schema': 1, 'kind': 'native-inspection', 'report': str(path),
             'report_kind': kind, 'status': 'passed', 'source': {'commit': expected},
             'facts': facts}
