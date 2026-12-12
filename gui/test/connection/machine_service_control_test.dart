@@ -28,6 +28,7 @@ Map<String, dynamic> receipt(bool running) => {
 class Machine extends FakeManager
     implements UserServiceManager, GuiBootstrapper, GuiManagedBootstrapper {
   bool running = true;
+  int observations = 0;
   bool authorized = true;
   final actions = <String>[];
   @override
@@ -50,16 +51,19 @@ class Machine extends FakeManager
   @override
   Future<GuiBootstrapResult> bootstrap() => connectManagedBackend();
   @override
-  Future<GuiBootstrapResult> connectManagedBackend() async => running
-      ? const GuiBootstrapResult.success(
-          WindowsServiceBootstrap(
-            productVersion: '1.0.0',
-            buildId: 'build',
-            daemonPid: 42,
-            serviceGeneration: 'test',
-          ),
-        )
-      : const GuiBootstrapResult.failure(GuiBootstrapFailure.failed);
+  Future<GuiBootstrapResult> connectManagedBackend() async {
+    observations++;
+    return running
+        ? const GuiBootstrapResult.success(
+            WindowsServiceBootstrap(
+              productVersion: '1.0.0',
+              buildId: 'build',
+              daemonPid: 42,
+              serviceGeneration: 'test',
+            ),
+          )
+        : const GuiBootstrapResult.failure(GuiBootstrapFailure.failed);
+  }
 }
 
 class _Client implements SidraviaIpcClient {
@@ -140,7 +144,7 @@ void main() {
     final controller = GuiController(
       bootstrapper: manager,
       connector: (_) async => _Client(),
-      reconnectDelay: const Duration(minutes: 1),
+      reconnectDelay: const Duration(milliseconds: 50),
     )..bindUserService(manager);
     await controller.start();
     expect(controller.usesSystemdLogs, isFalse);
@@ -167,9 +171,13 @@ void main() {
     await tester.tap(find.text('确认'));
     await tester.pumpAndSettle();
     expect(controller.connectionPresentation.statusTitle, '后台已停止');
+    final stoppedAt = manager.observations;
+    await tester.pump(const Duration(seconds: 35));
+    expect(manager.observations, stoppedAt);
     await tester.tap(find.text('启动后台'));
     await tester.pumpAndSettle();
     expect(manager.actions, ['stop', 'start']);
+    expect(manager.observations, stoppedAt + 1);
     expect(controller.failure?.code, 'service_status_only');
     expect(controller.snapshot, isNull);
     expect(find.text('上次查询时运行中'), findsOneWidget);

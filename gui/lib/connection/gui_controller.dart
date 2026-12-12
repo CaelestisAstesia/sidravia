@@ -178,6 +178,8 @@ class GuiController extends ChangeNotifier {
       _userBusy || _userServiceAction != null || _maintenanceFrozen;
   bool get _managedBackendStopped =>
       _userServiceStatus?.canControl == true && !_userServiceStatus!.running;
+  bool get _pauseServiceReconnect =>
+      _managedBackendStopped && _userServiceStatus?.controlOnly == true;
   GuiCapabilities get capabilities => GuiCapabilities(
     state: _state,
     snapshot: _snapshot,
@@ -265,6 +267,11 @@ class GuiController extends ChangeNotifier {
     }
     if (_disposed || _exitRequested || revision != _userServiceRevision) return;
     _userServiceStatus = status;
+    // The SCM read may complete after bootstrap has scheduled a retry.
+    if (_pauseServiceReconnect) {
+      _timer?.cancel();
+      _timer = null;
+    }
     if (status?.canControl == true) _managedReconnect = true;
     _notify();
   }
@@ -317,7 +324,11 @@ class GuiController extends ChangeNotifier {
         _notice = '后台状态已变化，请检查当前状态。';
         return false;
       }
-      await manager.userService(action);
+      final result = await manager.userService(action);
+      if (result?.controlOnly == true) {
+        ++_userServiceRevision;
+        _userServiceStatus = result;
+      }
       _managedReconnect = true;
       await _transition;
       if (_disposed || _exitRequested) return false;
@@ -1186,6 +1197,7 @@ class GuiController extends ChangeNotifier {
         _client != null ||
         _failure?.code == 'unsupported_platform' ||
         _failure?.code == 'service_status_only' ||
+        _pauseServiceReconnect ||
         _coreRestartFailed ||
         _timer != null) {
       return;

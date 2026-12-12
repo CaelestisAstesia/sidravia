@@ -101,6 +101,13 @@ void main() {
       );
       exit(0);
     } on Object {
+      try {
+        final marker = File('${report.path}.stage');
+        await marker.create(exclusive: true);
+        await marker.writeAsString(stage, flush: true);
+      } on FileSystemException {
+        // Preserve failure even when the private report path is unavailable.
+      }
       stderr.writeln('service_control_failed stage=$stage');
       exit(1);
     }
