@@ -12,8 +12,9 @@ import (
 // DesktopBootstrapResult is authoritative only after desktop readiness has
 // confirmed the exact requested owner and build identity.
 type DesktopBootstrapResult struct {
-	Info   contract.RuntimeInfo
-	Status contract.StatusResult
+	Info              contract.RuntimeInfo
+	Status            contract.StatusResult
+	serviceGeneration string
 }
 
 // OpenGUI opens the user's backend. A compatible headless process retains
@@ -238,6 +239,9 @@ func observeGUIOnce(id Identity, owner int, generation string) (DesktopBootstrap
 	case ProbeIncompatible:
 		return DesktopBootstrapResult{}, ErrIncompatibleGeneration
 	case ProbeReachable:
+		if probe.Status.Mode == contract.DaemonModeWindowsService {
+			return DesktopBootstrapResult{Status: *probe.Status, serviceGeneration: probe.serviceGeneration}, nil
+		}
 		if err := verifyDesktopInstallation(probe.Info.PID); err != nil {
 			return DesktopBootstrapResult{}, err
 		}

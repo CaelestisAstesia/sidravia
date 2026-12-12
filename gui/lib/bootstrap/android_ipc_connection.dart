@@ -9,8 +9,14 @@ import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 
 import 'gui_bootstrap.dart';
 
-Future<SidraviaIpcClient> connectAndroidIpc(GuiBootstrap bootstrap) =>
-    MessageIpcClient.connect(() => _AndroidConnectionAttempt(bootstrap.token));
+Future<SidraviaIpcClient> connectAndroidIpc(GuiBootstrap bootstrap) async {
+  if (bootstrap is! ApplicationBootstrap) {
+    throw const IpcTransportException('ipc_handshake_failed');
+  }
+  return MessageIpcClient.connect(
+    () => _AndroidConnectionAttempt(bootstrap.token),
+  );
+}
 
 const _channel = MethodChannel('sidravia/android_frames');
 const _disconnected = IpcTransportException('ipc_disconnected');

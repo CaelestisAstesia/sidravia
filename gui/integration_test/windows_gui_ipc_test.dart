@@ -61,11 +61,13 @@ void main() {
       events.add('missing-ctl/actual-process-launch-failure');
       final boot = await c.bootstrapper.bootstrap();
       expect(boot.isSuccess, isTrue);
-      expect(boot.value!.daemonPid, initial.daemon.pid);
+      expect(boot.value, isA<ApplicationBootstrap>());
+      final desktop = boot.value as ApplicationBootstrap;
+      expect(desktop.daemonPid, initial.daemon.pid);
       for (final invalidBuild in [false, true]) {
         final rejected = GuiBootstrap(
-          endpoint: boot.value!.endpoint,
-          token: invalidBuild ? boot.value!.token : '0' * 64,
+          endpoint: desktop.endpoint,
+          token: invalidBuild ? desktop.token : '0' * 64,
           productVersion: boot.value!.productVersion,
           buildId: invalidBuild ? 'r6-mismatch' : boot.value!.buildId,
           daemonPid: boot.value!.daemonPid,
