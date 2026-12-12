@@ -56,7 +56,7 @@ func TestNativeReadOnlyPipeGUI(t *testing.T) {
 			// A stop by registration cannot safely undo a particular generation.
 			confirm := func(expected ProbePublication) error {
 				return servicecontrol.ConfirmStart(ctx, func(ctx context.Context) error {
-					return verifyReadOnlyPipe(ctx, ctrl, expected)
+					return verifyServicePipe(ctx, ctrl, expected, readProbePublication)
 				}, nil)
 			}
 			if round > 0 {
