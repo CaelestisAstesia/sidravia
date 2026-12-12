@@ -13,7 +13,7 @@ import (
 const machineService = "Sidravia"
 
 var (
-	ErrMachineRegistrationPresent = errors.New("machine service registration must be revoked before removal or replacement")
+	ErrMachineRegistrationPresent = errors.New("machine service registration must be absent before installation, removal or replacement")
 	ErrMachineOwnerMismatch       = errors.New("machine service has no matching unique owning product")
 	ErrMachineServiceActive       = errors.New("machine service is not stopped")
 )
@@ -22,15 +22,11 @@ var (
 // Installer owns the actual service transaction. A preflight does not lock
 // out other administrators changing SCM configuration after the check.
 func CheckMachineService(code, executable string, removing bool) error {
-	owner := Product{Code: code}
-	if removing {
-		return checkUnprovisionedMachine(owner, executable, true)
-	}
-	return checkMachineService(owner, executable, false)
+	return checkUnprovisionedMachine(Product{Code: code}, executable, removing)
 }
 
-// Removing or replacing a service must never implicitly revoke or transfer
-// an operator grant. Only the absence of the entire registration is sufficient.
+// No MSI transaction may inherit, revoke or transfer an operator grant.
+// Even when SCM has no service, a stale registration blocks installation.
 func checkUnprovisionedMachine(owner Product, executable string, requireOwner bool) error {
 	if err := checkMachineService(owner, executable, requireOwner); err != nil {
 		return err
