@@ -285,7 +285,7 @@ func installMSI(ctx context.Context, spec string) (err error) {
 	}
 	installation := layout.Layout{Mode: layout.ModeInstalled, ExecutableDirectory: op.Installation}
 	facts, err := layout.Inspect(op.Installation)
-	if err != nil || facts.Package != "msi" || !filepath.IsAbs(op.Archive) || filepath.Base(op.Archive) != op.Candidate.Name {
+	if err != nil || !facts.IsPerUserMSI() || !filepath.IsAbs(op.Archive) || filepath.Base(op.Archive) != op.Candidate.Name {
 		return release.ErrMetadata
 	}
 	phase = "verify_publisher"

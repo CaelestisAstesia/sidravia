@@ -2,4 +2,4 @@
 
 package layout
 
-func msiProfile(string) (string, error) { return "", nil }
+func msiInstallation(string) (Installation, error) { return Installation{}, nil }
