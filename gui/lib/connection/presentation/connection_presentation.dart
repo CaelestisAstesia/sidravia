@@ -139,8 +139,8 @@ class ConnectionPresentation {
         glyph = '!';
         tone = HomeTone.warning;
       case GuiCapabilityState.unsupported:
-        title = serviceStatusOnly ? 'Windows 服务正在运行' : '平台暂不支持';
-        detail = serviceStatusOnly ? '当前仅支持查询状态' : '此平台暂不支持真实认证';
+        title = serviceStatusOnly ? '上次查询时运行中' : '平台暂不支持';
+        detail = serviceStatusOnly ? 'Windows 服务仅支持状态查询' : '此平台暂不支持真实认证';
         if (serviceStatusOnly) secondaryEnabled = false;
         enabled = false;
       case GuiCapabilityState.daemonUnavailable:

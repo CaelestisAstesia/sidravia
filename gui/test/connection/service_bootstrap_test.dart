@@ -100,7 +100,8 @@ void main() {
         if (pid == 42) {
           expect(c.state, GuiConnectionState.unsupported);
           expect(c.failure?.code, 'service_status_only');
-          expect(c.connectionPresentation.statusTitle, 'Windows 服务正在运行');
+          expect(c.connectionPresentation.statusTitle, '上次查询时运行中');
+          expect(c.connectionPresentation.statusDetail, 'Windows 服务仅支持状态查询');
           await Future<void>.delayed(const Duration(milliseconds: 25));
         } else {
           expect(c.failure?.code, 'ipc_handshake_failed');

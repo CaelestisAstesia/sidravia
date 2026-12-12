@@ -1014,7 +1014,7 @@ class GuiController extends ChangeNotifier {
         _setFailure(
           const GuiBootstrapFailure(
             'service_status_only',
-            'Windows 服务正在运行，当前仅支持查询状态。',
+            '上次查询时 Windows 服务正在运行，当前仅支持状态查询。',
           ),
         );
         return;
