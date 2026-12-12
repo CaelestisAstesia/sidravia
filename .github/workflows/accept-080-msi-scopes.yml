@@ -17,7 +17,7 @@ jobs:
           go-version-file: go.mod
       - run: |
           export GOOS=windows GOARCH=amd64
-          go build -mod=readonly -trimpath -o sidraviamanager.exe ./cmd/sidraviamanager
+          go build -mod=readonly -trimpath -ldflags "-X main.BuildID=$GITHUB_SHA -X main.ProductVersion=0.8.0-alpha.1" -o sidraviamanager.exe ./cmd/sidraviamanager
           for version in 0.8.0-alpha.1 0.8.1 0.8.2; do
             for cmd in sidraviactl sidraviad; do
               go build -mod=readonly -trimpath -ldflags "-X main.BuildID=$GITHUB_SHA -X main.ProductVersion=$version" -o "$version/$cmd.exe" "./cmd/$cmd"

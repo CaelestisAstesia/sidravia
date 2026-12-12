@@ -26,7 +26,9 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
+	"sidravia/internal/background/management/servicecommand"
 	"sidravia/internal/installation/msi"
+	"sidravia/internal/installation/userservice"
 	"sidravia/internal/ipc/client"
 	"sidravia/internal/ipc/contract"
 	"sidravia/internal/ipc/transport"
@@ -58,7 +60,7 @@ func TestInstalledPipe(t *testing.T) {
 	if status, err := service.Query(); err != nil || status.State != svc.Stopped {
 		t.Fatalf("fixture must start stopped: %v / %v", status, err)
 	}
-	controller, err := NewController(serviceName)
+	controller, err := NewInstalledController(filepath.Join(root, "sidraviad.exe"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +107,7 @@ func TestInstalledPipe(t *testing.T) {
 			t.Errorf("cleanup installed service: %v", err)
 		}
 	})
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 160*time.Second)
 	defer cancel()
 	var pid uint32
 	runAsSCMProbeAccount(t, operator, func() {
@@ -170,7 +172,7 @@ func TestInstalledPipe(t *testing.T) {
 	if err = errors.Join(err, published.Close()); err != nil || len(record) == 0 {
 		t.Fatalf("read live publication: %v", err)
 	}
-	runInstalledClients(t, operator, pid, build)
+	runInstalledClients(t, operator, pid, build, "read")
 	t.Logf("ordinary_ctl=true ordinary_aot=true pid=%d", pid)
 	runAsSCMProbeAccount(t, operator, func() {
 		stopped, submitted, err := controller.Stop(ctx)
@@ -190,6 +192,16 @@ func TestInstalledPipe(t *testing.T) {
 		t.Fatalf("publication after stop: %v", err)
 	}
 	t.Log("ordinary_stop=true publication_removed=true")
+	runInstalledClients(t, operator, 0, build, "control")
+	if after, err := service.Query(); err != nil || after.State != svc.Stopped {
+		t.Fatalf("lifecycle final state: %+v / %v", after, err)
+	}
+	t.Log("verified_control=true config_write_denied=true ctl_lifecycle=true manager_lifecycle=true")
+	runInstalledClients(t, other, 0, build, "denied")
+	if after, err := service.Query(); err != nil || after.State != svc.Stopped {
+		t.Fatalf("unauthorized action changed state: %+v / %v", after, err)
+	}
+	t.Log("unauthorized_control_denied=true")
 	// Reproduce a stale publication without killing a running service.
 	stale, err := openProtectedKey(runtimeKey, registry.SET_VALUE, sid)
 	if err != nil {
@@ -240,7 +252,7 @@ func TestInstalledPipe(t *testing.T) {
 	t.Log("live_revoke_rejected=true operator_revoked=true former_control_denied=true")
 }
 
-func runInstalledClients(t *testing.T, account scmProbeAccount, pid uint32, build string) {
+func runInstalledClients(t *testing.T, account scmProbeAccount, pid uint32, build, mode string) {
 	base, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -269,7 +281,7 @@ func runInstalledClients(t *testing.T, account scmProbeAccount, pid uint32, buil
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd, err := windows.UTF16FromString(windows.ComposeCommandLine([]string{worker, "-test.run=^TestInstalledClientsWorker$", "--", account.sid, strconv.Itoa(int(pid)), build}))
+	cmd, err := windows.UTF16FromString(windows.ComposeCommandLine([]string{worker, "-test.run=^TestInstalledClientsWorker$", "--", account.sid, strconv.Itoa(int(pid)), build, mode}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,13 +358,13 @@ func runInstalledClients(t *testing.T, account scmProbeAccount, pid uint32, buil
 	}
 	var exit uint32
 	if err := windows.GetExitCodeProcess(process.Process, &exit); err != nil || exit != 42 {
-		t.Fatalf("ordinary read-only worker exited before result: %d / %v", exit, err)
+		t.Fatalf("ordinary %s worker exited before result: %d / %v", mode, exit, err)
 	}
 }
 
 func TestInstalledClientsWorker(t *testing.T) {
 	args := flag.Args()
-	if len(args) != 3 {
+	if len(args) != 4 {
 		t.Skip("requires isolated worker")
 	}
 	token := windows.GetCurrentProcessToken()
@@ -367,6 +379,13 @@ func TestInstalledClientsWorker(t *testing.T) {
 	root = filepath.Join(root, "Sidravia")
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
+	if args[3] == "control" || args[3] == "denied" {
+		exerciseManagement(ctx, root, args[3] == "denied")
+		os.Exit(42)
+	}
+	if args[3] != "read" {
+		os.Exit(23)
+	}
 	cmd := exec.CommandContext(ctx, filepath.Join(root, "sidraviactl.exe"), "daemon", "status")
 	cmd.Dir = root
 	out, err := cmd.Output()
@@ -395,4 +414,77 @@ func TestInstalledClientsWorker(t *testing.T) {
 		os.Exit(22)
 	}
 	os.Exit(42)
+}
+
+// The test process is a non-elevated interactive logon. Compare every
+// successful command with the actual service, independently of its JSON.
+func exerciseManagement(ctx context.Context, root string, denied bool) {
+	controller, err := NewInstalledController(filepath.Join(root, "sidraviad.exe"))
+	if err != nil {
+		os.Exit(30)
+	}
+	if !denied {
+		scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+		if err != nil {
+			os.Exit(31)
+		}
+		name, _ := windows.UTF16PtrFromString(serviceName)
+		for _, access := range []uint32{windows.SERVICE_CHANGE_CONFIG, windows.WRITE_DAC, windows.DELETE} {
+			h, err := windows.OpenService(scm, name, access)
+			if err == nil {
+				windows.CloseServiceHandle(h)
+			}
+			if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+				os.Exit(32)
+			}
+		}
+		windows.CloseServiceHandle(scm)
+	}
+	for i, step := range []struct {
+		manager bool
+		action  string
+		running bool
+	}{
+		{false, "status", false}, {false, "start", true}, {true, "status", true}, {true, "stop", false},
+		{true, "start", true}, {false, "status", true}, {false, "stop", false}, {true, "status", false},
+	} {
+		exe, args := "sidraviactl.exe", []string{"integration", "service", step.action}
+		if step.manager {
+			exe, args = "sidraviamanager.exe", args[1:]
+		}
+		cmd := exec.CommandContext(ctx, filepath.Join(root, exe), args...)
+		cmd.Dir = root
+		out, err := cmd.Output()
+		base := 50 + 10*i
+		var state userservice.ServiceState
+		var result servicecommand.Response
+		if step.manager {
+			if json.Unmarshal(out, &result) != nil || result.Version != 1 {
+				os.Exit(base + 1)
+			}
+			state = result.State
+		} else if json.Unmarshal(out, &state) != nil {
+			os.Exit(base + 2)
+		}
+		if denied {
+			var failure *exec.ExitError
+			if !errors.As(err, &failure) || !step.manager && !strings.Contains(string(failure.Stderr), "当前用户无权管理此后台服务") || state.Running || state.Registered || step.manager && (result.OK || result.Code != "service_access_denied") {
+				os.Exit(base + 3)
+			}
+			continue
+		}
+		if err != nil {
+			os.Exit(base + 4)
+		}
+		if !state.Supported || !state.Registered || !state.RegistrationKnown || !strings.EqualFold(state.Directory, root) || state.Running != step.running {
+			os.Exit(base + 5)
+		}
+		actual, err := controller.Status(ctx)
+		if err != nil || step.running && (actual.State != StateRunning || actual.PID == 0) || !step.running && actual.State != StateStopped {
+			os.Exit(base + 6)
+		}
+		if step.manager && (!result.OK || result.Code != "ok" || result.DaemonPID != int(actual.PID)) {
+			os.Exit(base + 7)
+		}
+	}
 }

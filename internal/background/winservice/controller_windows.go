@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc/mgr"
+
+	"sidravia/internal/installation/msi"
 )
 
 var (
@@ -48,7 +52,8 @@ type Status struct {
 // Controller operates on one service on the local machine. The caller supplies
 // the trusted service name established by its installation or configuration.
 type Controller struct {
-	name []uint16
+	name       []uint16
+	executable string
 }
 
 func NewController(serviceName string) (Controller, error) {
@@ -60,6 +65,20 @@ func NewController(serviceName string) (Controller, error) {
 		return Controller{}, ErrInvalidName
 	}
 	return Controller{name: name}, nil
+}
+
+// NewInstalledController targets the fixed Windows service. Its caller must
+// first verify the machine MSI owning executable. Each operation checks the
+// current operator and SCM configuration on its own newly opened handle.
+func NewInstalledController(executable string) (Controller, error) {
+	if !filepath.IsAbs(executable) || len(filepath.VolumeName(executable)) != 2 ||
+		filepath.Clean(executable) != executable || strings.ContainsRune(executable, 0) ||
+		!strings.EqualFold(filepath.Base(executable), "sidraviad.exe") {
+		return Controller{}, msi.ErrMachineOwnerMismatch
+	}
+	c, err := NewController(serviceName)
+	c.executable = executable
+	return c, err
 }
 
 // Status observes the service without starting, stopping, or configuring it.
@@ -111,22 +130,17 @@ func (c Controller) change(ctx context.Context, start bool) (status Status, subm
 	}
 	defer closeSCMHandle(manager, &err)
 	// Authorize the explicit action even when the observed state already matches.
-	action, err := c.open(ctx, manager, rights)
+	service, err := c.open(ctx, manager, rights|windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return status, false, err
 	}
-	defer closeSCMHandle(action, &err)
-	query, err := c.open(ctx, manager, windows.SERVICE_QUERY_STATUS)
-	if err != nil {
-		return status, false, err
-	}
-	defer closeSCMHandle(query, &err)
-	status, err = querySCMStatus(ctx, query)
+	defer closeSCMHandle(service, &err)
+	status, err = querySCMStatus(ctx, service)
 	if err != nil || status.State == target {
 		return status, false, err
 	}
 	if status.State == pending {
-		result, err := waitForSCMState(ctx, query, status, target, 0)
+		result, err := waitForSCMState(ctx, service, status, target, 0)
 		return result, false, err
 	}
 
@@ -138,10 +152,10 @@ func (c Controller) change(ctx context.Context, start bool) (status Status, subm
 	}
 	var actionErr error
 	if start {
-		actionErr = windows.StartService(action, 0, nil)
+		actionErr = windows.StartService(service, 0, nil)
 	} else {
 		var native windows.SERVICE_STATUS
-		actionErr = windows.ControlService(action, windows.SERVICE_CONTROL_STOP, &native)
+		actionErr = windows.ControlService(service, windows.SERVICE_CONTROL_STOP, &native)
 	}
 	if actionErr != nil {
 		if !((start && errors.Is(actionErr, windows.ERROR_SERVICE_ALREADY_RUNNING)) ||
@@ -149,22 +163,22 @@ func (c Controller) change(ctx context.Context, start bool) (status Status, subm
 				errors.Is(actionErr, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL)))) {
 			return status, false, classifySCMError("submit SCM action", actionErr)
 		}
-		current, queryErr := querySCMStatus(ctx, query)
+		current, queryErr := querySCMStatus(ctx, service)
 		if queryErr != nil {
 			return status, false, errors.Join(queryErr, actionErr)
 		}
 		if current.State != pending && current.State != target {
 			return current, false, errors.Join(ErrTransition, actionErr)
 		}
-		result, err := waitForSCMState(ctx, query, current, target, status.PID)
+		result, err := waitForSCMState(ctx, service, current, target, status.PID)
 		return result, false, err
 	}
 
-	current, err := querySCMStatus(ctx, query)
+	current, err := querySCMStatus(ctx, service)
 	if err != nil {
 		return status, true, err
 	}
-	result, err := waitForSCMState(ctx, query, current, target, status.PID)
+	result, err := waitForSCMState(ctx, service, current, target, status.PID)
 	return result, true, err
 }
 
@@ -221,8 +235,35 @@ func (c Controller) open(ctx context.Context, manager windows.Handle, rights uin
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
+	if c.executable != "" {
+		rights |= windows.SERVICE_QUERY_CONFIG
+	}
 	service, err := windows.OpenService(manager, &c.name[0], rights)
-	return service, classifySCMError("open SCM service", err)
+	if err != nil {
+		return 0, classifySCMError("open SCM service", err)
+	}
+	if c.executable != "" {
+		if err := c.verifyInstalled(service); err != nil {
+			closeSCMHandle(service, &err)
+			return 0, err
+		}
+	}
+	return service, nil
+}
+
+func (c Controller) verifyInstalled(handle windows.Handle) error {
+	if _, err := checkOperator(); err != nil {
+		return err
+	}
+	service := mgr.Service{Handle: handle}
+	config, err := service.Config()
+	if err != nil {
+		return classifySCMError("query SCM service configuration", err)
+	}
+	if err := msi.VerifyMachineService(config, c.executable); err != nil {
+		return errors.Join(msi.ErrMachineOwnerMismatch, err)
+	}
+	return nil
 }
 
 func querySCMStatus(ctx context.Context, handle windows.Handle) (Status, error) {

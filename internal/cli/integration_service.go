@@ -12,9 +12,9 @@ import (
 	"sidravia/internal/background/management/servicecommand"
 )
 
-func newUserServiceCommand(out io.Writer, invoke func(context.Context, []string) ([]byte, error)) *cobra.Command {
-	service := &cobra.Command{Use: "service", Short: "管理 systemd 用户服务"}
-	for _, action := range []string{"status", "register", "replace", "unregister", "start", "stop", "restart", "enable", "disable", "linger-on", "linger-off", "takeover", "release", "recover", "discard", "discard-damaged"} {
+func newServiceCommand(out io.Writer, invoke func(context.Context, []string) ([]byte, error)) *cobra.Command {
+	service := &cobra.Command{Use: "service", Short: "管理后台服务"}
+	for _, action := range servicecommand.Actions() {
 		var owner int
 		var interrupt bool
 		var logLevel string
@@ -31,14 +31,16 @@ func newUserServiceCommand(out io.Writer, invoke func(context.Context, []string)
 				return outputErr
 			}
 			if err != nil {
-				message := "用户服务操作失败，请刷新并检查实际状态。"
+				message := "后台服务操作失败，请刷新并检查实际状态。"
 				switch {
+				case result.Code == "service_access_denied":
+					message = "当前用户无权管理此后台服务。"
 				case result.Code == "unsupported":
-					message = "当前安装不支持用户服务操作（unsupported）。"
+					message = "当前安装不支持后台服务操作（unsupported）。"
 				case action == "restart" && result.Version == 1 && result.Code != "invalid_arguments":
 					return wrapCommandOperation(serviceRestartFailure(result, err))
 				case result.Code == "invalid_arguments":
-					message = "用户服务参数无效。"
+					message = "后台服务参数无效。"
 				case result.Code == "service_journal_damaged":
 					message = "切换记录已损坏，无法自动恢复。确认放弃后运行 sidraviactl integration service discard-damaged --yes 清除记录。"
 				case result.Code == "service_journal_unreadable":
@@ -46,9 +48,9 @@ func newUserServiceCommand(out io.Writer, invoke func(context.Context, []string)
 				case result.Code == "service_recovery_required":
 					message = "后台管理切换需要恢复，请运行 sidraviactl integration service recover。"
 				case result.Code == "service_stop_unconfirmed":
-					message = "后台未正常退出。请检查用户服务的实际状态和日志。"
+					message = "后台未正常退出。请检查后台服务的实际状态和日志。"
 				case result.Code == "service_conflict":
-					message = "用户服务状态或运行身份冲突，请检查原后台状态后再重试。"
+					message = "后台服务状态或运行身份冲突，请检查原后台状态后再重试。"
 				}
 				return wrapCommandOperation(integrationFailure(message, err))
 			}

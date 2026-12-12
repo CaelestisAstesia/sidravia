@@ -15,7 +15,7 @@ func TestMachineServiceOwnership(t *testing.T) {
 		ServiceType: windows.SERVICE_WIN32_OWN_PROCESS, StartType: mgr.StartManual,
 		ErrorControl: mgr.ErrorNormal, DisplayName: "Sidravia",
 	}
-	if err := verifyMachineService(owned, daemon); err != nil {
+	if err := VerifyMachineService(owned, daemon); err != nil {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*mgr.Config){
@@ -31,7 +31,7 @@ func TestMachineServiceOwnership(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			foreign := owned
 			change(&foreign)
-			if verifyMachineService(foreign, daemon) == nil {
+			if VerifyMachineService(foreign, daemon) == nil {
 				t.Fatal("accepted a conflicting service")
 			}
 		})

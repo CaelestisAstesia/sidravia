@@ -45,26 +45,11 @@ func Listen(buildID, productVersion string) (*Listener, error) {
 	if buildID == "" || productVersion == "" {
 		return nil, errors.New("missing service build identity")
 	}
-	service, err := serviceIdentity()
+	service, operator, err := verifiedServiceIdentity()
 	if err != nil {
 		return nil, err
 	}
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return nil, err
-	}
-	var session uint32
 	pid := windows.GetCurrentProcessId()
-	if err := windows.ProcessIdToSessionId(pid, &session); err != nil {
-		return nil, err
-	}
-	if session != 0 || !windows.EqualSid(user.User.Sid, service) {
-		return nil, ErrAccessDenied
-	}
-	operator, err := readOperator(service)
-	if err != nil {
-		return nil, err
-	}
 	var nonce [generationBytes]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return nil, err

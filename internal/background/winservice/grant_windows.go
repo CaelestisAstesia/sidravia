@@ -77,7 +77,7 @@ func operatorACL(sid string) (*windows.SECURITY_DESCRIPTOR, error) {
 	if err != nil || user.String() != sid {
 		return nil, ErrAccessDenied
 	}
-	const rights = windows.SERVICE_START | windows.SERVICE_STOP | windows.SERVICE_QUERY_STATUS
+	const rights = windows.SERVICE_START | windows.SERVICE_STOP | windows.SERVICE_QUERY_STATUS | windows.SERVICE_QUERY_CONFIG
 	return windows.SecurityDescriptorFromString(fmt.Sprintf("D:(A;;0x%[1]X;;;BA)(A;;0x%[1]X;;;SY)(A;;0x%[2]X;;;%[3]s)", windows.SERVICE_ALL_ACCESS, rights, sid))
 }
 

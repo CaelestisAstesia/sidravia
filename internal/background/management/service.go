@@ -2,6 +2,7 @@ package management
 
 import (
 	"context"
+	"slices"
 
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/management/servicecommand"
@@ -17,6 +18,9 @@ type ServiceResult struct {
 // RunService is shared by user-facing clients and the manager executable.
 func RunService(ctx context.Context, identity daemonctl.Identity, request servicecommand.Request) (ServiceResult, error) {
 	var result ServiceResult
+	if !slices.Contains(servicecommand.Actions(), request.Action) {
+		return result, servicecommand.ErrInvalidRequest
+	}
 	if request.OwnerPID < 0 || (request.OwnerPID != 0 && request.Action != "release") ||
 		(request.InterruptSession && request.Action != "takeover" && request.Action != "release") ||
 		(request.LogLevel != "" && request.Action != "restart") {
