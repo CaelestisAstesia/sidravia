@@ -1,0 +1,101 @@
+"""Inspect a single hosted Windows winservice go test -json invocation."""
+import json
+from pathlib import Path
+import re
+
+
+PROFILES = {
+    'windows-scm': ('scm-controller.jsonl', {
+        'TestNativeSCMController': (),
+        'TestNativeSCMController/minimum_rights_pending_and_idempotency': (
+            'stale_stop_wait_rejected=true replacement_running=true',
+            'query_only=verified start_without_stop=verified stop_without_start=verified '
+            'second_sid_denied=true idempotency=verified opposite_pending=verified '
+            'parent_deadlines=verified process_exit=0'),
+        'TestNativeSCMController/missing_and_startup_failure': (
+            'missing=distinct runtime_startup_failure=distinct submitted_ownership_preserved=true',),
+        'TestNativeSCMController/default_pending_deadline': (
+            'background_deadline=30s elapsed_ms=29000..32000',
+            'late_start_query_only=true scm_pid_match=true'),
+        'TestSCMControllerInput': (),
+    }),
+    'windows-gui-pipe': ('windows-gui-pipe.jsonl', {
+        'TestNativeReadOnlyPipeCTL': (
+            'actual_ctl=daemon_status_and_auth_watch typed_event=rendered designated_sid=query_only '
+            'ordinary_other_sid=denied protected_publication=removed',),
+        'TestNativeReadOnlyPipeGUI': (
+            'same_pid_stale_generation_rejected=true',
+            'previous_generation_rejected=true',
+            'flutter_message_client=typed_status state_event=session_removed subscription_closed=true '
+            'bridge_joined=true ordinary_sid=verified scm_generations=2'),
+    }),
+}
+
+
+def read(path):
+    with path.open('rb') as stream:
+        data = stream.read(4194305)
+    if len(data) > 4194304:
+        raise ValueError('oversized service receipt')
+    return data.decode('utf-8-sig')
+
+
+def inspect(directory, kind, expected):
+    if not expected or not re.fullmatch('[0-9a-f]{40}', expected):
+        raise ValueError('provide a full lowercase --expected-sha')
+    directory = Path(directory).resolve()
+    runner = json.loads(read(directory / 'runner.json'))
+    if (not isinstance(runner, dict) or runner.get('sha') != expected
+            or runner.get('runner') != 'github-hosted' or runner.get('os') != 'Windows'
+            or runner.get('arch') != 'X64' or runner.get('admin') is not True):
+        raise ValueError('unexpected candidate or Windows runner')
+    filename, required = PROFILES[kind]
+    path = directory / filename
+    active = set()
+    passed = set()
+    pending = {test: list(messages) for test, messages in required.items()}
+    finished = False
+    for number, line in enumerate(read(path).splitlines(), 1):
+        event = json.loads(line)
+        error = ValueError(f'invalid or unsuccessful Go event at line {number}')
+        if (finished or not isinstance(event, dict)
+                or event.get('Package') != 'sidravia/internal/background/winservice'):
+            raise error
+        action = event.get('Action')
+        test = event.get('Test', '')
+        if 'Test' in event and (not isinstance(test, str) or not test):
+            raise error
+        if number == 1:
+            if action != 'start' or test:
+                raise error
+        elif action == 'run' and test and test not in active | passed:
+            active.add(test)
+        elif action == 'output' and (not test or test in active):
+            output = event.get('Output')
+            if not isinstance(output, str):
+                raise error
+            log = re.fullmatch(r'\s*\w+\.go:\d+: (.+)', output.rstrip())
+            if not log or not pending.get(test):
+                continue
+            message = log[1]
+            deadline = re.fullmatch(r'background_deadline=30s elapsed_ms=([0-9]{5})', message)
+            if message.startswith('background_deadline='):
+                if not deadline or not 29000 <= int(deadline[1]) <= 32000:
+                    raise error
+                message = 'background_deadline=30s elapsed_ms=29000..32000'
+            if message == pending[test][0]:
+                pending[test].pop(0)
+        elif action == 'pass' and test in active:
+            if pending.get(test):
+                raise ValueError(f'{test} missing evidence: {pending[test][0]}')
+            active.remove(test)
+            passed.add(test)
+        elif action == 'pass' and not test and not active:
+            finished = True
+        else:
+            raise error
+    if not finished or required.keys() - passed:
+        raise ValueError('missing package pass or required Windows service tests')
+    return {'schema': 1, 'kind': 'native-inspection', 'report': str(path),
+            'report_kind': kind, 'status': 'passed', 'source': {'commit': expected},
+            'facts': {'required_tests': sorted(required), 'candidate_identity': 'runner.json only'}}

@@ -118,17 +118,25 @@ def inspect(path, stage=None, tail_bytes=2000):
 
 def run(args):
     import acceptance_summary
+    import winservice_receipt
+    expected = getattr(args, 'expected_sha', None)
+    if expected is not None and args.kind not in winservice_receipt.PROFILES:
+        raise ValueError('--expected-sha requires a Windows service receipt')
     if args.kind == 'stage':
         result = inspect(args.path, args.stage, args.tail_bytes)
     else:
         if args.stage:
             raise ValueError('--stage only applies to stage receipts')
-        result = acceptance_summary.native(args.path, args.kind)
+        if args.kind in winservice_receipt.PROFILES:
+            result = winservice_receipt.inspect(args.path, args.kind, expected)
+        else:
+            result = acceptance_summary.native(args.path, args.kind)
     result['acceptance'] = acceptance_summary.combine(result, args.native)
     if args.format == 'json':
         print(json.dumps(result, ensure_ascii=False))
     else:
-        print(f"{result['status'].upper()} {result['report_kind']} {result.get('duration_seconds', 0):.3f}s")
+        duration = '' if args.kind in winservice_receipt.PROFILES else f" {result.get('duration_seconds', 0):.3f}s"
+        print(f"{result['status'].upper()} {result['report_kind']}{duration}")
         for key, value in result.get('source', {}).items():
             print(runner.human_text(f"source.{key}: {value}"))
         for key, value in {**result.get('facts', {}), **result.get('errors', {})}.items():
