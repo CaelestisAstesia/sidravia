@@ -225,8 +225,9 @@ def parse_args(argv=None):
         if command == "report":
             import windows_go_receipt
             sub.add_argument("path", help="existing report JSON, receipt directory or Windows native artifact ZIP")
-            sub.add_argument("--kind", choices=('stage', 'linux-desktop', 'linux-announcement', 'linux-rpm', 'windows-field', 'windows-msi-scope', *windows_go_receipt.PROFILES), default='stage', help="explicit existing receipt format")
+            sub.add_argument("--kind", choices=('stage', 'linux-desktop', 'linux-announcement', 'linux-rpm', 'windows-field', 'windows-msi-scope', 'windows-service', *windows_go_receipt.PROFILES), default='stage', help="explicit existing receipt format")
             sub.add_argument('--artifact-digest', help='trusted Actions sha256:... digest required for Windows native ZIPs')
+            sub.add_argument('--expected-machine-sha256', help='independent author job machine MSI SHA-256 for windows-service')
             sub.add_argument('--expected-sha', help='required full candidate commit for Windows native receipts')
             sub.add_argument("--native", action='append', default=[], metavar='KIND=PATH', help="attach an explicitly selected native receipt; repeatable")
             sub.add_argument("--stage", help="show one exact stage, including successful-stage logs")
