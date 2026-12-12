@@ -2,7 +2,9 @@ package msi
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"golang.org/x/sys/windows"
@@ -60,12 +62,11 @@ func checkMachineService(owner Product, executable string, requireOwner bool) (r
 	if err != nil || !member || !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.Join(errors.New("machine service check requires an elevated administrator"), err)
 	}
-	root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFilesX64, 0)
+	directory, err := machineDirectory()
 	if err != nil {
 		return err
 	}
-	directory := filepath.Join(root, "Sidravia")
-	if !filepath.IsAbs(root) || !strings.EqualFold(executable, filepath.Join(directory, "sidraviad.exe")) {
+	if !strings.EqualFold(executable, filepath.Join(directory, "sidraviad.exe")) {
 		return errors.New("unexpected machine service destination")
 	}
 	products, err := PerMachine.Inventory(directory)
@@ -139,4 +140,47 @@ func VerifyMachineService(config mgr.Config, executable string) error {
 		return errors.Join(errors.New("machine service configuration does not match installed product"), err)
 	}
 	return nil
+}
+
+func machineDirectory() (string, error) {
+	root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFilesX64, 0)
+	if err != nil || !filepath.IsAbs(root) {
+		return "", errors.Join(ErrMachineOwnerMismatch, err)
+	}
+	return filepath.Join(root, "Sidravia"), nil
+}
+
+// InstalledServiceTarget identifies the installation for an operator preview.
+// Only the installed manager can request it, never an extracted MSI action.
+func InstalledServiceTarget() (Product, string, error) {
+	directory, err := machineDirectory()
+	if err != nil {
+		return Product{}, "", err
+	}
+	manager, err := os.Executable()
+	if runtime.GOARCH != "amd64" || err != nil || !strings.EqualFold(manager, filepath.Join(directory, "sidraviamanager.exe")) {
+		return Product{}, "", errors.Join(ErrMachineOwnerMismatch, err)
+	}
+	executable := filepath.Join(directory, "sidraviad.exe")
+	for _, path := range []string{directory, manager, executable} {
+		name, err := windows.UTF16PtrFromString(path)
+		if err != nil {
+			return Product{}, "", err
+		}
+		attr, err := windows.GetFileAttributes(name)
+		if err != nil || attr&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || (attr&windows.FILE_ATTRIBUTE_DIRECTORY != 0) != (path == directory) {
+			return Product{}, "", errors.Join(ErrMachineOwnerMismatch, err)
+		}
+	}
+	products, err := PerMachine.Inventory(directory)
+	if err != nil || len(products) != 1 {
+		return Product{}, "", errors.Join(ErrMachineOwnerMismatch, err)
+	}
+	for _, product := range products {
+		if err := CheckStoppedMachineService(product.Code, executable); err != nil {
+			return Product{}, "", err
+		}
+		return product, executable, nil
+	}
+	return Product{}, "", ErrMachineOwnerMismatch
 }
