@@ -31,12 +31,14 @@ func installedCleanupLayout() (productlayout.Layout, CleanupResult) {
 	if err != nil {
 		return layout, cleanupResult(productlayout.ErrorCode(err), false, false)
 	}
-	switch install.Package {
-	case "msi", "rpm", "deb":
+	if supportsInstalledCleanup(install) {
 		return layout, cleanupResult("ok", true, true)
-	default:
-		return layout, cleanupResult("unsupported", false, true)
 	}
+	return layout, cleanupResult("unsupported", false, true)
+}
+
+func supportsInstalledCleanup(install productlayout.Installation) bool {
+	return install.IsPerUserMSI() || install.Package == "rpm" || install.Package == "deb"
 }
 
 var errCleanupScopeChanged = errors.New("the cleanup data scope changed")
