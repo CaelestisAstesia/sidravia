@@ -25,6 +25,8 @@ def events(package, names):
                             'ordinary_dial=true daemon_status=true pid=7136 mode=windows_service',
                             'ordinary_ctl=true ordinary_aot=true pid=7136',
                             'ordinary_stop=true publication_removed=true',
+                            'verified_control=true config_write_denied=true ctl_lifecycle=true manager_lifecycle=true',
+                            'unauthorized_control_denied=true',
                             'stale_publication_recovered=true regrant_revoked=true',
                             'live_revoke_rejected=true operator_revoked=true former_control_denied=true'):
                 rows.append(dict(test, Action='output', Output=f'    probe.go:42: {message}\n'))
@@ -72,6 +74,9 @@ class ServiceReceipt(unittest.TestCase):
             self.assertEqual(result['facts']['ordinary_start_pid'], 7136)
             self.assertEqual(result['facts']['client_pid'], 7136)
             self.assertEqual(result['facts']['cleanup'], 'passed')
+            for key in ('verified_control', 'config_write_denied', 'ctl_lifecycle',
+                        'manager_lifecycle', 'unauthorized_control_denied'):
+                self.assertIs(result['facts'][key], True)
 
     def test_identity_and_completion(self):
         self.check(True)
@@ -116,13 +121,16 @@ class ServiceReceipt(unittest.TestCase):
     def test_registration_and_revocation(self):
         original = self.files['probe.jsonl']
         for field in ('operator_registered', 'wrong_product_rejected', 'replacement_rejected',
+                      'verified_control', 'config_write_denied', 'ctl_lifecycle',
+                      'manager_lifecycle', 'unauthorized_control_denied',
                       'stale_publication_recovered', 'regrant_revoked',
                       'live_revoke_rejected', 'operator_revoked', 'former_control_denied'):
             for change in ('', field + '=false'):
                 with self.subTest(field=field, change=change):
                     self.files['probe.jsonl'] = original.replace(field + '=true', change)
                     self.check()
-        for field, offset in (('operator_registered', 1), ('operator_revoked', -1)):
+        for field, offset in (('operator_registered', 1), ('verified_control', -1), ('verified_control', 1),
+                              ('unauthorized_control_denied', 1), ('operator_revoked', -1)):
             rows = original.splitlines()
             i = next(i for i, row in enumerate(rows) if field in row)
             event = rows.pop(i)

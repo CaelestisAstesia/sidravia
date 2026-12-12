@@ -24,6 +24,8 @@ OPERATOR_STEPS = (
     ('ordinary_dial', 'daemon_status'),
     ('ordinary_ctl', 'ordinary_aot'),
     ('ordinary_stop', 'publication_removed'),
+    ('verified_control', 'config_write_denied', 'ctl_lifecycle', 'manager_lifecycle'),
+    ('unauthorized_control_denied',),
     ('stale_publication_recovered', 'regrant_revoked'),
     ('live_revoke_rejected', 'operator_revoked', 'former_control_denied'),
 )
@@ -51,7 +53,7 @@ def verify_probe(events):
     receipt.verify_events(events, 'sidravia/internal/background/winservice', PROBE, on_output=record)
     if len(steps) != len(OPERATOR_STEPS):
         raise ValueError('missing ordinary operator evidence')
-    _, start, _, dial, clients, _, _, _ = steps
+    _, start, _, dial, clients, *_ = steps
     pid = start.get('pid', '')
     if (not re.fullmatch('[1-9][0-9]{0,9}', pid) or int(pid) > 0xffffffff
             or dial.get('pid') != pid or dial.get('mode') != 'windows_service'
@@ -79,6 +81,8 @@ def inspect(path, expected, machine, digest=None):
                  ordinary_start_pid=pid, other_user_denied=True, daemon_status_pid=pid,
                  ordinary_ctl=True, ordinary_aot=True, client_pid=pid,
                  ordinary_stop=True, publication_removed=True,
+                 verified_control=True, config_write_denied=True, ctl_lifecycle=True,
+                 manager_lifecycle=True, unauthorized_control_denied=True,
                  stale_publication_recovered=True, regrant_revoked=True)
     for step in (OPERATOR_STEPS[0], OPERATOR_STEPS[-1]):
         facts.update(dict.fromkeys(step, True))
