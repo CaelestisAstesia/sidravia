@@ -28,6 +28,13 @@ android {
         versionName = flutter.versionName
     }
 
+    providers.environmentVariable("SIDRAVIA_ANDROID_FIXTURE").orNull?.let { fixture ->
+        sourceSets.getByName("debug") {
+            assets.srcDir("$fixture/assets")
+            jniLibs.srcDir("$fixture/jni")
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
