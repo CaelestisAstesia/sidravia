@@ -21,7 +21,8 @@ PROBE = cases('TestRegistrationPermissions', (
     'inheritable_permissions'))
 PROBE['TestInstalledPipe'] = ()
 OPERATOR_STEPS = (
-    ('operator_registered', 'wrong_product_rejected', 'replacement_rejected'),
+    ('operator_registered', 'wrong_product_rejected', 'replacement_rejected',
+     'admin_self_confirmed', 'filtered_token', 'manager_grant'),
     ('ordinary_start',),
     ('other_user_denied',),
     ('ordinary_dial', 'daemon_status'),
@@ -32,7 +33,7 @@ OPERATOR_STEPS = (
     ('unauthorized_control_denied',),
     ('gui_control', 'gui_stop_confirmed', 'gui_service_survived'),
     ('stale_publication_recovered', 'regrant_revoked'),
-    ('live_revoke_rejected', 'operator_revoked', 'former_control_denied'),
+    ('live_revoke_rejected', 'operator_revoked', 'former_control_denied', 'manager_revoke'),
 )
 OPERATOR_FLAGS = {key for step in OPERATOR_STEPS for key in step}
 
