@@ -1,0 +1,130 @@
+package winservice
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+const (
+	serviceName      = "Sidravia"
+	serviceKey       = `SOFTWARE\Sidravia\Service`
+	runtimeKey       = serviceKey + `\Runtime`
+	publicationValue = "Publication"
+)
+
+func serviceIdentity() (*windows.SID, error) {
+	sid, _, _, err := windows.LookupSID("", `NT SERVICE\`+serviceName)
+	return sid, err
+}
+
+// Open only provisioned keys. Validate the security descriptor on the same
+// handle used for all subsequent value operations.
+func openProtectedKey(path string, access uint32, writer *windows.SID) (registry.Key, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, access|registry.WOW64_64KEY|windows.READ_CONTROL)
+	if err != nil {
+		return 0, err
+	}
+	sd, err := windows.GetSecurityInfo(windows.Handle(k), windows.SE_REGISTRY_KEY,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err == nil {
+		err = checkRegistrationACL(sd, writer)
+	}
+	if err != nil {
+		return 0, errors.Join(fmt.Errorf("verify service registration permissions: %w", err), k.Close())
+	}
+	return k, nil
+}
+
+func registrationAdmin(sid *windows.SID) bool {
+	return sid.IsWellKnown(windows.WinLocalSystemSid) || sid.IsWellKnown(windows.WinBuiltinAdministratorsSid)
+}
+
+func checkRegistrationACL(sd *windows.SECURITY_DESCRIPTOR, writer *windows.SID) error {
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return err
+	}
+	control, _, err := sd.Control()
+	if err != nil {
+		return err
+	}
+	if owner == nil || !registrationAdmin(owner) || control&windows.SE_DACL_PROTECTED == 0 {
+		return ErrAccessDenied
+	}
+	acl, _, err := sd.DACL()
+	if err != nil {
+		return err
+	}
+	if acl == nil {
+		return ErrAccessDenied
+	}
+	for i := uint32(0); i < uint32(acl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(acl, i, &ace); err != nil {
+			return err
+		}
+		switch ace.Header.AceType {
+		case windows.ACCESS_DENIED_ACE_TYPE:
+			continue
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+		default:
+			return ErrAccessDenied
+		}
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		if registrationAdmin(sid) {
+			continue
+		}
+		allowed := windows.ACCESS_MASK(registry.READ)
+		if writer != nil && windows.EqualSid(sid, writer) {
+			allowed |= registry.SET_VALUE
+		}
+		if ace.Mask&^allowed != 0 {
+			return ErrAccessDenied
+		}
+	}
+	return nil
+}
+
+func readOperator(service *windows.SID) (string, error) {
+	key, err := openProtectedKey(serviceKey, registry.QUERY_VALUE, nil)
+	if err != nil {
+		return "", err
+	}
+	value, typ, err := key.GetStringValue("OperatorSID")
+	if err = errors.Join(err, key.Close()); err != nil {
+		return "", err
+	}
+	sid, err := windows.StringToSid(value)
+	if typ != registry.SZ || err != nil || sid.String() != value || windows.EqualSid(sid, service) {
+		return "", ErrAccessDenied
+	}
+	_, _, kind, err := sid.LookupAccount("")
+	if err != nil {
+		return "", fmt.Errorf("resolve service operator: %w", err)
+	}
+	if kind != windows.SidTypeUser {
+		return "", ErrAccessDenied
+	}
+	return value, nil
+}
+
+func readPublication(service *windows.SID) (pipePublication, error) {
+	key, err := openProtectedKey(runtimeKey, registry.QUERY_VALUE, service)
+	if err != nil {
+		return pipePublication{}, err
+	}
+	data, _, err := key.GetBinaryValue(publicationValue)
+	if err = errors.Join(err, key.Close()); err != nil {
+		return pipePublication{}, err
+	}
+	var p pipePublication
+	if err := json.Unmarshal(data, &p); err != nil {
+		return pipePublication{}, fmt.Errorf("decode service publication: %w", err)
+	}
+	return p, nil
+}

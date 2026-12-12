@@ -2,6 +2,7 @@ package winservice
 
 import (
 	"context"
+	"encoding/base32"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +10,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	"sidravia/internal/ipc/transport"
 )
 
 // GENERIC_WRITE also grants FILE_CREATE_PIPE_INSTANCE. Clients must never
@@ -149,4 +152,30 @@ func verifyServicePipe(ctx context.Context, controller Controller, expected pipe
 		return fmt.Errorf("service or protected publication changed during inspection: %w", ErrTransition)
 	}
 	return ctx.Err()
+}
+
+// Dial confirms the registered local operator and the live service generation.
+func Dial(ctx context.Context, buildID, productVersion string) (transport.Connection, error) {
+	service, err := serviceIdentity()
+	if err != nil {
+		return nil, err
+	}
+	operator, err := readOperator(service)
+	if err != nil {
+		return nil, err
+	}
+	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
+	if err != nil {
+		return nil, err
+	}
+	if user.User.Sid.String() != operator {
+		return nil, ErrAccessDenied
+	}
+	read := func() (pipePublication, error) { return readPublication(service) }
+	h := pipeHandshake{hello: identifyHello, accept: identifyAccept, generationSize: base32.StdEncoding.WithPadding(base32.NoPadding).EncodedLen(generationBytes)}
+	conn, _, err := dialServicePipe(ctx, serviceName, buildID, productVersion, read, h)
+	if err != nil {
+		return nil, err
+	}
+	return transport.Stream(conn), nil
 }
