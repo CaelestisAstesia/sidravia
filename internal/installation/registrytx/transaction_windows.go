@@ -69,3 +69,21 @@ func Create(tx windows.Handle, root registry.Key, name string, access uint32, sa
 	const createdNewKey = 1
 	return key, disposition != createdNewKey, nil
 }
+
+// Delete removes a single key in the requested registry view. It cannot
+// remove a subtree. Child key deletions must be separately authorized.
+func Delete(tx windows.Handle, root registry.Key, name string, view uint32) error {
+	path, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return err
+	}
+	proc := advapi.NewProc("RegDeleteKeyTransactedW")
+	if err := proc.Find(); err != nil {
+		return err
+	}
+	status, _, _ := proc.Call(uintptr(root), uintptr(unsafe.Pointer(path)), uintptr(view), 0, uintptr(tx), 0)
+	if status != 0 {
+		return windows.Errno(status)
+	}
+	return nil
+}
