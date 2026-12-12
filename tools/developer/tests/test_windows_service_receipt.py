@@ -25,8 +25,11 @@ def events(package, names):
                             'ordinary_dial=true daemon_status=true pid=7136 mode=windows_service',
                             'ordinary_ctl=true ordinary_aot=true pid=7136',
                             'ordinary_stop=true publication_removed=true',
+                            'provisioned_removal_rejected=true transaction_recovery=true',
                             'verified_control=true config_write_denied=true ctl_lifecycle=true manager_lifecycle=true',
                             'unauthorized_control_denied=true',
+                            'gui_control=true gui_initial_pid=8100 gui_final_pid=9100 '
+                            'gui_stop_confirmed=true gui_service_survived=true',
                             'stale_publication_recovered=true regrant_revoked=true',
                             'live_revoke_rejected=true operator_revoked=true former_control_denied=true'):
                 rows.append(dict(test, Action='output', Output=f'    probe.go:42: {message}\n'))
@@ -74,9 +77,26 @@ class ServiceReceipt(unittest.TestCase):
             self.assertEqual(result['facts']['ordinary_start_pid'], 7136)
             self.assertEqual(result['facts']['client_pid'], 7136)
             self.assertEqual(result['facts']['cleanup'], 'passed')
-            for key in ('verified_control', 'config_write_denied', 'ctl_lifecycle',
+            for key in ('provisioned_removal_rejected', 'transaction_recovery',
+                        'gui_control', 'gui_stop_confirmed', 'gui_service_survived',
+                        'verified_control', 'config_write_denied', 'ctl_lifecycle',
                         'manager_lifecycle', 'unauthorized_control_denied'):
                 self.assertIs(result['facts'][key], True)
+
+        return result
+
+    def test_gui_pids(self):
+        original = self.files['probe.jsonl']
+        for final in (9100, 8100):
+            self.files['probe.jsonl'] = original.replace('gui_final_pid=9100', f'gui_final_pid={final}')
+            facts = self.check(True)['facts']
+            self.assertEqual((facts['gui_initial_pid'], facts['gui_final_pid']), (8100, final))
+        for field in ('gui_initial_pid=8100', 'gui_final_pid=9100'):
+            key = field.split('=')[0]
+            for replacement in ('', f'{key}=0', f'{key}=-1', f'{key}=1.2', f'{key}=4294967296', f'{field} {field}'):
+                with self.subTest(field=field, replacement=replacement):
+                    self.files['probe.jsonl'] = original.replace(field, replacement)
+                    self.check()
 
     def test_identity_and_completion(self):
         self.check(True)
@@ -123,6 +143,8 @@ class ServiceReceipt(unittest.TestCase):
         for field in ('operator_registered', 'wrong_product_rejected', 'replacement_rejected',
                       'verified_control', 'config_write_denied', 'ctl_lifecycle',
                       'manager_lifecycle', 'unauthorized_control_denied',
+                      'provisioned_removal_rejected', 'transaction_recovery',
+                      'gui_control', 'gui_stop_confirmed', 'gui_service_survived',
                       'stale_publication_recovered', 'regrant_revoked',
                       'live_revoke_rejected', 'operator_revoked', 'former_control_denied'):
             for change in ('', field + '=false'):
@@ -130,6 +152,7 @@ class ServiceReceipt(unittest.TestCase):
                     self.files['probe.jsonl'] = original.replace(field + '=true', change)
                     self.check()
         for field, offset in (('operator_registered', 1), ('verified_control', -1), ('verified_control', 1),
+                              ('provisioned_removal_rejected', -1), ('gui_control', 1),
                               ('unauthorized_control_denied', 1), ('operator_revoked', -1)):
             rows = original.splitlines()
             i = next(i for i, row in enumerate(rows) if field in row)
