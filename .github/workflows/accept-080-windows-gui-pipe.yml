@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: source/go.mod
-          cache-dependency-path: source/tools/probes/windows-pipe-client/go.sum
+          cache-dependency-path: source/go.sum
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: '3.47.0'
@@ -60,11 +60,10 @@ jobs:
           $head = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0 -or $head -ne $env:GITHUB_SHA) { throw 'Source identity differs from GITHUB_SHA.' }
           go version | Set-Content -Encoding utf8 ../receipt/go-version.txt
-          $mod = '-modfile=tools/probes/windows-pipe-client/go.mod'
           $tag = '-tags=sidravia_scm_pipe_probe'
           $env:SIDRAVIA_TEST_GUI_PIPE_CLIENT = Join-Path $env:RUNNER_TEMP 'sidravia_gui_pipe_probe.exe'
           $env:SIDRAVIA_TEST_GUI_PIPE_BRIDGE = Join-Path $env:RUNNER_TEMP 'sidraviapipeprobe.exe'
-          $buildArgs = @('build', '-mod=readonly', $mod, $tag, '-o',
+          $buildArgs = @('build', '-mod=readonly', $tag, '-o',
             $env:SIDRAVIA_TEST_GUI_PIPE_BRIDGE, './cmd/sidraviapipeprobe')
           & go @buildArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -72,13 +71,13 @@ jobs:
             Set-Content -Encoding utf8 ../receipt/bridge.sha256
           $env:SIDRAVIA_TEST_NATIVE_CTL = Join-Path $env:RUNNER_TEMP 'sidraviactl-native-frame-probe.exe'
           $link = '-X main.ProductVersion=0.8.0-probe -X main.BuildID=windows-pipe-ctl-probe'
-          $ctlArgs = @('build', '-mod=readonly', $mod, $tag, '-ldflags', $link, '-o',
+          $ctlArgs = @('build', '-mod=readonly', $tag, '-ldflags', $link, '-o',
             $env:SIDRAVIA_TEST_NATIVE_CTL, './cmd/sidraviactl')
           & go @ctlArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash -Algorithm SHA256 $env:SIDRAVIA_TEST_NATIVE_CTL | Select-Object -ExpandProperty Hash |
             Set-Content -Encoding utf8 ../receipt/ctl.sha256
-          $testArgs = @('test', '-mod=readonly', $mod, $tag, '-count=1', '-timeout=3m',
+          $testArgs = @('test', '-mod=readonly', $tag, '-count=1', '-timeout=3m',
             '-run', '^TestNativeReadOnlyPipe(CTL|GUI)$', '-json', './internal/background/winservice')
           & go @testArgs 2>&1 | Tee-Object -FilePath ../receipt/windows-gui-pipe.jsonl
           exit $LASTEXITCODE

@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: source/go.mod
-          cache-dependency-path: source/tools/probes/windows-pipe-client/go.sum
+          cache-dependency-path: source/go.sum
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: '3.47.0'
@@ -59,17 +59,16 @@ jobs:
           $head = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0 -or $head -ne $env:GITHUB_SHA) { throw 'Source identity differs from GITHUB_SHA.' }
           go version | Set-Content -Encoding utf8 ../receipt/go-version.txt
-          $mod = '-modfile=tools/probes/windows-pipe-client/go.mod'
           $tag = '-tags=sidravia_scm_pipe_probe'
           $env:SIDRAVIA_TEST_GUI_PIPE_RUNNER = (Resolve-Path 'gui/build/windows/x64/runner/Debug').Path
           $env:SIDRAVIA_TEST_GUI_PIPE_BRIDGE = Join-Path $env:RUNNER_TEMP 'sidraviapipeprobe.exe'
-          $buildArgs = @('build', '-mod=readonly', $mod, $tag, '-o',
+          $buildArgs = @('build', '-mod=readonly', $tag, '-o',
             $env:SIDRAVIA_TEST_GUI_PIPE_BRIDGE, './cmd/sidraviapipeprobe')
           & go @buildArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash -Algorithm SHA256 $env:SIDRAVIA_TEST_GUI_PIPE_BRIDGE | Select-Object -ExpandProperty Hash |
             Set-Content -Encoding utf8 ../receipt/bridge.sha256
-          $testArgs = @('test', '-mod=readonly', $mod, $tag, '-count=1', '-timeout=3m',
+          $testArgs = @('test', '-mod=readonly', $tag, '-count=1', '-timeout=3m',
             '-run', '^TestNativeReadOnlyPipeWindow$', '-json', './internal/background/winservice')
           & go @testArgs 2>&1 | Tee-Object -FilePath ../receipt/windows-runner-pipe.jsonl
           exit $LASTEXITCODE

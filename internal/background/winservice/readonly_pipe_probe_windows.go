@@ -10,10 +10,8 @@ import (
 	"io"
 	"net"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -128,7 +126,7 @@ func (target ReadOnlyPipeTarget) Dial(ctx context.Context, buildID, productVersi
 		windows.CloseHandle(handle)
 		return nil, ProbePublication{}, errors.New("pipe and observed service process disagree")
 	}
-	conn, err := ownProbePipe(handle)
+	conn, err := ownPipe(handle)
 	if err != nil {
 		return nil, ProbePublication{}, err
 	}
@@ -191,44 +189,3 @@ func verifyReadOnlyPipe(ctx context.Context, controller Controller, expected Pro
 	}
 	return ctx.Err()
 }
-
-type readOnlyProbeFile interface {
-	io.ReadWriteCloser
-	SetReadDeadline(time.Time) error
-	SetWriteDeadline(time.Time) error
-}
-
-type readOnlyProbeConn struct {
-	readOnlyProbeFile
-	once sync.Once
-	err  error
-}
-
-func ownProbePipe(handle windows.Handle) (*readOnlyProbeConn, error) {
-	file, err := winio.NewOpenFile(handle)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("attach Windows pipe stream: %w", err), windows.CloseHandle(handle))
-	}
-	stream, ok := file.(readOnlyProbeFile)
-	if !ok {
-		return nil, errors.Join(errors.New("pinned pipe stream does not support deadlines"), file.Close())
-	}
-	return &readOnlyProbeConn{readOnlyProbeFile: stream}, nil
-}
-
-func (conn *readOnlyProbeConn) SetDeadline(deadline time.Time) error {
-	return errors.Join(conn.SetReadDeadline(deadline), conn.SetWriteDeadline(deadline))
-}
-
-func (conn *readOnlyProbeConn) Close() error {
-	conn.once.Do(func() { conn.err = conn.readOnlyProbeFile.Close() })
-	return conn.err
-}
-
-func (conn *readOnlyProbeConn) LocalAddr() net.Addr  { return readOnlyProbeAddr("client") }
-func (conn *readOnlyProbeConn) RemoteAddr() net.Addr { return readOnlyProbeAddr("service") }
-
-type readOnlyProbeAddr string
-
-func (addr readOnlyProbeAddr) Network() string { return "pipe" }
-func (addr readOnlyProbeAddr) String() string  { return string(addr) }
