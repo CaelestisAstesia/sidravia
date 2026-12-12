@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
@@ -167,6 +168,22 @@ func TestNativeSCMController(t *testing.T) {
 				t.Fatalf("background start deadline: %+v started=%t elapsed=%v err=%v", status, started, elapsed, err)
 			}
 			t.Logf("background_deadline=%v elapsed_ms=%d", controlTimeout, elapsed.Milliseconds())
+		})
+		// The submitted start can finish after the caller has stopped waiting.
+		// Reopen as a query-only operator and compare with an independent SCM handle.
+		setControllerFixtureRights(t, service, operator.sid, windows.SERVICE_QUERY_STATUS)
+		running, err := waitSCMState(service, svc.Running)
+		if err != nil || running.ProcessId == 0 {
+			t.Fatalf("late SCM start: %+v err=%v", running, err)
+		}
+		runAsSCMProbeAccount(t, operator, func() {
+			observe, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			actual, err := controller.Status(observe)
+			if err != nil || actual.State != StateRunning || actual.PID != running.ProcessId {
+				t.Fatalf("query after deadline: %+v want PID %d err=%v", actual, running.ProcessId, err)
+			}
+			t.Log("late_start_query_only=true scm_pid_match=true")
 		})
 	})
 }
