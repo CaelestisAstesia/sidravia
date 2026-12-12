@@ -95,6 +95,7 @@ func TestNativeSCMController(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer windows.CloseHandle(process)
+		var pendingStop Status
 		setControllerFixtureRights(t, service, operator.sid, stopRights)
 		runAsSCMProbeAccount(t, operator, func() {
 			if _, started, err := controller.Start(ctx); started || !errors.Is(err, ErrAccessDenied) {
@@ -106,6 +107,7 @@ func TestNativeSCMController(t *testing.T) {
 			if !submitted || !errors.Is(err, context.DeadlineExceeded) || status.State != StateStopPending || status.PID != 0 {
 				t.Fatalf("submitted stop outlived waiting context: %+v / %v", status, err)
 			}
+			pendingStop = status
 		})
 
 		setControllerFixtureRights(t, service, operator.sid, fullRights)
@@ -124,6 +126,28 @@ func TestNativeSCMController(t *testing.T) {
 		if err := waitProbeProcessExit(process); err != nil {
 			t.Fatal(err)
 		}
+		// Resume the previous wait after another actor has restarted the service.
+		// Keep the first process handle open across the restart.
+		if err := service.Start(); err != nil {
+			t.Fatal(err)
+		}
+		replacement, err := waitSCMState(service, svc.Running)
+		if err != nil || replacement.ProcessId == 0 || replacement.ProcessId == pid {
+			t.Fatalf("expected a new SCM generation: %+v err=%v", replacement, err)
+		}
+		observe, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		current, err := waitForSCMState(observe, service.Handle, pendingStop, StateStopped, pid)
+		if !errors.Is(err, ErrTransition) || current.State != StateRunning || current.PID != replacement.ProcessId {
+			t.Fatalf("old stop wait observed %+v err=%v", current, err)
+		}
+		runAsSCMProbeAccount(t, operator, func() {
+			actual, err := controller.Status(observe)
+			if err != nil || actual.State != StateRunning || actual.PID != replacement.ProcessId {
+				t.Fatalf("replacement did not survive: %+v err=%v", actual, err)
+			}
+		})
+		t.Log("stale_stop_wait_rejected=true replacement_running=true")
 		t.Log("query_only=verified start_without_stop=verified stop_without_start=verified second_sid_denied=true idempotency=verified opposite_pending=verified parent_deadlines=verified process_exit=0")
 	})
 
