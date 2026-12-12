@@ -101,7 +101,7 @@ void main() {
           expect(c.state, GuiConnectionState.unsupported);
           expect(c.failure?.code, 'service_status_only');
           expect(c.connectionPresentation.statusTitle, '上次查询时运行中');
-          expect(c.connectionPresentation.statusDetail, 'Windows 服务仅支持状态查询');
+          expect(c.connectionPresentation.statusDetail, 'Windows 服务暂不支持认证');
           await Future<void>.delayed(const Duration(milliseconds: 25));
         } else {
           expect(c.failure?.code, 'ipc_handshake_failed');

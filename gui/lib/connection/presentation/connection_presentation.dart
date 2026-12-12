@@ -140,7 +140,7 @@ class ConnectionPresentation {
         tone = HomeTone.warning;
       case GuiCapabilityState.unsupported:
         title = serviceStatusOnly ? '上次查询时运行中' : '平台暂不支持';
-        detail = serviceStatusOnly ? 'Windows 服务仅支持状态查询' : '此平台暂不支持真实认证';
+        detail = serviceStatusOnly ? 'Windows 服务暂不支持认证' : '此平台暂不支持真实认证';
         if (serviceStatusOnly) secondaryEnabled = false;
         enabled = false;
       case GuiCapabilityState.daemonUnavailable:

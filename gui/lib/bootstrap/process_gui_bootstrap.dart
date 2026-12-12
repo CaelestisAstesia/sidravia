@@ -79,8 +79,15 @@ class ProcessGuiBootstrap
   }
 
   @override
-  Future<GuiBootstrapResult> connectManagedBackend() =>
-      _run('bootstrap', null, systemdOnly: true);
+  Future<GuiBootstrapResult> connectManagedBackend() async {
+    if (!_isWindows()) return _run('bootstrap', null, systemdOnly: true);
+    final observed = await _run('bootstrap', null, observeOnly: true);
+    if (observed.isSuccess && observed.value is! WindowsServiceBootstrap) {
+      return const GuiBootstrapResult.failure(GuiBootstrapFailure.failed);
+    }
+    return observed;
+  }
+
   @override
   Future<GuiBootstrapResult> connectHeadlessBackend() =>
       _run('bootstrap', null, headlessOnly: true);

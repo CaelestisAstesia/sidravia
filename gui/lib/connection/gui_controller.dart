@@ -312,6 +312,7 @@ class GuiController extends ChangeNotifier {
       if (_disposed ||
           _exitRequested ||
           actual?.canControl != true ||
+          (actual?.controlOnly == true && action == 'restart') ||
           actual!.running == (action == 'start')) {
         _notice = '后台状态已变化，请检查当前状态。';
         return false;
@@ -323,6 +324,9 @@ class GuiController extends ChangeNotifier {
       _coreRestartFailed = false;
       await start();
       if (action == 'stop') return true;
+      if (actual.controlOnly && _failure?.code == 'service_status_only') {
+        return true;
+      }
       if (state != GuiConnectionState.ready) {
         _notice = '后台操作已完成，但图形界面尚未连接到后台。';
         return false;
@@ -370,7 +374,9 @@ class GuiController extends ChangeNotifier {
   bool get attachedToHeadless => _backendMode == 'headless';
   bool get ownsDesktopBackend => _backendMode == 'desktop';
   bool get usesSystemdLogs =>
-      _serviceManaged || _userServiceStatus?.canControl == true;
+      _serviceManaged ||
+      (_userServiceStatus?.canControl == true &&
+          !_userServiceStatus!.controlOnly);
 
   bool get supportsCoreRestart => bootstrapper is GuiCoreRestarter;
   bool get canRestartCore =>
@@ -1014,7 +1020,7 @@ class GuiController extends ChangeNotifier {
         _setFailure(
           const GuiBootstrapFailure(
             'service_status_only',
-            '上次查询时 Windows 服务正在运行，当前仅支持状态查询。',
+            '上次查询时 Windows 服务正在运行，暂不支持认证。',
           ),
         );
         return;

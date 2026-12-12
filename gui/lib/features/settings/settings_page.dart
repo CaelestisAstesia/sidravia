@@ -50,6 +50,7 @@ class SettingsPage extends StatelessWidget {
     final trayReason = preferencesReason ?? (kIsWeb ? '浏览器预览不支持托盘' : '托盘当前不可用');
     Widget applicationGroup({
       List<Widget> startupRows = const [],
+      bool controlOnly = false,
       Widget? path,
       Widget? update,
       Widget? cleanup,
@@ -96,7 +97,7 @@ class SettingsPage extends StatelessWidget {
         DesignGroup(
           children: [
             ...startupRows,
-            if (desktopEnabled)
+            if (desktopEnabled && !controlOnly)
               DesignRow(
                 title: '打开图形界面时自动启动后台',
                 trailing: DesignSwitch(
@@ -301,12 +302,16 @@ class SettingsPage extends StatelessWidget {
               createManager:
                   createIntegrationManager ??
                   () => createInstallationManager(updateCheck: updateCheck),
-              builder: (startupRows, path, update, cleanup) => applicationGroup(
-                startupRows: showIntegration ? startupRows : const [],
-                path: showIntegration ? path : null,
-                update: update,
-                cleanup: cleanup,
-              ),
+              builder: (startupRows, path, update, cleanup, controlOnly) =>
+                  applicationGroup(
+                    controlOnly: controlOnly,
+                    startupRows: showIntegration || controlOnly
+                        ? startupRows
+                        : const [],
+                    path: showIntegration ? path : null,
+                    update: update,
+                    cleanup: cleanup,
+                  ),
             )
           else
             applicationGroup(),

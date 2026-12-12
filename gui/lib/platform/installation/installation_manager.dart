@@ -32,6 +32,7 @@ class IntegrationStatus {
     this.pathNotice,
     this.autostartNotice,
     this.userService,
+    this.serviceChecked = false,
     this.autostartNeedsRepair = false,
   });
   final bool pathEnabled;
@@ -40,10 +41,16 @@ class IntegrationStatus {
   final bool userPathSupported, daemonAutostartSupported;
   final String? pathNotice, autostartNotice;
   final UserServiceStatus? userService;
+  final bool serviceChecked;
   final bool autostartNeedsRepair;
 
-  factory IntegrationStatus.decode(String text) {
-    final result = decodeManagerResponse(text);
+  factory IntegrationStatus.decode(String text) =>
+      IntegrationStatus.fromResponse(decodeManagerEnvelope(text));
+  factory IntegrationStatus.fromResponse(
+    Map<String, dynamic> response, {
+    bool serviceChecked = false,
+  }) {
+    final result = requireIntegrationResponse(response);
     if (result['pathEnabled'] is! bool ||
         result['guiAvailable'] is! bool ||
         !const [
@@ -55,6 +62,7 @@ class IntegrationStatus {
       throw const IntegrationFailure('维护工具返回了无效状态。');
     }
     return IntegrationStatus(
+      serviceChecked: serviceChecked,
       pathEnabled: result['pathEnabled'] as bool,
       autostart: result['autostart'] as String,
       guiAvailable: result['guiAvailable'] as bool,
@@ -120,6 +128,12 @@ InstallationManager createInstallationManager({
   UpdateCheckProcess? updateCheck,
 }) => platform.createManager(updateCheck: updateCheck);
 
+// An installation-managed service that cannot be verified must not expose
+// application startup controls as a fallback.
+class ServiceStatusFailure extends IntegrationFailure {
+  const ServiceStatusFailure(super.message);
+}
+
 class UserServiceStatus {
   static const unknown = UserServiceStatus(
     available: false,
@@ -147,6 +161,7 @@ class UserServiceStatus {
     required this.recoveryBlocked,
     required this.canDiscardDamaged,
     this.registrationKnown = true,
+    this.controlOnly = false,
   });
   final String? directory;
   final bool available,
@@ -159,6 +174,8 @@ class UserServiceStatus {
       recoveryBlocked,
       canDiscardDamaged;
   final bool registrationKnown;
+  // The installation owns registration. Only status, start and stop apply.
+  final bool controlOnly;
 
   bool get canControl =>
       available && matchesInstallation && !recoveryPending && !recoveryBlocked;
