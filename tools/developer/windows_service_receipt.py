@@ -12,6 +12,9 @@ def cases(parent, children):
 OWNERSHIP = cases('TestMachineServiceOwnership', (
     'other_binary', 'ambiguous_path', 'extra_argument', 'other_dispatcher',
     'other_identity', 'shared_process', 'automatic', 'external_dependency'))
+OPERATOR_TESTS = dict.fromkeys((
+    'TestInstalledControllerInput', 'TestGrantTransactionInterruption', 'TestOperatorControlPermissions',
+    'TestOperatorGrantRequiresConfirmation', 'TestOperatorRevocationAfterCrash'), ())
 PROBE = cases('TestRegistrationPermissions', (
     'admin_registration', 'service_value_writer', 'service_changes_operator',
     'operator_changes_runtime', 'service_creates_subkeys', 'untrusted_owner',
@@ -76,8 +79,8 @@ def verify_probe(events):
 def inspect(path, expected, machine, digest=None):
     if not machine or not re.fullmatch('[a-fA-F0-9]{64}', machine):
         raise ValueError('provide the author job --expected-machine-sha256')
-    path, facts, meta, ownership, installed, probe = receipt.inputs(
-        path, 'service.json', 'ownership.jsonl', expected, digest, 'layout.jsonl', 'probe.jsonl')
+    path, facts, meta, ownership, installed, operator, probe = receipt.inputs(
+        path, 'service.json', 'ownership.jsonl', expected, digest, 'layout.jsonl', 'operator.jsonl', 'probe.jsonl')
     receipt.verify_runner(meta)
     if (type(meta.get('schema')) is not int or meta['schema'] != 1
             or meta.get('machine_sha256') != machine.lower()):
@@ -87,6 +90,8 @@ def inspect(path, expected, machine, digest=None):
             raise ValueError(f'missing service evidence: {key}')
     receipt.verify_events(ownership, 'sidravia/internal/installation/msi', OWNERSHIP)
     layout.verify(installed)
+    receipt.verify_events(operator, 'sidravia/internal/background/winservice', OPERATOR_TESTS)
+    facts['operator_tests'] = sorted(OPERATOR_TESTS)
     pid, gui_initial, gui_final = verify_probe(probe)
     facts.update(machine_sha256=machine.lower(), cleanup='passed', registered=True,
                  ordinary_start_pid=pid, other_user_denied=True, daemon_status_pid=pid,

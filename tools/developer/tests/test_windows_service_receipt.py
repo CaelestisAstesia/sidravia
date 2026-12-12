@@ -48,7 +48,11 @@ class ServiceReceipt(unittest.TestCase):
         self.meta = dict(schema=1, sha=self.sha, runner='github-hosted', os='Windows', arch='X64',
                          admin=True, registered=True, observed=True, cleanup=True,
                          machine_sha256=self.machine)
+        self.operator_tests = (
+            'TestInstalledControllerInput', 'TestGrantTransactionInterruption', 'TestOperatorControlPermissions',
+            'TestOperatorGrantRequiresConfirmation', 'TestOperatorRevocationAfterCrash')
         self.files = {
+            'operator.jsonl': events('background/winservice', self.operator_tests),
             'ownership.jsonl': events('installation/msi', service.OWNERSHIP),
             'layout.jsonl': events('installation/layout', ['TestInstalledMSIScope',
                 'TestInstalledMSIScope/SIDRAVIA_TEST_MACHINE_MSI_DIR']),
@@ -74,6 +78,7 @@ class ServiceReceipt(unittest.TestCase):
         result = json.loads(output.getvalue())
         self.assertEqual(code, 0 if success else 1, result)
         if success:
+            self.assertEqual(result['facts']['operator_tests'], sorted(self.operator_tests))
             self.assertEqual(result['facts']['ordinary_start_pid'], 7136)
             self.assertEqual(result['facts']['client_pid'], 7136)
             self.assertEqual(result['facts']['cleanup'], 'passed')
@@ -116,6 +121,18 @@ class ServiceReceipt(unittest.TestCase):
                 self.check()
             self.files[name] = original
         del self.files['probe.jsonl']
+        self.check(archive=True)
+
+    def test_operator_evidence(self):
+        del self.files['operator.jsonl']
+        self.check()
+        self.check(archive=True)
+        for missing in self.operator_tests:
+            with self.subTest(missing=missing):
+                self.files['operator.jsonl'] = events('background/winservice',
+                                                      [t for t in self.operator_tests if t != missing])
+                self.check()
+        self.files['operator.jsonl'] = self.files['probe.jsonl']
         self.check(archive=True)
 
     def test_probe(self):
