@@ -5,6 +5,7 @@ package winservice
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+	"sidravia/internal/background/servicecontrol"
 )
 
 type nativeGUIProbeResult struct {
@@ -33,8 +35,40 @@ func TestNativeReadOnlyPipeGUI(t *testing.T) {
 		"sidravia_gui_pipe_probe.exe": client,
 		"sidraviapipeprobe.exe":       bridge,
 	})
-	for range 2 {
+	var previous ProbePublication
+	for round := range 2 {
 		pid, process := fixture.start(t)
+		runAsSCMProbeAccount(t, fixture.designated, func() {
+			ctrl, err := NewController(fixture.service.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			current, err := readProbePublication()
+			if err != nil || current.PID != pid {
+				t.Fatalf("read current publication: %v", err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			// A stop by registration cannot safely undo a particular generation.
+			confirm := func(expected ProbePublication) error {
+				return servicecontrol.ConfirmStart(ctx, func(ctx context.Context) error {
+					return verifyReadOnlyPipe(ctx, ctrl, expected)
+				}, nil)
+			}
+			if round > 0 {
+				if previous.Generation == current.Generation {
+					t.Fatal("service reused a generation")
+				}
+				if err := confirm(previous); !errors.Is(err, ErrTransition) {
+					t.Fatalf("stale publication: %v", err)
+				}
+				t.Log("previous_generation_rejected=true")
+			}
+			if err := confirm(current); err != nil {
+				t.Fatalf("current publication: %v", err)
+			}
+			previous = current
+		})
 		runReadOnlyProbeWorker(t, fixture.designated, fixture.dir, fixture.worker, "TestReadOnlyPipeGUIWorker")
 		data, err := os.ReadFile(filepath.Join(fixture.dir, "client", "gui-result.json"))
 		if err != nil {

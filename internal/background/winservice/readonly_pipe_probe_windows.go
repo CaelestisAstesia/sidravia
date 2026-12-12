@@ -173,8 +173,11 @@ func verifyReadOnlyPipe(ctx context.Context, controller Controller, expected Pro
 		return err
 	}
 	active, err := readProbePublication()
-	if err != nil || after.State != StateRunning || after.PID != expected.PID || active != expected {
-		return errors.New("the service or its protected publication changed during inspection")
+	if err != nil {
+		return err
+	}
+	if after.State != StateRunning || after.PID != expected.PID || active != expected {
+		return fmt.Errorf("service or protected publication changed during inspection: %w", ErrTransition)
 	}
 	return ctx.Err()
 }
