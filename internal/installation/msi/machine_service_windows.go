@@ -11,20 +11,25 @@ import (
 
 const machineService = "Sidravia"
 
+var (
+	ErrMachineOwnerMismatch = errors.New("machine service has no matching unique owning product")
+	ErrMachineServiceActive = errors.New("machine service is not stopped")
+)
+
 // CheckMachineService is the read-only preflight for the trial MSI. The
 // Installer owns the actual service transaction. A preflight does not lock
 // out other administrators changing SCM configuration after the check.
 func CheckMachineService(code, executable string, removing bool) error {
-	return checkMachineService(code, executable, removing, false)
+	return checkMachineService(Product{Code: code}, executable, removing, false)
 }
 
 // CheckStoppedMachineService requires one registered product owning a stopped
 // service. Operator authorization is separate from installation ownership.
 func CheckStoppedMachineService(code, executable string) error {
-	return checkMachineService(code, executable, true, true)
+	return checkMachineService(Product{Code: code}, executable, true, true)
 }
 
-func checkMachineService(code, executable string, requireOwner, requireStopped bool) (result error) {
+func checkMachineService(owner Product, executable string, requireOwner, requireStopped bool) (result error) {
 	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
 	if err != nil {
 		return err
@@ -46,12 +51,16 @@ func checkMachineService(code, executable string, requireOwner, requireStopped b
 		return err
 	}
 	if requireOwner {
-		product, found := products[code]
+		product, found := products[owner.Code]
 		if !found || len(products) != 1 {
-			return errors.New("machine service has no unique owning product")
+			return ErrMachineOwnerMismatch
 		}
-		if _, err := PerMachine.HasDesktop(product); err != nil {
+		desktop, err := PerMachine.HasDesktop(product)
+		if err != nil {
 			return err
+		}
+		if owner.Version != "" && (owner != product || desktop) {
+			return errors.New("upgrade trial requires the exact Core-only product")
 		}
 	} else if len(products) != 0 {
 		return errors.New("machine product already installed")
@@ -87,8 +96,11 @@ func checkMachineService(code, executable string, requireOwner, requireStopped b
 	}
 	if requireStopped {
 		status, err := service.Query()
-		if err != nil || status.State != windows.SERVICE_STOPPED || status.ProcessId != 0 {
-			return errors.Join(errors.New("machine service is not stopped"), err)
+		if err != nil {
+			return err
+		}
+		if status.State != windows.SERVICE_STOPPED {
+			return ErrMachineServiceActive
 		}
 	}
 	return nil
