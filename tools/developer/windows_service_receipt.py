@@ -15,11 +15,18 @@ OWNERSHIP = cases('TestMachineServiceOwnership', (
 OPERATOR_TESTS = dict.fromkeys((
     'TestInstalledControllerInput', 'TestGrantTransactionInterruption', 'TestOperatorControlPermissions',
     'TestOperatorGrantRequiresConfirmation', 'TestOperatorRevocationAfterCrash'), ())
-PROBE = cases('TestRegistrationPermissions', (
+PERMISSIONS = cases('TestRegistrationPermissions', (
     'admin_registration', 'service_value_writer', 'service_changes_operator',
     'operator_changes_runtime', 'service_creates_subkeys', 'untrusted_owner',
     'inheritable_permissions'))
-PROBE['TestInstalledPipe'] = ()
+PROBE = {**PERMISSIONS, 'TestInstalledPipe': ()}
+SETUP_PROBE = {**PERMISSIONS, 'TestInstalledSetup': ()}
+SETUP_STEPS = (
+    ('elevated_manager_grant_checked', 'unrelated_sid_rejected'),
+    ('elevated_profile_start', 'elevated_pipe_identity'),
+    ('installed_profiles', 'invalid_profile_request_rejected', 'private_catalog_denied'),
+    ('elevated_manager_revoke_checked', 'unrelated_user_denied', 'uninstall_guard_checked'),
+)
 OPERATOR_STEPS = (
     ('operator_registered', 'wrong_product_rejected', 'replacement_rejected',
      'admin_self_confirmed', 'filtered_token', 'manager_grant'),
@@ -35,7 +42,6 @@ OPERATOR_STEPS = (
     ('stale_publication_recovered', 'regrant_revoked'),
     ('live_revoke_rejected', 'operator_revoked', 'former_control_denied', 'manager_revoke'),
 )
-OPERATOR_FLAGS = {key for step in OPERATOR_STEPS for key in step}
 
 
 def windows_pid(value):
@@ -44,28 +50,34 @@ def windows_pid(value):
     return int(value)
 
 
-def verify_probe(events):
+def _verify_steps(events, required, probe_name, sequence):
     # Match only machine-readable fields, independent of Go source locations or prose.
     steps = {}
+    known = {key for step in sequence for key in step}
 
     def record(test, output):
-        if test != 'TestInstalledPipe':
+        if test != probe_name:
             return
         pairs = re.findall(r'(?<!\S)([a-z_]+)=(\S+)', output)
         fields = dict(pairs)
-        flags = OPERATOR_FLAGS.intersection(fields)
+        flags = known.intersection(fields)
         if not flags:
             return
-        if len(fields) != len(pairs) or len(steps) >= len(OPERATOR_STEPS):
-            raise ValueError('ambiguous ordinary operator evidence')
-        expected = OPERATOR_STEPS[len(steps)]
+        if len(fields) != len(pairs) or len(steps) >= len(sequence):
+            raise ValueError('ambiguous service probe evidence')
+        expected = sequence[len(steps)]
         if flags != set(expected) or any(fields[key] != 'true' for key in flags):
-            raise ValueError('inconsistent or out-of-order ordinary operator evidence')
+            raise ValueError('inconsistent or out-of-order service probe evidence')
         steps[expected[0]] = fields
 
-    receipt.verify_events(events, 'sidravia/internal/background/winservice', PROBE, on_output=record)
-    if len(steps) != len(OPERATOR_STEPS):
-        raise ValueError('missing ordinary operator evidence')
+    receipt.verify_events(events, 'sidravia/internal/background/winservice', required, on_output=record)
+    if len(steps) != len(sequence):
+        raise ValueError('missing service probe evidence')
+    return steps
+
+
+def verify_probe(events):
+    steps = _verify_steps(events, PROBE, 'TestInstalledPipe', OPERATOR_STEPS)
     pid = steps['ordinary_start'].get('pid', '')
     dial = steps['ordinary_dial']
     if (dial.get('pid') != pid or dial.get('mode') != 'windows_service'
@@ -77,12 +89,14 @@ def verify_probe(events):
             windows_pid(gui.get('gui_final_pid', '')))
 
 
-def inspect(path, expected, machine, digest=None):
+def _inputs(path, expected, machine, digest, *, setup_only):
     if not machine or not re.fullmatch('[a-fA-F0-9]{64}', machine):
         raise ValueError('provide the author job --expected-machine-sha256')
     path, facts, meta, ownership, installed, operator, probe = receipt.inputs(
         path, 'service.json', 'ownership.jsonl', expected, digest, 'layout.jsonl', 'operator.jsonl', 'probe.jsonl')
     receipt.verify_runner(meta)
+    if meta.get('setupOnly', False) is not setup_only:
+        raise ValueError('service receipt does not match requested verification scope')
     if (type(meta.get('schema')) is not int or meta['schema'] != 1
             or meta.get('machine_sha256') != machine.lower()):
         raise ValueError('invalid service receipt or author digest mismatch')
@@ -93,9 +107,29 @@ def inspect(path, expected, machine, digest=None):
     layout.verify(installed)
     receipt.verify_events(operator, 'sidravia/internal/background/winservice', OPERATOR_TESTS)
     facts['operator_tests'] = sorted(OPERATOR_TESTS)
+    facts.update(machine_sha256=machine.lower(), cleanup='passed', registered=True)
+    return path, facts, probe
+
+
+def _report(path, expected, kind, facts):
+    return {'schema': 1, 'kind': 'native-inspection', 'report': str(path),
+            'report_kind': kind, 'status': 'passed',
+            'source': {'commit': expected}, 'facts': facts}
+
+
+def inspect_setup(path, expected, machine, digest=None):
+    path, facts, probe = _inputs(path, expected, machine, digest, setup_only=True)
+    _verify_steps(probe, SETUP_PROBE, 'TestInstalledSetup', SETUP_STEPS)
+    for step in SETUP_STEPS:
+        facts.update(dict.fromkeys(step, True))
+    facts['filtered_token_verified'] = False
+    return _report(path, expected, 'windows-service-setup', facts)
+
+
+def inspect(path, expected, machine, digest=None):
+    path, facts, probe = _inputs(path, expected, machine, digest, setup_only=False)
     pid, gui_initial, gui_final = verify_probe(probe)
-    facts.update(machine_sha256=machine.lower(), cleanup='passed', registered=True,
-                 ordinary_start_pid=pid, other_user_denied=True, daemon_status_pid=pid,
+    facts.update(ordinary_start_pid=pid, other_user_denied=True, daemon_status_pid=pid,
                  ordinary_ctl=True, ordinary_aot=True, client_pid=pid,
                  ordinary_stop=True, publication_removed=True,
                  provisioned_removal_rejected=True, transaction_recovery=True,
@@ -106,6 +140,4 @@ def inspect(path, expected, machine, digest=None):
                  stale_publication_recovered=True, regrant_revoked=True)
     for step in (OPERATOR_STEPS[0], OPERATOR_STEPS[-1]):
         facts.update(dict.fromkeys(step, True))
-    return {'schema': 1, 'kind': 'native-inspection', 'report': str(path),
-            'report_kind': 'windows-service', 'status': 'passed',
-            'source': {'commit': expected}, 'facts': facts}
+    return _report(path, expected, 'windows-service', facts)
