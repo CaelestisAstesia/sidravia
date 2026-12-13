@@ -49,9 +49,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dart compile exe tool/windows_service_status.dart -o ../service-client.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          flutter build windows --debug --no-pub --target integration_test/windows_service_control_test.dart --build-name 0.8.1 --build-number 1
+          flutter build windows --release --no-pub --target integration_test/windows_service_control_test.dart --build-name 0.8.1 --build-number 1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Move-Item -LiteralPath build/windows/x64/runner/Debug -Destination ../runner
+          Move-Item -LiteralPath build/windows/x64/runner/Release -Destination ../runner
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -113,7 +113,7 @@ jobs:
               if label == "machine":
                   runner = Path("core/runner")
                   desktop = {p.relative_to(runner).as_posix() for p in runner.rglob("*") if p.is_file()}
-                  if not {"Sidravia.exe","flutter_windows.dll","data/flutter_assets/kernel_blob.bin"} <= desktop:
+                  if not {"Sidravia.exe","flutter_windows.dll","data/app.so","data/icudtl.dat","msvcp140.dll","vcruntime140.dll","vcruntime140_1.dll"} <= desktop:
                       raise RuntimeError("Incomplete Flutter desktop runner")
                   for relative in desktop:
                       file = payload/relative
