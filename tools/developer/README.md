@@ -467,6 +467,17 @@ policy is changed by this tool.
 The sample request invokes the command-runner contracts, existing Windows builder
 safety tests. Its Go and Python paths must already exist. The MSI lifecycle runs separately with a fixture built for the target architecture.
 
+For a UAC preflight on the same authorized disposable VM, substitute
+`--request tools/developer/requests/windows-uac.json`. The usual VM snapshot
+and limited task still apply. For a read-only check from an existing guest
+shell, run `python -B tools/developer/windows_uac.py` directly. The probe
+reports EnableLUA, the current session and token facts as JSON on stdout
+(`windows-uac.stdout.log` in the VM run). Only an active medium-integrity
+limited token with a deny-only Administrators group and EnableLUA set passes.
+SYSTEM or an elevated shell cannot prove the daily-user context. The probe
+checks neither live account eligibility nor linked-token access, and cannot
+replace service acceptance.
+
 The root must be an empty/new dedicated directory below that user's profile or
 already carry this tool's ownership marker. Runs are unique, source is copied
 from an exact SHA256 manifest, and a local VM lock is shared across worktrees.

@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "stages": [
+    {
+      "name": "windows-uac",
+      "argv": [
+        "C:\\DevTools\\Python\\python.exe",
+        "-B",
+        "{source}\\tools\\developer\\windows_uac.py"
+      ],
+      "timeout_seconds": 30
+    }
+  ]
+}
