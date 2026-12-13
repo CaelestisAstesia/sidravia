@@ -746,10 +746,18 @@ func TestKeyringOnlyCatalogRejectsPlaintextOnOpen(t *testing.T) {
 	if _, err := desktop.CreateWithStorage(t.Context(), credentialConfig(), "synthetic-secret", CreateOptions{StorageMode: StoragePlaintext}); err != nil {
 		t.Fatal(err)
 	}
-	writes := store.replaceCalls
-	if _, err := OpenKeyringOnlyCatalog(t.Context(), store, path, backend); !credentialTestDocumentFailure(err, document.FailurePermissionDenied) || writes != store.replaceCalls {
-		t.Fatalf("opening plaintext catalog: %v, writes=%d", err, store.replaceCalls-writes)
+	checkRejected := func() {
+		t.Helper()
+		writes := store.replaceCalls
+		if _, err := OpenKeyringOnlyCatalog(t.Context(), store, path, backend); !credentialTestDocumentFailure(err, document.FailurePermissionDenied) || writes != store.replaceCalls {
+			t.Fatalf("opening plaintext catalog: %v, writes=%d", err, store.replaceCalls-writes)
+		}
 	}
+	checkRejected()
+	if _, err := desktop.CreateWithStorage(t.Context(), catalogTestConfiguration("another", "Another"), "wallet-secret", CreateOptions{StorageMode: StorageKeyring}); err != nil {
+		t.Fatal(err)
+	}
+	checkRejected()
 }
 
 func TestKeyringOnlyCatalogNeverFallsBack(t *testing.T) {
@@ -779,6 +787,15 @@ func TestKeyringOnlyCatalogNeverFallsBack(t *testing.T) {
 	if _, err := catalog.SetPasswordWithStorage(ctx, "campus", "replacement", true, StoragePlaintext); !errors.Is(err, credentialstore.CodeUnsupported) {
 		t.Fatal(err)
 	}
+	before := bytes.Clone(store.data)
+	backend.putErr = credentialstore.CodeNoProvider
+	if _, err := catalog.SetPassword(ctx, "campus", "replacement", true); !errors.Is(err, credentialstore.CodeUnavailable) {
+		t.Fatalf("password update without provider: %v", err)
+	}
+	if !bytes.Equal(before, store.data) || store.allowedRelaxed {
+		t.Fatal("failed password update changed the committed catalog or relaxed storage")
+	}
+	backend.putErr = nil
 	reopened, err := OpenKeyringOnlyCatalog(ctx, store, path, backend)
 	if err != nil {
 		t.Fatal(err)
