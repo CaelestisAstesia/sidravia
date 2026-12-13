@@ -196,16 +196,16 @@ jobs:
           path: scope-receipt
           retention-days: 7
           if-no-files-found: error
-      - name: Verify isolated service registration and uninstall
+      - name: Verify service setup and installed profiles (hosted runner without UAC)
         env:
           EXPECTED_MACHINE: ${{ needs.author.outputs.machine }}
         shell: pwsh
         run: |
-          ./tools/developer/windows_service_proof.ps1 -Observe
+          ./tools/developer/windows_service_proof.ps1 -Observe -SetupOnly
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: service-receipt
+          name: service-setup-receipt
           path: service-receipt/
           retention-days: 7
           if-no-files-found: error

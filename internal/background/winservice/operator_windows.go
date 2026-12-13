@@ -43,6 +43,10 @@ func ElevatedOperatorSID() (string, error) {
 	return value, nil
 }
 
+// ErrOperatorRecoveryRequired distinguishes a lost account or confirmed
+// demotion from an inconclusive lookup. It never authorizes replacement.
+var ErrOperatorRecoveryRequired = errors.New("registered operator no longer eligible")
+
 // Daily clients use filtered tokens. Check live local group membership so
 // a stale logon token cannot keep authorizing a demoted account.
 func localAdministrator(value string) (result error) {
@@ -51,8 +55,13 @@ func localAdministrator(value string) (result error) {
 		return ErrAccessDenied
 	}
 	name, domain, kind, err := sid.LookupAccount("")
+	// ERROR_NONE_MAPPED can also mean a lookup timed out. Only a
+	// successful lookup can positively identify a deleted account.
 	if err != nil {
 		return err
+	}
+	if kind == windows.SidTypeDeletedAccount {
+		return errors.Join(ErrAccessDenied, ErrOperatorRecoveryRequired)
 	}
 	var host [windows.MAX_COMPUTERNAME_LENGTH + 1]uint16
 	size := uint32(len(host))
@@ -89,7 +98,7 @@ func localAdministrator(value string) (result error) {
 	if status != 0 {
 		return windows.Errno(status)
 	}
-	if data == nil || count == 0 || count != total {
+	if count != total || (count > 0 && data == nil) {
 		return ErrAccessDenied
 	}
 	// LOCALGROUP_USERS_INFO_0 is a single LPWSTR.
@@ -100,12 +109,12 @@ func localAdministrator(value string) (result error) {
 			break
 		}
 	}
-	if !member {
-		return ErrAccessDenied
-	}
 	verified, _, _, err := windows.LookupSID("", domain+`\`+name)
 	if err != nil || !windows.EqualSid(sid, verified) {
 		return errors.Join(ErrAccessDenied, err)
+	}
+	if !member {
+		return errors.Join(ErrAccessDenied, ErrOperatorRecoveryRequired)
 	}
 	return nil
 }

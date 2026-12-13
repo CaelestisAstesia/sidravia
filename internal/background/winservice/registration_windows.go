@@ -95,8 +95,42 @@ func checkRegistrationACL(sd *windows.SECURITY_DESCRIPTOR, writer *windows.SID) 
 	return nil
 }
 
+var (
+	errNoRegistration   = errors.New("operator registration absent")
+	ErrOperatorMismatch = errors.New("different registered operator")
+)
+
+// CheckOperatorRegistration is a read-only preflight for the elevated
+// manager. Absence is normal before a grant. Only a missing key qualifies,
+// never a missing value, an invalid ACL or an inconclusive account lookup.
+// Changes still enforce identity and ownership inside their own transaction.
+func CheckOperatorRegistration(current string) error {
+	service, err := serviceIdentity()
+	if err != nil {
+		return err
+	}
+	registered, err := readOperator(service)
+	return checkRegisteredAccount(current, registered, err)
+}
+
+func checkRegisteredAccount(current, registered string, err error) error {
+	if errors.Is(err, errNoRegistration) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if current != registered {
+		return ErrOperatorMismatch
+	}
+	return nil
+}
+
 func readOperator(service *windows.SID) (string, error) {
 	key, err := openProtectedKey(serviceKey, registry.QUERY_VALUE, nil)
+	if errors.Is(err, registry.ErrNotExist) {
+		return "", errors.Join(errNoRegistration, err)
+	}
 	if err != nil {
 		return "", err
 	}

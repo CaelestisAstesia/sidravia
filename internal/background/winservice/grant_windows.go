@@ -13,10 +13,6 @@ import (
 // GrantOperator provisions a fresh trial registration. The elevated caller
 // must explicitly confirm its own local administrator SID before calling.
 func GrantOperator(productCode, executable, confirmedSID string) error {
-	sid, err := ElevatedOperatorSID()
-	if err != nil || sid != confirmedSID {
-		return errors.Join(ErrAccessDenied, err)
-	}
 	return changeOperator(productCode, executable, confirmedSID, grantOperator)
 }
 
@@ -27,8 +23,9 @@ func RevokeOperator(productCode, executable, confirmedSID string) error {
 }
 
 func changeOperator(code, exe, sid string, change func(windows.Handle, string, *windows.SID) error) (result error) {
-	if sid == "" {
-		return ErrAccessDenied
+	current, err := ElevatedOperatorSID()
+	if err != nil || sid != current {
+		return errors.Join(ErrAccessDenied, err)
 	}
 	scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {

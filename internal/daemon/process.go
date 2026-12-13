@@ -19,11 +19,11 @@ import (
 // Run checks installation admission before attempting the user instance lock.
 // An acquired lock stays owned through runtime shutdown and log-sink close.
 func Run(productVersion, buildID string) int {
-	return runProcess(context.Background(), productVersion, buildID, nil, false)
+	return runProcess(context.Background(), productVersion, buildID, nil, nil)
 }
 
 // RunWindowsService is called inside the SCM dispatcher's service callback.
-func RunWindowsService(ctx context.Context, productVersion, buildID string, onReady func()) int {
+func RunWindowsService(ctx context.Context, productVersion, buildID string, onReady func(), paths productlayout.Layout) int {
 	for _, name := range []string{
 		launchcontract.EnvMode, launchcontract.EnvSessionMode, launchcontract.EnvNamespace,
 		launchcontract.EnvDesktopOwnerPID, launchcontract.EnvDesktopOwnerStart,
@@ -35,12 +35,12 @@ func RunWindowsService(ctx context.Context, productVersion, buildID string, onRe
 			return 1
 		}
 	}
-	return runProcess(ctx, productVersion, buildID, onReady, true)
+	return runProcess(ctx, productVersion, buildID, onReady, &paths)
 }
 
-func runProcess(ctx context.Context, productVersion, buildID string, onReady func(), windowsService bool) (code int) {
+func runProcess(ctx context.Context, productVersion, buildID string, onReady func(), service *productlayout.Layout) (code int) {
 	acquire := startgate.AcquireDaemonRun
-	if windowsService {
+	if service != nil {
 		// The service never consumes a user's MSI recovery permit.
 		acquire = startgate.AcquireRun
 	}
@@ -56,14 +56,19 @@ func runProcess(ctx context.Context, productVersion, buildID string, onReady fun
 		return 1
 	}
 	defer releaseStart()
-	if _, err := productlayout.CurrentInstallation(); err != nil {
+	installation, err := productlayout.CurrentInstallation()
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "无法确认程序布局（%s）。请检查安装是否完整。\n", productlayout.ErrorCode(err))
 		return 1
 	}
-	if windowsService {
+	if service != nil {
+		if installation.DataMode != productlayout.ModeInstalled || installation.Package != "msi" || installation.CommandOwner != "system" {
+			fmt.Fprintln(os.Stderr, "Windows 服务需要系统级 MSI 安装。")
+			return 1
+		}
 		// SCM owns the instance. Never open a managed user log in Session 0.
 		return runMainWith(ctx, newDaemonLogger(os.Stderr, slog.LevelInfo), func(ctx context.Context, logger *slog.Logger) (runtimeLike, error) {
-			rt, err := constructProductionSystem(ctx, logger, productVersion, buildID, true)
+			rt, err := constructProductionSystem(ctx, logger, productVersion, buildID, service)
 			if err != nil {
 				return nil, err
 			}
@@ -102,7 +107,7 @@ func runProcess(ctx context.Context, productVersion, buildID string, onReady fun
 		logger.Warn(msgTraceLoggingSensitive, slog.String("event", eventTraceLoggingSensitive))
 	}
 	code = runMainWith(ctx, logger, func(ctx context.Context, logger *slog.Logger) (runtimeLike, error) {
-		return constructProductionSystem(ctx, logger, productVersion, buildID, false)
+		return constructProductionSystem(ctx, logger, productVersion, buildID, nil)
 	})
 	if output != nil {
 		if err := output.Close(); err != nil {

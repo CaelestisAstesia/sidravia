@@ -119,7 +119,7 @@ func deriveLaunchPaths(namespace, packageMode string) (defaultPaths, error) {
 	}, nil
 }
 
-func constructProductionSystem(ctx context.Context, logger *slog.Logger, productVersion, buildID string, windowsService bool) (*composedRuntime, error) {
+func constructProductionSystem(ctx context.Context, logger *slog.Logger, productVersion, buildID string, service *productlayout.Layout) (*composedRuntime, error) {
 	if logger == nil {
 		return nil, errors.New("sidraviad: logger is required")
 	}
@@ -136,7 +136,7 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 		return nil, errors.New("sidraviad: BuildID is required")
 	}
 
-	if windowsService {
+	if service != nil {
 		// The pipe authenticates peers directly. Keep the server token private
 		// and never publish a user endpoint, subscriptions or mutation hooks.
 		options := launchcontract.WindowsService()
@@ -144,12 +144,28 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 		if err := options.Validate(); err != nil {
 			return nil, &runtimeFailure{"parse_launch", err}
 		}
+		dir := service.InstitutionProfilesDirectory
+		if service.Mode != productlayout.ModeInstalled || !service.Namespace.IsProduction() || !filepath.IsAbs(dir) || dir != filepath.Join(service.ExecutableDirectory, "institution-profiles") {
+			return nil, errors.New("sidraviad: invalid service profile layout")
+		}
+		info, err := os.Lstat(dir)
+		if err != nil || !info.IsDir() {
+			return nil, errors.Join(errors.New("sidraviad: missing service profiles directory"), err)
+		}
+		registry, err := newProtocolRegistry()
+		if err != nil {
+			return nil, err
+		}
+		profiles, err := app.OpenServiceProfiles(ctx, dir, registry)
+		if err != nil {
+			return nil, fmt.Errorf("sidraviad: load service profiles: %w", err)
+		}
 		token, err := host.GenerateToken()
 		if err != nil {
 			return nil, fmt.Errorf("sidraviad: generate token: %w", err)
 		}
 		srv, err := server.NewServer(token, buildID, func(ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
-			return app.ServiceStatus(productVersion, buildID, options, ctx, method, payload)
+			return app.ServiceStatus(productVersion, buildID, options, profiles, ctx, method, payload)
 		}, logger, nil, nil)
 		if err != nil {
 			return nil, fmt.Errorf("sidraviad: create ipc server: %w", err)
@@ -347,16 +363,10 @@ func composeObjectGraphWithLaunchOptions(
 		}
 	}
 
-	factory := drcom520d.NewFactory()
-	experiment := experimental.NewFactory()
-	if err := auth.CheckDrivers(factory.ProtocolID(), experiment.ProtocolID()); err != nil {
-		return nil, fmt.Errorf("sidraviad: match protocol descriptions and drivers: %w", err)
-	}
-	registry, err := protocol.NewAuthenticationProtocolRegistry(factory, experiment)
+	registry, err := newProtocolRegistry()
 	if err != nil {
-		return nil, fmt.Errorf("sidraviad: create protocol registry: %w", err)
+		return nil, err
 	}
-
 	networkTrace := newNetworkTraceRecorder(logger)
 	configurationFiles := store
 	if paths.credentialFiles != nil {
@@ -431,4 +441,18 @@ func closeAfterCompositionFailure(shutdown shutdownBoundary, cause error) error 
 		return errors.Join(cause, fmt.Errorf("sidraviad: supervisor close after composition failure: %w", closeErr))
 	}
 	return cause
+}
+
+func newProtocolRegistry() (*protocol.AuthenticationProtocolRegistry, error) {
+	factory := drcom520d.NewFactory()
+	experiment := experimental.NewFactory()
+	if err := auth.CheckDrivers(factory.ProtocolID(), experiment.ProtocolID()); err != nil {
+		return nil, fmt.Errorf("sidraviad: match protocol descriptions and drivers: %w", err)
+	}
+	registry, err := protocol.NewAuthenticationProtocolRegistry(factory, experiment)
+	if err != nil {
+		return nil, fmt.Errorf("sidraviad: create protocol registry: %w", err)
+	}
+
+	return registry, nil
 }

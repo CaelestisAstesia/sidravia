@@ -1,4 +1,4 @@
-"""Disposable hosted Windows trial. No service startup or operator provisioning."""
+"""Disposable hosted Windows trial. Service stays stopped throughout the operator and upgrade checks."""
 import ctypes
 import json
 import os
@@ -45,7 +45,20 @@ def product(key, field='State'):
     return value.value
 
 
-def snapshot(root, key, manifests):
+def change_operator(root, action, sid):
+    args = [root / 'sidraviamanager.exe', 'service', 'operator', action]
+    target = dict(schemaVersion=1, ok=True, action=action, operatorSID=sid, productCode=CODES['a'],
+                  productVersion=VERSIONS['a'], executable=str(root / 'sidraviad.exe'))
+    preview = json.loads(subprocess.check_output(args, timeout=20))
+    token = preview.pop('confirmation', '')
+    if preview != dict(target, applied=False) or not re.fullmatch('[a-f0-9]{64}', token):
+        raise RuntimeError('unexpected manager preview')
+    result = subprocess.run([*args, '--confirm', token], stdout=subprocess.PIPE, timeout=20)
+    if result.returncode or json.loads(result.stdout) != dict(target, applied=True):
+        raise RuntimeError('unexpected manager confirmation')
+
+
+def snapshot(root, key, manifests, operator=''):
     if {k for k in CODES if product(k)} != ({key} if key else set()) or root.exists() != bool(key):
         raise RuntimeError('unexpected product or directory')
     if key:
@@ -55,7 +68,8 @@ def snapshot(root, key, manifests):
                        env=dict(ENV, SIDRAVIA_TEST_MACHINE_MSI_DIR=str(root)), check=True, timeout=200)
     script = r"""
 $ErrorActionPreference = 'Stop'
-if (Test-Path 'HKLM:\SOFTWARE\Sidravia\Service') { throw 'Unexpected operator registration' }
+$registration = 'HKLM:\SOFTWARE\Sidravia\Service'
+if (!$env:TRIAL_OPERATOR -and (Test-Path $registration)) { throw 'Unexpected operator registration' }
 $products = 'HKLM:\SOFTWARE\Sidravia\Installer\Products'
 $names = @(if (Test-Path $products) { (Get-Item $products).GetValueNames() })
 $svc = Get-CimInstance Win32_Service -Filter "Name='Sidravia'"
@@ -78,10 +92,21 @@ foreach ($item in @((Get-Item $root)) + @(Get-ChildItem $root -Force -Recurse)) 
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link' }
     $acl[$item.FullName] = (Get-Acl -LiteralPath $item.FullName).Sddl
 }
-@{service=$sddl; acl=$acl; type=$svc.ServiceType} | ConvertTo-Json -Compress
+$state = @{service=$sddl; acl=$acl; type=$svc.ServiceType}
+if ($env:TRIAL_OPERATOR) {
+    $base = Get-Item $registration
+    $runtime = Get-Item "$registration\Runtime"
+    $saved = $base.GetValue('PreviousServiceDACL')
+    if (!$saved -or $base.GetValue('OperatorSID') -ne $env:TRIAL_OPERATOR -or
+        $base.ValueCount -ne 2 -or $base.SubKeyCount -ne 1 -or $runtime.ValueCount -or $runtime.SubKeyCount -or
+        !($sddl -join '').Contains(";$env:TRIAL_OPERATOR)")) { throw 'Operator registration mismatch' }
+    $state.registration = @($saved, (Get-Acl $registration).Sddl, (Get-Acl "$registration\Runtime").Sddl)
+}
+$state | ConvertTo-Json -Compress
 """
     output = subprocess.check_output(['pwsh', '-NoProfile', '-NonInteractive', '-Command', script],
-                                     env=dict(ENV, TRIAL_CODE=CODES.get(key, '')), text=True, timeout=60)
+                                     env=dict(ENV, TRIAL_CODE=CODES.get(key, ''), TRIAL_OPERATOR=operator),
+                                     text=True, timeout=60)
     if key:
         files = {p.relative_to(root).as_posix(): digest(p) for p in root.rglob('*') if p.is_file()}
         if files != manifests[key]['files']:
@@ -99,7 +124,7 @@ def run(case, key, remove=False):
     code = subprocess.run(args, timeout=120).returncode
     raw = log.read_bytes()
     text = raw.decode('utf-16' if raw.startswith(b'\xff\xfe') else 'mbcs', errors='replace')
-    if code != (1603 if key == 'fault' or case == 'downgrade' else 0):
+    if code != (1603 if key == 'fault' or case in ('downgrade', 'authorized-upgrade') else 0):
         for line in text.splitlines():
             if line.startswith('Action ended ') and ('Return value 3' in line or 'RemoveExistingProducts.' in line):
                 print(line[:160])
@@ -109,6 +134,12 @@ def run(case, key, remove=False):
     if key == 'fault' or case == 'retry':
         if not re.search(r'Action ended [^\r\n]+: RemoveExistingProducts\. Return value 1\.', text):
             raise RuntimeError('missing successful removal of A')
+    if case == 'authorized-upgrade':
+        if (not re.search(r'Action ended [^\r\n]+: CheckServiceInstall\. Return value 3\.', text)
+                or re.search(r'Action start [^\r\n]+: (InstallInitialize|RemoveExistingProducts)\.', text)
+                or not any('SIDRAVIA_REPLACED_PRODUCTS' in line and CODES['a'] in line
+                           for line in text.splitlines())):
+            raise RuntimeError('missing pre-transaction rejection of authorized upgrade')
     if case == 'downgrade':
         blocked = re.search(r'Action ended [^\r\n]+: LaunchConditions\. Return value 3\.', text)
         reason = 'Uninstall the previous machine test before installing.'
@@ -116,6 +147,30 @@ def run(case, key, remove=False):
                                   for line in text.splitlines()):
             raise RuntimeError('missing detection of B or downgrade rejection')
     return dict(case=case, exit=code, log_sha256=digest(log))
+
+
+def authorized_upgrade(root, manifests, report):
+    sid = subprocess.check_output(['pwsh', '-NoProfile', '-NonInteractive', '-Command',
+                                   '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'],
+                                  text=True, timeout=20).strip()
+    if not re.fullmatch(r'S-1-5-21-\d+-\d+-\d+-\d+', sid):
+        raise RuntimeError('unexpected administrator identity')
+    facts = report['authorized_upgrade'] = {}
+    change_operator(root, 'grant', sid)
+    try:
+        before = snapshot(root, 'a', manifests, sid)
+        facts['granted_stopped'] = True
+        report['steps'].append(run('authorized-upgrade', 'b'))
+        facts['preflight_rejected'] = True
+        if snapshot(root, 'a', manifests, sid) != before:
+            raise RuntimeError('rejected upgrade changed authorized A')
+        facts.update(registration_preserved=True, scm_preserved=True, files_preserved=True)
+    finally:
+        change_operator(root, 'revoke', sid)
+        facts['revoked'] = True
+    if snapshot(root, 'a', manifests) != report['a']:
+        raise RuntimeError('revocation did not restore original A')
+    facts['original_restored'] = True
 
 
 def main():
@@ -133,6 +188,7 @@ def main():
         try:
             steps.append(run('install-a', 'a'))
             report['a'] = snapshot(root, 'a', manifests)
+            authorized_upgrade(root, manifests, report)
             steps.append(run('upgrade-fault', 'fault'))
             if snapshot(root, 'a', manifests) != report['a']:
                 raise RuntimeError('rollback changed A')

@@ -36,7 +36,10 @@ import (
 	"sidravia/internal/ipc/transport"
 )
 
-func TestInstalledPipe(t *testing.T) {
+func TestInstalledPipe(t *testing.T)  { exerciseInstalled(t, false) }
+func TestInstalledSetup(t *testing.T) { exerciseInstalled(t, true) }
+
+func exerciseInstalled(t *testing.T, setupOnly bool) {
 	root, build := os.Getenv("SIDRAVIA_TEST_MACHINE_MSI_DIR"), os.Getenv("GITHUB_SHA")
 	if os.Getenv("RUNNER_ENVIRONMENT") != "github-hosted" || root == "" || len(build) != 40 {
 		t.Skip("requires an isolated hosted machine MSI installation")
@@ -113,13 +116,7 @@ func TestInstalledPipe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 350*time.Second)
 	defer cancel()
 	t.Log("elevated_manager_grant_checked=true unrelated_sid_rejected=true")
-	process, err := windows.OpenCurrentProcessToken()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer process.Close()
-	token, linkErr := process.GetLinkedToken()
-	if linkErr != nil {
+	if setupOnly {
 		// Keep setup/profile evidence separate. This must never satisfy the UAC check.
 		status, submitted, err := controller.Start(ctx)
 		if err != nil || !submitted || status.State != StateRunning || status.PID == 0 {
@@ -129,10 +126,13 @@ func TestInstalledPipe(t *testing.T) {
 		if err != nil {
 			t.Fatalf("setup profile pipe: %v", err)
 		}
-		if err := conn.Close(); err != nil || peer.PID != status.PID || peer.Generation == "" {
-			t.Fatalf("setup profile identity: %v", err)
+		if peer.PID != status.PID || peer.Generation == "" {
+			conn.Close()
+			t.Fatal("setup profile identity")
+
 		}
 		t.Log("elevated_profile_start=true elevated_pipe_identity=true")
+		checkInstalledProfiles(t, ctx, client.NewConnected(transport.Stream(conn), build))
 		runInstalledClients(t, other, 0, build, "denied")
 		stopped, _, err := controller.Stop(ctx)
 		if err != nil || stopped.State != StateStopped {
@@ -142,6 +142,15 @@ func TestInstalledPipe(t *testing.T) {
 		changeViaManager(t, root, "revoke", operator.sid, code, exe)
 		granted = false
 		t.Log("elevated_manager_revoke_checked=true unrelated_user_denied=true uninstall_guard_checked=true")
+		return
+	}
+	process, err := windows.OpenCurrentProcessToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer process.Close()
+	token, linkErr := process.GetLinkedToken()
+	if linkErr != nil {
 		t.Fatalf("host lacks linked UAC token: %v", linkErr)
 	}
 	defer token.Close()
@@ -683,4 +692,31 @@ func changeViaManager(t *testing.T, root, action, sid, code, exe string) {
 		t.Fatal("invalid confirmation")
 	}
 	run("--confirm", confirmation)
+}
+
+func checkInstalledProfiles(t *testing.T, ctx context.Context, c *client.Client) {
+	t.Helper()
+	defer func() {
+		if err := c.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	response, err := c.Call(ctx, contract.MethodProfileList, json.RawMessage("{}"))
+	if err != nil || !response.OK {
+		t.Fatalf("installed profile query: %v", err)
+	}
+	result, err := contract.DecodeProfileListResult(response.Result)
+	if err != nil || len(result.Profiles) != 1 || result.Profiles[0].InstitutionProfileID != "jlu" {
+		t.Fatal("unexpected installed profiles")
+	}
+	for _, tc := range []struct{ method, body, code string }{
+		{contract.MethodProfileList, `{"unexpected":true}`, contract.ErrorCodeInvalidArgument},
+		{contract.MethodConfigurationList, "{}", contract.ErrorCodeMaintenance},
+	} {
+		r, err := c.Call(ctx, tc.method, json.RawMessage(tc.body))
+		if err != nil || r.OK || r.Error == nil || r.Error.Code != tc.code || len(r.Result) != 0 {
+			t.Fatalf("unexpected response to %s: %v", tc.method, err)
+		}
+	}
+	t.Log("installed_profiles=true invalid_profile_request_rejected=true private_catalog_denied=true")
 }

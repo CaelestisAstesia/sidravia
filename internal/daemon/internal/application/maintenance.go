@@ -43,14 +43,16 @@ func (state *maintenanceState) marshalStatus() (json.RawMessage, *contract.Error
 }
 
 // ServiceStatus needs no Application, credentials, or recovery state.
-func ServiceStatus(version, build string, options launchcontract.Options, ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
+func ServiceStatus(version, build string, options launchcontract.Options, profiles profileApplication, ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
 	switch method {
+	case contract.MethodProfileList:
+		return dispatchProfile(profiles, ctx, method, payload)
 	case contract.MethodDaemonStatus:
 		return dispatchStatus(version, build, options, ctx, method, payload)
 	case contract.MethodUpdateStatus:
 		return (&maintenanceState{}).readStatus(payload)
 	default:
-		return nil, &contract.Error{Code: contract.ErrorCodeMaintenance, Message: "Windows 服务目前仅提供只读运行状态。"}
+		return nil, &contract.Error{Code: contract.ErrorCodeMaintenance, Message: "Windows 服务目前仅提供运行状态和机构列表。"}
 	}
 }
 
@@ -64,7 +66,7 @@ func (state *maintenanceState) readStatus(payload json.RawMessage) (json.RawMess
 // Maintenance admission and typed dispatch share one serialized scope.
 func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
 	if dispatcher.options.OwnedByWindowsService() {
-		return ServiceStatus(dispatcher.productVersion, dispatcher.buildID, dispatcher.options, ctx, method, payload)
+		return ServiceStatus(dispatcher.productVersion, dispatcher.buildID, dispatcher.options, dispatcher.application, ctx, method, payload)
 	}
 	// The exclusive maintenance path drains requests that were already
 	// admitted to an advanced target lane. In ordinary use those lanes

@@ -65,17 +65,7 @@ func newApplication(
 }
 
 func (application *Application) ListInstitutionProfiles(ctx context.Context) ([]profilevalue.Summary, error) {
-	summaries, err := application.profiles.ListSummaries(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range summaries {
-		factory, err := application.authenticationResolver.protocols.GetFactory(summaries[i].AuthenticationProtocolID)
-		if err == nil {
-			summaries[i].OverrideSchemaVersion = overrideSchemaVersion(factory)
-		}
-	}
-	return summaries, nil
+	return profileReader{application.profiles, application.authenticationResolver.protocols}.ListInstitutionProfiles(ctx)
 }
 
 // ApplySystemNetworkSnapshot delegates a typed system network snapshot to the

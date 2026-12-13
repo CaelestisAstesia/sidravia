@@ -1,6 +1,7 @@
 # Run from the candidate checkout on a disposable GitHub-hosted Windows runner.
 [CmdletBinding(PositionalBinding=$false)]
-param([switch]$Observe)
+param([switch]$Observe, [switch]$SetupOnly)
+if ($SetupOnly -and !$Observe) { throw "Setup evidence requires observation" }
 
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or ![Environment]::Is64BitProcess -or $env:GITHUB_ACTIONS -ne 'true' -or
@@ -59,6 +60,7 @@ $proof = @{
     admin = $true
     machine_sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $msi).Hash.ToLowerInvariant()
     registered = $false
+    setupOnly = [bool]$SetupOnly
     observed = $false
     cleanup = $false
 }
@@ -84,7 +86,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Machine scope was not recognized' }
     Write-Output 'machine_service_registered=true account=virtual start=manual state=stopped'
     if ($Observe) {
-        & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -File (Join-Path $repo $probe)
+        $arguments = @()
+        if ($SetupOnly) { $arguments += '-SetupOnly' }
+        & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -File (Join-Path $repo $probe) @arguments
         if ($LASTEXITCODE -ne 0) { throw 'Service observation failed' }
         $proof.observed = $true
     }
@@ -104,7 +108,10 @@ try {
         $proof | ConvertTo-Json | Set-Content -LiteralPath 'service-receipt/service.json' -Encoding utf8
     }
 }
-if ($Observe) {
+if ($SetupOnly) {
+    python -c "import os,sys,json; sys.path.insert(0,'tools/developer'); from windows_service_receipt import inspect_setup; from pathlib import Path; print(json.dumps(inspect_setup(Path('service-receipt'),os.environ['GITHUB_SHA'],os.environ['EXPECTED_MACHINE'])))"
+    if ($LASTEXITCODE) { throw 'Incomplete setup-only receipt' }
+} elseif ($Observe) {
     python tools/developer/dev.py report service-receipt --kind windows-service --expected-sha $env:GITHUB_SHA `
         --expected-machine-sha256 $env:EXPECTED_MACHINE --format json
     if ($LASTEXITCODE -ne 0) { throw 'Incomplete service receipt' }

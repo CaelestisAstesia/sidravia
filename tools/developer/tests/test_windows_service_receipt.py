@@ -13,12 +13,23 @@ import dev
 import windows_service_receipt as service
 
 
+SETUP_MESSAGES = (
+    'elevated_manager_grant_checked=true unrelated_sid_rejected=true',
+    'elevated_profile_start=true elevated_pipe_identity=true',
+    'installed_profiles=true invalid_profile_request_rejected=true private_catalog_denied=true',
+    'elevated_manager_revoke_checked=true unrelated_user_denied=true uninstall_guard_checked=true',
+)
+
+
 def events(package, names):
     base = dict(Package='sidravia/internal/' + package)
     rows = [dict(base, Action='start')]
     for name in names:
         test = dict(base, Test=name)
         rows.append(dict(test, Action='run'))
+        if name == 'TestInstalledSetup':
+            for message in SETUP_MESSAGES:
+                rows.append(dict(test, Action='output', Output=f'    setup.go:12: {message}\n'))
         if name == 'TestInstalledPipe':
             for message in ('operator_registered=true wrong_product_rejected=true replacement_rejected=true '
                             'admin_self_confirmed=true filtered_token=true manager_grant=true',
@@ -60,18 +71,25 @@ class ServiceReceipt(unittest.TestCase):
             'probe.jsonl': events('background/winservice', service.PROBE),
         }
 
-    def check(self, success=False, archive=False, author=True):
+    def write_receipt(self, archive=False):
         path = self.root
         self.files['service.json'] = json.dumps(self.meta)
         for name, data in self.files.items():
             (path / name).write_text(data)
-        extra = ['--expected-machine-sha256', self.machine] if author else []
+        digest = None
         if archive:
             path = self.root / 'receipt.zip'
             with zipfile.ZipFile(path, 'w') as output:
                 for name, data in self.files.items():
                     output.writestr(name, data)
-            extra += ['--artifact-digest', 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest()]
+            digest = 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest()
+        return path, digest
+
+    def check(self, success=False, archive=False, author=True):
+        path, digest = self.write_receipt(archive)
+        extra = ['--expected-machine-sha256', self.machine] if author else []
+        if digest:
+            extra += ['--artifact-digest', digest]
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             code = dev.main(['report', str(path), '--kind', 'windows-service', '--expected-sha',
@@ -182,3 +200,51 @@ class ServiceReceipt(unittest.TestCase):
             rows.insert(i + offset, event)
             self.files['probe.jsonl'] = '\n'.join(rows)
             self.check()
+
+    def test_setup_only(self):
+        self.meta['setupOnly'] = True
+        # A full probe cannot override the explicit setup-only metadata.
+        self.check()
+        self.files['probe.jsonl'] = events('background/winservice', service.SETUP_PROBE)
+        for archive in (False, True):
+            path, digest = self.write_receipt(archive)
+            result = service.inspect_setup(path, self.sha, self.machine, digest)
+            self.assertEqual(result['report_kind'], 'windows-service-setup')
+            facts = result['facts']
+            self.assertIs(facts['filtered_token_verified'], False)
+            self.assertNotIn('ordinary_start_pid', facts)
+            for token in ' '.join(SETUP_MESSAGES).split():
+                self.assertIs(facts[token.split('=')[0]], True)
+            with self.assertRaises(ValueError):
+                service.inspect(path, self.sha, self.machine, digest)
+            with self.assertRaises(ValueError):
+                service.inspect_setup(path, self.sha, 'c' * 64, digest)
+        del self.meta['setupOnly']
+        self.check()
+        self.write_receipt()
+        with self.assertRaises(ValueError):
+            service.inspect_setup(self.root, self.sha, self.machine)
+        for invalid in (False, 1, 'true', None):
+            self.meta['setupOnly'] = invalid
+            self.write_receipt()
+            with self.assertRaises(ValueError):
+                service.inspect_setup(self.root, self.sha, self.machine)
+
+    def test_setup_requires_ordered_evidence(self):
+        self.meta['setupOnly'] = True
+        original = events('background/winservice', service.SETUP_PROBE)
+        invalid = [self.files['probe.jsonl'], original.replace('TestInstalledSetup', 'TestInstalledPipe'),
+                   original.replace('operator_changes_runtime', 'other_case'),
+                   original.replace('"pass"', '"skip"', 1)]
+        for message in SETUP_MESSAGES:
+            invalid.append(original.replace(message, ''))
+            for token in message.split():
+                invalid.append(original.replace(token, token.replace('true', 'false')))
+        for first, second in zip(SETUP_MESSAGES, SETUP_MESSAGES[1:]):
+            invalid.append(original.replace(first, 'SWAP').replace(second, first).replace('SWAP', second))
+        for index, bad in enumerate(invalid):
+            with self.subTest(case=index):
+                self.files['probe.jsonl'] = bad
+                self.write_receipt()
+                with self.assertRaises(ValueError):
+                    service.inspect_setup(self.root, self.sha, self.machine)

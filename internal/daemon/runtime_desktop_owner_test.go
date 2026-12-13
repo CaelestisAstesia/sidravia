@@ -21,7 +21,7 @@ func TestProductionConstructorRejectsWrongDesktopGeneration(t *testing.T) {
 	t.Setenv(launchcontract.EnvDesktopOwnerPID, strconv.Itoa(os.Getpid()))
 	t.Setenv(launchcontract.EnvDesktopOwnerStart, "1")
 	t.Setenv(launchcontract.EnvNamespace, "wrong-owner-test")
-	_, err := constructProductionSystem(t.Context(), discardLogger(), "0.1.0-dev", "test", false)
+	_, err := constructProductionSystem(t.Context(), discardLogger(), "0.1.0-dev", "test", nil)
 	if !errors.Is(err, desktopowner.ErrIdentityUnavailable) {
 		t.Fatalf("wrong generation did not fail at owner admission: %v", err)
 	}
