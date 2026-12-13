@@ -107,7 +107,7 @@ func TestOperatorRegistrationPreflight(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 	}
-	if err := localAdministrator(other); !errors.Is(err, ErrOperatorRecoveryRequired) || !errors.Is(err, windows.ERROR_NONE_MAPPED) {
+	if err := localAdministrator(other); errors.Is(err, ErrOperatorRecoveryRequired) || !errors.Is(err, windows.ERROR_NONE_MAPPED) {
 		t.Fatalf("unmapped account: %v", err)
 	}
 }

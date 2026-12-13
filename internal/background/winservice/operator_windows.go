@@ -55,11 +55,13 @@ func localAdministrator(value string) (result error) {
 		return ErrAccessDenied
 	}
 	name, domain, kind, err := sid.LookupAccount("")
-	if errors.Is(err, windows.ERROR_NONE_MAPPED) || (err == nil && kind == windows.SidTypeDeletedAccount) {
-		return errors.Join(ErrAccessDenied, ErrOperatorRecoveryRequired, err)
-	}
+	// ERROR_NONE_MAPPED can also mean a lookup timed out. Only a
+	// successful lookup can positively identify a deleted account.
 	if err != nil {
 		return err
+	}
+	if kind == windows.SidTypeDeletedAccount {
+		return errors.Join(ErrAccessDenied, ErrOperatorRecoveryRequired)
 	}
 	var host [windows.MAX_COMPUTERNAME_LENGTH + 1]uint16
 	size := uint32(len(host))
