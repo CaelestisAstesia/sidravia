@@ -97,9 +97,16 @@ if ($env:TRIAL_OPERATOR) {
     $base = Get-Item $registration
     $runtime = Get-Item "$registration\Runtime"
     $saved = $base.GetValue('PreviousServiceDACL')
-    if (!$saved -or $base.GetValue('OperatorSID') -ne $env:TRIAL_OPERATOR -or
-        $base.ValueCount -ne 2 -or $base.SubKeyCount -ne 1 -or $runtime.ValueCount -or $runtime.SubKeyCount -or
-        !($sddl -join '').Contains(";$env:TRIAL_OPERATOR)")) { throw 'Operator registration mismatch' }
+    if (!$saved) { throw 'Missing saved service DACL' }
+    if ($base.GetValue('OperatorSID') -ne $env:TRIAL_OPERATOR) { throw 'Operator identity mismatch' }
+    if ($base.ValueCount -ne 2 -or $base.SubKeyCount -ne 1) { throw 'Unexpected registration shape' }
+    if ($runtime.ValueCount -or $runtime.SubKeyCount) { throw 'Unexpected live publication' }
+    $descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new(($sddl -join '').Trim())
+    $grants = @($descriptor.DiscretionaryAcl | Where-Object { $_.SecurityIdentifier.Value -eq $env:TRIAL_OPERATOR })
+    if ($grants.Count -ne 1) { throw "Unexpected operator ACE count: $($grants.Count)" }
+    if ($grants[0].AceType -ne 'AccessAllowed' -or $grants[0].AccessMask -ne 0x35) {
+        throw 'Installed operator rights differ from start/stop/status/config query'
+    }
     $state.registration = @($saved, (Get-Acl $registration).Sddl, (Get-Acl "$registration\Runtime").Sddl)
 }
 $state | ConvertTo-Json -Compress
