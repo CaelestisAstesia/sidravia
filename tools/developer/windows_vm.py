@@ -216,7 +216,7 @@ def run(root, args, manifest, source_after):
     output.mkdir()
     remote = guest_root + '\\runs\\' + run_id
     source = remote + '\\source'
-    request = expand_request(runner.read_json(args.request), {'source': source, 'run': remote, 'workspace': guest_root + '\\build'})
+    request = expand_request(runner.read_json(args.request), {'source': source, 'run': remote, 'windows_python': args.windows_python, 'workspace': guest_root + '\\build'})
     native_updates = getattr(args, 'native_update_fixtures', False)
     native_root = guest_root + '\\fx-native-' + run_id[:12]
     native_owner = 'sidravia-native-update-v1:' + run_id

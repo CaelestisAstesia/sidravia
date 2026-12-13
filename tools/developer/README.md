@@ -468,7 +468,7 @@ The sample request invokes the command-runner contracts, existing Windows builde
 safety tests. Its Go and Python paths must already exist. The MSI lifecycle runs separately with a fixture built for the target architecture.
 
 For a UAC preflight on the same authorized disposable VM, substitute
-`--request tools/developer/requests/windows-uac.json`. The usual VM snapshot
+`--request tools/developer/requests/windows-uac.json`. The probe reuses the interpreter selected by `--windows-python`. The usual VM snapshot
 and limited task still apply. For a read-only check from an existing guest
 shell, run `python -B tools/developer/windows_uac.py` directly. The probe
 reports EnableLUA, the current session and token facts as JSON on stdout

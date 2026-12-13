@@ -12,8 +12,8 @@ import windows_vm
 class WindowsUAC(unittest.TestCase):
     def test_vm_request(self):
         request = json.loads((TOOLS / 'requests/windows-uac.json').read_text())
-        stage, = windows_vm.expand_request(request, {'source': r'C:\src'})['stages']
-        self.assertEqual(stage['argv'], [r'C:\DevTools\Python\python.exe', '-B',
+        stage, = windows_vm.expand_request(request, {'source': r'C:\src', 'windows_python': r'C:\Portable Python\python.exe'})['stages']
+        self.assertEqual(stage['argv'], [r'C:\Portable Python\python.exe', '-B',
                                          r'C:\src\tools\developer\windows_uac.py'])
 
     def test_context(self):

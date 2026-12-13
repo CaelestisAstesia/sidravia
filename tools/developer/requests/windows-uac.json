@@ -4,7 +4,7 @@
     {
       "name": "windows-uac",
       "argv": [
-        "C:\\DevTools\\Python\\python.exe",
+        "{windows_python}",
         "-B",
         "{source}\\tools\\developer\\windows_uac.py"
       ],
