@@ -740,3 +740,48 @@ func TestClearConfigurationsKeepsSharedCredentialAfterLaterCommitFailure(t *test
 		})
 	}
 }
+
+func TestKeyringOnlyCatalogRejectsPlaintextOnOpen(t *testing.T) {
+	desktop, store, backend, path := newCredentialCatalogTest(t)
+	if _, err := desktop.CreateWithStorage(t.Context(), credentialConfig(), "synthetic-secret", CreateOptions{StorageMode: StoragePlaintext}); err != nil {
+		t.Fatal(err)
+	}
+	writes := store.replaceCalls
+	if _, err := OpenKeyringOnlyCatalog(t.Context(), store, path, backend); !credentialTestDocumentFailure(err, document.FailurePermissionDenied) || writes != store.replaceCalls {
+		t.Fatalf("opening plaintext catalog: %v, writes=%d", err, store.replaceCalls-writes)
+	}
+}
+
+func TestKeyringOnlyCatalogNeverFallsBack(t *testing.T) {
+	_, store, backend, path := newCredentialCatalogTest(t)
+	ctx := t.Context()
+	catalog, err := OpenKeyringOnlyCatalog(ctx, store, path, backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend.putErr = credentialstore.CodeNoProvider
+	for _, mode := range []StorageMode{"", StorageKeyring, StoragePlaintext} {
+		var want error = credentialstore.CodeUnavailable
+		if mode == StoragePlaintext {
+			want = credentialstore.CodeUnsupported
+		}
+		if _, err := catalog.CreateWithStorage(ctx, credentialConfig(), "synthetic-secret", CreateOptions{StorageMode: mode, AllowInsecureStorage: true}); !errors.Is(err, want) {
+			t.Fatalf("create mode %q: %v", mode, err)
+		}
+		if bytes.Contains(store.data, []byte("synthetic-secret")) || store.allowedRelaxed {
+			t.Fatal("failed create relaxed storage")
+		}
+	}
+	backend.putErr = nil
+	if _, err := catalog.Create(ctx, credentialConfig(), "old-secret", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := catalog.SetPasswordWithStorage(ctx, "campus", "replacement", true, StoragePlaintext); !errors.Is(err, credentialstore.CodeUnsupported) {
+		t.Fatal(err)
+	}
+	reopened, err := OpenKeyringOnlyCatalog(ctx, store, path, backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStoredPassword(t, reopened, StorageKeyring, "old-secret")
+}

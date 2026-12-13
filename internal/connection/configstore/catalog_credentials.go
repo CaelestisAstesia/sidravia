@@ -86,6 +86,9 @@ func (catalog *Catalog) saveCredential(ctx context.Context, candidate map[connec
 	if mode != "" && mode != StorageKeyring && mode != StoragePlaintext {
 		return catalogInvalidArgument(nil)
 	}
+	if catalog.keyringOnly && mode == StoragePlaintext {
+		return credentialstore.CodeUnsupported
+	}
 	if catalog.backend == nil {
 		if mode == StorageKeyring {
 			return credentialstore.CodeUnsupported
@@ -129,7 +132,7 @@ func (catalog *Catalog) saveCredential(ctx context.Context, candidate map[connec
 		case errors.Is(putErr, credentialstore.CodeNoProvider):
 			// Existing references are evidence that this environment
 			// depends on a keyring, even when its provider is absent now.
-			if catalog.hasKeyringReferences() {
+			if catalog.keyringOnly || catalog.hasKeyringReferences() {
 				return errors.Join(credentialstore.CodeUnavailable, catalog.discardCredentialReservation(ctx, cleanup))
 			}
 			// A healthy environment with no provider allows protected

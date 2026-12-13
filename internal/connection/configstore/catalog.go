@@ -53,6 +53,7 @@ type Catalog struct {
 	migrationOriginal  []byte
 	migrationBackup    string
 	backend            credentialstore.Backend
+	keyringOnly        bool
 	credentialCleanup  []credentialCleanup
 	cleanupCursor      int
 	cleanupWake        chan struct{}
@@ -69,6 +70,22 @@ func OpenCatalogWithCredentials(ctx context.Context, store securefile.SensitiveS
 		return nil, catalogInvalidArgument(nil)
 	}
 	return openCatalog(ctx, store, path, backend)
+}
+
+// OpenKeyringOnlyCatalog requires a private catalog containing only credential
+// references. Neither caller preferences nor provider absence may relax it.
+func OpenKeyringOnlyCatalog(ctx context.Context, store securefile.SensitiveStore, path string, backend credentialstore.Backend) (*Catalog, error) {
+	catalog, err := OpenCatalogWithCredentials(ctx, store, path, backend)
+	if err != nil {
+		return nil, err
+	}
+	for _, record := range catalog.records {
+		if record.reference == "" {
+			return nil, document.NewFailure(document.FailurePermissionDenied, nil)
+		}
+	}
+	catalog.keyringOnly = true
+	return catalog, nil
 }
 
 func openCatalog(ctx context.Context, store securefile.SensitiveStore, path string, backend credentialstore.Backend) (*Catalog, error) {
