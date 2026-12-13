@@ -3,9 +3,11 @@ package daemon
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	host "sidravia/internal/daemon/internal/endpoint"
+	"sidravia/internal/installation/layout"
 )
 
 func TestServiceStatusRunsWithoutUserDataOrAuthentication(t *testing.T) {
@@ -13,7 +15,16 @@ func TestServiceStatusRunsWithoutUserDataOrAuthentication(t *testing.T) {
 	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "APPDATA", "LOCALAPPDATA", "USERPROFILE"} {
 		t.Setenv(name, root)
 	}
-	rt, err := constructProductionSystem(t.Context(), discardLogger(), "version", "build", true)
+	exe := t.TempDir()
+	paths := layout.Layout{Mode: layout.ModeInstalled, ExecutableDirectory: exe, InstitutionProfilesDirectory: filepath.Join(exe, "institution-profiles")}
+	open := func() (*composedRuntime, error) {
+		return constructProductionSystem(t.Context(), discardLogger(), "version", "build", &paths)
+	}
+	if _, err := open(); err == nil {
+		t.Fatal("accepted missing profile directory")
+	}
+	writeTestProfile(t, paths.InstitutionProfilesDirectory, "jlu.json", validJLUProfile(t))
+	rt, err := open()
 	if err != nil {
 		t.Fatal(err)
 	}

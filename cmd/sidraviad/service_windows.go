@@ -25,11 +25,12 @@ func runWindowsService(args []string) (int, bool) {
 			return err
 		}
 		// Validate the service profile before accepting any client. This stage
-		// still serves status only and never opens a user catalog or credentials.
-		if _, err := layout.ResolveServiceData(); err != nil {
+		// uses only the bundled institution profiles, never user configurations.
+		paths, err := layout.ResolveServiceData()
+		if err != nil {
 			return fmt.Errorf("service profile: %w", err)
 		}
-		if code := daemon.RunWindowsService(ctx, ProductVersion, BuildID, ready); code != 0 {
+		if code := daemon.RunWindowsService(ctx, ProductVersion, BuildID, ready, paths); code != 0 {
 			return fmt.Errorf("managed daemon exit code: %d", code)
 		}
 		return nil

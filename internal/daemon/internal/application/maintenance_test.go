@@ -422,7 +422,7 @@ func TestCommittedConfigurationWriteSupersedesPendingRecovery(t *testing.T) {
 	}
 }
 
-func TestWindowsServiceProbeAcceptsOnlyRunStatus(t *testing.T) {
+func TestWindowsServiceProbeAcceptsOnlyStatusAndProfiles(t *testing.T) {
 	setup := newApplicationTestSetup(t)
 	defer setup.cleanup()
 	handler := newIPCDispatcher(setup.application, "version", "build", launchcontract.WindowsService(), nil).handle
@@ -454,7 +454,15 @@ func TestWindowsServiceProbeAcceptsOnlyRunStatus(t *testing.T) {
 	if after := currentConfigurationVersion(t, setup.catalog, "configuration-1"); after != version {
 		t.Fatal("service probe changed the configuration")
 	}
-	for _, method := range []string{contract.MethodUpdateStatus, contract.MethodDaemonStatus} {
+	rawProfiles, profileErr := handler(t.Context(), contract.MethodProfileList, json.RawMessage(`{}`))
+	if profileErr != nil {
+		t.Fatal(profileErr)
+	}
+	profiles, decodeErr := contract.DecodeProfileListResult(rawProfiles)
+	if decodeErr != nil || len(profiles.Profiles) != 1 || profiles.Profiles[0].InstitutionProfileID != "profile-1" {
+		t.Fatalf("unexpected profiles: %v, %v", profiles, decodeErr)
+	}
+	for _, method := range []string{contract.MethodUpdateStatus, contract.MethodDaemonStatus, contract.MethodProfileList} {
 		if _, err := handler(t.Context(), method, json.RawMessage(`{"extra":true}`)); err == nil || err.Code != contract.ErrorCodeInvalidArgument {
 			t.Errorf("unexpected payload accepted by %s: %v", method, err)
 		}
