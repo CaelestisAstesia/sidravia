@@ -48,8 +48,10 @@ func TestOperatorControlPermissions(t *testing.T) {
 
 func TestOperatorGrantRequiresConfirmation(t *testing.T) {
 	for _, sid := range []string{"S-1-5-18", "S-1-5-32-544", "S-1-5-21-123-456-789-1010"} {
-		if err := GrantOperator("", "", sid); !errors.Is(err, ErrAccessDenied) {
-			t.Fatalf("unexpected grant for %s: %v", sid, err)
+		for _, op := range []func(string, string, string) error{GrantOperator, RevokeOperator} {
+			if err := op("", "", sid); !errors.Is(err, ErrAccessDenied) {
+				t.Fatalf("unexpected change for %s: %v", sid, err)
+			}
 		}
 	}
 	if !windows.GetCurrentProcessToken().IsElevated() {
@@ -84,5 +86,28 @@ func TestOperatorRevocationAfterCrash(t *testing.T) {
 				t.Fatal("unexpected runtime deletion decision")
 			}
 		})
+	}
+}
+
+func TestOperatorRegistrationPreflight(t *testing.T) {
+	const current = "S-1-5-21-123-456-789-1010"
+	const other = "S-1-5-21-123-456-789-1011"
+	for _, tc := range []struct {
+		name, registered string
+		query, want      error
+	}{
+		{"missing key", "", errors.Join(errNoRegistration, windows.ERROR_FILE_NOT_FOUND), nil},
+		{"missing value", "", windows.ERROR_FILE_NOT_FOUND, windows.ERROR_FILE_NOT_FOUND},
+		{"self", current, nil, nil},
+		{"another administrator", other, nil, ErrOperatorMismatch},
+		{"demoted", "", errors.Join(ErrAccessDenied, ErrOperatorRecoveryRequired), ErrOperatorRecoveryRequired},
+		{"unverified", "", windows.ERROR_ACCESS_DENIED, windows.ERROR_ACCESS_DENIED},
+	} {
+		if err := checkRegisteredAccount(current, tc.registered, tc.query); !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+	if err := localAdministrator(other); !errors.Is(err, ErrOperatorRecoveryRequired) || !errors.Is(err, windows.ERROR_NONE_MAPPED) {
+		t.Fatalf("unmapped account: %v", err)
 	}
 }
