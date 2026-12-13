@@ -108,11 +108,9 @@ try {
         $proof | ConvertTo-Json | Set-Content -LiteralPath 'service-receipt/service.json' -Encoding utf8
     }
 }
-if ($SetupOnly) {
-    python -c "import os,sys,json; sys.path.insert(0,'tools/developer'); from windows_service_receipt import inspect_setup; from pathlib import Path; print(json.dumps(inspect_setup(Path('service-receipt'),os.environ['GITHUB_SHA'],os.environ['EXPECTED_MACHINE'])))"
-    if ($LASTEXITCODE) { throw 'Incomplete setup-only receipt' }
-} elseif ($Observe) {
-    python tools/developer/dev.py report service-receipt --kind windows-service --expected-sha $env:GITHUB_SHA `
+if ($Observe) {
+    $kind = if ($SetupOnly) { 'windows-service-setup' } else { 'windows-service' }
+    python tools/developer/dev.py report service-receipt --kind $kind --expected-sha $env:GITHUB_SHA `
         --expected-machine-sha256 $env:EXPECTED_MACHINE --format json
     if ($LASTEXITCODE -ne 0) { throw 'Incomplete service receipt' }
 }

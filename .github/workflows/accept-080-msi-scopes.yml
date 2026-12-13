@@ -3,10 +3,173 @@ on:
   push:
     branches: [codex/accept-080-msi-scopes]
 permissions:
-  actions: read
   contents: read
 jobs:
-  upgrade:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+      - run: |
+          export GOOS=windows GOARCH=amd64
+          go build -mod=readonly -trimpath -ldflags "-X main.BuildID=$GITHUB_SHA -X main.ProductVersion=0.8.0-alpha.1" -o sidraviamanager.exe ./cmd/sidraviamanager
+          for version in 0.8.0-alpha.1 0.8.1 0.8.2; do
+            for cmd in sidraviactl sidraviad; do
+              go build -mod=readonly -trimpath -ldflags "-X main.BuildID=$GITHUB_SHA -X main.ProductVersion=$version" -o "$version/$cmd.exe" "./cmd/$cmd"
+            done
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: core-x64
+          path: |
+            0.8.*/**/*.exe
+            sidraviamanager.exe
+          retention-days: 1
+  gui-client:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.47.0'
+          channel: stable
+          cache: true
+      - shell: pwsh
+        working-directory: gui
+        run: |
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dart compile exe tool/windows_service_status.dart -o ../service-client.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          flutter build windows --debug --no-pub --target integration_test/windows_service_control_test.dart --build-name 0.8.1 --build-number 1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Move-Item -LiteralPath build/windows/x64/runner/Debug -Destination ../runner
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gui-client
+          path: |
+            service-client.exe
+            runner/
+          if-no-files-found: error
+          retention-days: 1
+  author:
+    outputs:
+      machine: ${{ steps.compile.outputs.machine }}
+      rollback: ${{ steps.compile.outputs.rollback }}
+      upgrade_a: ${{ steps.compile.outputs.upgrade_a }}
+      upgrade_b: ${{ steps.compile.outputs.upgrade_b }}
+      upgrade_fault: ${{ steps.compile.outputs.upgrade_fault }}
+      upgrade_files: ${{ steps.compile.outputs.upgrade_files }}
+    needs: [core, gui-client]
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora@sha256:79a29f94101a104e1710b8b512df2b31121d9b2fa3963f925e0a939fd9154800
+    timeout-minutes: 12
+    steps:
+      - run: |
+          dnf -y --setopt=install_weak_deps=False install git curl ca-certificates python3 gcc glib2-devel \
+            'pkgconfig(libgcab-1.0)' libxml2-devel libgsf-devel vala meson bison perl-interpreter gettext glibc-gconv-extra
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: bash packaging/windows/msi/build-toolchain.sh msi-tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: core-x64
+          path: core
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: gui-client
+          path: core
+      - id: compile
+        name: Compile both test databases with a real service executable
+        shell: bash
+        run: |
+          mkdir fixtures
+          PYTHONPATH=packaging/windows/msi python3 - <<'PY'
+          import build, subprocess, shutil
+          from pathlib import Path
+          tools = Path("msi-tools").resolve()
+          for label, version in [("user","0.8.1"), ("machine","0.8.1"), ("upgrade-a","0.8.1"), ("upgrade-b","0.8.2")]:
+              machine = label != "user"
+              trial = label.startswith("upgrade-")
+              binaries = Path("core", version if trial else "0.8.0-alpha.1")
+              work = Path(label)
+              payload = work / "payload"
+              payload.mkdir(parents=True)
+              for name in ("sidraviactl.exe","sidraviad.exe"):
+                  (payload/name).write_bytes((binaries/name).read_bytes())
+              if not trial:
+                  (payload/"service-client.exe").write_bytes(Path("core/service-client.exe").read_bytes())
+              desktop = {"Sidravia.exe"}
+              if label == "machine":
+                  runner = Path("core/runner")
+                  desktop = {p.relative_to(runner).as_posix() for p in runner.rglob("*") if p.is_file()}
+                  if not {"Sidravia.exe","flutter_windows.dll","data/flutter_assets/kernel_blob.bin"} <= desktop:
+                      raise RuntimeError("Incomplete Flutter desktop runner")
+                  for relative in desktop:
+                      file = payload/relative
+                      file.parent.mkdir(exist_ok=True,parents=True)
+                      if file.exists():
+                          raise RuntimeError("unexpected overlapping Core and Desktop files")
+                      shutil.copyfile(runner/relative,file)
+              else:
+                  (payload/"Sidravia.exe").write_bytes(b"inert query fixture")
+              for name in ("sidraviaupdater.exe",):
+                  (payload/name).write_bytes(b"inert fixture for read-only MSI queries")
+              (payload/"sidraviamanager.exe").write_bytes(Path("core/sidraviamanager.exe").read_bytes())
+              (payload/"institution-profiles").mkdir()
+              (payload/"institution-profiles/jlu.json").write_bytes(Path("internal/daemon/testdata/runtime-jlu-profile.json").read_bytes())
+              (payload/"sidravia.layout").write_text("sidravia-layout-v1 installed\n")
+              build.author(payload, {"productVersion":version,"target":"windows-amd64"}, desktop, work, machine=machine, upgrade_trial=trial)
+              args = []
+              if not machine:
+                  (work/"sidravia-license.rtf").write_text(build.license_rtf(), encoding="ascii")
+                  (work/"sidravia-brand-rule.bmp").write_bytes(build.brand_rule_bitmap())
+                  (work/"sidravia-brand.ico").write_bytes(build.INSTALLER_ICON.read_bytes())
+                  args = ["--ext","ui","--extdir",tools/"source/data/ext",*build.WIZARD_FRAGMENTS]
+              subprocess.run([tools/"build/tools/wixl/wixl","-a","x64","-o",Path("fixtures",label+".msi").resolve(),"package.wxs",*args],cwd=work,check=True)
+              for table in ("AppSearch","Signature","DrLocator"):
+                  subprocess.run([tools/"build/tools/msibuild",Path("fixtures",label+".msi"),"-i",build.AUTHORING/"existing_installation"/(table+".idt")],check=True)
+              if not machine:
+                  continue
+              db = Path("fixtures", label+".msi")
+              build.add_service_checks(tools/"build/tools/msibuild", db, upgrade_trial=trial)
+              info = tools/"build/tools/msiinfo"
+              rows = lambda table: build.msi_table(info,db,table)
+              code = dict(row[:2] for row in rows("Property"))["ProductCode"]
+              generation = "c"+build.component_id(code+"/InstallGeneration",build.MACHINE_UPGRADE)
+              files = {row[0]:row for row in rows("File")}
+              sequence = {r[0]:int(r[2]) for r in rows("InstallExecuteSequence")}
+              build.verify_scope(info,db,True,version,upgrade_trial=trial)
+              build.verify_machine(info,db,files,generation,payload,sequence,upgrade_trial=trial)
+              build.verify_service(info,db,files,sequence,upgrade_trial=trial)
+          PY
+          echo "machine=$(sha256sum fixtures/machine.msi | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          python3 tools/probes/windows-msi-rollback/prepare.py msi-tools fixtures
+          echo "rollback=$(sha256sum fixtures/rollback.msi | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          python3 tools/probes/windows-msi-upgrade/prepare.py msi-tools fixtures
+          echo "upgrade_files=$(sha256sum fixtures/upgrade-files.json | cut -d" " -f1)" >> "$GITHUB_OUTPUT"
+          for variant in a b fault; do
+            echo "upgrade_$variant=$(sha256sum "fixtures/upgrade-$variant.msi" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          done
+          (cd fixtures && sha256sum *.msi upgrade-files.json)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: test-databases
+          path: fixtures
+          retention-days: 1
+          if-no-files-found: error
+  read:
+    needs: author
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
@@ -18,16 +181,82 @@ jobs:
           go-version-file: go.mod
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          github-token: ${{ github.token }}
-          run-id: 49056117774
+          name: test-databases
+          path: fixtures
+      - name: Inspect both databases and restricted actions
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw "Incorrect candidate" }
+          python tools/developer/windows_msi_scope.py fixtures scope-receipt --sha "$env:GITHUB_SHA"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: msi-scope-receipt
+          path: scope-receipt
+          retention-days: 7
+          if-no-files-found: error
+      - name: Verify service setup and installed profiles (hosted runner without UAC)
+        env:
+          EXPECTED_MACHINE: ${{ needs.author.outputs.machine }}
+        shell: pwsh
+        run: |
+          ./tools/developer/windows_service_proof.ps1 -Observe -SetupOnly
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: service-setup-receipt
+          path: service-receipt/
+          retention-days: 7
+          if-no-files-found: error
+  rollback:
+    needs: author
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: test-databases
+          path: fixtures
+      - name: Check isolated install and removal rollback
+        env:
+          EXPECTED_MACHINE: ${{ needs.author.outputs.machine }}
+          EXPECTED_ROLLBACK: ${{ needs.author.outputs.rollback }}
+        run: python tools/probes/windows-msi-rollback/probe.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: rollback-receipt
+          path: rollback-receipt/result.json
+          retention-days: 7
+          if-no-files-found: error
+  upgrade:
+    needs: author
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
           name: test-databases
           path: fixtures
       - name: Verify stopped machine upgrade, recovery and downgrade refusal
         env:
-          EXPECTED_UPGRADE_A: 1829b5af9218b61b9de9da6427a26de00539153e276003d8db9ac51e232732ae
-          EXPECTED_UPGRADE_B: 9ffc8f3d94ccbca64026cecbd5b6a80963650a42cf2c21b403b760ee2f3e15f1
-          EXPECTED_UPGRADE_FAULT: 6f18e96955c5db7e95dcd85ebca655932d26cfac9228a94f4260f91dca886a21
-          EXPECTED_UPGRADE_FILES: baf45b9ab64926e1a5e10b7a9768e92af9cd84ba07b3a166771ad242ab83636a
+          EXPECTED_UPGRADE_A: ${{ needs.author.outputs.upgrade_a }}
+          EXPECTED_UPGRADE_B: ${{ needs.author.outputs.upgrade_b }}
+          EXPECTED_UPGRADE_FAULT: ${{ needs.author.outputs.upgrade_fault }}
+          EXPECTED_UPGRADE_FILES: ${{ needs.author.outputs.upgrade_files }}
         shell: pwsh
         run: |
           go test -json -count=1 -run '^TestUpgradeTrialOwner$' ./internal/installation/msi > owner.jsonl

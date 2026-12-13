@@ -668,6 +668,13 @@ are not native acceptance receipts; supply the existing VM stage report for
 execution evidence. Keep the native MSI console logs and per-scenario results
 with the exact MSI and source identity.
 
+For a Windows service ZIP, supply `--expected-sha`, the independent author
+job's `--expected-machine-sha256` and the original `--artifact-digest`.
+Use `--kind windows-service-setup` for elevated installation, service profile
+and read-only catalog checks. Its `filtered_token_verified` flag is always
+false. Daily operation requires a separate `--kind windows-service` receipt
+from a runner with a linked UAC token. Each verifier rejects the other scope.
+
 Text and JSON now include an `acceptance` section. Each receipt has independent
 `execution`, `evidence`, `cleanup`, source identity, errors and `not_covered`
 fields. VM stage outcome is separate from the overall reported status, so passed
