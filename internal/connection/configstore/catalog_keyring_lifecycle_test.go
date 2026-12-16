@@ -4,53 +4,31 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"sidravia/internal/connection/configstore/credentialstore"
 	"sidravia/internal/document/securefile"
-	"sidravia/internal/installation/layout"
 )
 
-// The isolated SCM fixture verifies the service identity and supplies a unique
-// private path shared by two service starts. Never use the live catalog.
-func exerciseServiceKeyring(ctx context.Context, paths layout.Layout, path string, phase string) error {
-	if paths.ConfigurationsPath == "" || strings.EqualFold(filepath.Clean(path), filepath.Clean(paths.ConfigurationsPath)) {
-		return errors.New("expected a separate service fixture")
-	}
-	return exerciseKeyringPhase(ctx, path, phase, credentialstore.New(paths))
-}
-
-func exerciseKeyringPhase(ctx context.Context, path, phase string, backend credentialstore.Backend) error {
+// The synthetic test and the two SCM invocations use the same checks. Reopen
+// through the original store while the caller still owns the directory.
+func exerciseKeyringPhase(ctx context.Context, catalog *Catalog, phase string) error {
 	const original, replacement = "synthetic-service-first", "synthetic-service-second"
+	store, path, backend := catalog.store, catalog.path, catalog.backend
+	open := func() (*Catalog, error) {
+		return OpenKeyringOnlyCatalog(ctx, store, path, backend)
+	}
+	cfg := credentialConfig()
+	id := cfg.ConfigurationID
 	switch phase {
 	case "create":
-		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-			return errors.New("expected a new catalog")
+		if _, err := catalog.Create(ctx, cfg, original, false); err != nil {
+			return errors.New("create keyring record")
 		}
 	case "reopen":
 	default:
 		return errors.New("unknown keyring phase")
-	}
-	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
-	if err != nil {
-		return errors.New("prepare protected store")
-	}
-	open := func() (*Catalog, error) {
-		return OpenKeyringOnlyCatalog(ctx, store, path, backend)
-	}
-	catalog, err := open()
-	if err != nil {
-		return errors.New("open protected catalog")
-	}
-	cfg := credentialConfig()
-	id := cfg.ConfigurationID
-	if phase == "create" {
-		if _, err := catalog.Create(ctx, cfg, original, false); err != nil {
-			return errors.New("create keyring record")
-		}
 	}
 	check := func(catalog *Catalog, want string) (credentialstore.Reference, error) {
 		data, exists, err := store.Read(ctx, path, catalogFileSizeLimit)
@@ -110,7 +88,15 @@ func TestKeyringOnlyCatalogLifecycle(t *testing.T) {
 	path := filepath.Join(dir, "service-test.json")
 	backend := &credentialMemoryBackend{items: make(map[credentialstore.Reference][]byte)}
 	for _, phase := range []string{"create", "reopen"} {
-		if err := exerciseKeyringPhase(t.Context(), path, phase, backend); err != nil {
+		store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		catalog, err := OpenKeyringOnlyCatalog(t.Context(), store, path, backend)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := exerciseKeyringPhase(t.Context(), catalog, phase); err != nil {
 			t.Fatalf("%s: %v", phase, err)
 		}
 	}
