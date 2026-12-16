@@ -70,6 +70,7 @@ func pinDirectory(path string, leaf *resolvedOwner) (windows.Handle, error) {
 		return 0, err
 	}
 	access := uint32(windows.FILE_READ_ATTRIBUTES | windows.FILE_TRAVERSE)
+	share := uint32(windows.FILE_SHARE_READ)
 	if leaf != nil {
 		sd, err := windows.SecurityDescriptorFromString(directorySDDL(*leaf))
 		if err != nil {
@@ -81,8 +82,12 @@ func pinDirectory(path string, leaf *resolvedOwner) (windows.Handle, error) {
 			return 0, err
 		}
 		access |= windows.READ_CONTROL
+		// Atomic replacement opens the destination directory for writing.
+		// Permit that open only on the private leaf. The ACL still controls
+		// who may write, and no component shares delete/rename access.
+		share |= windows.FILE_SHARE_WRITE
 	}
-	h, err := windows.CreateFile(name, access, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING,
+	h, err := windows.CreateFile(name, access, share, nil, windows.OPEN_EXISTING,
 		windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {
 		return 0, err
