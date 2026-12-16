@@ -36,10 +36,6 @@ func PinPrivateFileDirectory(path string) (func() error, error) {
 }
 
 func pinPrivateDirectory(path string, owner resolvedOwner) (func() error, error) {
-	expected, err := windows.SecurityDescriptorFromString(directorySDDL(owner))
-	if err != nil {
-		return nil, err
-	}
 	var handles []windows.Handle
 	release := func() error {
 		var result error
@@ -55,9 +51,9 @@ func pinPrivateDirectory(path string, owner resolvedOwner) (func() error, error)
 			return nil, errors.Join(windows.ERROR_INVALID_NAME, release())
 		}
 		current = filepath.Join(current, part)
-		var leaf *windows.SECURITY_DESCRIPTOR
+		var leaf *resolvedOwner
 		if current == path {
-			leaf = expected
+			leaf = &owner
 		}
 		h, err := pinDirectory(current, leaf)
 		if err != nil {
@@ -68,14 +64,18 @@ func pinPrivateDirectory(path string, owner resolvedOwner) (func() error, error)
 	return release, nil
 }
 
-func pinDirectory(path string, leaf *windows.SECURITY_DESCRIPTOR) (windows.Handle, error) {
+func pinDirectory(path string, leaf *resolvedOwner) (windows.Handle, error) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return 0, err
 	}
 	access := uint32(windows.FILE_READ_ATTRIBUTES | windows.FILE_TRAVERSE)
 	if leaf != nil {
-		attributes := windows.SecurityAttributes{SecurityDescriptor: leaf}
+		sd, err := windows.SecurityDescriptorFromString(directorySDDL(*leaf))
+		if err != nil {
+			return 0, err
+		}
+		attributes := windows.SecurityAttributes{SecurityDescriptor: sd}
 		attributes.Length = uint32(unsafe.Sizeof(attributes))
 		if err := windows.CreateDirectory(name, &attributes); err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 			return 0, err
@@ -95,7 +95,7 @@ func pinDirectory(path string, leaf *windows.SECURITY_DESCRIPTOR) (windows.Handl
 		return 0, errors.Join(windows.ERROR_ACCESS_DENIED, windows.CloseHandle(h))
 	}
 	if leaf != nil {
-		if err := checkPrivateACL(h, leaf); err != nil {
+		if err := checkPrivateACL(h, *leaf, objectInheritAce|containerInheritAce); err != nil {
 			return 0, errors.Join(err, windows.CloseHandle(h))
 		}
 	}
@@ -128,20 +128,37 @@ func checkPrivateFile(path string, owner resolvedOwner) (result error) {
 		info.FileAttributes&(windows.FILE_ATTRIBUTE_DEVICE|windows.FILE_ATTRIBUTE_DIRECTORY|windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
 		return windows.ERROR_ACCESS_DENIED
 	}
-	expected, err := windows.SecurityDescriptorFromString(fileSDDL(owner))
-	if err != nil {
-		return err
-	}
-	return checkPrivateACL(h, expected)
+	return checkPrivateACL(h, owner, 0)
 }
 
-func checkPrivateACL(h windows.Handle, expected *windows.SECURITY_DESCRIPTOR) error {
+func checkPrivateACL(h windows.Handle, owner resolvedOwner, flags uint8) error {
 	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.GROUP_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return err
 	}
-	if actual := sd.String(); actual == "" || actual != expected.String() {
+	return verifyPrivateDescriptor(sd, owner, flags)
+}
+
+// Windows can reorder explicit allow ACEs and add the auto-inherited control
+// bit. Require the protected, exact two-principal policy on the pinned object.
+func verifyPrivateDescriptor(sd *windows.SECURITY_DESCRIPTOR, owner resolvedOwner, flags uint8) error {
+	ptr := unsafe.Pointer(sd)
+	user, group, dacl, err := win32DescriptorParts(ptr)
+	if err != nil {
+		return err
+	}
+	security, err := snapshotWindowsSecurity(ptr, user, group, dacl)
+	if err != nil {
+		return err
+	}
+	if security.ownerSID != owner.sid || security.groupSID != owner.sid || !security.daclProtected ||
+		security.aceCount != 2 || len(security.allowACEs) != 2 {
 		return windows.ERROR_ACCESS_DENIED
+	}
+	for _, sid := range []string{owner.sid, localSystemSID} {
+		if security.allowACEs[sid] != fileAllAccess || security.allowACEFlags[sid] != flags {
+			return windows.ERROR_ACCESS_DENIED
+		}
 	}
 	return nil
 }

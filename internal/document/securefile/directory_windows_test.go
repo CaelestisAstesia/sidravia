@@ -180,3 +180,35 @@ func TestPrivateDirectoryRejectsExistingUnsafeFile(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPrivateDirectoryDescriptorPolicy(t *testing.T) {
+	owner := resolvedOwner{sid: "S-1-5-21-1-2-3-1001"}
+	identity := "O:" + owner.sid + "G:" + owner.sid
+	user := "(A;OICI;FA;;;" + owner.sid + ")"
+	system := "(A;OICI;FA;;;SY)"
+	for _, tc := range []struct {
+		name, sddl string
+		allow      bool
+	}{
+		{"issued", directorySDDL(owner), true},
+		{"canonicalized", identity + "D:PAI" + system + user, true},
+		{"unprotected", identity + "D:AI" + system + user, false},
+		{"extra", identity + "D:P" + system + user + "(D;;FW;;;WD)", false},
+		{"duplicate", identity + "D:P" + system + system, false},
+		{"principal", identity + "D:P" + user + "(A;OICI;FA;;;BA)", false},
+		{"mask", identity + "D:P" + user + "(A;OICI;FR;;;SY)", false},
+		{"flags", identity + "D:P" + user + "(A;OI;FA;;;SY)", false},
+		{"owner", "O:SYG:" + owner.sid + "D:P" + system + user, false},
+		{"group", "O:" + owner.sid + "G:SYD:P" + system + user, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sd, err := windows.SecurityDescriptorFromString(tc.sddl)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := verifyPrivateDescriptor(sd, owner, objectInheritAce|containerInheritAce); (err == nil) != tc.allow {
+				t.Fatalf("allow=%t: %v", tc.allow, err)
+			}
+		})
+	}
+}

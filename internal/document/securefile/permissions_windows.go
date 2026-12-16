@@ -167,6 +167,7 @@ type windowsSecuritySnapshot struct {
 	ownerSID      string
 	groupSID      string
 	daclProtected bool
+	aceCount      int
 	allowACECount int
 	allowACEs     map[string]uint32
 	allowACEFlags map[string]uint8
@@ -179,6 +180,13 @@ func inspectWindowsSecurity(path string) (windowsSecuritySnapshot, error) {
 		return windowsSecuritySnapshot{}, err
 	}
 	defer win32LocalFree(descriptor)
+	return snapshotWindowsSecurity(descriptor, owner, group, dacl)
+}
+
+func snapshotWindowsSecurity(descriptor, owner, group, dacl unsafe.Pointer) (windowsSecuritySnapshot, error) {
+	if owner == nil || group == nil || dacl == nil {
+		return windowsSecuritySnapshot{}, errorInvalidSecurity
+	}
 	ownerText, err := win32SIDString(owner)
 	if err != nil {
 		return windowsSecuritySnapshot{}, err
@@ -227,6 +235,7 @@ func inspectWindowsSecurity(path string) (windowsSecuritySnapshot, error) {
 	return windowsSecuritySnapshot{
 		ownerSID: ownerText, groupSID: groupText,
 		daclProtected: control&seDaclProtected != 0,
+		aceCount:      int(information.aceCount),
 		allowACECount: allowCount,
 		allowACEs:     allow,
 		allowACEFlags: allowFlags,
