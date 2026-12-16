@@ -97,8 +97,11 @@ func directorySecurityDescriptor(owner resolvedOwner) (unsafe.Pointer, error) {
 	if owner.sid == "" {
 		return nil, errorInvalidSID
 	}
-	sddl := fmt.Sprintf("O:%sG:%sD:P(A;OICI;FA;;;%s)(A;OICI;FA;;;SY)", owner.sid, owner.sid, owner.sid)
-	return win32SecurityDescriptor(sddl)
+	return win32SecurityDescriptor(directorySDDL(owner))
+}
+
+func directorySDDL(owner resolvedOwner) string {
+	return fmt.Sprintf("O:%sG:%sD:P(A;OICI;FA;;;%s)(A;OICI;FA;;;SY)", owner.sid, owner.sid, owner.sid)
 }
 
 // fileSecurityDescriptor builds a protected DACL for a secured file. The DACL
