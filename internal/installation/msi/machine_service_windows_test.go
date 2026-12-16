@@ -47,11 +47,52 @@ func TestRegistrationMustBeAbsent(t *testing.T) {
 	if err := requireRegistrationAbsent(root, path); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("registration", func(t *testing.T) {
+		key := createRegistrationFixture(t, root, path)
+		blocked := func() {
+			t.Helper()
+			if err := requireRegistrationAbsent(root, path); !errors.Is(err, ErrMachineRegistrationPresent) {
+				t.Fatalf("MSI preflight accepted an existing registration or returned an unexpected error: %v", err)
+			}
+		}
+		blocked() // An incomplete registration cannot be taken over.
+		for _, value := range []string{"OperatorSID", "PreviousServiceDACL"} {
+			if err := key.SetStringValue(value, "fixture"); err != nil {
+				t.Fatal(err)
+			}
+			blocked()
+		}
+		t.Run("stale publication", func(t *testing.T) {
+			rt := createRegistrationFixture(t, key, "Runtime")
+			blocked()
+			if err := rt.SetBinaryValue("Publication", []byte("stale")); err != nil {
+				t.Fatal(err)
+			}
+			blocked()
+			if got, _, err := rt.GetBinaryValue("Publication"); err != nil || string(got) != "stale" {
+				t.Fatalf("preflight changed the runtime record: %v", err)
+			}
+		})
+		// Removing Runtime alone must not imply that revocation completed.
+		blocked()
+		for _, value := range []string{"OperatorSID", "PreviousServiceDACL"} {
+			if got, _, err := key.GetStringValue(value); err != nil || got != "fixture" {
+				t.Fatalf("preflight changed %s: %v", value, err)
+			}
+		}
+	})
+	if err := requireRegistrationAbsent(root, path); err != nil {
+		t.Fatalf("registration removed but preflight still blocked: %v", err)
+	}
+}
+
+func createRegistrationFixture(t *testing.T, root registry.Key, path string) registry.Key {
+	t.Helper()
 	key, exists, err := registry.CreateKey(root, path, registry.ALL_ACCESS|registry.WOW64_64KEY)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if err := key.Close(); err != nil {
 			t.Error(err)
 		}
@@ -60,25 +101,11 @@ func TestRegistrationMustBeAbsent(t *testing.T) {
 				t.Error(err)
 			}
 		}
-	}()
+	})
 	if exists {
 		t.Fatal("test key already exists")
 	}
-	for _, value := range []string{"", "OperatorSID", "Runtime"} {
-		if value != "" {
-			if err := key.SetStringValue(value, "fixture"); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := requireRegistrationAbsent(root, path); !errors.Is(err, ErrMachineRegistrationPresent) {
-			t.Fatalf("registration through %q: %v", value, err)
-		}
-		if value != "" {
-			if got, _, err := key.GetStringValue(value); err != nil || got != "fixture" {
-				t.Fatalf("modified %s: %q, %v", value, got, err)
-			}
-		}
-	}
+	return key
 }
 
 func TestServiceTargetRejectsUninstalledProcess(t *testing.T) {
