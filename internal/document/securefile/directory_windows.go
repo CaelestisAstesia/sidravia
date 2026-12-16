@@ -9,19 +9,33 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// LockPrivateDirectory pins the path below a trusted local drive until release.
-// The caller selects the path from the verified account's profile. Only the
-// leaf may be created, with the same protected ACL used by SecureStore. Never
-// take ownership of a pre-existing directory with a different security policy.
+// PinPrivateFileDirectory pins the directories of a file below a trusted
+// local drive. The caller selects a path from the verified account's profile.
+// Only the immediate parent may be created. Validate the existing file before
+// SecureStore can adjust its permissions. Its handle must close before atomic
+// replacement, so the caller must serialize writers under this account.
 // Release after the last store operation, including asynchronous cleanup.
-func LockPrivateDirectory(path string) (func() error, error) {
-	if !validDestination(path) || len(filepath.VolumeName(path)) != 2 || len(path) <= 3 || strings.Contains(path[3:], ":") {
+func PinPrivateFileDirectory(path string) (func() error, error) {
+	dir := filepath.Dir(path)
+	if !validDestination(path) || len(filepath.VolumeName(path)) != 2 || len(dir) <= 3 ||
+		!filepath.IsLocal(path[3:]) || strings.HasSuffix(path, ".") || strings.HasSuffix(path, " ") {
 		return nil, windows.ERROR_INVALID_NAME
 	}
 	owner, err := resolveWindowsOwner("")
 	if err != nil {
 		return nil, err
 	}
+	release, err := pinPrivateDirectory(dir, owner)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkPrivateFile(path, owner); err != nil {
+		return nil, errors.Join(err, release())
+	}
+	return release, nil
+}
+
+func pinPrivateDirectory(path string, owner resolvedOwner) (func() error, error) {
 	expected, err := windows.SecurityDescriptorFromString(directorySDDL(owner))
 	if err != nil {
 		return nil, err
@@ -81,13 +95,53 @@ func pinDirectory(path string, leaf *windows.SECURITY_DESCRIPTOR) (windows.Handl
 		return 0, errors.Join(windows.ERROR_ACCESS_DENIED, windows.CloseHandle(h))
 	}
 	if leaf != nil {
-		sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.GROUP_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
-		if err != nil {
+		if err := checkPrivateACL(h, leaf); err != nil {
 			return 0, errors.Join(err, windows.CloseHandle(h))
-		}
-		if actual := sd.String(); actual == "" || actual != leaf.String() {
-			return 0, errors.Join(windows.ERROR_ACCESS_DENIED, windows.CloseHandle(h))
 		}
 	}
 	return h, nil
+}
+
+func checkPrivateFile(path string, owner resolvedOwner) (result error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	h, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES|windows.READ_CONTROL, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, windows.CloseHandle(h)) }()
+	kind, err := windows.GetFileType(h)
+	if err != nil {
+		return err
+	}
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return err
+	}
+	if kind != windows.FILE_TYPE_DISK || info.NumberOfLinks != 1 ||
+		info.FileAttributes&(windows.FILE_ATTRIBUTE_DEVICE|windows.FILE_ATTRIBUTE_DIRECTORY|windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+		return windows.ERROR_ACCESS_DENIED
+	}
+	expected, err := windows.SecurityDescriptorFromString(fileSDDL(owner))
+	if err != nil {
+		return err
+	}
+	return checkPrivateACL(h, expected)
+}
+
+func checkPrivateACL(h windows.Handle, expected *windows.SECURITY_DESCRIPTOR) error {
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.GROUP_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	if actual := sd.String(); actual == "" || actual != expected.String() {
+		return windows.ERROR_ACCESS_DENIED
+	}
+	return nil
 }

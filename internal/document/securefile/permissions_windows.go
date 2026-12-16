@@ -112,8 +112,11 @@ func fileSecurityDescriptor(owner resolvedOwner) (unsafe.Pointer, error) {
 	if owner.sid == "" {
 		return nil, errorInvalidSID
 	}
-	sddl := fmt.Sprintf("O:%sG:%sD:P(A;;FA;;;%s)(A;;FA;;;SY)", owner.sid, owner.sid, owner.sid)
-	return win32SecurityDescriptor(sddl)
+	return win32SecurityDescriptor(fileSDDL(owner))
+}
+
+func fileSDDL(owner resolvedOwner) string {
+	return fmt.Sprintf("O:%sG:%sD:P(A;;FA;;;%s)(A;;FA;;;SY)", owner.sid, owner.sid, owner.sid)
 }
 
 // applyProtectedSecurityDescriptor installs a protected owner/group/DACL on the

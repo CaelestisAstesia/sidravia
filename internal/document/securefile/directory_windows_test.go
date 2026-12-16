@@ -30,7 +30,7 @@ func TestPrivateDirectoryPinsProfileUntilStoreCloses(t *testing.T) {
 	}
 	// Exercise both the first creation and the ACL left by a previous write.
 	for i := 0; i < 2; i++ {
-		release, err := LockPrivateDirectory(dir)
+		release, err := PinPrivateFileDirectory(file)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,7 +64,7 @@ func TestPrivateDirectoryRejectsUntrustedLeafWithoutTakingOwnership(t *testing.T
 		t.Fatal(err)
 	}
 	missing := filepath.Join(root, "missing")
-	if release, err := LockPrivateDirectory(filepath.Join(missing, "private")); err == nil {
+	if release, err := PinPrivateFileDirectory(filepath.Join(missing, "private", "catalog.json")); err == nil {
 		t.Fatal("unexpected creation of missing ancestors", release())
 	}
 	if _, err := os.Stat(missing); !errors.Is(err, os.ErrNotExist) {
@@ -75,7 +75,7 @@ func TestPrivateDirectoryRejectsUntrustedLeafWithoutTakingOwnership(t *testing.T
 	if err := os.Mkdir(leaf, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if release, err := LockPrivateDirectory(leaf); err == nil {
+	if release, err := PinPrivateFileDirectory(filepath.Join(leaf, "catalog.json")); err == nil {
 		t.Fatal("accepted inherited ACL", release())
 	}
 	snapshot, err := inspectWindowsSecurity(leaf)
@@ -103,10 +103,80 @@ func TestPrivateDirectoryRejectsRedirectedAncestor(t *testing.T) {
 		}
 		t.Fatal(err)
 	}
-	if release, err := LockPrivateDirectory(filepath.Join(link, "private")); err == nil {
+	if release, err := PinPrivateFileDirectory(filepath.Join(link, "private", "catalog.json")); err == nil {
 		t.Fatal("followed redirected ancestor", release())
 	}
 	if _, err := os.Stat(filepath.Join(target, "private")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("wrote through redirect", err)
+	}
+}
+
+func TestPrivateDirectoryRejectsExistingUnsafeFile(t *testing.T) {
+	owner, err := currentTokenOwnerSID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owner == localSystemSID {
+		t.Skip("requires a non-System profile")
+	}
+	root := t.TempDir()
+	file := filepath.Join(root, "private", "catalog.json")
+	release, err := PinPrivateFileDirectory(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
+	reject := func() {
+		t.Helper()
+		release, err := PinPrivateFileDirectory(file)
+		if err == nil {
+			t.Fatal("accepted unsafe file", release())
+		}
+		if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(file, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+	snapshot, err := inspectWindowsSecurity(file)
+	if err != nil || snapshot.daclProtected {
+		t.Fatal("changed inherited file ACL", err)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(file, 0700); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := NewSecureStore(SecureStoreOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ReplaceSensitive(t.Context(), file, []byte("{}"), 64, false); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "alias.json")
+	if err := os.Link(file, alias); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+	if err := os.Remove(alias); err != nil {
+		t.Fatal(err)
+	}
+	release, err = PinPrivateFileDirectory(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := release(); err != nil {
+		t.Fatal(err)
 	}
 }
