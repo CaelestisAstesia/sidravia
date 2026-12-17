@@ -29,6 +29,9 @@ SERVICE_CHECK_MANAGER = "SidraviaServiceCheckManager"
 INTEGRITY_EXE = "msiservicecheck.exe"
 INTEGRITY_BINARY = "SidraviaServiceIntegrity"
 INTEGRITY_ACTION = "CheckServiceIntegrity"
+# Reinstalling the shared service component resets an operator's automatic
+# start selection to demand. Upgrades already require the exact stopped service.
+CREATE_SERVICE = "VersionNT AND NOT Installed AND NOT SIDRAVIA_REPLACED_PRODUCTS"
 INTEGRITY_CONDITION = "(NOT Installed AND SIDRAVIA_REPLACED_PRODUCTS) OR (Installed AND UPGRADINGPRODUCTCODE)"
 # Embedded EXE, deferred, NoImpersonate. Synchronous with exit status checked.
 INTEGRITY_TYPE = 2 | 1024 | 2048
@@ -690,6 +693,8 @@ def verify_machine(msiinfo, package, files, generation, payload, sequence, *, ch
                 sequence.get("InstallFinalize") != 6600):
             raise ValueError("Machine upgrades must migrate features and replace inside the transaction")
     if not upgrade_trial:
+        if steps.get("InstallServices") != [CREATE_SERVICE, "5800"]:
+            raise ValueError("Only a fresh machine installation may configure the service")
         integrity = subprocess.check_output([msiinfo, "extract", package, "Binary." + INTEGRITY_BINARY])
         if hashlib.sha256(integrity).hexdigest() != checker_sha256:
             raise ValueError("Embedded machine service integrity checker differs from the build input")
@@ -747,6 +752,7 @@ def add_service_checks(msibuild, package, *, upgrade_trial=False):
     ]
     if not upgrade_trial:
         queries.extend([
+            f"UPDATE InstallExecuteSequence SET `Condition` = '{CREATE_SERVICE}' WHERE Action = 'InstallServices'",
             "INSERT INTO CustomAction (Action, Type, Source) VALUES "
             f"('{INTEGRITY_ACTION}',{INTEGRITY_TYPE},'{INTEGRITY_BINARY}')",
             "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
