@@ -64,10 +64,9 @@ type Options struct {
 func Headless() Options { return Options{Mode: ModeHeadless} }
 
 // WindowsService is constructed by the SCM host, outside the child environment.
-// This probe runs without unattended authentication until service activation
-// and credential storage are available.
+// The verified operator catalog alone determines whether to authenticate.
 func WindowsService() Options {
-	return Options{Mode: ModeHeadless, SkipAutoLogin: true, windowsService: true}
+	return Options{Mode: ModeHeadless, windowsService: true}
 }
 
 func (o Options) OwnedByWindowsService() bool { return o.windowsService }
@@ -105,7 +104,7 @@ func New(mode Mode, ownerPID int, namespace string) (Options, error) {
 
 func (o Options) Validate() error {
 	if o.OwnedByWindowsService() &&
-		(o.Mode != ModeHeadless || !o.SkipAutoLogin || o.Namespace != "" ||
+		(o.Mode != ModeHeadless || o.Namespace != "" ||
 			o.MSIRecoveryOperation != "" || o.SessionMode != "" ||
 			o.SwitchOperation != "" || o.SwitchConfiguration != "") {
 		return ErrInvalidOptions

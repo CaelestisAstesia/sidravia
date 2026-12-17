@@ -12,7 +12,7 @@ import (
 // ResolveServiceData is a read-only snapshot for the verified Sidravia
 // virtual service account. The caller must first check the service identity.
 // It does not establish safe handles for subsequent writes.
-func ResolveServiceData() (paths Layout, result error) {
+func ResolveServiceData(operator string) (paths Layout, result error) {
 	var token windows.Token
 	// SHGetKnownFolderPath requires a real token handle, not the query-only
 	// process token pseudo-handle. Never create or load a profile here.
@@ -36,7 +36,7 @@ func ResolveServiceData() (paths Layout, result error) {
 	if err != nil {
 		return Layout{}, err
 	}
-	paths, err = serviceDataPaths(system, profile, local, filepath.Dir(exe))
+	paths, err = serviceDataPaths(system, profile, local, filepath.Dir(exe), operator)
 	if err != nil {
 		return Layout{}, err
 	}
@@ -65,7 +65,7 @@ func ResolveServiceData() (paths Layout, result error) {
 	return paths, nil
 }
 
-func serviceDataPaths(system, profile, local, exeDir string) (Layout, error) {
+func serviceDataPaths(system, profile, local, exeDir, operator string) (Layout, error) {
 	if !filepath.IsAbs(system) || len(filepath.VolumeName(system)) != 2 ||
 		!strings.EqualFold(profile, filepath.Join(system, "ServiceProfiles", "Sidravia")) ||
 		!strings.EqualFold(local, filepath.Join(profile, "AppData", "Local")) ||
@@ -73,7 +73,18 @@ func serviceDataPaths(system, profile, local, exeDir string) (Layout, error) {
 		return Layout{}, windows.ERROR_ACCESS_DENIED
 	}
 	dir := func() (string, error) { return local, nil }
-	return dataPaths(osResolver{userConfigDir: dir, userCacheDir: dir}, Namespace{}, exeDir, ModeInstalled)
+	sid, err := windows.StringToSid(operator)
+	if err != nil || sid.String() != operator {
+		return Layout{}, windows.ERROR_ACCESS_DENIED
+	}
+	paths, err := dataPaths(osResolver{userConfigDir: dir, userCacheDir: dir}, Namespace{}, exeDir, ModeInstalled)
+	if err != nil {
+		return Layout{}, err
+	}
+	// The virtual account outlives a grant. Only the operator's own catalog
+	// holds references to their credentials. Never claim an unscoped catalog.
+	paths.ConfigurationsPath = filepath.Join(filepath.Dir(paths.ConfigurationsPath), operator+"-"+ConfigurationsFileName)
+	return paths, nil
 }
 
 func checkServicePath(path string, directory, optional bool) error {

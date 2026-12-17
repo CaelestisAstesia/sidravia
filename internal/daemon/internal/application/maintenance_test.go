@@ -442,8 +442,6 @@ func TestWindowsServiceRestrictsMaintenanceAndUnreviewedMethods(t *testing.T) {
 		{contract.MethodUpdateAcknowledge, `{}`},
 		{contract.MethodUpdateAbort, `{}`},
 		{contract.MethodSessionStartOneShot, oneShot},
-		{contract.MethodOrdinaryAutomationGet, `{}`},
-		{contract.MethodOrdinaryAutomationUpdate, `{}`},
 		{contract.MethodDiagnosticsExport, `{}`},
 		{"future.mutation", `{}`},
 	} {

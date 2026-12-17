@@ -48,7 +48,7 @@ func (state *maintenanceState) marshalStatus() (json.RawMessage, *contract.Error
 func serviceMethodAllowed(method string) bool {
 	switch method {
 	case contract.MethodDaemonStatus, contract.MethodDaemonIssues, contract.MethodProfileList, contract.MethodUpdateStatus,
-		contract.MethodNetworkInterfaces,
+		contract.MethodNetworkInterfaces, contract.MethodOrdinaryAutomationGet, contract.MethodOrdinaryAutomationUpdate,
 		contract.MethodConfigurationList, contract.MethodConfigurationGet,
 		contract.MethodConfigurationCreate, contract.MethodConfigurationUpdate,
 		contract.MethodConfigurationSetPassword, contract.MethodConfigurationRemove,

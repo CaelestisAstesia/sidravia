@@ -41,13 +41,16 @@ func (l *Listener) Addr() net.Addr            { return l.raw.Addr() }
 func (l *Listener) Close() error              { return l.closeOnce() }
 
 // Listen publishes only after taking exclusive ownership of the pipe name.
-func Listen(buildID, productVersion string) (*Listener, error) {
+func Listen(buildID, productVersion, expectedOperator string) (*Listener, error) {
 	if buildID == "" || productVersion == "" {
 		return nil, errors.New("missing service build identity")
 	}
 	service, operator, err := verifiedServiceIdentity()
 	if err != nil {
 		return nil, err
+	}
+	if operator != expectedOperator {
+		return nil, ErrAccessDenied
 	}
 	pid := windows.GetCurrentProcessId()
 	var nonce [generationBytes]byte

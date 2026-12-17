@@ -121,7 +121,7 @@ func runService(ctx context.Context, cfg Config) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	listener, err := winservice.Listen(cfg.BuildID, cfg.ProductVersion)
+	listener, err := winservice.Listen(cfg.BuildID, cfg.ProductVersion, cfg.ServiceOperator)
 	if err != nil {
 		return &startupFailure{"ipc_listen", fmt.Errorf("host: listen service IPC: %w", err)}
 	}

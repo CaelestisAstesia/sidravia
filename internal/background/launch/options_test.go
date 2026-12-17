@@ -152,14 +152,14 @@ func TestChildEnvironmentDiscardsRetiredUpdateState(t *testing.T) {
 
 func TestWindowsServiceOwnershipIsNotInChildEnvironment(t *testing.T) {
 	options := WindowsService()
-	if !options.OwnedByWindowsService() || !options.SkipAutoLogin {
-		t.Fatal("SCM ownership and inactive authentication are required")
+	if !options.OwnedByWindowsService() || options.SkipAutoLogin || options.Validate() != nil {
+		t.Fatal("SCM startup must honor the operator policy")
 	}
 	if _, err := ChildEnvironment(nil, options, ""); !errors.Is(err, ErrInvalidOptions) {
 		t.Fatalf("unexpected error exporting SCM launch: %v", err)
 	}
-	options.SkipAutoLogin = false
+	options.Mode = ModeDesktop
 	if err := options.Validate(); !errors.Is(err, ErrInvalidOptions) {
-		t.Fatalf("unconfigured SCM launch allowed automatic login: %v", err)
+		t.Fatalf("SCM launch accepted desktop mode: %v", err)
 	}
 }

@@ -41,7 +41,7 @@ func TestServiceUsesSharedApplicationWithoutUserRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	observer, runner := newFakeObserver(), newFakeHostRunner()
-	if rt.observer == nil || rt.snapshotSink == nil || rt.shutdown == nil || !rt.launchOptions.SkipAutoLogin || rt.stopCh != nil || rt.desktopOwner != nil {
+	if rt.observer == nil || rt.snapshotSink == nil || rt.shutdown == nil || rt.launchOptions.SkipAutoLogin || rt.stopCh != nil || rt.desktopOwner != nil {
 		t.Fatal("service must use the network/supervisor lifecycle without desktop control")
 	}
 	if !rt.hostCfg.WindowsService || rt.hostCfg.ServeLocal == nil || rt.hostCfg.RuntimeInfoPath != "" || rt.hostCfg.Handler != nil || rt.hostCfg.Token != "" || rt.hostCfg.AllowUnsupportedProtectionFallback {
@@ -71,7 +71,7 @@ func TestServiceUsesSharedApplicationWithoutUserRuntime(t *testing.T) {
 	go rt.hostCfg.ServeLocal(ctx, transport.Stream(remote))
 	c := client.NewConnected(transport.Stream(local), "build")
 	defer c.Close()
-	for _, method := range []string{contract.MethodProfileList, contract.MethodDaemonIssues, contract.MethodConfigurationList, contract.MethodSessionList, contract.MethodDaemonStop, contract.MethodDaemonStatus} {
+	for _, method := range []string{contract.MethodProfileList, contract.MethodOrdinaryAutomationGet, contract.MethodDaemonIssues, contract.MethodConfigurationList, contract.MethodSessionList, contract.MethodDaemonStop, contract.MethodDaemonStatus} {
 		response, err := c.Call(ctx, method, json.RawMessage("{}"))
 		if err != nil {
 			t.Fatalf("%s: %v", method, err)

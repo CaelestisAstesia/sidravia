@@ -37,6 +37,7 @@ func FailureStage(err error) string {
 // Config holds the parameters needed to start the daemon host.
 type Config struct {
 	WindowsService                     bool
+	ServiceOperator                    string
 	ProductVersion                     string
 	BuildID                            string
 	Token                              string

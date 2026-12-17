@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	launchcontract "sidravia/internal/background/launch"
 	"sidravia/internal/connection/environment"
 	app "sidravia/internal/daemon/internal/application"
 	host "sidravia/internal/daemon/internal/endpoint"
@@ -145,8 +146,13 @@ func TestDeliverSnapshotsAutomaticLoginFailureDoesNotTerminateDaemon(t *testing.
 }
 
 func TestAutomaticLoginRequiresHostAdmission(t *testing.T) {
+	checkHostAdmission(t, launchcontract.Options{Mode: launchcontract.ModeHeadless})
+	checkHostAdmission(t, launchcontract.WindowsService())
+}
+
+func checkHostAdmission(t *testing.T, options launchcontract.Options) {
 	for _, success := range []bool{false, true} {
-		t.Run(fmt.Sprintf("admitted-%v", success), func(t *testing.T) {
+		t.Run(fmt.Sprintf("service-%v/admitted-%v", options.OwnedByWindowsService(), success), func(t *testing.T) {
 			observer := newFakeObserver()
 			observer.addSnapshot(environment.NewSnapshot(1, time.Now(), nil))
 			hostRunner := newFakeHostRunner()
@@ -154,6 +160,7 @@ func TestAutomaticLoginRequiresHostAdmission(t *testing.T) {
 			performer := &countingAutomaticLoginPerformer{}
 			shutdown := &fakeShutdown{activityDone: []<-chan struct{}{observer.done, hostRunner.finished}}
 			rt := newLifecycleRuntimeWithAutomaticLogin(observer, hostRunner, sink, shutdown, discardLogger(), performer)
+			rt.launchOptions = options
 			release := make(chan struct{})
 			rt.hostRunner = func(ctx context.Context, cfg host.Config) error {
 				defer close(hostRunner.finished)

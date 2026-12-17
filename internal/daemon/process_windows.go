@@ -29,11 +29,12 @@ func RunWindowsService(ctx context.Context, productVersion, buildID string, onRe
 		// Identity verification and directory access both run inside the
 		// installation gate. No caller-supplied configuration path is accepted.
 		logger := newDaemonLogger(os.Stderr, slog.LevelInfo)
-		if err := winservice.CheckServiceIdentity(); err != nil {
+		operator, err := winservice.ServiceOperator()
+		if err != nil {
 			reportFatal(logger, eventDaemonStartFailed, msgDaemonStartFailed, "service_identity", err)
 			return 1
 		}
-		paths, err := productlayout.ResolveServiceData()
+		paths, err := productlayout.ResolveServiceData(operator)
 		if err != nil {
 			reportFatal(logger, eventDaemonStartFailed, msgDaemonStartFailed, "resolve_layout", err)
 			return 1
@@ -56,6 +57,7 @@ func RunWindowsService(ctx context.Context, productVersion, buildID string, onRe
 			if err != nil {
 				return nil, err
 			}
+			rt.hostCfg.ServiceOperator = operator
 			rt.hostCfg.OnReady = onReady
 			return rt, nil
 		})

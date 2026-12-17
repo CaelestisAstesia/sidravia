@@ -6,11 +6,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// CheckServiceIdentity verifies the service context before opening private
-// data. Listen independently checks again when it takes ownership of the pipe.
-func CheckServiceIdentity() error {
-	_, _, err := verifiedServiceIdentity()
-	return err
+// ServiceOperator returns the verified operator for private data selection.
+// Listen checks the same identity again before publishing the pipe.
+func ServiceOperator() (string, error) {
+	_, operator, err := verifiedServiceIdentity()
+	return operator, err
 }
 
 func verifiedServiceIdentity() (*windows.SID, string, error) {

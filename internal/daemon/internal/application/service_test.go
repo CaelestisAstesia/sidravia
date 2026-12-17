@@ -47,6 +47,24 @@ func TestWindowsServiceUsesProtectedConfigurationAndSessionHandlers(t *testing.T
 	if err != nil || !exists || bytes.Contains(data, []byte(marker)) || string(wallet.secret) != marker {
 		t.Fatal("service password was not stored exclusively in the wallet")
 	}
+	app := setup.application
+	if intent, err := app.captureAutomaticLogin(ctx); err != nil || intent != nil {
+		t.Fatal("a saved password alone must not authorize startup", err)
+	}
+	call(contract.MethodOrdinaryAutomationUpdate, `{"autoLogin":true}`)
+	policy := call(contract.MethodOrdinaryAutomationGet, `{}`)
+	var current configstore.OrdinaryAutomation
+	if json.Unmarshal(policy, &current) != nil || !current.AutoLogin || current.SelectedConfigurationID != "campus" {
+		t.Fatal("service policy did not select the saved configuration")
+	}
+	intent, err := app.captureAutomaticLogin(ctx)
+	if err != nil || intent == nil || intent.id != "campus" {
+		t.Fatal("enabled service policy did not produce a startup intent", err)
+	}
+	call(contract.MethodOrdinaryAutomationUpdate, `{"autoLogin":false}`)
+	if pending, outcome, err := app.attemptAutomaticLogin(ctx, intent); pending != nil || outcome != "" || err != nil {
+		t.Fatal("disabled service policy did not retire the startup intent", err)
+	}
 	call(contract.MethodConfigurationList, `{}`)
 	const id = `{"configurationId":"campus"}`
 	call(contract.MethodConfigurationGet, id)
