@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -166,12 +167,18 @@ func TestConnectExistingStoppedNeverLaunches(t *testing.T) {
 	}
 }
 
-func TestConnectRegisteredServiceDistinguishesStoppedAndIncompatible(t *testing.T) {
-	layout := productlayout.Layout{RuntimeInfoPath: filepath.Join(t.TempDir(), "runtime.json")}
-	identity := testIdentity(t)
-	if _, err := connectService(context.Background(), identity, layout); !errors.Is(err, ErrDaemonStopped) {
-		t.Fatalf("missing runtime record: %v", err)
+func registeredServiceLayout(t *testing.T) productlayout.Layout {
+	t.Helper()
+	// A temporary runtime path alone still observes the real account lease.
+	ns, err := productlayout.NewNamespace(fmt.Sprintf("service-test-%d-%d", os.Getpid(), time.Now().UnixNano()))
+	if err != nil {
+		t.Fatal(err)
 	}
+	return productlayout.Layout{Namespace: ns, RuntimeInfoPath: filepath.Join(t.TempDir(), "runtime.json")}
+}
+
+func writeReplacementRecord(t *testing.T, layout productlayout.Layout) {
+	t.Helper()
 	info := runtime(7)
 	info.SchemaVersion = 1
 	info.Endpoint = "ws://127.0.0.1:1/ipc"
@@ -184,8 +191,25 @@ func TestConnectRegisteredServiceDistinguishesStoppedAndIncompatible(t *testing.
 	if err := os.WriteFile(layout.RuntimeInfoPath, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := connectService(context.Background(), identity, layout); !errors.Is(err, ErrIncompatibleGeneration) {
-		t.Fatalf("replacement runtime record: %v", err)
+}
+
+func TestConnectRegisteredServiceStopped(t *testing.T) {
+	layout := registeredServiceLayout(t)
+	identity := testIdentity(t)
+	if _, err := connectService(t.Context(), identity, layout); !errors.Is(err, ErrDaemonStopped) {
+		t.Fatalf("missing runtime record: %v", err)
+	}
+	writeReplacementRecord(t, layout)
+	if _, err := connectService(t.Context(), identity, layout); !errors.Is(err, ErrDaemonStopped) {
+		t.Fatalf("abandoned runtime record: %v", err)
+	}
+}
+
+func checkIncompatibleService(t *testing.T, layout productlayout.Layout) {
+	t.Helper()
+	writeReplacementRecord(t, layout)
+	if _, err := connectService(t.Context(), testIdentity(t), layout); !errors.Is(err, ErrIncompatibleGeneration) {
+		t.Fatalf("replacement runtime record with active lease: %v", err)
 	}
 }
 
