@@ -21,6 +21,16 @@ func (target operatorTarget) confirmation() string {
 }
 
 func runOperator(args []string, out io.Writer) int {
+	if len(args) >= 2 && (args[0] == "grant" || args[0] == "revoke") {
+		// A UAC launch may have no usable stdout. The caller consumes only
+		// the process exit code and refreshes service state independently.
+		switch {
+		case len(args) == 2 && args[1] == "--interactive":
+			return requestInteractiveOperator(args[0], "")
+		case len(args) == 3 && args[1] == "--interactive-self" && args[2] != "":
+			return requestInteractiveOperator(args[0], args[2])
+		}
+	}
 	result := struct {
 		operatorTarget
 		SchemaVersion int    `json:"schemaVersion"`
@@ -57,4 +67,30 @@ func runOperator(args []string, out io.Writer) int {
 	}
 	result.Applied = true
 	return finish("", 0)
+}
+
+// Interactive approval is bound to the same target as a CLI preview. Never
+// retain a handle or hold the registration lock while waiting for a decision.
+func runInteractiveOperator(action, expectedSID string, resolve func(string) (operatorTarget, string), ask func(operatorTarget) (bool, error), apply func(operatorTarget) error) int {
+	target, code := resolve(action)
+	// The initiating SID can only restrict the actual elevated account.
+	// It never selects the recipient of a grant.
+	if code != "" || (expectedSID != "" && expectedSID != target.SID) {
+		return 1
+	}
+	approved, err := ask(target)
+	if err != nil {
+		return 1
+	}
+	if !approved {
+		return 3
+	}
+	current, code := resolve(action)
+	if code != "" || current != target {
+		return 1
+	}
+	if err := apply(current); err != nil {
+		return 1
+	}
+	return 0
 }
