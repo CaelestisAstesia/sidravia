@@ -55,7 +55,7 @@ func checkMachineService(executable string, owners ...Product) error {
 	if err != nil || !member || !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.Join(errors.New("machine service check requires an elevated administrator"), err)
 	}
-	return inspectMachineService(executable, func(products map[string]Product) error {
+	return inspectMachineService(executable, false, func(products map[string]Product) error {
 		if len(products) != len(owners) {
 			return ErrMachineOwnerMismatch
 		}
@@ -78,7 +78,7 @@ func checkMachineService(executable string, owners ...Product) error {
 
 // The Installer owns the transaction. This read-only check does not lock
 // out other administrators changing SCM configuration after the check.
-func inspectMachineService(executable string, checkOwners func(map[string]Product) error) (result error) {
+func inspectMachineService(executable string, replacing bool, checkOwners func(map[string]Product) error) (result error) {
 	directory, err := machineDirectory()
 	if err != nil {
 		return err
@@ -132,6 +132,20 @@ func inspectMachineService(executable string, checkOwners func(map[string]Produc
 		return err
 	}
 
+	// Grant and revocation require manual startup. Only an existing
+	// registration can carry automatic startup through a replacement.
+	if config.StartType == mgr.StartAutomatic {
+		if !replacing {
+			return ErrMachineOwnerMismatch
+		}
+		key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Sidravia\Service`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+		if err != nil {
+			return err
+		}
+		if err := key.Close(); err != nil {
+			return err
+		}
+	}
 	status, err := service.Query()
 	if err != nil {
 		return err
@@ -148,7 +162,7 @@ func VerifyMachineService(config mgr.Config, executable string) error {
 	args, err := windows.DecomposeCommandLine(config.BinaryPathName)
 	if err != nil || len(args) != 3 || !strings.EqualFold(args[0], executable) ||
 		args[1] != "--windows-service" || args[2] != machineService ||
-		config.ServiceType != windows.SERVICE_WIN32_OWN_PROCESS || config.StartType != mgr.StartManual ||
+		config.ServiceType != windows.SERVICE_WIN32_OWN_PROCESS || (config.StartType != mgr.StartManual && config.StartType != mgr.StartAutomatic) ||
 		config.ErrorControl != mgr.ErrorNormal || len(config.Dependencies) != 0 ||
 		!strings.EqualFold(config.ServiceStartName, `NT SERVICE\Sidravia`) {
 		return errors.Join(errors.New("machine service configuration does not match installed product"), err)

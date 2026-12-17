@@ -22,6 +22,11 @@ func TestMachineServiceOwnership(t *testing.T) {
 	if err := VerifyMachineService(owned, daemon); err != nil {
 		t.Fatal(err)
 	}
+	automatic := owned
+	automatic.StartType = mgr.StartAutomatic
+	if err := VerifyMachineService(automatic, daemon); err != nil {
+		t.Fatal(err)
+	}
 	for name, change := range map[string]func(*mgr.Config){
 		"other binary":        func(c *mgr.Config) { c.BinaryPathName = `C:\Other\sidraviad.exe --windows-service Sidravia` },
 		"ambiguous path":      func(c *mgr.Config) { c.BinaryPathName = daemon + " --windows-service Sidravia" },
@@ -29,7 +34,7 @@ func TestMachineServiceOwnership(t *testing.T) {
 		"other dispatcher":    func(c *mgr.Config) { c.BinaryPathName = `"` + daemon + `" --windows-service Other` },
 		"other identity":      func(c *mgr.Config) { c.ServiceStartName = "LocalSystem" },
 		"shared process":      func(c *mgr.Config) { c.ServiceType = windows.SERVICE_WIN32_SHARE_PROCESS },
-		"automatic":           func(c *mgr.Config) { c.StartType = mgr.StartAutomatic },
+		"disabled":            func(c *mgr.Config) { c.StartType = mgr.StartDisabled },
 		"external dependency": func(c *mgr.Config) { c.Dependencies = []string{"Other"} },
 	} {
 		t.Run(name, func(t *testing.T) {

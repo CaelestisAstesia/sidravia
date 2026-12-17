@@ -38,9 +38,13 @@ func TestUpgradeOperatorACL(t *testing.T) {
 			}
 		})
 	}
-	if !windows.GetCurrentProcessToken().IsElevated() {
-		if err := CheckUpgradeOperator(); !errors.Is(err, ErrAccessDenied) {
-			t.Fatalf("unelevated upgrade: %v", err)
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !user.User.Sid.IsWellKnown(windows.WinLocalSystemSid) {
+		if err := CheckUpgradeIntegrity(); !errors.Is(err, ErrAccessDenied) {
+			t.Fatalf("non-SYSTEM integrity check: %v", err)
 		}
 	}
 }

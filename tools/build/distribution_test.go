@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -470,15 +471,36 @@ func TestWindowsCombinedDistributionBuildInfo(t *testing.T) {
 			if err := newFakeTool(cfg, setupRepoRoot(t), builder).execute(io.Discard, io.Discard); err != nil {
 				t.Fatal(err)
 			}
-			if len(builder.calls) != 4 {
-				t.Fatalf("combined distribution compiled %d programs, want 4", len(builder.calls))
+			want := 4
+			inputDir := filepath.Join(cfg.output, "msi-input")
+			metadata, err := os.ReadFile(filepath.Join(inputDir, "installer.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var input struct {
+				Hash string `json:"serviceCheckSha256"`
+			}
+			if err := json.Unmarshal(metadata, &input); err != nil {
+				t.Fatal(err)
+			}
+			check, err := os.ReadFile(filepath.Join(inputDir, "msiservicecheck.exe"))
+			if target.arch == "amd64" {
+				want++
+				if err != nil || string(check) != "FAKE-BINARY-./cmd/msiservicecheck" || input.Hash != sha256Hex(check) {
+					t.Fatalf("incorrect machine MSI checker or digest: %v", err)
+				}
+			} else if !errors.Is(err, os.ErrNotExist) || input.Hash != "" {
+				t.Fatal("unexpected machine MSI checker on ARM64")
+			}
+			if len(builder.calls) != want {
+				t.Fatalf("combined distribution compiled %d programs, want %d", len(builder.calls), want)
 			}
 
 			portableName := "sidravia-v" + cfg.version + "-" + cfg.target + "-gui-portable.zip"
 			portable := readZipContents(t, filepath.Join(cfg.output, "portable", portableName))
 			installer := map[string][]byte{}
 			payload := filepath.Join(cfg.output, "msi-input", "payload")
-			err := filepath.WalkDir(payload, func(path string, info fs.DirEntry, err error) error {
+			err = filepath.WalkDir(payload, func(path string, info fs.DirEntry, err error) error {
 				if err != nil {
 					return err
 				}
@@ -501,6 +523,9 @@ func TestWindowsCombinedDistributionBuildInfo(t *testing.T) {
 			}
 
 			names := []string{"sidraviactl.exe", "sidraviad.exe", "sidraviamanager.exe"}
+			if portable[msiServiceCheck] != nil || installer[msiServiceCheck] != nil {
+				t.Fatal("machine-only checker leaked into a distribution payload")
+			}
 			portableInventory := assertWindowsDistributionInventory(t, cfg, portable, names)
 			installerInventory := assertWindowsDistributionInventory(t, cfg, installer, append(names, "sidraviaupdater.exe"))
 			if _, present := portable["sidraviaupdater.exe"]; present {

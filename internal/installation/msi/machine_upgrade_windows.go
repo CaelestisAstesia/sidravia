@@ -64,7 +64,7 @@ func CheckMachinePackage(action string, product Product, executable, related str
 	if runtime.GOARCH != "amd64" {
 		return ErrMachineOwnerMismatch
 	}
-	err := inspectMachineService(executable, func(installed map[string]Product) error {
+	err := inspectMachineService(executable, related != "", func(installed map[string]Product) error {
 		if !machineUpgradePair(action, product, related, installed) {
 			return ErrMachineOwnerMismatch
 		}

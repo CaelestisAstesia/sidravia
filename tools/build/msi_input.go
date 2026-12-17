@@ -46,16 +46,19 @@ func windowsInstallerVersion(version string) (string, int, error) {
 	return fmt.Sprintf("%s.%s.%d", fields[0], fields[1], patch*256+uint64(rank)), rank, nil
 }
 
-func writeMSIInput(directory string, cfg config, entries []archiveEntry) error {
+const msiServiceCheck = "msiservicecheck.exe"
+
+func writeMSIInput(directory string, cfg config, entries []archiveEntry, serviceCheck []byte) error {
 	version, fileBuild, err := windowsInstallerVersion(cfg.version)
 	if err != nil {
 		return err
 	}
 	input := struct {
-		Version        string `json:"version"`
-		ProductVersion string `json:"productVersion"`
-		FileBuild      int    `json:"fileBuild"`
-		Target         string `json:"target"`
+		Version            string `json:"version"`
+		ProductVersion     string `json:"productVersion"`
+		FileBuild          int    `json:"fileBuild"`
+		Target             string `json:"target"`
+		ServiceCheckSHA256 string `json:"serviceCheckSha256,omitempty"`
 	}{Version: cfg.version, ProductVersion: version, FileBuild: fileBuild, Target: cfg.target}
 	for _, entry := range entries {
 		path := filepath.Join(directory, "payload", filepath.FromSlash(entry.name))
@@ -65,6 +68,16 @@ func writeMSIInput(directory string, cfg config, entries []archiveEntry) error {
 		if err := os.WriteFile(path, entry.data, entry.mode); err != nil {
 			return err
 		}
+	}
+	// Only the machine MSI embeds this program. Keep it out of the shared cabinet.
+	if cfg.target == "windows-amd64" {
+		if len(serviceCheck) == 0 {
+			return errors.New("missing MSI service integrity checker")
+		}
+		if err := os.WriteFile(filepath.Join(directory, msiServiceCheck), serviceCheck, 0755); err != nil {
+			return err
+		}
+		input.ServiceCheckSHA256 = sha256Hex(serviceCheck)
 	}
 	data, err := json.Marshal(input)
 	if err != nil {

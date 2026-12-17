@@ -9,13 +9,29 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// CheckUpgradeOperator is the read-only part of both machine replacement
-// checks. MSI verifies the executable and installed owners separately.
-func CheckUpgradeOperator() (result error) {
-	sid, err := ElevatedOperatorSID()
-	if err != nil {
-		return err
+// UpgradeFailure identifies a rejected read-only check without logging
+// identities, descriptors, paths or error strings in the MSI log.
+type UpgradeFailure struct {
+	Stage int
+	error
+}
+
+func (e *UpgradeFailure) Unwrap() error { return e.error }
+
+// CheckUpgradeIntegrity runs under the Installer service. The immediate
+// action validates the invoking administrator. SYSTEM is never that operator.
+func CheckUpgradeIntegrity() (result error) {
+	stage := 53 // deferred execution context
+	defer func() {
+		if result != nil {
+			result = &UpgradeFailure{stage, result}
+		}
+	}()
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil || !user.User.Sid.IsWellKnown(windows.WinLocalSystemSid) {
+		return errors.Join(ErrAccessDenied, err)
 	}
+	stage = 44 // SCM connection
 	c, err := NewController(serviceName)
 	if err != nil {
 		return err
@@ -26,18 +42,22 @@ func CheckUpgradeOperator() (result error) {
 		return err
 	}
 	defer closeSCMHandle(scm, &result)
+	stage = 45 // open service for READ_CONTROL
 	h, err := c.open(ctx, scm, windows.READ_CONTROL|windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return err
 	}
 	defer closeSCMHandle(h, &result)
+	stage = 46 // stopped state
 	if err := requireStopped(h); err != nil {
 		return err
 	}
+	stage = 47 // service descriptor
 	current, err := serviceACL(h)
 	if err != nil {
 		return err
 	}
+	stage = 48 // protected registration
 	base, err := openProtectedKey(serviceKey, registry.READ, nil)
 	if errors.Is(err, registry.ErrNotExist) {
 		return checkUnmanagedACL(current)
@@ -46,6 +66,15 @@ func CheckUpgradeOperator() (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, base.Close()) }()
+	stage = 49 // registered SID and saved descriptor
+	service, err := serviceIdentity()
+	if err != nil {
+		return err
+	}
+	sid, err := operatorFromKey(base, service)
+	if err != nil {
+		return err
+	}
 	original, stats, err := readGrant(base, sid)
 	if err != nil {
 		return err
@@ -53,14 +82,13 @@ func CheckUpgradeOperator() (result error) {
 	if err := checkUnmanagedACL(original); err != nil {
 		return err
 	}
+	stage = 50 // delegated DACL
 	expected, err := operatorACL(sid)
 	if err != nil || !sameDACL(current, expected) || stats.SubKeyCount != 1 {
 		return errors.Join(ErrAccessDenied, err)
 	}
-	service, err := serviceIdentity()
-	if err != nil {
-		return err
-	}
+	stage = 51 // runtime key
+
 	rt, err := openProtectedKey(runtimeKey, registry.READ, service)
 	if err != nil {
 		return err
@@ -72,6 +100,7 @@ func CheckUpgradeOperator() (result error) {
 	}
 	// Revocation can repair partially provisioned keys. An upgrade must
 	// preserve the actual service and operator access, not just a safe subset.
+	stage = 52 // exact registry DACLs
 	baseACL, rtACL := grantKeyACLs(sid, service)
 	return errors.Join(checkUpgradeKey(base, baseACL), checkUpgradeKey(rt, rtACL))
 }

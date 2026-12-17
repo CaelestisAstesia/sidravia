@@ -26,8 +26,14 @@ FILES_KEY = r"Software\Sidravia\Installer\Files"
 GENERATION_PROPERTY = "SIDRAVIAINSTALLGENERATION"
 NAMESPACE = "http://schemas.microsoft.com/wix/2006/wi"
 SERVICE_CHECK_MANAGER = "SidraviaServiceCheckManager"
+INTEGRITY_EXE = "msiservicecheck.exe"
+INTEGRITY_BINARY = "SidraviaServiceIntegrity"
+INTEGRITY_ACTION = "CheckServiceIntegrity"
+INTEGRITY_CONDITION = "(NOT Installed AND SIDRAVIA_REPLACED_PRODUCTS) OR (Installed AND UPGRADINGPRODUCTCODE)"
+# Embedded EXE, deferred, NoImpersonate. Synchronous with exit status checked.
+INTEGRITY_TYPE = 2 | 1024 | 2048
 # Immediate, synchronous Type 2 actions use the invoking token and check exit
-# status before the transaction. Never elevate the embedded checker.
+# status before the transaction. Never elevate the manager.
 SERVICE_CHECKS = (
     ("CheckServiceInstall", "NOT Installed", 1451, "check-service-install"),
     ("CheckServiceRemoval", "Installed AND NOT UPGRADINGPRODUCTCODE", 1452, "check-service-remove"),
@@ -369,6 +375,13 @@ def author(payload, inputs, desktop_paths, work, *, machine=False, upgrade_trial
             # before removal. Keep both operations in the rollback transaction.
             element(sequence, "RemoveExistingProducts", After="InstallExecute")
         element(product, "Binary", Id=SERVICE_CHECK_MANAGER, SourceFile="payload/sidraviamanager.exe")
+        if not upgrade_trial:
+            checker = payload.parent / INTEGRITY_EXE
+            if (checker.is_symlink() or not checker.is_file() or not checker.stat().st_size or
+                    digest(checker) != inputs.get("serviceCheckSha256")):
+                raise ValueError("Machine service integrity checker missing or changed")
+            (work / INTEGRITY_EXE).symlink_to(checker.resolve())
+            element(product, "Binary", Id=INTEGRITY_BINARY, SourceFile=INTEGRITY_EXE)
     else:
         element(sequence, "RemoveExistingProducts", After="InstallFinalize")
         author_user_actions(product, sequence, ui_sequence)
@@ -541,7 +554,8 @@ def verify_tables(msiinfo, package, inputs, payload, *, machine=False, upgrade_t
         raise ValueError("MSI unattended installations must check local ownership")
     verify_scope(msiinfo, package, machine, inputs["productVersion"], upgrade_trial=upgrade_trial)
     if machine:
-        verify_machine(msiinfo, package, files, expected_generation[-1], payload, execute_actions, upgrade_trial=upgrade_trial)
+        verify_machine(msiinfo, package, files, expected_generation[-1], payload, execute_actions,
+                       checker_sha256=inputs.get("serviceCheckSha256"), upgrade_trial=upgrade_trial)
         verify_service(msiinfo, package, files, execute_actions, upgrade_trial=upgrade_trial)
         return
     tables = subprocess.check_output([msiinfo, "tables", package], text=True).splitlines()
@@ -657,7 +671,7 @@ def verify_machine_ownership(msiinfo, package, files, generation, *, upgrade_tri
         raise ValueError("Machine manager must be installed alongside the service")
 
 
-def verify_machine(msiinfo, package, files, generation, payload, sequence, *, upgrade_trial=False):
+def verify_machine(msiinfo, package, files, generation, payload, sequence, *, checker_sha256, upgrade_trial=False):
     verify_machine_ownership(msiinfo, package, files, generation, upgrade_trial=upgrade_trial)
     embedded = subprocess.check_output([msiinfo, "extract", package, "Binary." + SERVICE_CHECK_MANAGER])
     if hashlib.sha256(embedded).hexdigest() != digest(payload / "sidraviamanager.exe"):
@@ -676,10 +690,19 @@ def verify_machine(msiinfo, package, files, generation, payload, sequence, *, up
                 sequence.get("InstallFinalize") != 6600):
             raise ValueError("Machine upgrades must migrate features and replace inside the transaction")
     if not upgrade_trial:
+        integrity = subprocess.check_output([msiinfo, "extract", package, "Binary." + INTEGRITY_BINARY])
+        if hashlib.sha256(integrity).hexdigest() != checker_sha256:
+            raise ValueError("Embedded machine service integrity checker differs from the build input")
+        expected[INTEGRITY_ACTION] = [str(INTEGRITY_TYPE), INTEGRITY_BINARY, "", ""]
+        if (steps.get(INTEGRITY_ACTION) != [INTEGRITY_CONDITION, "1501"] or
+                not sequence["InstallInitialize"] < 1501 < min(sequence["ProcessComponents"], sequence["StopServices"])):
+            raise ValueError("Machine service integrity must be checked before transaction changes")
         verify_wizard(msiinfo, package, machine=True)
         expected["DefaultDesktopChoice"] = ["51", "SidraviaInstallGUI", "1", ""]
         expected["DefaultStartMenuChoice"] = ["51", "SidraviaCreateStartMenu", "1", ""]
         ui = {row[0]: row[1:] for row in msi_table(msiinfo, package, "InstallUISequence")}
+        if INTEGRITY_ACTION in ui:
+            raise ValueError("Machine service integrity check cannot run in the UI sequence")
         for name, row in actions.items():
             if re.fullmatch("TranslateSidraviaUILabel7[0-4][0-9]", name):
                 label = name.removeprefix("Translate")
@@ -722,6 +745,13 @@ def add_service_checks(msibuild, package, *, upgrade_trial=False):
         "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
         f"('RejectServiceChange','{guard}',1450)",
     ]
+    if not upgrade_trial:
+        queries.extend([
+            "INSERT INTO CustomAction (Action, Type, Source) VALUES "
+            f"('{INTEGRITY_ACTION}',{INTEGRITY_TYPE},'{INTEGRITY_BINARY}')",
+            "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
+            f"('{INTEGRITY_ACTION}','{INTEGRITY_CONDITION}',1501)",
+        ])
     for action, condition, position, command in (TRIAL_CHECKS if upgrade_trial else SERVICE_CHECKS):
         queries.extend([
             "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES "

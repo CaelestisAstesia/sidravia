@@ -1,5 +1,6 @@
 import hashlib
 import json
+import runpy
 import sys
 import tempfile
 import unittest
@@ -63,3 +64,20 @@ class InstallerPair(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "clean checkout"):
                 dev.msi_pair(self.args, {})
             self.assertFalse(self.output.exists())
+
+    def test_only_machine_package_embeds_the_validated_checker(self):
+        build = runpy.run_path(str(Path(__file__).resolve().parents[3] / "packaging/windows/msi/build.py"))
+        source = self.args.input
+        checker = source / "msiservicecheck.exe"
+        checker.write_bytes(b"checker")
+        self.inputs["serviceCheckSha256"] = hashlib.sha256(checker.read_bytes()).hexdigest()
+        for machine, trial in ((False, False), (True, True), (True, False)):
+            with self.subTest(machine=machine, trial=trial), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                build["author"](source / "payload", self.inputs, {"Sidravia.exe"}, work,
+                                machine=machine, upgrade_trial=trial)
+                xml = (work / "package.wxs").read_text()
+                self.assertEqual('SourceFile="msiservicecheck.exe"' in xml, machine and not trial)
+        checker.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "integrity checker"):
+            build["author"](source / "payload", self.inputs, {"Sidravia.exe"}, source.parent, machine=True)

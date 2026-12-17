@@ -138,8 +138,13 @@ func readOperator(service *windows.SID) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	value, err := operatorFromKey(key, service)
+	return value, errors.Join(err, key.Close())
+}
+
+func operatorFromKey(key registry.Key, service *windows.SID) (string, error) {
 	value, typ, err := key.GetStringValue("OperatorSID")
-	if err = errors.Join(err, key.Close()); err != nil {
+	if err != nil {
 		return "", err
 	}
 	sid, err := windows.StringToSid(value)
