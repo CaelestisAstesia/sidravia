@@ -18,7 +18,7 @@ import (
 
 func TestLinuxLocalHost(t *testing.T) {
 	cfg := validLinuxHostConfig(t)
-	enableLinuxCandidate(t)
+	privateSession(t)
 	path, err := unixsocket.Path(cfg.RuntimeInfoPath)
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestLinuxLocalHost(t *testing.T) {
 
 func TestLinuxLocalBindFailure(t *testing.T) {
 	cfg := validLinuxHostConfig(t)
-	runtime := enableLinuxCandidate(t)
+	runtime := privateSession(t)
 	cfg.ServeLocal = func(context.Context, transport.Connection) {
 		t.Error("failed native listener served a connection")
 	}
@@ -121,7 +121,7 @@ func TestLinuxLocalBindFailure(t *testing.T) {
 	}
 }
 
-func enableLinuxCandidate(t *testing.T) string {
+func privateSession(t *testing.T) string {
 	t.Helper()
 	runtime := t.TempDir()
 	if err := os.Chmod(runtime, 0o700); err != nil {
@@ -129,6 +129,5 @@ func enableLinuxCandidate(t *testing.T) string {
 	}
 	t.Setenv("XDG_RUNTIME_DIR", runtime)
 	t.Setenv("FLATPAK_ID", "")
-	t.Setenv("SIDRAVIA_INTERNAL_UNIX_IPC", "1")
 	return runtime
 }

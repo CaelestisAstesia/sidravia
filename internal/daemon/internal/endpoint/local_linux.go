@@ -12,7 +12,7 @@ import (
 )
 
 func listenLinuxCandidate(ctx context.Context, cfg Config) (*localHost, error) {
-	if cfg.ServeLocal == nil || !unixsocket.CandidateEnabled() {
+	if cfg.ServeLocal == nil || !unixsocket.Enabled() {
 		return nil, nil
 	}
 	listener, err := unixsocket.Listen(cfg.RuntimeInfoPath)

@@ -22,6 +22,14 @@ import (
 // parent directory, as expected after a normal daemon stop.
 var ErrEndpointMissing = errors.New("unix socket: endpoint missing")
 
+// Enabled selects Unix IPC before discovery, without probing the socket.
+// Keep WebSocket for headless hosts without a session runtime. Flatpak always
+// requires its private application directory. An invalid directory, missing
+// socket or failed handshake must not switch the client to another transport.
+func Enabled() bool {
+	return os.Getenv("XDG_RUNTIME_DIR") != "" || os.Getenv("FLATPAK_ID") != ""
+}
+
 // Listen opens the socket for a runtime record. Its caller holds the record's
 // singleton lease until the listener has closed.
 func Listen(runtimeInfoPath string) (net.Listener, error) {

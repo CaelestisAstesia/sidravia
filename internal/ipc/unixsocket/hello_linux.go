@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"strings"
 	"time"
 
@@ -27,12 +26,6 @@ const (
 	nonceChars   = 2 * nonceBytes
 	proofChars   = 2 * sha256.Size
 )
-
-// CandidateEnabled opts an isolated Linux candidate into the native endpoint.
-// Until that endpoint is accepted, ordinary installations keep WebSocket.
-func CandidateEnabled() bool {
-	return os.Getenv("SIDRAVIA_INTERNAL_UNIX_IPC") == "1"
-}
 
 // Connect authenticates the exact runtime generation before returning an IPC
 // message connection. The accepted socket is the one used through the session.
