@@ -91,7 +91,6 @@ class ConnectionPresentation {
     bool supportsVersionedStart = true,
     int? generation,
     bool managedBackendStopped = false,
-    bool serviceStatusOnly = false,
     bool headlessBackendStopped = false,
     String? notice,
     bool suppressStatusHint = false,
@@ -150,9 +149,8 @@ class ConnectionPresentation {
         glyph = '!';
         tone = HomeTone.warning;
       case GuiCapabilityState.unsupported:
-        title = serviceStatusOnly ? '上次查询时运行中' : '平台暂不支持';
-        detail = serviceStatusOnly ? 'Windows 服务暂不支持认证' : '此平台暂不支持真实认证';
-        if (serviceStatusOnly) secondaryEnabled = false;
+        title = '平台暂不支持';
+        detail = '此平台暂不支持真实认证';
         enabled = false;
       case GuiCapabilityState.daemonUnavailable:
         signal = HomeSignal.backend;
@@ -354,7 +352,6 @@ class ConnectionPresentation {
       if (caps.state != GuiConnectionState.ready) {
         error = switch (caps.state) {
           GuiConnectionState.bootstrapping => '正在初始化后台服务…',
-          GuiConnectionState.unsupported when serviceStatusOnly => null,
           GuiConnectionState.unsupported => '此平台暂不支持真实认证。',
           GuiConnectionState.failed ||
           GuiConnectionState.stale when headlessBackendStopped => null,

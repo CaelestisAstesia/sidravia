@@ -49,10 +49,11 @@ void main() {
       await production.main(['--start-visible']);
       await tester.pump();
       final c = tester.widget<SidraviaApp>(find.byType(SidraviaApp)).controller;
-      bool readonly() =>
+      bool connected() =>
           !c.busy &&
-          c.failure?.code == 'service_status_only' &&
-          c.snapshot == null &&
+          c.failure == null &&
+          c.snapshot?.daemon.mode == 'windows_service' &&
+          c.snapshot?.network != null &&
           !c.canRestartCore;
       Future<WindowsServiceBootstrap> observe() async {
         final identity = (await c.bootstrapper.bootstrap()).value;
@@ -61,8 +62,9 @@ void main() {
       }
 
       stage = 'initial';
-      await until(readonly);
+      await until(connected);
       final initial = await observe();
+      expect(c.snapshot?.daemon.pid, initial.daemonPid);
       stage = 'settings';
       await click(find.byTooltip('设置'));
       final stop = find.widgetWithText(OutlinedButton, '停止后台');
@@ -82,10 +84,10 @@ void main() {
       expect((await c.bootstrapper.bootstrap()).isSuccess, isFalse);
       stage = 'start';
       await click(start);
-      await until(() => readonly() && stop.evaluate().isNotEmpty);
+      await until(() => connected() && stop.evaluate().isNotEmpty);
       final current = await observe();
       expect(current.serviceGeneration, isNot(initial.serviceGeneration));
-      expect(find.text('上次查询时运行中'), findsWidgets);
+      expect(c.snapshot?.daemon.pid, current.daemonPid);
       stage = 'close';
       await c.close();
       await tester.pumpWidget(const SizedBox.shrink());
@@ -99,7 +101,7 @@ void main() {
           'stopped': true,
           'started': true,
           'finalPid': current.daemonPid,
-          'readonly': true,
+          'businessConnected': true,
         }),
         flush: true,
       );

@@ -87,13 +87,112 @@ class _Client implements SidraviaIpcClient {
     mode: 'windows_service',
   );
   @override
+  Future<List<InstitutionProfile>> profileList() async => [];
+  @override
+  Future<List<ConfigurationSummary>> configurationList() async => [];
+  @override
+  Future<List<SessionSummary>> sessionList() async => [];
+  @override
   Future<void> close() async {}
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('Unexpected service operation');
 }
 
+Map<String, dynamic> operatorReceipt(
+  String action, {
+  bool running = false,
+  bool? registered,
+}) {
+  final value = receipt(running);
+  final state = value['userService'] as Map<String, dynamic>;
+  state['operatorAction'] = action;
+  state['registered'] = registered ?? (action == 'revoke');
+  return value;
+}
+
+class OperatorManager extends Machine {
+  bool registered = false;
+  bool cancel = false;
+  @override
+  Future<UserServiceStatus> userService(String action) async {
+    if (action != 'status') {
+      actions.add(action);
+      if (cancel) throw const IntegrationFailure('已取消权限变更。');
+      registered = action == 'grant';
+    }
+    return decodeMachineService(
+      operatorReceipt(registered ? 'revoke' : 'grant'),
+      directory,
+      'status',
+    );
+  }
+}
+
 void main() {
+  test('operator actions require matching stopped registration and explicit status', () {
+    for (final value in [
+      operatorReceipt('grant', registered: true),
+      operatorReceipt('revoke', registered: false),
+      operatorReceipt('revoke', running: true),
+      operatorReceipt('grant', running: true),
+      operatorReceipt('replace', registered: true),
+    ]) {
+      expect(
+        () => decodeMachineService(value, directory, 'status'),
+        throwsA(isA<ServiceStatusFailure>()),
+      );
+    }
+    expect(
+      () => decodeMachineService(operatorReceipt('revoke'), directory, 'stop'),
+      throwsA(isA<ServiceStatusFailure>()),
+    );
+    expect(
+      decodeMachineService(
+        operatorReceipt('grant'),
+        directory,
+        'status',
+      ).canControl,
+      isFalse,
+    );
+  });
+  for (final wide in [true, false]) {
+    testWidgets(
+      'explicit operator approval, cancellation and removal wide=$wide',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(wide ? 1000 : 360, 640);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final manager = OperatorManager();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: wide ? ThemeData.light() : ThemeData.dark(),
+            home: Scaffold(body: IntegrationSettings(manager: manager)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(manager.actions, isEmpty);
+        expect(find.text('启动后台'), findsNothing);
+        expect(find.text('自动启动'), findsNothing);
+        manager.cancel = true;
+        await tester.tap(find.text('授权管理'));
+        await tester.pumpAndSettle();
+        expect(find.text('已取消权限变更'), findsOneWidget);
+        manager.cancel = false;
+        await tester.tap(find.text('授权管理'));
+        await tester.pumpAndSettle();
+        expect(find.text('启动后台'), findsOneWidget);
+        expect(find.text('授权管理'), findsNothing);
+        await tester.tap(find.text('撤销授权'));
+        await tester.pumpAndSettle();
+        expect(find.text('启动后台'), findsNothing);
+        expect(find.text('授权管理'), findsOneWidget);
+        expect(manager.actions, ['grant', 'grant', 'revoke']);
+      },
+    );
+  }
+
   for (final failures in [1, 2]) {
     testWidgets(
       'late running receipt resumes one observation after $failures pipe failures',
@@ -114,10 +213,7 @@ void main() {
         await controller.retry();
         await tester.pump();
         expect(manager.observations, before + 2);
-        expect(
-          controller.failure?.code == 'service_status_only',
-          failures == 1,
-        );
+        expect(controller.state == GuiConnectionState.ready, failures == 1);
         expect(manager.actions, isEmpty);
         await controller.close();
       },
@@ -175,10 +271,10 @@ void main() {
       manager.running = true;
       await restore();
       expect(find.text('停止后台'), findsOneWidget);
-      expect(tray().statusTitle, '上次查询时运行中');
+      expect(controller.state, GuiConnectionState.ready);
       expect(connections, 2);
       await restore();
-      expect(connections, 3);
+      expect(connections, 2);
       manager.running = false;
       await restore();
       expect(find.text('启动后台'), findsOneWidget);
@@ -191,7 +287,7 @@ void main() {
       expect(manager.actions, isEmpty);
       expect(manager.opens, opens);
       await controller.close();
-      expect(connections, 3);
+      expect(connections, 2);
     },
   );
 
@@ -249,7 +345,7 @@ void main() {
       );
     },
   );
-  testWidgets('fixed service stop and start return to read-only status', (
+  testWidgets('fixed service stop and start restore the business snapshot', (
     tester,
   ) async {
     final manager = Machine();
@@ -290,8 +386,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(manager.actions, ['stop', 'start']);
     expect(manager.observations, stoppedAt + 1);
-    expect(controller.failure?.code, 'service_status_only');
-    expect(controller.snapshot, isNull);
+    expect(controller.failure, isNull);
+    expect(controller.snapshot?.daemon.mode, 'windows_service');
     expect(find.text('上次查询时运行中'), findsOneWidget);
     expect(find.textContaining('操作未完成'), findsNothing);
     await tester.pumpWidget(

@@ -253,11 +253,29 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
                   },
           ),
         ),
+      if (state case UserServiceStatus(
+        controlOnly: true,
+        operatorAction: final String action,
+      ))
+        DesignRow(
+          title: '后台管理权限',
+          subtitle:
+              _serviceError ??
+              (action == 'grant' ? '由管理员本人确认后管理此服务' : '当前账户可管理此服务'),
+          trailing: OutlinedButton(
+            style: AppButtonStyles.inlineAction(context),
+            onPressed: _busy ? null : () => _changeService(action),
+            child: Text(action == 'grant' ? '授权管理' : '撤销授权'),
+          ),
+        ),
       if (state.canControl)
         DesignRow(
           title: '后台运行状态',
           subtitle: state.controlOnly
-              ? [state.running ? '上次查询时运行中' : '已停止', ?_serviceError].join('\n')
+              ? [
+                  state.running ? '上次查询时运行中' : '已停止',
+                  if (state.operatorAction == null) ?_serviceError,
+                ].join('\n')
               : state.running
               ? '正在运行'
               : '已停止',
@@ -447,7 +465,8 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
         : null;
     final buildSettings = widget.builder;
     if (widget.machineService != null
-        ? !widget.machineService!.canControl
+        ? !widget.machineService!.canControl &&
+              widget.machineService!.operatorAction != 'grant'
         : _serviceUnavailable) {
       final rows = <Widget>[
         DesignRow(
