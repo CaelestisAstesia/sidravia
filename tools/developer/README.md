@@ -682,7 +682,9 @@ with the exact MSI and source identity.
 For a Windows service ZIP, supply `--expected-sha`, the independent author
 job's `--expected-machine-sha256` and the original `--artifact-digest`.
 Use `--kind windows-service-setup` for elevated installation, service profile
-and read-only catalog checks. Its `filtered_token_verified` flag is always
+and an empty protected configuration list with IPC shutdown denied. Older
+setup receipts expecting list denial cannot certify this behavior. The
+`filtered_token_verified` flag is always
 false. Daily operation requires a separate `--kind windows-service` receipt
 from a runner with a linked UAC token. Each verifier rejects the other scope.
 

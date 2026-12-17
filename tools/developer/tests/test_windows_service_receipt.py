@@ -16,7 +16,7 @@ import windows_service_receipt as service
 SETUP_MESSAGES = (
     'elevated_manager_grant_checked=true unrelated_sid_rejected=true',
     'elevated_profile_start=true elevated_pipe_identity=true',
-    'installed_profiles=true invalid_profile_request_rejected=true private_catalog_denied=true',
+    'installed_profiles=true invalid_profile_request_rejected=true protected_catalog_empty=true daemon_stop_denied=true',
     'elevated_manager_revoke_checked=true unrelated_user_denied=true uninstall_guard_checked=true',
 )
 
@@ -235,6 +235,7 @@ class ServiceReceipt(unittest.TestCase):
         original = events('background/winservice', service.SETUP_PROBE)
         invalid = [self.files['probe.jsonl'], original.replace('TestInstalledSetup', 'TestInstalledPipe'),
                    original.replace('operator_changes_runtime', 'other_case'),
+                   original.replace('protected_catalog_empty=true daemon_stop_denied=true', 'private_catalog_denied=true'),
                    original.replace('"pass"', '"skip"', 1)]
         for message in SETUP_MESSAGES:
             invalid.append(original.replace(message, ''))

@@ -24,7 +24,7 @@ SETUP_PROBE = {**PERMISSIONS, 'TestInstalledSetup': ()}
 SETUP_STEPS = (
     ('elevated_manager_grant_checked', 'unrelated_sid_rejected'),
     ('elevated_profile_start', 'elevated_pipe_identity'),
-    ('installed_profiles', 'invalid_profile_request_rejected', 'private_catalog_denied'),
+    ('installed_profiles', 'invalid_profile_request_rejected', 'protected_catalog_empty', 'daemon_stop_denied'),
     ('elevated_manager_revoke_checked', 'unrelated_user_denied', 'uninstall_guard_checked'),
 )
 OPERATOR_STEPS = (
