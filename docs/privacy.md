@@ -2,22 +2,24 @@
 
 ## 账号与密码
 
-账号、连接设置和密码的保存方式存入 `configurations-v5.json`。默认用 Windows 凭据管理器或 Linux 桌面的 Secret Service 保存密码，配置文件只持有对应引用。密钥环暂时锁定时，后台等待解锁再认证。便携目录在同一台电脑、同一账户内移动后仍可使用原凭据。换电脑或账户后如果无法取到密码，需要重新输入。
+桌面用户的账号、连接设置和密码的保存方式存入 `configurations-v5.json`。默认用 Windows 凭据管理器或 Linux 桌面的 Secret Service 保存密码，配置文件只持有对应引用。密钥环暂时锁定时，后台等待解锁再认证。便携目录在同一台电脑、同一账户内移动后仍可使用原凭据。换电脑或账户后如果无法取到密码，需要重新输入。
 
-「密码保存方式」开关默认选择「系统密钥环」。关闭后使用「本地明文」。系统缺少密钥环服务时，界面会提示存储风险，确认后可将密码写入权限受限的配置文件。文件权限保护本机其他普通用户，持有当前账户或更高权限的程序仍可能读取。明文配置及其备份应按凭据保管。CTL 从终端输入密码时不会回显，脚本可用 `--password-stdin`。
+除 Windows 系统服务外，「密码保存方式」开关默认选择「系统密钥环」。关闭后使用「本地明文」。系统缺少密钥环服务时，界面会提示存储风险，确认后可将密码写入权限受限的配置文件。文件权限保护本机其他普通用户，持有当前账户或更高权限的程序仍可能读取。明文配置及其备份应按凭据保管。CTL 从终端输入密码时不会回显，脚本可用 `--password-stdin`。
 
 ## 数据位置
 
 ### Windows
 
-下表列出 Windows 安装版与便携版的主要数据位置。`<程序目录>` 指程序文件所在的文件夹；开发和测试使用的数据位置另行隔离。
+下表列出 Windows 用户安装版与便携版的主要数据位置。`<程序目录>` 指程序文件所在的文件夹；开发和测试使用的数据位置另行隔离。
 
-| 数据 | 安装版 | 便携版 |
+| 数据 | 用户安装版 | 便携版 |
 | --- | --- | --- |
 | 账号配置 | `%APPDATA%\Sidravia\configurations-v5.json` | `<程序目录>\config\configurations-v5.json` |
 | GUI 设置 | `%APPDATA%\Sidravia\gui-settings.json` | `<程序目录>\config\gui-settings.json` |
 | 后台运行信息 | `%LOCALAPPDATA%\Sidravia\runtime.json` | `<程序目录>\runtime\runtime.json` |
 | 后台日志 | `%LOCALAPPDATA%\Sidravia\logs\` | `<程序目录>\logs\` |
+
+**Windows x64 系统安装版**的后台以独立服务账户运行。服务按已授权管理员的 Windows 安全标识符（SID）分开保存连接配置和自动登录设置，文件位于 `%SystemRoot%\ServiceProfiles\Sidravia\AppData\Local\Sidravia\<SID>-configurations-v5.json`。服务密码仅保存在服务账户的 Windows 凭据管理器中，不支持明文保存。服务不会自动导入桌面账户的配置或没有管理员标识的旧服务配置。
 
 `institution-profiles` 是随版本提供的机构参数，不含用户账号密码；GUI 设置文件也不保存密码。不要用旧版机构配置替换新版随包资源。
 

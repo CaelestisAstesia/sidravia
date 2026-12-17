@@ -100,6 +100,8 @@ MGR 管理计划任务根目录中的 `SidraviaDaemon`，按当前用户登录�
 .\sidraviamanager.exe service operator manual --interactive
 ```
 
+撤销管理权限会保留该管理员的服务配置和凭据。同一 Windows 账户重新授权后，可继续使用原配置和自动登录设置。首次授权的其他账户从空白配置开始。详见[服务数据位置](privacy.md#windows)。
+
 要卸载已授权的系统版，先停止后台，关闭「开机自动启动后台」，再撤销管理权限。也可以在服务处于手动且已停止时运行以下命令撤销权限。撤销成功后退出客户端，从 Windows 已安装的应用中卸载。
 
 ```powershell
