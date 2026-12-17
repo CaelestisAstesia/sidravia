@@ -55,7 +55,6 @@ class WindowsInstallationManager
     if (_closed) throw const IntegrationFailure('更新操作已取消。');
     return _updateCheck.install(
       executable: _updateExecutable('sidraviaupdater.exe'),
-      downloader: _updateExecutable('sidraviaupdater.exe'),
       candidateId: candidateId,
     );
   }

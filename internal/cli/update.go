@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -42,16 +41,13 @@ func invokeUpdater(ctx context.Context, args []string, identity daemonctl.Identi
 	if err != nil {
 		return json.Marshal(map[string]any{"schemaVersion": 1, "ok": false, "code": productlayout.ErrorCode(err), "message": "无法确认当前程序布局。请检查安装是否完整。"})
 	}
-	if facts.UpdateMethod == "system" {
-		return systemPackageUpdateOutput(args, identity, facts.Package)
-	}
-	if facts.UpdateMethod != "application" {
+	return invokeUpdateForInstallation(ctx, args, identity, facts)
+}
+
+func invokeUpdateForInstallation(ctx context.Context, args []string, identity daemonctl.Identity, facts productlayout.Installation) ([]byte, error) {
+	if allowed, code, message := query.DeploymentAllowed(facts); !allowed {
 		if len(args) == 1 && args[0] == "version" {
 			return json.Marshal(map[string]any{"schemaVersion": 1, "ok": true, "code": "ok", "result": map[string]string{"productVersion": identity.ProductVersion, "buildId": identity.BuildID}})
-		}
-		code, message := "apply_unavailable", "当前布局没有适用的发行更新。"
-		if facts.UpdateMethod == "manual" {
-			code, message = query.PortableDownloadOnly()
 		}
 		return json.Marshal(map[string]any{"schemaVersion": 1, "ok": false, "code": code, "message": message})
 	}
@@ -80,14 +76,6 @@ func invokeUpdater(ctx context.Context, args []string, identity daemonctl.Identi
 		return nil, errors.New("更新操作已取消或超时。")
 	}
 	return output.data, err
-}
-
-// RPM updates belong to the system package manager; no downloader is needed.
-func systemPackageUpdateOutput(args []string, identity daemonctl.Identity, manager string) ([]byte, error) {
-	if len(args) == 1 && args[0] == "version" {
-		return json.Marshal(map[string]any{"schemaVersion": 1, "ok": true, "code": "ok", "result": map[string]string{"productVersion": identity.ProductVersion, "buildId": identity.BuildID}})
-	}
-	return json.Marshal(map[string]any{"schemaVersion": 1, "ok": false, "code": "system_package_managed", "message": "此安装由 " + strings.ToUpper(manager) + " 管理，请使用系统包管理器更新。"})
 }
 
 func newUpdateCommand(out io.Writer, invoke func(context.Context, []string) ([]byte, error)) *cobra.Command {

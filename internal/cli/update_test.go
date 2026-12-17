@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"sidravia/internal/background/daemonctl"
+	"sidravia/internal/installation/layout"
 )
 
 func TestUpdateDelegatesOnlyExplicitArguments(t *testing.T) {
@@ -61,31 +62,51 @@ func TestUpdateForwardsConfirmation(t *testing.T) {
 	}
 }
 
-func TestRPMUpdatesUsePackageManagerAndCompiledIdentity(t *testing.T) {
-	identity := daemonctl.Identity{ProductVersion: "1.2.3", BuildID: "rpm-build"}
-	for _, operation := range []string{"download", "status", "apply", "version"} {
-		t.Run(operation, func(t *testing.T) {
-			var out bytes.Buffer
-			command := newUpdateCommand(&out, func(_ context.Context, args []string) ([]byte, error) {
-				return systemPackageUpdateOutput(args, identity, "rpm")
-			})
-			command.SetArgs([]string{operation})
-			err := command.Execute()
-			var response struct {
-				OK     bool              `json:"ok"`
-				Code   string            `json:"code"`
-				Result map[string]string `json:"result"`
-			}
-			if decodeErr := json.Unmarshal(out.Bytes(), &response); decodeErr != nil {
-				t.Fatal(decodeErr)
-			}
-			if operation == "version" {
-				if err != nil || !response.OK || response.Result["productVersion"] != identity.ProductVersion || response.Result["buildId"] != identity.BuildID {
-					t.Fatalf("%+v %v", response, err)
+func TestExternalUpdatesReturnLocalIdentityAndRefuseDeployment(t *testing.T) {
+	identity := daemonctl.Identity{ProductVersion: "1.2.3", BuildID: "local-build"}
+	for _, tc := range []struct {
+		name, pkg, method, owner, code string
+	}{
+		{"rpm", "rpm", "system", "system", "system_package_managed"},
+		{"deb", "deb", "system", "system", "system_package_managed"},
+		{"portable", "portable", "manual", "user", "portable_download_only"},
+		{"flatpak", "flatpak", "unavailable", "unavailable", "apply_unavailable"},
+		{"machine", "msi", "unavailable", "system", "apply_unavailable"},
+		{"machine-application", "msi", "application", "system", "apply_unavailable"},
+		{"unknown-application", "unknown", "application", "user", "apply_unavailable"},
+		{"development", "development", "unavailable", "user", "apply_unavailable"},
+	} {
+		facts := layout.Installation{DataMode: layout.ModeInstalled, Package: tc.pkg, Profile: "gui", UpdateMethod: tc.method, CommandOwner: tc.owner}
+		if tc.pkg == "portable" {
+			facts.DataMode = layout.ModePortable
+		}
+		for _, operation := range []string{"download", "status", "apply", "recover", "version"} {
+			t.Run(tc.name+"/"+operation, func(t *testing.T) {
+				var out bytes.Buffer
+				command := newUpdateCommand(&out, func(ctx context.Context, args []string) ([]byte, error) {
+					return invokeUpdateForInstallation(ctx, args, identity, facts)
+				})
+				command.SetArgs([]string{operation})
+				err := command.Execute()
+				var response struct {
+					OK      bool              `json:"ok"`
+					Code    string            `json:"code"`
+					Message string            `json:"message"`
+					Result  map[string]string `json:"result"`
 				}
-			} else if err == nil || response.OK || response.Code != "system_package_managed" {
-				t.Fatalf("%+v %v", response, err)
-			}
-		})
+				if decodeErr := json.Unmarshal(out.Bytes(), &response); decodeErr != nil {
+					t.Fatal(decodeErr)
+				}
+				if operation == "version" {
+					if err != nil || !response.OK || response.Result["productVersion"] != identity.ProductVersion || response.Result["buildId"] != identity.BuildID {
+						t.Fatalf("%+v %v", response, err)
+					}
+				} else if err == nil || response.OK || response.Code != tc.code || response.Message == "" {
+					t.Fatalf("%+v %v", response, err)
+				} else if tc.pkg == "msi" && response.Message != "当前 Windows 安装范围暂不支持应用内更新。" {
+					t.Fatalf("missing MSI scope diagnostic: %q", response.Message)
+				}
+			})
+		}
 	}
 }

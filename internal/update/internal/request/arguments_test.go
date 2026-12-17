@@ -22,7 +22,7 @@ func TestMSISelectionRequiresUserInstallation(t *testing.T) {
 			facts := layout.Installation{DataMode: layout.ModeInstalled, Package: "msi", Profile: "gui", UpdateMethod: tc.method, CommandOwner: tc.owner}
 			for _, check := range []bool{false, true} {
 				for _, kind := range []string{"", release.MSIInstaller} {
-					got, managed, failure := resolvePackage(facts, kind, check)
+					got, managed, failure := ResolvePackage(facts, kind, check)
 					if tc.allowed {
 						if failure != nil || managed || got != release.MSIInstaller {
 							t.Fatalf("check=%t kind=%q: got %q, managed=%t, failure=%v", check, kind, got, managed, failure)
@@ -55,7 +55,7 @@ func TestExternalUpdateOwnership(t *testing.T) {
 					facts.DataMode = layout.ModePortable
 				}
 				managed := tc.method == "system"
-				got, system, failure := resolvePackage(facts, "", true)
+				got, system, failure := ResolvePackage(facts, "", true)
 				if tc.pkg == "flatpak" {
 					if got != "" || system || failure == nil || failure.Code != tc.blocked {
 						t.Fatalf("sandbox check: %q %t %v", got, system, failure)
@@ -64,12 +64,12 @@ func TestExternalUpdateOwnership(t *testing.T) {
 					t.Fatalf("version hint: %q %t %v", got, system, failure)
 				}
 				for _, kind := range []string{"", "gui-portable", release.MSIInstaller} {
-					got, system, failure := resolvePackage(facts, kind, false)
+					got, system, failure := ResolvePackage(facts, kind, false)
 					if got != "" || system != managed || failure == nil || failure.Code != tc.blocked {
 						t.Fatalf("deployment with %q: %q %t %v", kind, got, system, failure)
 					}
 				}
-				if got, _, failure := resolvePackage(facts, release.MSIInstaller, true); got != "" || failure == nil {
+				if got, _, failure := ResolvePackage(facts, release.MSIInstaller, true); got != "" || failure == nil {
 					t.Fatal("check accepted an MSI override")
 				}
 			})

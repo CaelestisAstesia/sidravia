@@ -54,18 +54,19 @@ func Resolve(kind string, check bool) (productlayout.Layout, string, bool, *Fail
 		}
 		return layout, "", false, &Failure{code, message, nil}
 	}
-	wanted, managed, failure := resolvePackage(facts, kind, check)
+	wanted, managed, failure := ResolvePackage(facts, kind, check)
 	return layout, wanted, managed, failure
 }
 
 const SystemPackageManaged = "system_package_managed"
 
-func resolvePackage(facts productlayout.Installation, kind string, check bool) (string, bool, *Failure) {
+// ResolvePackage uses the verified installation snapshot without probing again.
+func ResolvePackage(facts productlayout.Installation, kind string, check bool) (string, bool, *Failure) {
 	manager := facts.Package
 	wanted := ""
 	switch {
 	case manager == "msi":
-		if !facts.IsPerUserMSI() {
+		if !facts.IsPerUserMSI() || (facts.Profile != "gui" && facts.Profile != "core") {
 			return "", false, &Failure{"apply_unavailable", "当前 Windows 安装范围暂不支持应用内更新。", nil}
 		}
 		wanted = release.MSIInstaller
