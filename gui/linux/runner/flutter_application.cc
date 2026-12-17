@@ -100,9 +100,13 @@ static void my_application_startup(GApplication* application) {
 
 // Implements GApplication::shutdown.
 static void my_application_shutdown(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application shutdown.
+  auto* self = MY_APPLICATION(application);
+  // g_application_quit stops the loop without destroying the window. Dispose
+  // its Flutter view before process exit tears down the graphics driver.
+  if (self->window) {
+    gtk_widget_destroy(GTK_WIDGET(self->window));
+    self->window = nullptr;
+  }
 
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
 }
