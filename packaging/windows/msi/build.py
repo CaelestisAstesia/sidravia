@@ -37,7 +37,8 @@ TRIAL_GATE = ('(Installed AND REMOVE="ALL") OR (NOT Installed AND NOT SIDRAVIA_N
               f'AND SIDRAVIA_REPLACED_PRODUCTS = "{TRIAL_A}")')
 TRIAL_CHECKS = (
     ("CheckServiceInstall", "NOT Installed", 1451, "check-trial-install"),
-    ("CheckServiceRemoval", "Installed", 1452, "check-trial-remove"),
+    ("CheckServiceRemoval", "Installed AND NOT UPGRADINGPRODUCTCODE", 1452, "check-trial-remove"),
+    ("CheckServiceReplacement", "Installed AND UPGRADINGPRODUCTCODE", 1453, "check-trial-replace"),
 )
 CORE_CHANGE = '(Installed AND (REMOVE <> "ALL" OR &Core <> 2)) OR (NOT Installed AND &Core <> 3)'
 REJECT_SERVICE_CHANGE = 'RollbackDisabled OR UPGRADINGPRODUCTCODE OR PATCH OR REINSTALL OR ' + CORE_CHANGE
@@ -310,8 +311,9 @@ def author(payload, inputs, desktop_paths, work, *, machine=False, upgrade_trial
     element(sequence, "Custom", Action="SetInstallLocation", After="CostFinalize")
     if machine:
         if replacing:
-            # Removal must be inside the transaction, before scheduling the new service.
-            element(sequence, "RemoveExistingProducts", After="InstallInitialize")
+            # Register B's reference to the stable Core daemon component before
+            # removing A. Both operations remain in the rollback transaction.
+            element(sequence, "RemoveExistingProducts", After="InstallExecute")
         element(product, "Binary", Id=SERVICE_CHECK_MANAGER, SourceFile="payload/sidraviamanager.exe")
     else:
         element(sequence, "RemoveExistingProducts", After="InstallFinalize")
@@ -579,13 +581,17 @@ def verify_machine(msiinfo, package, files, generation, payload, sequence, *, up
     }
     steps = {row[0]: row[1:] for row in msi_table(msiinfo, package, "InstallExecuteSequence")}
     guard = REJECT_TRIAL_CHANGE if upgrade_trial else REJECT_SERVICE_CHANGE
+    if upgrade_trial and "RemoveExistingProducts" in sequence and (
+            steps.get("InstallExecute") != ["", "6500"] or steps["RemoveExistingProducts"] != ["", "6501"]):
+        raise ValueError("Trial execution and removal must be unconditional")
     if steps.get("RejectServiceChange") != [guard, "1450"]:
         raise ValueError("Machine test must reject unsupported service changes")
-    for action, condition, position, command in (TRIAL_CHECKS if upgrade_trial else SERVICE_CHECKS):
+    checks = TRIAL_CHECKS if upgrade_trial else SERVICE_CHECKS
+    for action, condition, position, command in checks:
         expected[action] = ["2", SERVICE_CHECK_MANAGER, service_check_command(command), ""]
         if steps.get(action) != [condition, str(position)]:
             raise ValueError("Missing machine service ownership check")
-    if actions != expected or not sequence["InstallValidate"] < 1450 < 1452 < sequence["InstallInitialize"]:
+    if actions != expected or not sequence["InstallValidate"] < 1450 < checks[-1][2] < sequence["InstallInitialize"]:
         raise ValueError("Machine service ownership checks must complete before any change")
 
 
@@ -615,8 +621,9 @@ def add_service_checks(msibuild, package, *, upgrade_trial=False):
 def verify_service(msiinfo, package, files, actions, *, upgrade_trial=False):
     code = dict(msi_table(msiinfo, package, "Property"))["ProductCode"]
     if upgrade_trial and code == TRIAL_B:
-        if not (actions["InstallInitialize"] < actions["RemoveExistingProducts"] == 1501 < actions["ProcessComponents"]):
-            raise ValueError("Trial removal must precede the new execution script inside the transaction")
+        if not (actions["ProcessComponents"] < actions["InstallServices"] < actions["PublishProduct"] <
+                actions["InstallExecute"] < actions["RemoveExistingProducts"] < actions["InstallFinalize"]):
+            raise ValueError("Trial must register the new product before removing its predecessor inside the transaction")
     elif "RemoveExistingProducts" in actions:
         raise ValueError("Machine test must not remove another product's service")
     if not (actions["InstallInitialize"] < actions["StopServices"] < actions["DeleteServices"] <
