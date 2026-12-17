@@ -80,9 +80,18 @@ func platformServiceOperation(ctx context.Context, identity daemonctl.Identity, 
 			err = errors.Join(err, observeErr)
 		}
 	}
-	state, err = machineServiceState(directory, status, err)
+	return machineServiceResult(directory, action, status, err)
+}
+
+func machineServiceResult(directory, action string, status winservice.Status, err error) (userservice.ServiceState, error) {
+	state, err := machineServiceState(directory, status, err)
 	if action == "status" && err == nil && state.Registered && !state.Running {
-		state.OperatorAction = "revoke"
+		if state.Enabled {
+			state.StartupAction = "manual"
+		} else {
+			state.StartupAction = "automatic"
+			state.OperatorAction = "revoke"
+		}
 	}
 	return state, err
 }
@@ -106,6 +115,7 @@ func machineServiceState(directory string, status winservice.Status, err error) 
 	state.Directory = directory
 	state.RegistrationKnown = true
 	state.Registered = true
+	state.Enabled = status.Automatic
 	state.Running = status.State == winservice.StateRunning
 	if state.Running {
 		state.MainPID = int(status.PID)

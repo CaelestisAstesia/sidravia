@@ -64,7 +64,11 @@ func CheckMachinePackage(action string, product Product, executable, related str
 	if runtime.GOARCH != "amd64" {
 		return ErrMachineOwnerMismatch
 	}
-	err := inspectMachineService(executable, related != "", func(installed map[string]Product) error {
+	checkStartup := requireManual
+	if related != "" {
+		checkStartup = checkReplacementStartup
+	}
+	err := inspectMachineService(executable, checkStartup, func(installed map[string]Product) error {
 		if !machineUpgradePair(action, product, related, installed) {
 			return ErrMachineOwnerMismatch
 		}
@@ -91,4 +95,17 @@ func CheckMachinePackage(action string, product Product, executable, related str
 		return ErrMachineRegistrationPresent
 	}
 	return checkOperator()
+}
+
+// The operator and integrity actions verify the registration contents.
+// An absent registration is acceptable only for a manual service.
+func checkReplacementStartup(automatic bool) error {
+	if !automatic {
+		return nil
+	}
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Sidravia\Service`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return err
+	}
+	return key.Close()
 }

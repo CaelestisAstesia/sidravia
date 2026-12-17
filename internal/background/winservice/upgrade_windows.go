@@ -23,7 +23,8 @@ func (e *UpgradeFailure) Unwrap() error { return e.error }
 func CheckUpgradeIntegrity() (result error) {
 	stage := 53 // deferred execution context
 	defer func() {
-		if result != nil {
+		var failure *UpgradeFailure
+		if result != nil && !errors.As(result, &failure) {
 			result = &UpgradeFailure{stage, result}
 		}
 	}()
@@ -43,12 +44,23 @@ func CheckUpgradeIntegrity() (result error) {
 	}
 	defer closeSCMHandle(scm, &result)
 	stage = 45 // open service for READ_CONTROL
-	h, err := c.open(ctx, scm, windows.READ_CONTROL|windows.SERVICE_QUERY_STATUS)
+	h, _, err := c.open(ctx, scm, windows.READ_CONTROL|windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return err
 	}
 	defer closeSCMHandle(h, &result)
-	stage = 46 // stopped state
+	return checkServiceIntegrity(h, "")
+}
+
+// An unprovisioned service is valid only for an MSI replacement. Startup
+// configuration additionally binds the protected grant to the caller.
+func checkServiceIntegrity(h windows.Handle, operator string) (result error) {
+	stage := 46 // stopped state
+	defer func() {
+		if result != nil {
+			result = &UpgradeFailure{stage, result}
+		}
+	}()
 	if err := requireStopped(h); err != nil {
 		return err
 	}
@@ -59,7 +71,7 @@ func CheckUpgradeIntegrity() (result error) {
 	}
 	stage = 48 // protected registration
 	base, err := openProtectedKey(serviceKey, registry.READ, nil)
-	if errors.Is(err, registry.ErrNotExist) {
+	if operator == "" && errors.Is(err, registry.ErrNotExist) {
 		return checkUnmanagedACL(current)
 	}
 	if err != nil {
@@ -74,6 +86,9 @@ func CheckUpgradeIntegrity() (result error) {
 	sid, err := operatorFromKey(base, service)
 	if err != nil {
 		return err
+	}
+	if operator != "" && sid != operator {
+		return ErrOperatorMismatch
 	}
 	original, stats, err := readGrant(base, sid)
 	if err != nil {

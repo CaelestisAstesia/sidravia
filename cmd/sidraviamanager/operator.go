@@ -20,8 +20,16 @@ func (target operatorTarget) confirmation() string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte("sidravia-operator-v2\x00"+target.Action+"\x00"+target.SID+"\x00"+target.Product+"\x00"+target.Version+"\x00"+target.Executable+"\x00"+target.installation)))
 }
 
+func startupAction(action string) bool {
+	return action == "automatic" || action == "manual"
+}
+
+func validOperatorAction(action string) bool {
+	return action == "grant" || action == "revoke" || startupAction(action)
+}
+
 func runOperator(args []string, out io.Writer) int {
-	if len(args) >= 2 && (args[0] == "grant" || args[0] == "revoke") {
+	if len(args) >= 2 && validOperatorAction(args[0]) {
 		// A UAC launch may have no usable stdout. The caller consumes only
 		// the process exit code and refreshes service state independently.
 		switch {
@@ -47,7 +55,7 @@ func runOperator(args []string, out io.Writer) int {
 		}
 		return status
 	}
-	if (len(args) != 1 && (len(args) != 3 || args[1] != "--confirm" || len(args[2]) != 64)) || (args[0] != "grant" && args[0] != "revoke") {
+	if (len(args) != 1 && (len(args) != 3 || args[1] != "--confirm" || len(args[2]) != 64)) || !validOperatorAction(args[0]) {
 		return finish("invalid_arguments", 2)
 	}
 	target, code := currentOperatorTarget(args[0])

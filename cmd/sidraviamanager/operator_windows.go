@@ -12,7 +12,14 @@ func currentOperatorTarget(action string) (operatorTarget, string) {
 	if err != nil {
 		return operatorTarget{}, "elevated_administrator_required"
 	}
-	product, exe, err := msi.InstalledServiceTarget()
+	var product msi.Product
+	var exe string
+	var automatic bool
+	if startupAction(action) {
+		product, exe, automatic, err = msi.InstalledStartupTarget()
+	} else {
+		product, exe, err = msi.InstalledServiceTarget()
+	}
 	if errors.Is(err, msi.ErrMachineServiceActive) {
 		return operatorTarget{}, "service_not_stopped"
 	}
@@ -23,10 +30,15 @@ func currentOperatorTarget(action string) (operatorTarget, string) {
 	if code := operatorRegistrationCode(action, registered, err); code != "" {
 		return operatorTarget{}, code
 	}
+	// Only preview a transition. If the mode changed during confirmation,
+	// resolving the same action again must fail before applying it.
+	if startupAction(action) && automatic == (action == "automatic") {
+		return operatorTarget{}, "service_startup_unchanged"
+	}
 	target := operatorTarget{Action: action, SID: sid, Product: product.Code, Version: product.Version, Executable: exe}
 	// A damaged auxiliary MSI marker must not prevent an existing
 	// operator from revoking its own grant on the verified installation.
-	if action == "grant" {
+	if action != "revoke" {
 		target.installation, err = msi.MachineGenerationSnapshot(product.Code)
 		if err != nil {
 			return operatorTarget{}, "machine_installation_unverified"
@@ -45,10 +57,10 @@ func operatorRegistrationCode(action string, registered bool, err error) string 
 		return "operator_registration_unverified"
 	case action == "grant" && registered:
 		return "operator_already_registered"
-	case action == "revoke" && !registered:
-		return "operator_not_registered"
-	case action != "grant" && action != "revoke":
+	case !validOperatorAction(action):
 		return "invalid_arguments"
+	case action != "grant" && !registered:
+		return "operator_not_registered"
 	default:
 		return ""
 	}
@@ -60,6 +72,8 @@ func applyOperator(target operatorTarget) error {
 		return winservice.GrantOperator(target.Product, target.Executable, target.SID)
 	case "revoke":
 		return winservice.RevokeOperator(target.Product, target.Executable, target.SID)
+	case "automatic", "manual":
+		return winservice.SetOperatorStartup(target.Product, target.Executable, target.SID, target.Action == "automatic")
 	default:
 		return winservice.ErrAccessDenied
 	}

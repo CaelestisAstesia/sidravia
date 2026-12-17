@@ -18,6 +18,7 @@ import (
 	"sidravia/internal/background/management/servicecommand"
 	"sidravia/internal/background/winservice"
 	"sidravia/internal/installation/startgate"
+	"sidravia/internal/installation/userservice"
 	"sidravia/internal/process/winproc"
 )
 
@@ -51,7 +52,7 @@ func requestInteractiveOperator(action string, initiator []string) int {
 		expectedSID = owner.SID
 	}
 	// The caller owns the request until the last admission check. Once
-	// admitted, let the registration transaction finish or roll back.
+	// admitted, let the operator transaction finish or roll back.
 	deadline := time.Now().Add(4 * time.Minute)
 	active := func() bool { return time.Now().Before(deadline) && (owner == nil || owner.Running()) }
 	return runInteractiveOperator(action, expectedSID, currentOperatorTarget, func(target operatorTarget) (bool, error) {
@@ -62,6 +63,16 @@ func requestInteractiveOperator(action string, initiator []string) int {
 		}
 		return applyOperator(target)
 	})
+}
+
+func operatorActionAvailable(action string, state userservice.ServiceState) bool {
+	if !state.Supported || !state.RegistrationKnown || state.Running {
+		return false
+	}
+	if startupAction(action) {
+		return state.Registered && state.StartupAction == action && state.Enabled != (action == "automatic")
+	}
+	return validOperatorAction(action) && state.OperatorAction == action && !state.Enabled
 }
 
 func installedOperatorManager(action string) (string, bool) {
@@ -77,7 +88,7 @@ func installedOperatorManager(action string) (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	result, err := management.RunService(ctx, identity, servicecommand.Request{Action: "status"})
-	if err != nil || result.State.OperatorAction != action || result.State.Running || !filepath.IsAbs(result.State.Directory) {
+	if err != nil || !operatorActionAvailable(action, result.State) || !filepath.IsAbs(result.State.Directory) {
 		return "", false
 	}
 	path := filepath.Join(result.State.Directory, "sidraviamanager.exe")

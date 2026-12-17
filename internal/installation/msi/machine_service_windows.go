@@ -47,6 +47,19 @@ func CheckStoppedMachineService(code, executable string) error {
 }
 
 func checkMachineService(executable string, owners ...Product) error {
+	return checkServiceTarget(executable, requireManual, owners...)
+}
+
+// A grant must not create, and a revocation must not leave, an
+// automatically starting service without a designated operator.
+func requireManual(automatic bool) error {
+	if automatic {
+		return ErrMachineOwnerMismatch
+	}
+	return nil
+}
+
+func checkServiceTarget(executable string, checkStartup func(bool) error, owners ...Product) error {
 	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
 	if err != nil {
 		return err
@@ -55,7 +68,7 @@ func checkMachineService(executable string, owners ...Product) error {
 	if err != nil || !member || !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.Join(errors.New("machine service check requires an elevated administrator"), err)
 	}
-	return inspectMachineService(executable, false, func(products map[string]Product) error {
+	return inspectMachineService(executable, checkStartup, func(products map[string]Product) error {
 		if len(products) != len(owners) {
 			return ErrMachineOwnerMismatch
 		}
@@ -78,7 +91,7 @@ func checkMachineService(executable string, owners ...Product) error {
 
 // The Installer owns the transaction. This read-only check does not lock
 // out other administrators changing SCM configuration after the check.
-func inspectMachineService(executable string, replacing bool, checkOwners func(map[string]Product) error) (result error) {
+func inspectMachineService(executable string, checkStartup func(bool) error, checkOwners func(map[string]Product) error) (result error) {
 	directory, err := machineDirectory()
 	if err != nil {
 		return err
@@ -132,19 +145,8 @@ func inspectMachineService(executable string, replacing bool, checkOwners func(m
 		return err
 	}
 
-	// Grant and revocation require manual startup. Only an existing
-	// registration can carry automatic startup through a replacement.
-	if config.StartType == mgr.StartAutomatic {
-		if !replacing {
-			return ErrMachineOwnerMismatch
-		}
-		key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Sidravia\Service`, registry.QUERY_VALUE|registry.WOW64_64KEY)
-		if err != nil {
-			return err
-		}
-		if err := key.Close(); err != nil {
-			return err
-		}
+	if err := checkStartup(config.StartType == mgr.StartAutomatic); err != nil {
+		return err
 	}
 	status, err := service.Query()
 	if err != nil {
@@ -181,6 +183,18 @@ func machineDirectory() (string, error) {
 // InstalledServiceTarget identifies the installation for an operator preview.
 // Only the installed manager can request it, never an extracted MSI action.
 func InstalledServiceTarget() (Product, string, error) {
+	return installedTarget(requireManual)
+}
+
+// InstalledStartupTarget also accepts an already provisioned automatic service.
+// The caller must check the registered operator before offering a change.
+func InstalledStartupTarget() (Product, string, bool, error) {
+	var automatic bool
+	product, exe, err := installedTarget(func(value bool) error { automatic = value; return nil })
+	return product, exe, automatic, err
+}
+
+func installedTarget(checkStartup func(bool) error) (Product, string, error) {
 	directory, err := machineDirectory()
 	if err != nil {
 		return Product{}, "", err
@@ -205,7 +219,7 @@ func InstalledServiceTarget() (Product, string, error) {
 		return Product{}, "", errors.Join(ErrMachineOwnerMismatch, err)
 	}
 	for _, product := range products {
-		if err := CheckStoppedMachineService(product.Code, executable); err != nil {
+		if err := checkServiceTarget(executable, checkStartup, Product{Code: product.Code}); err != nil {
 			return Product{}, "", err
 		}
 		return product, executable, nil

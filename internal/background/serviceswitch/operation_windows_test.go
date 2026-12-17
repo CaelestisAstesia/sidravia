@@ -35,3 +35,26 @@ func TestMachineServiceState(t *testing.T) {
 		})
 	}
 }
+
+func TestMachineStartupOffer(t *testing.T) {
+	for _, tc := range []struct {
+		action             string
+		automatic, running bool
+		startup, operator  string
+	}{
+		{"status", false, false, "automatic", "revoke"},
+		{"status", true, false, "manual", ""},
+		{"status", true, true, "", ""},
+		{"stop", true, false, "", ""},
+	} {
+		status := winservice.Status{State: winservice.StateStopped, Automatic: tc.automatic}
+		if tc.running {
+			status.State = winservice.StateRunning
+			status.PID = 12
+		}
+		got, err := machineServiceResult("installed", tc.action, status, nil)
+		if err != nil || got.Enabled != tc.automatic || got.StartupAction != tc.startup || got.OperatorAction != tc.operator {
+			t.Fatalf("%+v: %+v %v", tc, got, err)
+		}
+	}
+}

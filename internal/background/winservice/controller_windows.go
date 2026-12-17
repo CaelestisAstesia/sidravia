@@ -43,6 +43,7 @@ const (
 // Status contains the most recent state reported to the SCM. PID is zero when
 // the documented status does not identify an active process.
 type Status struct {
+	Automatic               bool
 	State                   State
 	PID                     uint32
 	Win32ExitCode           uint32
@@ -88,11 +89,12 @@ func (c Controller) Status(ctx context.Context) (status Status, err error) {
 		return status, err
 	}
 	defer closeSCMHandle(manager, &err)
-	service, err := c.open(ctx, manager, windows.SERVICE_QUERY_STATUS)
+	service, automatic, err := c.open(ctx, manager, windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return status, err
 	}
 	defer closeSCMHandle(service, &err)
+	defer func() { status.Automatic = automatic }()
 	return querySCMStatus(ctx, service)
 }
 
@@ -130,11 +132,12 @@ func (c Controller) change(ctx context.Context, start bool) (status Status, subm
 	}
 	defer closeSCMHandle(manager, &err)
 	// Authorize the explicit action even when the observed state already matches.
-	service, err := c.open(ctx, manager, rights|windows.SERVICE_QUERY_STATUS)
+	service, automatic, err := c.open(ctx, manager, rights|windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return status, false, err
 	}
 	defer closeSCMHandle(service, &err)
+	defer func() { status.Automatic = automatic }()
 	status, err = querySCMStatus(ctx, service)
 	if err != nil || status.State == target {
 		return status, false, err
@@ -231,39 +234,41 @@ func (c Controller) connect(ctx context.Context) (windows.Handle, error) {
 	return manager, classifySCMError("connect to local SCM", err)
 }
 
-func (c Controller) open(ctx context.Context, manager windows.Handle, rights uint32) (windows.Handle, error) {
+func (c Controller) open(ctx context.Context, manager windows.Handle, rights uint32) (windows.Handle, bool, error) {
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if c.executable != "" {
 		rights |= windows.SERVICE_QUERY_CONFIG
 	}
 	service, err := windows.OpenService(manager, &c.name[0], rights)
 	if err != nil {
-		return 0, classifySCMError("open SCM service", err)
+		return 0, false, classifySCMError("open SCM service", err)
 	}
 	if c.executable != "" {
-		if err := c.verifyInstalled(service); err != nil {
+		automatic, err := c.verifyInstalled(service)
+		if err != nil {
 			closeSCMHandle(service, &err)
-			return 0, err
+			return 0, false, err
 		}
+		return service, automatic, nil
 	}
-	return service, nil
+	return service, false, nil
 }
 
-func (c Controller) verifyInstalled(handle windows.Handle) error {
+func (c Controller) verifyInstalled(handle windows.Handle) (bool, error) {
 	if _, err := checkOperator(); err != nil {
-		return err
+		return false, err
 	}
 	service := mgr.Service{Handle: handle}
 	config, err := service.Config()
 	if err != nil {
-		return classifySCMError("query SCM service configuration", err)
+		return false, classifySCMError("query SCM service configuration", err)
 	}
 	if err := msi.VerifyMachineService(config, c.executable); err != nil {
-		return errors.Join(msi.ErrMachineOwnerMismatch, err)
+		return false, errors.Join(msi.ErrMachineOwnerMismatch, err)
 	}
-	return nil
+	return config.StartType == mgr.StartAutomatic, nil
 }
 
 func querySCMStatus(ctx context.Context, handle windows.Handle) (Status, error) {

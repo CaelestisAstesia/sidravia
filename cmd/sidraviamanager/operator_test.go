@@ -8,7 +8,14 @@ import (
 )
 
 func TestOperatorRejectsExternalTarget(t *testing.T) {
-	for _, args := range [][]string{nil, {"set"}, {"set", "--interactive"}, {"grant", "--interactive", "sid"}, {"grant", "--interactive-self", ""}, {"grant", "S-1-5-18"}, {"revoke", "--sid", "S-1-5-18"}, {"grant", "--directory", "C:\\Other"}, {"grant", "--confirm"}, {"grant", "--confirm", ""}, {"revoke", "--confirm", "token", "extra"}} {
+	for _, args := range [][]string{
+		nil, {"set"}, {"set", "--interactive"},
+		{"automatic", "--sid", "S-1-5-18"}, {"manual", "--interactive", "other"},
+		{"automatic", "--confirm", "token"}, {"grant", "--interactive", "sid"},
+		{"grant", "--interactive-self", ""}, {"grant", "S-1-5-18"},
+		{"revoke", "--sid", "S-1-5-18"}, {"grant", "--directory", "C:\\Other"},
+		{"grant", "--confirm"}, {"grant", "--confirm", ""}, {"revoke", "--confirm", "token", "extra"},
+	} {
 		var out bytes.Buffer
 		var result struct {
 			OK, Applied bool
@@ -16,6 +23,20 @@ func TestOperatorRejectsExternalTarget(t *testing.T) {
 		}
 		if runOperator(args, &out) != 2 || json.Unmarshal(out.Bytes(), &result) != nil || result.OK || result.Applied || result.Code != "invalid_arguments" {
 			t.Fatalf("args %v: %s", args, out.String())
+		}
+	}
+}
+
+func TestStartupOperatorPreviewArguments(t *testing.T) {
+	for _, action := range []string{"automatic", "manual"} {
+		var out bytes.Buffer
+		var result struct {
+			Code    string
+			Applied bool
+		}
+		exit := runOperator([]string{action}, &out)
+		if exit == 2 || json.Unmarshal(out.Bytes(), &result) != nil || result.Code == "invalid_arguments" || result.Applied {
+			t.Fatalf("invalid preview for %s: %s", action, out.String())
 		}
 	}
 }
@@ -37,7 +58,7 @@ func TestOperatorConfirmationBindsTarget(t *testing.T) {
 }
 
 func TestInteractiveOperatorRequiresCurrentConfirmedSelf(t *testing.T) {
-	for _, action := range []string{"grant", "revoke"} {
+	for _, action := range []string{"grant", "revoke", "automatic", "manual"} {
 		for _, tc := range []struct {
 			name                          string
 			exit, reads, prompts, applies int
