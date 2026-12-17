@@ -223,6 +223,14 @@ static void desktop_call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     reply(call);
     app_indicator_set_status(s->indicator, APP_INDICATOR_STATUS_PASSIVE);
     g_cancellable_cancel(s->cancel);
+    // Removing the last window can otherwise end the loop while Flutter
+    // still owns pending work and its raster thread is using the driver.
+    auto* app = G_APPLICATION(gtk_window_get_application(s->window));
+    g_application_hold(app);
+    g_object_weak_ref(G_OBJECT(fl_view_get_engine(s->view)),
+                      +[](gpointer data, GObject*) {
+                        g_application_release(G_APPLICATION(data));
+                      }, app);
     // Let the Flutter task that delivered "destroy" return before releasing
     // the view. Tearing down its task runner inside the callback is unsafe.
     g_idle_add_full(G_PRIORITY_DEFAULT, +[](gpointer data) -> gboolean {
