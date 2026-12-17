@@ -7,7 +7,6 @@ import (
 
 	"sidravia/internal/background/winservice"
 	"sidravia/internal/daemon"
-	"sidravia/internal/installation/layout"
 )
 
 // runWindowsService is the entry used in the SCM service's command line.
@@ -21,16 +20,7 @@ func runWindowsService(args []string) (int, bool) {
 	}
 
 	err := winservice.Run(args[1], func(ctx context.Context, ready func()) error {
-		if err := winservice.CheckServiceIdentity(); err != nil {
-			return err
-		}
-		// Validate the service profile before accepting any client. This stage
-		// uses only the bundled institution profiles, never user configurations.
-		paths, err := layout.ResolveServiceData()
-		if err != nil {
-			return fmt.Errorf("service profile: %w", err)
-		}
-		if code := daemon.RunWindowsService(ctx, ProductVersion, BuildID, ready, paths); code != 0 {
+		if code := daemon.RunWindowsService(ctx, ProductVersion, BuildID, ready); code != 0 {
 			return fmt.Errorf("managed daemon exit code: %d", code)
 		}
 		return nil
