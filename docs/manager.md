@@ -89,20 +89,18 @@ MGR 管理计划任务根目录中的 `SidraviaDaemon`，按当前用户登录�
 
 ### 系统服务维护
 
-仅适用于 Windows x64 系统安装包。日常启停使用已登记的管理员账户，无需提升权限。要卸载已授权的系统版，先停止服务并退出客户端。由登记管理员本人以管理员身份打开 PowerShell，进入系统版安装目录，核对服务的可执行路径、账户和启动方式。
+仅适用于 Windows x64 系统安装包。已登记的本地管理员可以直接启停服务。首次安装默认手动启动。
+
+要让后台在无人登录时随 Windows 启动，在设置中停止后台，打开「开机自动启动后台」。由登记管理员本人确认 Windows 提权提示，再核对账户和服务程序。取消确认会保留原设置。切换启动方式后服务仍保持停止，如需立即使用请手动启动。
+
+也可以在系统版安装目录中打开普通 PowerShell 窗口。以下命令分别用于开启和关闭开机自动启动，按需要选用一条。
 
 ```powershell
-Get-CimInstance Win32_Service -Filter "Name='Sidravia'" |
-    Select-Object State, StartMode, StartName, PathName
+.\sidraviamanager.exe service operator automatic --interactive
+.\sidraviamanager.exe service operator manual --interactive
 ```
 
-确认服务已停止、账户为 `NT SERVICE\Sidravia`，且路径指向本次安装的 `sidraviad.exe`。如果服务设为自动启动，先恢复手动启动。遇到路径或账户不符时停止操作。
-
-```powershell
-Set-Service -Name Sidravia -StartupType Manual
-```
-
-在同一窗口运行以下命令，核对提示并确认撤销。撤销成功后再从 Windows 已安装的应用中卸载。
+要卸载已授权的系统版，先停止后台，关闭「开机自动启动后台」，再撤销管理权限。也可以在服务处于手动且已停止时运行以下命令撤销权限。撤销成功后退出客户端，从 Windows 已安装的应用中卸载。
 
 ```powershell
 .\sidraviamanager.exe service operator revoke --interactive

@@ -419,7 +419,12 @@ eligibility. Full bundled notices remain in the payload.
 GUI acceptance requires user namespaces, a KDE/Wayland session, and the pinned
 Flutter SDK. Core acceptance does not use Flutter or Wayland. The fixture snapshots the
 host RPM SQLite inventory read-only, installs/updates/erases in a newly owned
-private root, with dependency checks enabled. Installed binaries run through
+private root, with dependency checks enabled. If the host already has a
+Sidravia RPM, the fixture checks ownership, omits the application paths from
+the borrowed filesystem and excludes that RPM only from the cloned database
+without running scripts or triggers. The receipt lists excluded packages.
+Unmanaged or ambiguous installations fail before the transaction.
+Installed binaries run through
 Bubblewrap over read-only host libraries and private HOME/XDG/namespace. A
 common private user/PID namespace and private session bus give the maintenance
 root a real process view without access to host production processes. Only the
