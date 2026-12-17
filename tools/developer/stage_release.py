@@ -44,6 +44,21 @@ def stage(directory, version, build_id, *, publisher_key, go='go'):
         require(actual_hash == expected_hash, f'asset_checksum_mismatch: {name}')
         hashes[name] = actual_hash
 
+    def add_installer(path, target, name):
+        msi = plain_path(path, directory=True)
+        require({item.name for item in msi.iterdir()} == {name, name + '.json'}, f'msi_artifact_set: {target}')
+        receipt = document(msi / (name + '.json'))
+        require((receipt.get('schemaVersion'), receipt.get('version'), receipt.get('buildId'),
+                 receipt.get('target'), receipt.get('name')) == (1, version, build_id, target, name),
+                f'msi_identity_mismatch: {target}')
+        add_package(msi / name, receipt['sha256'])
+        size = (assets / name).stat().st_size
+        require(isinstance(receipt.get('productVersion'), str) and receipt['productVersion']
+                and type(receipt['size']) is int and size == receipt['size']
+                and re.fullmatch('[0-9a-f]{64}', receipt['filesSha256']),
+                f'msi_ownership_mismatch: {target}')
+        return receipt
+
     def distribution_receipt(path, target, kind, names):
         receipt = document(path)
         require((receipt['version'], receipt['buildId'], receipt['target'], receipt['payloadKind'])
@@ -95,19 +110,14 @@ def stage(directory, version, build_id, *, publisher_key, go='go'):
             add_distribution(lane, target, 'gui', [f'{base}-gui-portable.zip'],
                              'sidravia-release-extended' if arch == 'arm64' else 'sidravia-release')
             add_distribution(lane, target, 'core', [f'{base}-core-portable.zip'], 'sidravia-release')
-            msi = plain_path(lane / 'msi', directory=True)
             name = f'{base}-setup.msi'
-            require({item.name for item in msi.iterdir()} == {name, name + '.json'}, f'msi_artifact_set: {target}')
-            receipt = document(msi / (name + '.json'))
-            require((receipt.get('schemaVersion'), receipt.get('version'), receipt.get('buildId'),
-                     receipt.get('target'), receipt.get('name')) == (1, version, build_id, target, name),
-                    f'msi_identity_mismatch: {target}')
-            add_package(msi / name, receipt['sha256'])
-            size = (assets / name).stat().st_size
-            require(type(receipt['size']) is int and size == receipt['size']
-                    and re.fullmatch('[0-9a-f]{64}', receipt['filesSha256']),
-                    f'msi_ownership_mismatch: {target}')
-            installer_manifest['assets'].append(dict(os='windows', arch=arch, kind='msi', name=name, size=size,
+            receipt = add_installer(lane / 'msi', target, name)
+            if arch == 'amd64':
+                system = add_installer(inputs / (base + '-system'), target, f'{base}-system-setup.msi')
+                require(system['filesSha256'] == receipt['filesSha256']
+                        and system['productVersion'] == receipt['productVersion']
+                        and system['sha256'] != receipt['sha256'], 'msi_scope_pair_mismatch')
+            installer_manifest['assets'].append(dict(os='windows', arch=arch, kind='msi', name=name, size=receipt['size'],
                                                      sha256=hashes[name], filesSha256=receipt['filesSha256'],
                                                      payloadKind='gui'))
             target = f'linux-{arch}'

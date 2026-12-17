@@ -196,9 +196,11 @@ for the per-user package alone. Pass `--version VERSION` to check the
 input against a specific release version.
 
 The Package workflow uses this same command. Its separate
-`system-msi-vVERSION-windows-amd64` artifact contains the unsigned
-machine MSI and its receipt for native acceptance. Only the per-user MSI
-goes into the existing release inputs and update manifest.
+`sidravia-vVERSION-windows-amd64-system` artifact contains the unsigned
+machine MSI and its receipt for native acceptance. Release staging requires
+both x64 packages to match the same payload and product version. It lists
+both in `SHA256SUMS.txt`. Only per-user packages enter the MSI update manifest.
+System installations use the system MSI for manual upgrades.
 These unsigned local packages still need isolated native
 installation and upgrade acceptance. This command does not publish them.
 
@@ -1134,8 +1136,10 @@ including a failed profile when it cannot produce a successful receipt.
 ## Assembling a local release candidate
 
 Download the exact Package workflow artifact `release-inputs-v<VERSION>` from the
-desired build and unpack its lanes under `$CANDIDATE/inputs/`. Retain each
-Windows lane's `msi/` package and its adjacent JSON receipt.
+desired build and unpack its lanes under `$CANDIDATE/inputs/`. Keep the per-user
+MSI and JSON receipt in each Windows lane's `msi/` directory. Keep the
+x64 system MSI and receipt directly under
+`inputs/sidravia-v<VERSION>-windows-amd64-system/`.
 
 ```sh
 python3 tools/developer/stage_release.py --directory "$CANDIDATE" --version "$VERSION" --build-id "$BUILD_ID" --publisher-key "$PUBLIC_KEY"

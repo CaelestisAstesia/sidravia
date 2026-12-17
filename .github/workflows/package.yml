@@ -230,11 +230,11 @@ jobs:
           fi
           rmdir packages
           rm -r windows-candidate/msi-input
-      # Keep machine scope outside the per-user update manifest and release-inputs glob.
+      # Collect machine scope separately from the per-user update lane.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: matrix.target == 'windows-amd64'
         with:
-          name: system-msi-v${{ inputs.version }}-${{ matrix.target }}
+          name: sidravia-v${{ inputs.version }}-${{ matrix.target }}-system
           path: system-candidate
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
