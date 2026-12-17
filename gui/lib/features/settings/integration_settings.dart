@@ -287,6 +287,24 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
             child: Text(state.running ? '停止后台' : '启动后台'),
           ),
         ),
+      if (state.controlOnly && state.canControl)
+        DesignRow(
+          title: '开机自动启动后台',
+          subtitle: state.running
+              ? '停止后台后可修改启动方式'
+              : state.startupAction == null
+              ? '当前无法修改启动方式'
+              : state.enabled
+              ? '撤销管理权限前需先关闭自动启动'
+              : '开启后，无需登录 Windows 即可启动后台',
+          trailing: DesignSwitch(
+            label: '开机自动启动后台',
+            value: state.enabled,
+            onChanged: _busy || state.startupAction == null
+                ? null
+                : (_) => _changeService(state.startupAction!),
+          ),
+        ),
       if (!state.controlOnly) loginStartup,
       if (!state.controlOnly && state.available)
         DesignRow(

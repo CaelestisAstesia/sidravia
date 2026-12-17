@@ -78,7 +78,6 @@ esac
       expect((await Process.run('chmod', ['+x', fixture.path])).exitCode, 0);
       final result = process.install(
         executable: fixture.path,
-        downloader: fixture.path,
         candidateId: '2:22',
         environment: {'DIR': directory.path, 'PATH': '/usr/bin:/bin'},
       );
@@ -120,7 +119,6 @@ esac
     await expectLater(
       process.install(
         executable: fixture.path,
-        downloader: fixture.path,
         candidateId: '2:22',
         environment: {'DIR': directory.path, 'PATH': '/usr/bin:/bin'},
       ),
@@ -170,7 +168,6 @@ esac
       final result = expectLater(
         process.install(
           executable: fixture.path,
-          downloader: fixture.path,
           candidateId: '2:22',
           environment: {'DIR': directory.path, 'PATH': '/usr/bin:/bin'},
         ),

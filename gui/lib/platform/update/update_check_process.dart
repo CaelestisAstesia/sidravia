@@ -31,14 +31,13 @@ class UpdateCheckProcess {
 
   Future<void> install({
     required String executable,
-    required String downloader,
     required String candidateId,
     Map<String, String>? environment,
   }) => _exclusive((cancellation) async {
     // Closing the window can end this sequence without applying the package.
     // Let a running download finish or clean up its own cache.
     final downloaded = await _run(
-      downloader,
+      executable,
       ['download', '--candidate', candidateId],
       environment,
       cancellation,

@@ -33,9 +33,6 @@ class _UnixAttempt implements IpcConnectionAttempt {
     if (bootstrap is! ApplicationBootstrap) {
       throw const IpcTransportException('ipc_handshake_failed');
     }
-    if (Platform.environment['SIDRAVIA_INTERNAL_UNIX_IPC'] != '1') {
-      throw const IpcTransportException('ipc_connection_failed');
-    }
     final path = Uri.decodeComponent(bootstrap.endpoint.path);
     if (!_privateSocketPath(path)) {
       throw const IpcTransportException('ipc_handshake_failed');

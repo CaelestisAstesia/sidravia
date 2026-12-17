@@ -201,6 +201,7 @@ class GuiController extends ChangeNotifier {
         supportsVersionedStart: supportsVersionedStart,
         generation: _generation,
         managedBackendStopped: _managedBackendStopped || _localStopped,
+        needsServiceGrant: _userServiceStatus?.operatorAction == 'grant',
         headlessBackendStopped:
             attachedToHeadless && _failure?.code == 'daemon_stopped',
         notice: notice ?? _issueNotice,

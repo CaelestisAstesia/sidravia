@@ -5,6 +5,11 @@ out=${1:?absolute new output directory}
 go_executable=${2:?fixed Go executable}
 flutter_executable=${3:?fixed Flutter executable}
 ndk=${4:?absolute Android NDK r28c directory}
+shift 4
+if (( $# > 1 )) || [[ $# == 1 && $1 != --offline ]]; then
+    echo "expected only optional --offline after NDK directory" >&2
+    exit 2
+fi
 [[ "$out" = /* ]]
 grep -qx 'Pkg.Revision = 28.2.13676358' "$ndk/source.properties"
 mkdir "$out"
@@ -13,6 +18,12 @@ cd "$root"
 git diff --quiet
 git diff --cached --quiet
 commit=$(git rev-parse HEAD)
+# Match the embedded Core's probe version instead of the shared pubspec placeholder.
+version=$(awk -F'"' '/^[[:space:]]*ProductVersion[[:space:]]*=/ {print $2}' cmd/sidravia-android/main_android.go)
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+[-.a-zA-Z0-9]*$ ]] || {
+    echo "cannot identify the Android Core probe version" >&2
+    exit 1
+}
 CC="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang" \
     GOOS=android GOARCH=amd64 CGO_ENABLED=1 "$go_executable" build -mod=readonly -trimpath -buildmode=c-shared \
     -ldflags="-X main.BuildID=$commit" \
@@ -30,7 +41,9 @@ settings.pop('serverFallbackIPv4', None)
 Path(sys.argv[1]).write_text(json.dumps(profile))
 PY
 cd gui
-SIDRAVIA_ANDROID_FIXTURE="$out" "$flutter_executable" build apk --debug --target-platform android-x64
+"$flutter_executable" pub get --enforce-lockfile "$@"
+SIDRAVIA_ANDROID_FIXTURE="$out" "$flutter_executable" build apk --debug --target-platform android-x64 \
+    --no-pub --build-name "$version"
 cp build/app/outputs/flutter-apk/app-debug.apk "$out/sidravia-mock.apk"
 git diff --quiet
 git diff --cached --quiet

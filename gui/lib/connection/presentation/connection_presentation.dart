@@ -91,6 +91,7 @@ class ConnectionPresentation {
     bool supportsVersionedStart = true,
     int? generation,
     bool managedBackendStopped = false,
+    bool needsServiceGrant = false,
     bool headlessBackendStopped = false,
     String? notice,
     bool suppressStatusHint = false,
@@ -336,7 +337,15 @@ class ConnectionPresentation {
             )
           : const GuiConnectionAction(GuiConnectionActionKind.retryIpc);
       primaryLabel = managedBackendStopped ? '启动后台' : '重试连接';
-      if (managedBackendStopped || headlessBackendStopped) {
+      if (needsServiceGrant) {
+        title = '后台待授权';
+        detail = '请在设置中选择「授权管理」';
+        context = '';
+        secondaryLabel = '设置';
+        secondary = const GuiConnectionAction(
+          GuiConnectionActionKind.showSettings,
+        );
+      } else if (managedBackendStopped || headlessBackendStopped) {
         title = '后台已停止';
         detail = managedBackendStopped ? '启动后台后可以继续连接' : '请先启动原后台，再重试连接';
         context = '';
@@ -353,8 +362,9 @@ class ConnectionPresentation {
         error = switch (caps.state) {
           GuiConnectionState.bootstrapping => '正在初始化后台服务…',
           GuiConnectionState.unsupported => '此平台暂不支持真实认证。',
-          GuiConnectionState.failed ||
-          GuiConnectionState.stale when headlessBackendStopped => null,
+          GuiConnectionState.failed || GuiConnectionState.stale
+              when headlessBackendStopped || needsServiceGrant =>
+            null,
           GuiConnectionState.stale => '与后台的连接已中断，当前信息可能已过期。',
           _ => managedBackendStopped ? null : '后台服务不可用，请重试。',
         };
