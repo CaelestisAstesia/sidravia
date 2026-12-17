@@ -81,6 +81,41 @@ class _Client
   }
 }
 
+class _Multiple extends _Client {
+  _Multiple() : super(42);
+  (String, String)? selected;
+  @override
+  Future<List<ConfigurationSummary>> configurationList() async => [
+    for (final id in ['first', 'second'])
+      ConfigurationSummary(
+        id: id,
+        displayName: id,
+        institutionProfileId: 'test',
+        institutionDisplayName: 'Test',
+        authenticationProtocolId: 'test',
+        username: id,
+        credentialStored: true,
+        storageProtection: 'protected',
+        version: 'v-$id',
+      ),
+  ];
+  @override
+  Future<SessionSummary> startConfigurationVersion(
+    String id,
+    String version,
+  ) async {
+    selected = (id, version);
+    return SessionSummary(
+      id: 'session',
+      displayName: id,
+      accountName: id,
+      state: SessionState.authenticating,
+      intent: SessionIntent.maintainAuthentication,
+      configurationId: id,
+    );
+  }
+}
+
 class _Subscription implements StateSubscription {
   @override
   final initial = StateBootstrap(
@@ -158,6 +193,31 @@ void main() {
       expect(controller.state, GuiConnectionState.stale);
       expect(controller.capabilities.catalogReady, isFalse);
       expect(client.calls.last, #close);
+    },
+  );
+  test(
+    'service can start a versioned selection without override editing',
+    () async {
+      final client = _Multiple();
+      final c = GuiController(
+        bootstrapper: _ServiceBootstrap(),
+        connector: (_) async => client,
+      );
+      addTearDown(c.close);
+      await c.start();
+      expect(c.supportsOverrideEditing, isFalse);
+      expect(c.connectionPresentation.primaryEnabled, isTrue);
+      final target = c.snapshot!.configurations.last;
+      final generation = c.connectionGeneration;
+      expect(
+        c.canConnectSelectedConfiguration(target, generation: generation - 1),
+        isFalse,
+      );
+      expect(
+        await c.connectSelectedConfiguration(target, generation: generation),
+        isTrue,
+      );
+      expect(client.selected, ('second', 'v-second'));
     },
   );
   for (final pid in [42, 43]) {

@@ -19,7 +19,7 @@ Future<void> chooseConfigurationToConnect(
   GuiController controller,
 ) async {
   if (!controller.capabilities.canChooseConfiguration ||
-      !controller.supportsOverrideEditing ||
+      !controller.supportsVersionedStart ||
       controller.sessionNeedsReset) {
     return;
   }

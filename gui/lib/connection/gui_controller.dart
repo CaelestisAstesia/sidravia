@@ -197,7 +197,7 @@ class GuiController extends ChangeNotifier {
       ConnectionPresentation.project(
         capabilities,
         sessionNeedsReset: sessionNeedsReset,
-        supportsVersionedStart: supportsOverrideEditing,
+        supportsVersionedStart: supportsVersionedStart,
         generation: _generation,
         managedBackendStopped: _managedBackendStopped || _localStopped,
         headlessBackendStopped:
@@ -554,6 +554,7 @@ class GuiController extends ChangeNotifier {
     }
   }
 
+  bool get supportsVersionedStart => _client is SidraviaOverrideClient;
   bool get supportsOverrideEditing =>
       _serviceIdentity == null && _client is SidraviaOverrideClient;
 
@@ -634,7 +635,7 @@ class GuiController extends ChangeNotifier {
     final caps = capabilities;
     final current = caps.editableTarget(target.id);
     return generation == _generation &&
-        supportsOverrideEditing &&
+        supportsVersionedStart &&
         target.version?.isNotEmpty == true &&
         current?.version == target.version &&
         caps.canStartConfiguration(current!) &&
