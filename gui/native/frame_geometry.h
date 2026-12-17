@@ -6,7 +6,9 @@
 // Pure hit geometry shared by native desktop hosts and the Flutter shell.
 // Caption and button geometry matches the Flutter window frame.
 namespace sidravia_frame {
-// Logical minimum of the main application window.
+// Start with the desktop sidebar visible. Resizing can still switch to compact navigation.
+constexpr int kInitialWindowWidth = 900;
+constexpr int kInitialWindowHeight = 720;
 constexpr int kMinimumWindowWidth = 400;
 constexpr int kMinimumWindowHeight = 690;
 constexpr double kTop = 46;

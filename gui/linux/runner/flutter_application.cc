@@ -35,7 +35,8 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_title(window, "Sidravia");
 
   self->window = window;
-  gtk_window_set_default_size(window, 420, 720);
+  gtk_window_set_default_size(window, sidravia_frame::kInitialWindowWidth,
+                              sidravia_frame::kInitialWindowHeight);
   gtk_window_set_position(window, GTK_WIN_POS_CENTER);
   GdkGeometry geometry = {};
   geometry.min_width = sidravia_frame::kMinimumWindowWidth;

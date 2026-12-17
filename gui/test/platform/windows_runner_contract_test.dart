@@ -90,9 +90,9 @@ void main() {
     expect(flutterWindow, contains('PostMessage(window, WM_CLOSE, 0, 0)'));
     expect(
       main,
-      contains('Win32Window::Size size(sidravia_frame::kMinimumWindowWidth,'),
+      contains('Win32Window::Size size(sidravia_frame::kInitialWindowWidth,'),
     );
-    expect(main, contains('sidravia_frame::kMinimumWindowHeight'));
+    expect(main, contains('sidravia_frame::kInitialWindowHeight'));
   });
 
   test('Windows runner owns the desktop presence surface', () {
