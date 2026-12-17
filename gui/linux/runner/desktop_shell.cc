@@ -17,6 +17,17 @@
 
 using namespace sidravia_desktop;
 
+// Flutter 3.47 can drop its last engine reference while the task runner
+// holds its mutex. Transfer that last reference to the next GTK dispatch,
+// outside the Flutter task, so shutdown can safely join the raster thread.
+static void defer_engine_release(gpointer data, GObject* engine, gboolean last) {
+  if (!last) return;
+  g_idle_add_full(G_PRIORITY_HIGH, +[](gpointer) -> gboolean {
+    return G_SOURCE_REMOVE;
+  }, g_object_ref(engine), g_object_unref);
+  g_object_remove_toggle_ref(engine, defer_engine_release, data);
+}
+
 static FlValue* main_visibility(DesktopShell* s) {
   auto* window = gtk_widget_get_window(GTK_WIDGET(s->window));
   if (!gtk_widget_get_visible(GTK_WIDGET(s->window)) || !window ||
@@ -221,22 +232,20 @@ static void desktop_call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     s->exiting = false; reply(call);
   } else if (g_str_equal(method, "destroy")) {
     reply(call);
+    auto* engine = fl_view_get_engine(s->view);
+    if (!engine) return;  // The window has already been destroyed.
     app_indicator_set_status(s->indicator, APP_INDICATOR_STATUS_PASSIVE);
     g_cancellable_cancel(s->cancel);
     // Removing the last window can otherwise end the loop while Flutter
     // still owns pending work and its raster thread is using the driver.
     auto* app = G_APPLICATION(gtk_window_get_application(s->window));
     g_application_hold(app);
-    g_object_weak_ref(G_OBJECT(fl_view_get_engine(s->view)),
+    g_object_weak_ref(G_OBJECT(engine),
                       +[](gpointer data, GObject*) {
                         g_application_release(G_APPLICATION(data));
                       }, app);
-    // Let the Flutter task that delivered "destroy" return before releasing
-    // the view. Tearing down its task runner inside the callback is unsafe.
-    g_idle_add_full(G_PRIORITY_DEFAULT, +[](gpointer data) -> gboolean {
-      gtk_widget_destroy(GTK_WIDGET(data));
-      return G_SOURCE_REMOVE;
-    }, g_object_ref(s->window), g_object_unref);
+    g_object_add_toggle_ref(G_OBJECT(engine), defer_engine_release, nullptr);
+    gtk_widget_destroy(GTK_WIDGET(s->window));
   } else if (g_str_equal(method, "publishTray")) {
     std::string label = std::string(text(field(args, "statusTitle"))) + " · " + text(field(args, "statusDetail"));
     gtk_menu_item_set_label(GTK_MENU_ITEM(s->status), label.c_str());

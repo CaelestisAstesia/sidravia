@@ -519,6 +519,11 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             process = subprocess.Popen([str(home / ".local/bin/sidravia_gui") if portable_archive and not desktop_only else str(binary), "--skip-auto-login", "--start-visible"], env=dict(env, WAYLAND_DEBUG="client"), stdout=log, stderr=subprocess.STDOUT)
             log.close()
             return process
+        def wait_clean_exit(process, timeout):
+            status = process.wait(timeout=timeout)
+            if status != 0:
+                raise RuntimeError(f"GUI exited abnormally after tray exit: {status}")
+
         normal_trace = owned / f"gui-{len(events)}.log"
         gui = start_gui()
         wait_for(runtime.exists, "release GUI real daemon")
@@ -554,7 +559,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
                         and re.search(r"xdg_toplevel_icon_manager_v1[#@]\d+\.set_icon", trace))
             wait_for(window_presented, "real window decoration and icon submission", timeout=15)
         menu_action("退出")
-        gui.wait(timeout=20)
+        wait_clean_exit(gui, 20)
         wait_for(lambda: not runtime.exists(), "normal exit daemon cleanup")
         events.append("release-tray-normal-exit")
         if portable_archive is not None and not desktop_only:
@@ -632,7 +637,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             }))
             gui = start_gui()
             menu_action("退出", ready_label="后台已停止")
-            gui.wait(timeout=15)
+            wait_clean_exit(gui, 15)
             if runtime.exists(): raise RuntimeError("opt-out created daemon")
             events.append("offline-GUI-with-start-disabled")
             with (owned / "external-daemon.log").open("w") as log:
@@ -642,7 +647,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
                 external_pid = json.loads(runtime.read_text())["pid"]
                 gui = start_gui()
                 menu_action("退出")
-                gui.wait(timeout=15)
+                wait_clean_exit(gui, 15)
                 if external.poll() is not None or json.loads(runtime.read_text())["pid"] != external_pid:
                     raise RuntimeError("closing GUI stopped external daemon")
                 events.append("disabled-autostart-attached-and-preserved-independent-daemon")
