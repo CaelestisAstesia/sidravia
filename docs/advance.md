@@ -389,20 +389,22 @@ D520 支持通过 `--protocol-override-file PATH` 调整实现明确允许的认
 
 ## 更新检查与下载
 
-检查使用 GitHub Releases，CTL 以 JSON 输出结果。便携版可使用 `update check` 查找本包型的新版本，并从发行页下载后按[便携版更新步骤](guide.md#更新移动与卸载)迁移配置。RPM 和 DEB 使用系统包管理器安装新版。Windows 安装版支持程序内下载和发起安装。
+检查使用 GitHub Releases，CTL 以 JSON 输出结果。便携版可使用 `update check` 查找本包型的新版本，并从发行页下载后按[便携版更新步骤](guide.md#更新移动与卸载)迁移配置。RPM 和 DEB 使用系统包管理器安装新版。Windows 当前用户安装版支持程序内下载和发起安装。
 
 | 命令 | 用途 |
 | --- | --- |
 | `update version` | 查询版本与构建标识 |
 | `update check` | 检查匹配平台、包型和通道的版本 |
-| `update status` | Windows 安装版查询缓存及安装执行状态 |
-| `update download --candidate ID` | Windows 安装版在程序运行时下载并校验指定候选 |
-| `update apply --candidate ID --confirm` | Windows 安装版确认应用已准备的更新 |
+| `update status` | Windows 当前用户安装版查询缓存及安装执行状态 |
+| `update download --candidate ID` | Windows 当前用户安装版在程序运行时下载并校验指定候选 |
+| `update apply --candidate ID --confirm` | Windows 当前用户安装版确认应用已准备的更新 |
 | `update recover --confirm` | 按更新记录重试已提交更新的旧产品清理 |
 
-可在检查时用 `--channel stable|preview` 选择通道。Windows 安装版检查、下载和应用使用同一通道，候选编号取自检查结果。包型默认按当前布局选择。Linux 系统安装包检查时优先使用 HTTPS 代理环境变量；没有显式设置时可用桌面代理，Fedora 需安装 `libproxy-bin`，Debian 需安装 `libproxy-tools`。两种代理来源均遵守 `NO_PROXY`。
+可在检查时用 `--channel stable|preview` 选择通道。Windows 当前用户安装版检查、下载和应用使用同一通道，候选编号取自检查结果。包型默认按当前布局选择。Linux 系统安装包检查时优先使用 HTTPS 代理环境变量；没有显式设置时可用桌面代理，Fedora 需安装 `libproxy-bin`，Debian 需安装 `libproxy-tools`。两种代理来源均遵守 `NO_PROXY`。
 
 ### Windows 安装版
+
+Windows x64 系统安装版请使用同范围的 `-system-setup.msi` 手动升级，具体步骤见[更新、移动与卸载](guide.md#更新移动与卸载)。以下应用内更新流程适用于当前用户安装版。
 
 应用从 GitHub 检查当前架构的新版 MSI，使用程序内的发布者公钥核验发行清单和整包。卸载旧版与离线替换见[使用指南](guide.md#更新移动与卸载)。
 

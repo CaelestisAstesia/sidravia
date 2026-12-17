@@ -8,11 +8,11 @@ Sidravia 是一个开源的网络认证客户端，提供图形界面和命令�
 
 Sidravia 使用共享的 Go 认证核心与 Flutter 桌面界面，面向 Windows 和 Linux。提供 Windows 和 Linux 的 x64、ARM64 制品。Linux 桌面依赖与安装方式见下方各平台指南。
 
-[下载](https://github.com/CaelestisAstesia/sidravia/releases/tag/v0.7.0-alpha.2) · [快速开始](docs/quick-start.md) · [使用指南](docs/guide.md) · [变更日志](CHANGELOG.md)
+[下载](https://github.com/CaelestisAstesia/sidravia/releases) · [快速开始](docs/quick-start.md) · [使用指南](docs/guide.md) · [变更日志](CHANGELOG.md)
 
 ## 使用
 
-当前公开预发布版为 **[0.7.0-alpha.2](https://github.com/CaelestisAstesia/sidravia/releases/tag/v0.7.0-alpha.2)**。Windows、Fedora、Debian 及 Linux 便携版的文件名和架构对应关系见[发行页的选包表](https://github.com/CaelestisAstesia/sidravia/releases/tag/v0.7.0-alpha.2#选包)。
+请从[发行页](https://github.com/CaelestisAstesia/sidravia/releases)选择对应版本、系统和架构的安装包。下文链接指向当前开发版手册，已发布版本的功能以对应发行说明为准。
 
 GUI 包同时提供图形界面和核心工具，支持保存及切换多份连接配置。只需使用终端或脚本时可选核心包。需要同时运行多路认证时，使用[命令行多会话](docs/advance.md#多会话与组合清单)。
 
