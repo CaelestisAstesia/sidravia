@@ -29,10 +29,11 @@ class InstallerPair(unittest.TestCase):
         self.assertEqual(Path(argv[argv.index("--input") + 1]), self.args.input)
         package = Path(argv[argv.index("--output") + 1])
         suffix = "system-setup" if "--machine" in argv else "setup"
-        self.assertEqual(package.name, f"sidravia-v0.8.0-alpha.1-windows-amd64-{suffix}.msi")
+        self.assertEqual(package.name, f"sidravia-v0.8.0-alpha.1-{self.args.target}-{suffix}.msi")
         package.write_bytes(b"msi")
         receipt = Path(argv[argv.index("--receipt") + 1])
-        report = dict(self.inputs, name=package.name, buildId=self.args.build_id,
+        report = dict(self.inputs, name=package.name, buildId=self.args.build_id, schemaVersion=1,
+                      size=3, sha256=hashlib.sha256(b"msi").hexdigest(),
                       filesSha256=hashlib.sha256(b"{}").hexdigest())
         receipt.write_text(json.dumps(report))
         return receipt
@@ -40,11 +41,11 @@ class InstallerPair(unittest.TestCase):
     def test_same_input_and_no_overwrite(self):
         with mock.patch.object(dev, "capture", side_effect=[self.args.build_id, ""] * 3), \
              mock.patch.object(dev.subprocess, "run", side_effect=self.author):
-            dev.msi_pair(self.args, {})
+            dev.author_msi(self.args, {})
             self.assertEqual(len(list(self.output.glob("*.msi"))), 2)
             self.assertEqual(len(list(self.output.glob("*.msi.json"))), 2)
             with self.assertRaises(FileExistsError):
-                dev.msi_pair(self.args, {})
+                dev.author_msi(self.args, {})
 
     def test_reject_different_machine_payload_without_partial_results(self):
         def different(argv, **kwargs):
@@ -56,13 +57,44 @@ class InstallerPair(unittest.TestCase):
         with mock.patch.object(dev, "capture", side_effect=[self.args.build_id, ""]), \
              mock.patch.object(dev.subprocess, "run", side_effect=different):
             with self.assertRaisesRegex(ValueError, "inconsistent"):
-                dev.msi_pair(self.args, {})
+                dev.author_msi(self.args, {})
+            self.assertEqual(list(self.output.iterdir()), [])
+
+    def test_arm64_only_authors_user_scope(self):
+        self.args.target = self.inputs["target"] = "windows-arm64"
+        (self.args.input / "installer.json").write_text(json.dumps(self.inputs))
+        with mock.patch.object(dev, "capture", side_effect=[self.args.build_id, ""] * 2), \
+             mock.patch.object(dev.subprocess, "run", side_effect=self.author) as run:
+            dev.author_msi(self.args, {})
+        run.assert_called_once()
+        self.assertNotIn("--machine", run.call_args.args[0])
+        self.assertEqual(len(list(self.output.iterdir())), 2)
+
+    def test_matrix_identity_must_match_before_authoring(self):
+        for target, version in [("windows-arm64", self.inputs["version"]), ("windows-amd64", "0.8.1")]:
+            self.args.target, self.args.version = target, version
+            with mock.patch.object(dev, "capture", side_effect=[self.args.build_id, ""]), \
+                 mock.patch.object(dev.subprocess, "run") as run:
+                with self.assertRaisesRegex(ValueError, "expected"):
+                    dev.author_msi(self.args, {})
+                run.assert_not_called()
+                self.assertFalse(self.output.exists())
+
+    def test_changed_machine_bytes_do_not_expose_user_package(self):
+        def changed(argv, **kwargs):
+            self.author(argv, **kwargs)
+            if "--machine" in argv:
+                Path(argv[argv.index("--output") + 1]).write_bytes(b"bad")
+        with mock.patch.object(dev, "capture", side_effect=[self.args.build_id, ""]), \
+             mock.patch.object(dev.subprocess, "run", side_effect=changed):
+            with self.assertRaisesRegex(ValueError, "inconsistent"):
+                dev.author_msi(self.args, {})
             self.assertEqual(list(self.output.iterdir()), [])
 
     def test_reject_wrong_source(self):
         with mock.patch.object(dev, "capture", return_value="b" * 40):
             with self.assertRaisesRegex(ValueError, "clean checkout"):
-                dev.msi_pair(self.args, {})
+                dev.author_msi(self.args, {})
             self.assertFalse(self.output.exists())
 
     def test_only_machine_package_embeds_the_validated_checker(self):

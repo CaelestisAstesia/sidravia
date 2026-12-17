@@ -124,8 +124,8 @@ def source_manifest(env, require_clean=False):
     return {"schema": 1, "source_commit": commit, "dirty": bool(status), "files": files}
 
 
-def msi_pair(args, env):
-    """Author both scopes from the same verified Windows distribution."""
+def author_msi(args, env):
+    """Author the supported scopes from one verified Windows distribution."""
     def check_source():
         if (capture(["git", "rev-parse", "HEAD"], env) != args.build_id
                 or capture(["git", "status", "--porcelain", "--untracked-files=all"], env)):
@@ -138,8 +138,10 @@ def msi_pair(args, env):
         raise ValueError("MSI output must be outside msi-input")
     inputs = json.loads((source / "installer.json").read_bytes())
     version = inputs.get("version") if isinstance(inputs, dict) else None
-    if not isinstance(version, str) or not version or "/" in version or "\\" in version or inputs.get("target") != "windows-amd64":
-        raise ValueError("expected a Windows x64 installer input")
+    if not isinstance(version, str) or not version or "/" in version or "\\" in version or inputs.get("target") != args.target:
+        raise ValueError(f"expected a {args.target} installer input")
+    if args.version is not None and args.version != version:
+        raise ValueError("unexpected MSI version")
     manifest = hashlib.sha256((source / "payload/sidravia-files.json").read_bytes()).hexdigest()
     toolchain = args.toolchain.resolve(strict=True)
     tools = toolchain / "build/tools"
@@ -150,15 +152,20 @@ def msi_pair(args, env):
     output.mkdir(parents=True)
     with tempfile.TemporaryDirectory(dir=output) as staging:
         packages = []
-        for suffix, flags in (("setup", []), ("system-setup", ["--machine"])):
-            package = Path(staging) / f"sidravia-v{version}-windows-amd64-{suffix}.msi"
+        scopes = [("setup", [])]
+        if args.target == "windows-amd64":
+            scopes.append(("system-setup", ["--machine"]))
+        for suffix, flags in scopes:
+            package = Path(staging) / f"sidravia-v{version}-{args.target}-{suffix}.msi"
             receipt = package.with_suffix(".msi.json")
             subprocess.run([*author, *flags, "--output", str(package), "--receipt", str(receipt)],
                            cwd=ROOT, env=env, check=True, timeout=900)
             report = json.loads(receipt.read_bytes())
             expected = {"name": package.name, "buildId": args.build_id, "version": version,
-                        "productVersion": inputs.get("productVersion"), "target": "windows-amd64",
-                        "filesSha256": manifest}
+                        "productVersion": inputs.get("productVersion"), "target": args.target,
+                        "filesSha256": manifest, "schemaVersion": 1, "size": package.stat().st_size}
+            with package.open("rb") as stream:
+                expected["sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
             if not isinstance(report, dict) or any(report.get(k) != v for k, v in expected.items()):
                 raise ValueError(f"inconsistent MSI input receipt: {package.name}")
             packages.extend((package, receipt))
@@ -272,9 +279,11 @@ def parse_args(argv=None):
     for command in ("verify", "benchmark", "package", "manifest", "msi", "windows", "linux", "preview", "vm", "check", "release", "visual", "report"):
         sub = subs.add_parser(command)
         if command == "msi":
-            sub.add_argument("--input", type=Path, required=True, help="native Windows x64 msi-input directory")
+            sub.add_argument("--input", type=Path, required=True, help="native Windows msi-input directory")
+            sub.add_argument("--target", choices=("windows-amd64", "windows-arm64"), default="windows-amd64")
+            sub.add_argument("--version", help="expected native product version")
             sub.add_argument("--toolchain", type=Path, required=True, help="pinned build-toolchain.sh output")
-            sub.add_argument("--output", type=Path, required=True, help="new directory for both packages and receipts")
+            sub.add_argument("--output", type=Path, required=True, help="new directory for packages and receipts")
             sub.add_argument("--build-id", required=True, help="expected native source commit")
             continue
         if command == "report":
@@ -392,7 +401,7 @@ def main(argv=None):
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
         if args.command == "msi":
-            return msi_pair(args, env)
+            return author_msi(args, env)
         if args.command == "report":
             import report_inspection
             return report_inspection.run(args)

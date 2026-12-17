@@ -208,23 +208,35 @@ jobs:
             'pkgconfig(libgcab-1.0)' libxml2-devel libgsf-devel vala meson bison perl-interpreter gettext glibc-gconv-extra
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          path: source
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: sidravia-windows-input-${{ matrix.target }}
           path: windows-candidate
       - name: Build the pinned MSI authoring toolchain
-        run: bash packaging/windows/msi/build-toolchain.sh msi-tools
-      - name: Author and verify the unsigned Windows Installer package
+        run: bash source/packaging/windows/msi/build-toolchain.sh msi-tools
+      - name: Author and verify unsigned Windows Installer packages
         run: |
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD/source"
+          python3 source/tools/developer/dev.py msi --toolchain msi-tools --target "$BUILD_TARGET" \
+            --version "$BUILD_VERSION" --build-id "$BUILD_ID" --input windows-candidate/msi-input --output packages
+          base="sidravia-v$BUILD_VERSION-$BUILD_TARGET"
           mkdir windows-candidate/msi
-          tools="$PWD/msi-tools/build/tools"
-          base="sidravia-v$BUILD_VERSION-$BUILD_TARGET-setup.msi"
-          python3 packaging/windows/msi/build.py --wixl "$tools/wixl/wixl" --msiinfo "$tools/msiinfo" \
-            --msibuild "$tools/msibuild" --msiextract "$tools/msiextract" --wixl-extensions msi-tools/source/data/ext \
-            --input windows-candidate/msi-input --output "windows-candidate/msi/$base" \
-            --receipt "windows-candidate/msi/$base.json" --build-id "$BUILD_ID"
+          mv "packages/$base-setup.msi"{,.json} windows-candidate/msi/
+          if [[ "$BUILD_TARGET" == windows-amd64 ]]; then
+            mkdir system-candidate
+            mv "packages/$base-system-setup.msi"{,.json} system-candidate/
+          fi
+          rmdir packages
           rm -r windows-candidate/msi-input
+      # Keep machine scope outside the per-user update manifest and release-inputs glob.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: matrix.target == 'windows-amd64'
+        with:
+          name: system-msi-v${{ inputs.version }}-${{ matrix.target }}
+          path: system-candidate
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: sidravia-v${{ inputs.version }}-${{ matrix.target }}
