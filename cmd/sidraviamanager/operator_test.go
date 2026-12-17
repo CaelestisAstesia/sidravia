@@ -20,14 +20,14 @@ func TestOperatorRejectsExternalTarget(t *testing.T) {
 }
 
 func TestOperatorConfirmationBindsTarget(t *testing.T) {
-	target := operatorTarget{"grant", "S-1-5-21-1", "product", "0.8.1", "daemon"}
+	target := operatorTarget{"grant", "S-1-5-21-1", "product", "0.8.1", "daemon", "manual/first"}
 	token := target.confirmation()
 	if len(token) != 64 || token != target.confirmation() {
 		t.Fatal("invalid confirmation")
 	}
-	for i := range 5 {
+	for i := range 6 {
 		changed := target
-		fields := []*string{&changed.Action, &changed.SID, &changed.Product, &changed.Version, &changed.Executable}
+		fields := []*string{&changed.Action, &changed.SID, &changed.Product, &changed.Version, &changed.Executable, &changed.installation}
 		*fields[i] += "x"
 		if token == changed.confirmation() {
 			t.Fatalf("unbound field %d", i)

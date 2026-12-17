@@ -101,16 +101,20 @@ var (
 )
 
 // CheckOperatorRegistration is a read-only preflight for the elevated
-// manager. Absence is normal before a grant. Only a missing key qualifies,
+// manager. It reports whether the current operator is already registered.
+// Only a missing key qualifies as absence before a grant,
 // never a missing value, an invalid ACL or an inconclusive account lookup.
 // Changes still enforce identity and ownership inside their own transaction.
-func CheckOperatorRegistration(current string) error {
+func CheckOperatorRegistration(current string) (bool, error) {
 	service, err := serviceIdentity()
 	if err != nil {
-		return err
+		return false, err
 	}
 	registered, err := readOperator(service)
-	return checkRegisteredAccount(current, registered, err)
+	if checkErr := checkRegisteredAccount(current, registered, err); checkErr != nil {
+		return false, checkErr
+	}
+	return err == nil, nil
 }
 
 func checkRegisteredAccount(current, registered string, err error) error {

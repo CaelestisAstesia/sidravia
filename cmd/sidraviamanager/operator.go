@@ -8,15 +8,16 @@ import (
 )
 
 type operatorTarget struct {
-	Action     string `json:"action,omitempty"`
-	SID        string `json:"operatorSID,omitempty"`
-	Product    string `json:"productCode,omitempty"`
-	Version    string `json:"productVersion,omitempty"`
-	Executable string `json:"executable,omitempty"`
+	Action       string `json:"action,omitempty"`
+	SID          string `json:"operatorSID,omitempty"`
+	Product      string `json:"productCode,omitempty"`
+	Version      string `json:"productVersion,omitempty"`
+	Executable   string `json:"executable,omitempty"`
+	installation string // internal freshness check, never a caller-provided identity
 }
 
 func (target operatorTarget) confirmation() string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte("sidravia-operator-v1\x00"+target.Action+"\x00"+target.SID+"\x00"+target.Product+"\x00"+target.Version+"\x00"+target.Executable)))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte("sidravia-operator-v2\x00"+target.Action+"\x00"+target.SID+"\x00"+target.Product+"\x00"+target.Version+"\x00"+target.Executable+"\x00"+target.installation)))
 }
 
 func runOperator(args []string, out io.Writer) int {

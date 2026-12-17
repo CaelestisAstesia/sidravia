@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -111,5 +112,72 @@ func createRegistrationFixture(t *testing.T, root registry.Key, path string) reg
 func TestServiceTargetRejectsUninstalledProcess(t *testing.T) {
 	if _, _, err := InstalledServiceTarget(); !errors.Is(err, ErrMachineOwnerMismatch) {
 		t.Fatalf("test executable accepted or unexpected error: %v", err)
+	}
+}
+
+func TestMachineGenerationSnapshot(t *testing.T) {
+	const code = "{E624FA0B-CB26-5112-83BD-2279B570F3F2}"
+	path := `Software\SidraviaTest-` + rand.Text()
+	key := createRegistrationFixture(t, registry.CURRENT_USER, path)
+	reader, err := registry.OpenKey(registry.CURRENT_USER, path, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	reject := func() {
+		t.Helper()
+		if stamp, err := machineGenerationSnapshot(reader, code); err == nil || stamp != "" {
+			t.Fatal("accepted absent or malformed generation")
+		}
+	}
+	reject()
+	if err := key.SetBinaryValue(code, []byte("manual")); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+	if err := key.SetStringValue(code, "invalid"); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+	var previous string
+	for _, marker := range []string{"manual", "0123456789abcdef0123456789abcdef"} {
+		if err := key.SetStringValue(code, marker); err != nil {
+			t.Fatal(err)
+		}
+		first, err := machineGenerationSnapshot(reader, code)
+		if err != nil || first == "" || first == previous {
+			t.Fatalf("generation not bound: %v", err)
+		}
+		second, err := machineGenerationSnapshot(reader, code)
+		if err != nil || first != second {
+			t.Fatalf("unstable preview: %v", err)
+		}
+		previous = first
+	}
+
+	// A reinstall can repeat the same marker. Wait for an observable key
+	// change rather than assuming a particular registry clock resolution.
+	before, err := key.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(time.Second); ; {
+		if err := key.SetStringValue("other", rand.Text()); err != nil {
+			t.Fatal(err)
+		}
+		after, err := key.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !before.ModTime().Equal(after.ModTime()) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("registry key write time did not advance")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if changed, err := machineGenerationSnapshot(reader, code); err != nil || changed == previous {
+		t.Fatalf("unchanged marker hid a modified registration: %v", err)
 	}
 }

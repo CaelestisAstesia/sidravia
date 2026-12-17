@@ -11,17 +11,23 @@ import (
 
 func TestOperatorRegistrationCodes(t *testing.T) {
 	for _, tc := range []struct {
-		err  error
-		code string
+		action     string
+		registered bool
+		err        error
+		code       string
 	}{
-		{nil, ""},
-		{errors.Join(winservice.ErrAccessDenied, winservice.ErrOperatorRecoveryRequired), "operator_recovery_required"},
-		{winservice.ErrOperatorMismatch, "operator_account_mismatch"},
-		{winservice.ErrAccessDenied, "operator_registration_unverified"},
-		{windows.ERROR_NONE_MAPPED, "operator_registration_unverified"},
+		{"grant", false, nil, ""},
+		{"revoke", true, nil, ""},
+		{"grant", true, nil, "operator_already_registered"},
+		{"revoke", false, nil, "operator_not_registered"},
+		{"unknown", true, nil, "invalid_arguments"},
+		{"grant", false, errors.Join(winservice.ErrAccessDenied, winservice.ErrOperatorRecoveryRequired), "operator_recovery_required"},
+		{"revoke", false, winservice.ErrOperatorMismatch, "operator_account_mismatch"},
+		{"grant", false, winservice.ErrAccessDenied, "operator_registration_unverified"},
+		{"revoke", false, windows.ERROR_NONE_MAPPED, "operator_registration_unverified"},
 	} {
-		if code := operatorRegistrationCode(tc.err); code != tc.code {
-			t.Errorf("%v: got %q, want %q", tc.err, code, tc.code)
+		if code := operatorRegistrationCode(tc.action, tc.registered, tc.err); code != tc.code {
+			t.Errorf("%s registered=%t error=%v: got %q, want %q", tc.action, tc.registered, tc.err, code, tc.code)
 		}
 	}
 }
