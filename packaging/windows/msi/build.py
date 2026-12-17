@@ -29,19 +29,21 @@ SERVICE_CHECK_MANAGER = "SidraviaServiceCheckManager"
 # status before the transaction. Never elevate the embedded checker.
 SERVICE_CHECKS = (
     ("CheckServiceInstall", "NOT Installed", 1451, "check-service-install"),
-    ("CheckServiceRemoval", "Installed", 1452, "check-service-remove"),
+    ("CheckServiceRemoval", "Installed AND NOT UPGRADINGPRODUCTCODE", 1452, "check-service-remove"),
+    ("CheckServiceReplacement", "Installed AND UPGRADINGPRODUCTCODE", 1453, "check-service-replace"),
 )
 TRIAL_A = "{E624FA0B-CB26-5112-83BD-2279B570F3F2}"
 TRIAL_B = "{12074DE4-B8D3-55F5-AD9E-5FF4E2881EA0}"
 TRIAL_GATE = ('(Installed AND REMOVE="ALL") OR (NOT Installed AND NOT SIDRAVIA_NEWER_PRODUCTS '
               f'AND SIDRAVIA_REPLACED_PRODUCTS = "{TRIAL_A}")')
-TRIAL_CHECKS = (
-    ("CheckServiceInstall", "NOT Installed", 1451, "check-trial-install"),
-    ("CheckServiceRemoval", "Installed AND NOT UPGRADINGPRODUCTCODE", 1452, "check-trial-remove"),
-    ("CheckServiceReplacement", "Installed AND UPGRADINGPRODUCTCODE", 1453, "check-trial-replace"),
+TRIAL_CHECKS = tuple(
+    (action, condition, position, command.replace("check-service-", "check-trial-"))
+    for action, condition, position, command in SERVICE_CHECKS
 )
 CORE_CHANGE = '(Installed AND (REMOVE <> "ALL" OR &Core <> 2)) OR (NOT Installed AND &Core <> 3)'
-REJECT_SERVICE_CHANGE = 'RollbackDisabled OR UPGRADINGPRODUCTCODE OR PATCH OR REINSTALL OR ' + CORE_CHANGE
+REJECT_SERVICE_CHANGE = (
+    'RollbackDisabled OR PATCH OR REINSTALL OR (UPGRADINGPRODUCTCODE AND NOT Installed) OR ' + CORE_CHANGE
+)
 REJECT_TRIAL_CHANGE = (
     'RollbackDisabled OR PATCH OR REINSTALL OR &Desktop>2 OR &Desktop=1 OR '
     f'(UPGRADINGPRODUCTCODE AND (NOT Installed OR ProductCode<>"{TRIAL_A}")) OR ' + CORE_CHANGE
@@ -232,7 +234,9 @@ def author(payload, inputs, desktop_paths, work, *, machine=False, upgrade_trial
     if "Sidravia.exe" not in desktop_paths:
         raise ValueError("the Desktop feature requires the native Sidravia executable")
     identity = product_identity(namespace, target, version, upgrade_trial)
-    replacing = upgrade_trial and identity == TRIAL_B
+    if machine and target != "x64":
+        raise ValueError("Machine service requires x64")
+    replacing = machine and (not upgrade_trial or identity == TRIAL_B)
     root = element(None, "Wix")
     product = element(root, "Product", Name="Sidravia", Manufacturer="Sidravia",
                       Id=identity, UpgradeCode=guid(namespace),
@@ -252,15 +256,13 @@ def author(payload, inputs, desktop_paths, work, *, machine=False, upgrade_trial
     element(product, "Media", Id="1", Cabinet="payload.cab", EmbedCab="yes")
 
     upgrade = element(product, "Upgrade", Id=guid(namespace))
-    if replacing:
+    if upgrade_trial and replacing:
         element(upgrade, "UpgradeVersion", Minimum="0.8.1", IncludeMinimum="yes", Maximum=version,
                 IncludeMaximum="no", MigrateFeatures="yes", Property="SIDRAVIA_REPLACED_PRODUCTS")
         element(upgrade, "UpgradeVersion", Minimum=version, IncludeMinimum="yes", OnlyDetect="yes",
                 Property="SIDRAVIA_NEWER_PRODUCTS")
         element(product, "Condition", Message="Expected the isolated trial predecessor.").text = TRIAL_GATE
-    elif machine:
-        # A late removal of the old product could delete the new SCM entry.
-        # Until ownership transfer is tested, allow only fresh install and uninstall.
+    elif upgrade_trial:
         element(upgrade, "UpgradeVersion", Minimum="0.0.0", IncludeMinimum="yes", OnlyDetect="yes",
                 Property="SIDRAVIA_MACHINE_PRODUCTS")
         element(product, "Condition", Message="Uninstall the previous machine test before installing.").text = (
@@ -269,9 +271,10 @@ def author(payload, inputs, desktop_paths, work, *, machine=False, upgrade_trial
     else:
         element(upgrade, "UpgradeVersion", Minimum="0.0.0", IncludeMinimum="yes", Maximum=version,
                 IncludeMaximum="no", MigrateFeatures="yes", Property="SIDRAVIA_REPLACED_PRODUCTS")
+        blocked = "SIDRAVIA_MACHINE_PRODUCTS" if machine else "SIDRAVIA_NEWER_PRODUCTS"
         element(upgrade, "UpgradeVersion", Minimum=version, IncludeMinimum="yes", OnlyDetect="yes",
-                Property="SIDRAVIA_NEWER_PRODUCTS")
-        element(product, "Condition", Message="已经安装了更高版本的 Sidravia / A later Sidravia version is already installed.").text = "Installed OR NOT SIDRAVIA_NEWER_PRODUCTS"
+                Property=blocked)
+        element(product, "Condition", Message="已经安装了更高版本的 Sidravia / A later Sidravia version is already installed.").text = f"Installed OR NOT {blocked}"
     element(product, "Property", Id="ARPNOMODIFY", Value="1")
     element(product, "Property", Id="SIDRAVIACOREONLY", Secure="yes")
     if not machine:
@@ -311,8 +314,8 @@ def author(payload, inputs, desktop_paths, work, *, machine=False, upgrade_trial
     element(sequence, "Custom", Action="SetInstallLocation", After="CostFinalize")
     if machine:
         if replacing:
-            # Register B's reference to the stable Core daemon component before
-            # removing A. Both operations remain in the rollback transaction.
+            # Register the successor's reference to the stable Core daemon
+            # before removal. Keep both operations in the rollback transaction.
             element(sequence, "RemoveExistingProducts", After="InstallExecute")
         element(product, "Binary", Id=SERVICE_CHECK_MANAGER, SourceFile="payload/sidraviamanager.exe")
     else:
@@ -581,9 +584,12 @@ def verify_machine(msiinfo, package, files, generation, payload, sequence, *, up
     }
     steps = {row[0]: row[1:] for row in msi_table(msiinfo, package, "InstallExecuteSequence")}
     guard = REJECT_TRIAL_CHANGE if upgrade_trial else REJECT_SERVICE_CHANGE
-    if upgrade_trial and "RemoveExistingProducts" in sequence and (
-            steps.get("InstallExecute") != ["", "6500"] or steps["RemoveExistingProducts"] != ["", "6501"]):
-        raise ValueError("Trial execution and removal must be unconditional")
+    if not upgrade_trial or "RemoveExistingProducts" in sequence:
+        if (steps.get("MigrateFeatureStates") != ["", "1200"] or
+                steps.get("InstallExecute") != ["", "6500"] or
+                steps.get("RemoveExistingProducts") != ["", "6501"] or
+                sequence.get("InstallFinalize") != 6600):
+            raise ValueError("Machine upgrades must migrate features and replace inside the transaction")
     if steps.get("RejectServiceChange") != [guard, "1450"]:
         raise ValueError("Machine test must reject unsupported service changes")
     checks = TRIAL_CHECKS if upgrade_trial else SERVICE_CHECKS
@@ -596,7 +602,16 @@ def verify_machine(msiinfo, package, files, generation, payload, sequence, *, up
 
 
 def service_check_command(command):
-    return f'msi {command} [ProductCode] "[{INSTALL_DIRECTORY}]{SERVICE_EXE}"'
+    base = f'msi {command} [ProductCode] "[{INSTALL_DIRECTORY}]{SERVICE_EXE}"'
+    if command.startswith("check-trial-"):
+        return base
+    related = {
+        "check-service-install": "[SIDRAVIA_REPLACED_PRODUCTS]",
+        "check-service-remove": "",
+        "check-service-replace": "[UPGRADINGPRODUCTCODE]",
+    }[command]
+    # Keep the last argument even when the property is absent on a fresh install.
+    return f'{base} [ProductVersion] "{related}"'
 
 
 def add_service_checks(msibuild, package, *, upgrade_trial=False):
@@ -620,10 +635,11 @@ def add_service_checks(msibuild, package, *, upgrade_trial=False):
 
 def verify_service(msiinfo, package, files, actions, *, upgrade_trial=False):
     code = dict(msi_table(msiinfo, package, "Property"))["ProductCode"]
-    if upgrade_trial and code == TRIAL_B:
-        if not (actions["ProcessComponents"] < actions["InstallServices"] < actions["PublishProduct"] <
+    if not upgrade_trial or code == TRIAL_B:
+        if not (actions["CostFinalize"] < actions["MigrateFeatureStates"] < actions["InstallValidate"] <
+                actions["ProcessComponents"] < actions["InstallServices"] < actions["PublishProduct"] <
                 actions["InstallExecute"] < actions["RemoveExistingProducts"] < actions["InstallFinalize"]):
-            raise ValueError("Trial must register the new product before removing its predecessor inside the transaction")
+            raise ValueError("Machine upgrade must register the new product before removing its predecessor inside the transaction")
     elif "RemoveExistingProducts" in actions:
         raise ValueError("Machine test must not remove another product's service")
     if not (actions["InstallInitialize"] < actions["StopServices"] < actions["DeleteServices"] <
@@ -678,7 +694,7 @@ def verify_scope(msiinfo, package, machine, version, *, upgrade_trial=False):
             (guid(MACHINE_UPGRADE), version, "", "", "258", "", "SIDRAVIA_NEWER_PRODUCTS"),
         }:
             raise ValueError("Trial upgrade must require only the exact predecessor")
-    elif machine:
+    elif upgrade_trial:
         if not {
             MACHINE_CONDITION,
             "Installed OR NOT SIDRAVIAEXISTINGFILES",
@@ -688,6 +704,17 @@ def verify_scope(msiinfo, package, machine, version, *, upgrade_trial=False):
             (guid(MACHINE_UPGRADE), "0.0.0", "", "", "258", "", "SIDRAVIA_MACHINE_PRODUCTS"),
         }:
             raise ValueError("Machine test must detect related products without replacing them")
+    elif machine:
+        if not {
+            MACHINE_CONDITION,
+            "Installed OR NOT SIDRAVIAEXISTINGFILES",
+            "Installed OR SIDRAVIA_REPLACED_PRODUCTS OR NOT SIDRAVIAEXISTINGMACHINEFILES",
+            "Installed OR NOT SIDRAVIA_MACHINE_PRODUCTS",
+        } <= conditions or upgrades != {
+            (guid(MACHINE_UPGRADE), "0.0.0", version, "", "257", "", "SIDRAVIA_REPLACED_PRODUCTS"),
+            (guid(MACHINE_UPGRADE), version, "", "", "258", "", "SIDRAVIA_MACHINE_PRODUCTS"),
+        }:
+            raise ValueError("Machine MSI must migrate only older products in the same scope")
     elif not {
         USER_CONDITION,
         "Installed OR NOT SIDRAVIAEXISTINGMACHINEFILES",
