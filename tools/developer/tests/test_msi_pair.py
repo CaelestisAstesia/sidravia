@@ -15,7 +15,7 @@ class InstallerPair(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
+        root = Path(tmp.name).resolve()
         source = root / "msi-input"
         (source / "payload").mkdir(parents=True)
         self.inputs = {"target": "windows-amd64", "version": "0.8.0-alpha.1", "productVersion": "0.8.2"}

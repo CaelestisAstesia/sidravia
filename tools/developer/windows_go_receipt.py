@@ -64,7 +64,7 @@ def artifact_inputs(path, members, digest):
                 names.add(name.casefold())
             root = zipfile.Path(archive)
             return [read(root / member) for member in members]
-    except (zipfile.BadZipFile, RuntimeError, zlib.error, KeyError) as error:
+    except (zipfile.BadZipFile, RuntimeError, zlib.error, KeyError, FileNotFoundError) as error:
         raise ValueError('invalid Windows native ZIP') from error
 
 

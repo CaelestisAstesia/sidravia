@@ -43,6 +43,7 @@ class RPMContracts(unittest.TestCase):
                 linux_rpm.publish_rpm(package, receipt, output, check_source)
             self.assertEqual((output / package.name).read_bytes(), package.read_bytes())
 
+    @unittest.skipUnless(sys.platform == 'linux', 'requires Linux /tmp and Unix socket paths')
     def test_acceptance_uses_explicit_tools_and_only_gui_probes_flutter(self):
         architectures = (('amd64', 'x86_64'), ('arm64', 'aarch64'))
         for kind, (host_arch, rpm_arch) in product(('gui', 'core'), architectures):
