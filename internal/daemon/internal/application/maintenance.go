@@ -42,17 +42,23 @@ func (state *maintenanceState) marshalStatus() (json.RawMessage, *contract.Error
 	return data, nil
 }
 
-// ServiceStatus needs no Application, credentials, or recovery state.
-func ServiceStatus(version, build string, options launchcontract.Options, profiles profileApplication, ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
+// Keep the service surface closed to new methods until their effects have
+// been reviewed for the shared machine account. The ordinary dispatcher owns
+// payload validation, serialization, and the actual configuration/session work.
+func serviceMethodAllowed(method string) bool {
 	switch method {
-	case contract.MethodProfileList:
-		return dispatchProfile(profiles, ctx, method, payload)
-	case contract.MethodDaemonStatus:
-		return dispatchStatus(version, build, options, ctx, method, payload)
-	case contract.MethodUpdateStatus:
-		return (&maintenanceState{}).readStatus(payload)
+	case contract.MethodDaemonStatus, contract.MethodProfileList, contract.MethodUpdateStatus,
+		contract.MethodNetworkInterfaces,
+		contract.MethodConfigurationList, contract.MethodConfigurationGet,
+		contract.MethodConfigurationCreate, contract.MethodConfigurationUpdate,
+		contract.MethodConfigurationSetPassword, contract.MethodConfigurationRemove,
+		contract.MethodSessionStartConfiguration, contract.MethodSessionStop,
+		contract.MethodSessionGet, contract.MethodSessionList,
+		contract.MethodSessionForConfiguration, contract.MethodSessionStopConfiguration,
+		contract.MethodSessionEnsureRunning, contract.MethodSessionRestart, contract.MethodSessionRemove:
+		return true
 	default:
-		return nil, &contract.Error{Code: contract.ErrorCodeMaintenance, Message: "Windows 服务目前仅提供运行状态和机构列表。"}
+		return false
 	}
 }
 
@@ -65,8 +71,8 @@ func (state *maintenanceState) readStatus(payload json.RawMessage) (json.RawMess
 
 // Maintenance admission and typed dispatch share one serialized scope.
 func (dispatcher *ipcDispatcher) handle(ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
-	if dispatcher.options.OwnedByWindowsService() {
-		return ServiceStatus(dispatcher.productVersion, dispatcher.buildID, dispatcher.options, dispatcher.application, ctx, method, payload)
+	if dispatcher.options.OwnedByWindowsService() && !serviceMethodAllowed(method) {
+		return nil, &contract.Error{Code: contract.ErrorCodeMaintenance, Message: "Windows 服务不支持此操作。"}
 	}
 	// The exclusive maintenance path drains requests that were already
 	// admitted to an advanced target lane. In ordinary use those lanes

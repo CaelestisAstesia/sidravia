@@ -4,10 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"sidravia/internal/connection/auth"
-	"sidravia/internal/connection/auth/protocol"
 	profilevalue "sidravia/internal/connection/profile"
-	profilecatalog "sidravia/internal/connection/profile/catalog"
 	"sidravia/internal/ipc/contract"
 )
 
@@ -59,33 +56,4 @@ func dispatchProfile(application profileApplication, ctx context.Context, method
 		}
 	}
 	return result, nil
-}
-
-type profileReader struct {
-	catalog   *profilecatalog.ProfileCatalog
-	protocols *protocol.AuthenticationProtocolRegistry
-}
-
-// OpenServiceProfiles loads only the shipped institutions. No authentication
-// resolver, user configuration or session supervisor is needed.
-func OpenServiceProfiles(ctx context.Context, dir string, protocols *protocol.AuthenticationProtocolRegistry) (profileApplication, error) {
-	catalog, err := profilecatalog.LoadProfileCatalogFromDirectory(ctx, dir, auth.ValidateInstitution)
-	if err != nil {
-		return nil, err
-	}
-	return profileReader{catalog, protocols}, nil
-}
-
-func (reader profileReader) ListInstitutionProfiles(ctx context.Context) ([]profilevalue.Summary, error) {
-	summaries, err := reader.catalog.ListSummaries(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range summaries {
-		factory, err := reader.protocols.GetFactory(summaries[i].AuthenticationProtocolID)
-		if err == nil {
-			summaries[i].OverrideSchemaVersion = overrideSchemaVersion(factory)
-		}
-	}
-	return summaries, nil
 }

@@ -127,6 +127,12 @@ func newApplicationTestSetupWithWallet(t *testing.T, backend credentialstore.Bac
 	if err != nil {
 		t.Fatal(err)
 	}
+	return applicationTestSetupWithCatalog(t, catalog, store)
+}
+
+func applicationTestSetupWithCatalog(t *testing.T, catalog *config.Catalog, store *controlledAppStore) *applicationTestSetup {
+	t.Helper()
+	ctx := t.Context()
 	profiles, err := profilecatalog.NewProfileCatalog([]profilevalue.Profile{appTestProfile("profile-1")})
 	if err != nil {
 		t.Fatal(err)

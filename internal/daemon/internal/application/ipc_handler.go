@@ -36,7 +36,7 @@ func newIPCDispatcher(application *Application, productVersion, buildID string, 
 		application:      application,
 		options:          options,
 		open:             open,
-		restoreAvailable: options.SkipAutoLogin,
+		restoreAvailable: options.SkipAutoLogin && !options.OwnedByWindowsService(),
 		productVersion:   productVersion, buildID: buildID,
 	}
 	if options.SessionMode == contract.SessionMulti {

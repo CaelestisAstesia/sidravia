@@ -48,7 +48,17 @@ func Open(
 	// Secure configuration-root preparation must precede profile traversal.
 	var configurations *configstore.Catalog
 	var err error
-	if paths.CredentialLayout != nil {
+	if options.OwnedByWindowsService() {
+		// The SCM host pins the private directory through shutdown. Never
+		// select the user catalog or its plaintext fallback in this mode.
+		service := paths.CredentialLayout
+		if options.Validate() != nil || service == nil || service.Mode != productlayout.ModeInstalled ||
+			!service.Namespace.IsProduction() || service.ConfigurationsPath != paths.Configurations ||
+			service.InstitutionProfilesDirectory != paths.Profiles {
+			return nil, fmt.Errorf("sidraviad: invalid Windows service data layout: %w", launchcontract.ErrInvalidOptions)
+		}
+		configurations, err = configstore.OpenKeyringOnlyCatalog(ctx, store, paths.Configurations, credentialstore.New(*service))
+	} else if paths.CredentialLayout != nil {
 		configurations, err = configstore.OpenCatalogWithCredentials(ctx, store, paths.Configurations, credentialstore.New(*paths.CredentialLayout))
 	} else {
 		configurations, err = configstore.OpenCatalog(ctx, store, paths.Configurations)

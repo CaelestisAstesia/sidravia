@@ -422,10 +422,10 @@ func TestCommittedConfigurationWriteSupersedesPendingRecovery(t *testing.T) {
 	}
 }
 
-func TestWindowsServiceProbeAcceptsOnlyStatusAndProfiles(t *testing.T) {
+func TestWindowsServiceRestrictsMaintenanceAndUnreviewedMethods(t *testing.T) {
 	setup := newApplicationTestSetup(t)
 	defer setup.cleanup()
-	handler := newIPCDispatcher(setup.application, "version", "build", launchcontract.WindowsService(), nil).handle
+	handler := testIPCHandler(t, setup.application, "version", "build", launchcontract.WindowsService())
 	version := currentConfigurationVersion(t, setup.catalog, "configuration-1")
 	const oneShot = `{"displayName":"fixture","institutionProfileId":"jlu","username":"synthetic","password":"synthetic","networkBindingPolicy":{"mode":"automatically_select_latest_available"}}`
 	if _, err := contract.DecodeSessionStartOneShotPayload([]byte(oneShot)); err != nil {
@@ -441,10 +441,10 @@ func TestWindowsServiceProbeAcceptsOnlyStatusAndProfiles(t *testing.T) {
 		{contract.MethodUpdateResume, `{}`},
 		{contract.MethodUpdateAcknowledge, `{}`},
 		{contract.MethodUpdateAbort, `{}`},
-		{contract.MethodConfigurationUpdate, `{"configurationId":"configuration-1","expectedVersion":"` + version + `","displayName":"renamed"}`},
-		{contract.MethodSessionStartConfiguration, `{"configurationId":"configuration-1","expectedVersion":"` + version + `"}`},
 		{contract.MethodSessionStartOneShot, oneShot},
-		{contract.MethodConfigurationList, `{}`},
+		{contract.MethodOrdinaryAutomationUpdate, `{}`},
+		{contract.MethodDiagnosticsExport, `{}`},
+		{"future.mutation", `{}`},
 	} {
 		_, err := handler(t.Context(), request.method, json.RawMessage(request.payload))
 		if err == nil || err.Code != contract.ErrorCodeMaintenance {
@@ -452,7 +452,7 @@ func TestWindowsServiceProbeAcceptsOnlyStatusAndProfiles(t *testing.T) {
 		}
 	}
 	if after := currentConfigurationVersion(t, setup.catalog, "configuration-1"); after != version {
-		t.Fatal("service probe changed the configuration")
+		t.Fatal("denied service request changed the configuration")
 	}
 	rawProfiles, profileErr := handler(t.Context(), contract.MethodProfileList, json.RawMessage(`{}`))
 	if profileErr != nil {
