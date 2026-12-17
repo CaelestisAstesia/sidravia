@@ -163,6 +163,7 @@ class UserServiceStatus {
     this.registrationKnown = true,
     this.controlOnly = false,
     this.operatorAction,
+    this.startupAction,
   });
   final String? directory;
   final bool available,
@@ -178,6 +179,7 @@ class UserServiceStatus {
   // The installation owns the service. Its operator is managed separately.
   final bool controlOnly;
   final String? operatorAction;
+  final String? startupAction;
 
   bool get canControl =>
       available &&

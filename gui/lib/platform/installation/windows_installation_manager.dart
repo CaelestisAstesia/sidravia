@@ -96,27 +96,35 @@ class WindowsInstallationManager
 
   @override
   Future<UserServiceStatus?> userService(String action) async {
-    if (action == 'grant' || action == 'revoke') {
+    final startup = action == 'automatic' || action == 'manual';
+    if (startup || action == 'grant' || action == 'revoke') {
       return _exclusive(() async {
-        if ((await userService('status'))?.operatorAction != action) {
-          throw const ServiceStatusFailure('管理权限已变化，请重新读取。');
+        final before = await userService('status');
+        if ((startup ? before?.startupAction : before?.operatorAction) !=
+            action) {
+          throw const ServiceStatusFailure('后台服务状态已变化，请重新读取。');
         }
         final result = await _managerProcess.run(
           _updateExecutable('sidraviamanager.exe'),
           ['service', 'operator', action, '--interactive'],
           timeout: const Duration(minutes: 5),
         );
-        if (result.code == 3) throw const IntegrationFailure('已取消权限变更。');
+        final change = startup ? '启动方式变更' : '权限变更';
+        if (result.code == 3) throw IntegrationFailure('已取消$change。');
         if (result.code != 0) {
-          throw const IntegrationFailure('无法变更管理权限，请使用管理员本人账户确认。');
+          throw IntegrationFailure('$change失败，请使用管理员本人账户确认。');
         }
         final current = await userService('status');
-        if (current == null ||
-            (action == 'grant'
-                ? !current.canControl
-                : current.operatorAction != 'grant')) {
-          throw const ServiceStatusFailure('无法确认权限变更，请重新读取。');
-        }
+        final confirmed =
+            current != null &&
+            switch (action) {
+              'grant' => current.canControl,
+              'revoke' => current.operatorAction == 'grant',
+              _ =>
+                current.canControl &&
+                    current.enabled == (action == 'automatic'),
+            };
+        if (!confirmed) throw ServiceStatusFailure('无法确认$change，请重新读取。');
         return current;
       });
     }
@@ -206,11 +214,19 @@ UserServiceStatus decodeMachineService(
   }
   final state = result['userService'];
   final pid = result['daemonPid'];
-  final operatorAction = state is Map<String, dynamic>
-      ? state['operatorAction']
-      : null;
-  if (state is! Map<String, dynamic> ||
-      state['supported'] != true ||
+  const invalid = ServiceStatusFailure('维护工具返回了无效的后台服务状态。');
+  if (state is! Map<String, dynamic>) throw invalid;
+  final operatorAction = state['operatorAction'];
+  final startupAction = state['startupAction'];
+  final enabled = state['enabled'];
+  if (state['supported'] != true ||
+      enabled is! bool ||
+      (enabled && operatorAction != null) ||
+      (startupAction != null &&
+          (action != 'status' ||
+              state['running'] != false ||
+              state['registered'] != true ||
+              startupAction != (enabled ? 'manual' : 'automatic'))) ||
       state['registrationKnown'] != true ||
       state['registered'] != (operatorAction != 'grant') ||
       (operatorAction != null &&
@@ -223,13 +239,13 @@ UserServiceStatus decodeMachineService(
       (state['running'] == true
           ? pid is! int || pid <= 0 || action == 'stop'
           : pid != null || action == 'start')) {
-    throw const ServiceStatusFailure('维护工具返回了无效的后台服务状态。');
+    throw invalid;
   }
   return UserServiceStatus(
     available: true,
     directory: directory,
     running: state['running'] as bool,
-    enabled: false,
+    enabled: enabled,
     linger: false,
     matchesInstallation: true,
     recoveryPending: false,
@@ -238,5 +254,6 @@ UserServiceStatus decodeMachineService(
     canDiscardDamaged: false,
     controlOnly: true,
     operatorAction: operatorAction as String?,
+    startupAction: startupAction as String?,
   );
 }

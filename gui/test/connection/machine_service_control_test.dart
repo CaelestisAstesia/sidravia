@@ -11,6 +11,7 @@ import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 import 'package:sidravia_gui/platform/installation/installation_manager.dart';
 import 'package:sidravia_gui/platform/installation/windows_installation_manager.dart';
 import 'package:sidravia_gui/platform/integration_failure.dart';
+import 'package:sidravia_gui/shared/widgets/design_controls.dart';
 
 import '../support/installation_manager_fixture.dart';
 
@@ -19,12 +20,13 @@ Map<String, dynamic> receipt(bool running) => {
   'ok': true,
   'code': 'ok',
   if (running) 'daemonPid': 42,
-  'userService': {
+  'userService': <String, dynamic>{
     'supported': true,
     'registrationKnown': true,
     'registered': true,
     'directory': directory,
     'running': running,
+    'enabled': false,
   },
 };
 
@@ -113,18 +115,32 @@ Map<String, dynamic> operatorReceipt(
   return value;
 }
 
+Map<String, dynamic> startupReceipt(bool enabled) {
+  final value = enabled ? receipt(false) : operatorReceipt('revoke');
+  final state = value['userService'] as Map<String, dynamic>;
+  state['startupAction'] = enabled ? 'manual' : 'automatic';
+  state['enabled'] = enabled;
+  return value;
+}
+
 class OperatorManager extends Machine {
+  bool automatic = false;
   bool registered = false;
   bool cancel = false;
   @override
   Future<UserServiceStatus> userService(String action) async {
     if (action != 'status') {
       actions.add(action);
-      if (cancel) throw const IntegrationFailure('已取消权限变更。');
-      registered = action == 'grant';
+      if (action == 'automatic' || action == 'manual') {
+        if (cancel) throw const IntegrationFailure('已取消启动方式变更。');
+        automatic = action == 'automatic';
+      } else {
+        if (cancel) throw const IntegrationFailure('已取消权限变更。');
+        registered = action == 'grant';
+      }
     }
     return decodeMachineService(
-      operatorReceipt(registered ? 'revoke' : 'grant'),
+      registered ? startupReceipt(automatic) : operatorReceipt('grant'),
       directory,
       'status',
     );
@@ -158,6 +174,28 @@ void main() {
       isFalse,
     );
   });
+  test('startup requires a matching stopped, registered status', () {
+    for (final invalid in [
+      {'startupAction': 'manual'},
+      {'startupAction': 'other'},
+      {'enabled': true, 'operatorAction': 'revoke'},
+      {'running': true},
+      {'registered': false, 'operatorAction': 'grant'},
+      {'enabled': null},
+    ]) {
+      final value = startupReceipt(invalid['enabled'] == true);
+      (value['userService'] as Map<String, dynamic>).addAll(invalid);
+      if (invalid['running'] == true) value['daemonPid'] = 42;
+      expect(
+        () => decodeMachineService(value, directory, 'status'),
+        throwsA(isA<ServiceStatusFailure>()),
+      );
+    }
+    expect(
+      () => decodeMachineService(startupReceipt(true), directory, 'stop'),
+      throwsA(isA<ServiceStatusFailure>()),
+    );
+  });
   for (final wide in [true, false]) {
     testWidgets(
       'explicit operator approval, cancellation and removal wide=$wide',
@@ -177,6 +215,8 @@ void main() {
         expect(manager.actions, isEmpty);
         expect(find.text('启动后台'), findsNothing);
         expect(find.text('自动启动'), findsNothing);
+        final startup = find.byType(DesignSwitch);
+        expect(startup, findsNothing);
         manager.cancel = true;
         await tester.tap(find.text('授权管理'));
         await tester.pumpAndSettle();
@@ -186,11 +226,32 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('启动后台'), findsOneWidget);
         expect(find.text('授权管理'), findsNothing);
+        expect(tester.widget<DesignSwitch>(startup).value, isFalse);
+        manager.cancel = true;
+        await tester.tap(startup);
+        await tester.pumpAndSettle();
+        expect(find.text('已取消启动方式变更'), findsOneWidget);
+        expect(tester.widget<DesignSwitch>(startup).value, isFalse);
+        manager.cancel = false;
+        await tester.tap(startup);
+        await tester.pumpAndSettle();
+        expect(tester.widget<DesignSwitch>(startup).value, isTrue);
+        expect(find.text('撤销授权'), findsNothing);
+        await tester.tap(startup);
+        await tester.pumpAndSettle();
+        expect(tester.widget<DesignSwitch>(startup).value, isFalse);
         await tester.tap(find.text('撤销授权'));
         await tester.pumpAndSettle();
         expect(find.text('启动后台'), findsNothing);
         expect(find.text('授权管理'), findsOneWidget);
-        expect(manager.actions, ['grant', 'grant', 'revoke']);
+        expect(manager.actions, [
+          'grant',
+          'grant',
+          'automatic',
+          'automatic',
+          'manual',
+          'revoke',
+        ]);
       },
     );
   }
@@ -302,6 +363,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('启动后台'), findsOneWidget);
       expect(controller.connectionPresentation.statusTitle, '后台已停止');
+      expect(
+        tester.widget<DesignSwitch>(find.byType(DesignSwitch)).onChanged,
+        isNull,
+      );
       expect(tray().primaryLabel, '启动后台');
       final stoppedAt = manager.observations;
       await tester.pump(const Duration(minutes: 1));
@@ -309,6 +374,10 @@ void main() {
       manager.running = true;
       await restore();
       expect(find.text('停止后台'), findsOneWidget);
+      expect(
+        tester.widget<DesignSwitch>(find.byType(DesignSwitch)).onChanged,
+        isNull,
+      );
       expect(controller.state, GuiConnectionState.ready);
       expect(connections, 2);
       await restore();
