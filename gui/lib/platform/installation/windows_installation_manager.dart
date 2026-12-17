@@ -96,6 +96,30 @@ class WindowsInstallationManager
 
   @override
   Future<UserServiceStatus?> userService(String action) async {
+    if (action == 'grant' || action == 'revoke') {
+      return _exclusive(() async {
+        if ((await userService('status'))?.operatorAction != action) {
+          throw const ServiceStatusFailure('管理权限已变化，请重新读取。');
+        }
+        final result = await _managerProcess.run(
+          _updateExecutable('sidraviamanager.exe'),
+          ['service', 'operator', action, '--interactive'],
+          timeout: const Duration(minutes: 5),
+        );
+        if (result.code == 3) throw const IntegrationFailure('已取消权限变更。');
+        if (result.code != 0) {
+          throw const IntegrationFailure('无法变更管理权限，请使用管理员本人账户确认。');
+        }
+        final current = await userService('status');
+        if (current == null ||
+            (action == 'grant'
+                ? !current.canControl
+                : current.operatorAction != 'grant')) {
+          throw const ServiceStatusFailure('无法确认权限变更，请重新读取。');
+        }
+        return current;
+      });
+    }
     if (!const {'status', 'start', 'stop'}.contains(action)) {
       throw const IntegrationFailure('此安装不支持该后台操作。');
     }
@@ -137,11 +161,14 @@ class WindowsInstallationManager
     return value;
   }
 
-  Future<Map<String, dynamic>> _run(List<String> args) async {
+  Future<Map<String, dynamic>> _run(List<String> args) =>
+      _exclusive(() => _invoke(args));
+
+  Future<T> _exclusive<T>(Future<T> Function() operation) async {
     if (_busy || _closed) throw const IntegrationFailure('维护操作正在进行或已取消。');
     _busy = true;
     try {
-      return await _invoke(args);
+      return await operation();
     } finally {
       _busy = false;
     }
@@ -179,10 +206,17 @@ UserServiceStatus decodeMachineService(
   }
   final state = result['userService'];
   final pid = result['daemonPid'];
+  final operatorAction = state is Map<String, dynamic>
+      ? state['operatorAction']
+      : null;
   if (state is! Map<String, dynamic> ||
       state['supported'] != true ||
       state['registrationKnown'] != true ||
-      state['registered'] != true ||
+      state['registered'] != (operatorAction != 'grant') ||
+      (operatorAction != null &&
+          (action != 'status' ||
+              state['running'] != false ||
+              (operatorAction != 'grant' && operatorAction != 'revoke'))) ||
       state['directory'] is! String ||
       (state['directory'] as String).toLowerCase() != directory.toLowerCase() ||
       state['running'] is! bool ||
@@ -203,5 +237,6 @@ UserServiceStatus decodeMachineService(
     recoveryBlocked: false,
     canDiscardDamaged: false,
     controlOnly: true,
+    operatorAction: operatorAction as String?,
   );
 }

@@ -99,7 +99,100 @@ class _Client implements SidraviaIpcClient {
       throw StateError('Unexpected service operation');
 }
 
+Map<String, dynamic> operatorReceipt(
+  String action, {
+  bool running = false,
+  bool? registered,
+}) {
+  final value = receipt(running);
+  final state = value['userService'] as Map<String, dynamic>;
+  state['operatorAction'] = action;
+  state['registered'] = registered ?? (action == 'revoke');
+  return value;
+}
+
+class OperatorManager extends Machine {
+  bool registered = false;
+  bool cancel = false;
+  @override
+  Future<UserServiceStatus> userService(String action) async {
+    if (action != 'status') {
+      actions.add(action);
+      if (cancel) throw const IntegrationFailure('已取消权限变更。');
+      registered = action == 'grant';
+    }
+    return decodeMachineService(
+      operatorReceipt(registered ? 'revoke' : 'grant'),
+      directory,
+      'status',
+    );
+  }
+}
+
 void main() {
+  test('operator actions require matching stopped registration and explicit status', () {
+    for (final value in [
+      operatorReceipt('grant', registered: true),
+      operatorReceipt('revoke', registered: false),
+      operatorReceipt('revoke', running: true),
+      operatorReceipt('grant', running: true),
+      operatorReceipt('replace', registered: true),
+    ]) {
+      expect(
+        () => decodeMachineService(value, directory, 'status'),
+        throwsA(isA<ServiceStatusFailure>()),
+      );
+    }
+    expect(
+      () => decodeMachineService(operatorReceipt('revoke'), directory, 'stop'),
+      throwsA(isA<ServiceStatusFailure>()),
+    );
+    expect(
+      decodeMachineService(
+        operatorReceipt('grant'),
+        directory,
+        'status',
+      ).canControl,
+      isFalse,
+    );
+  });
+  for (final wide in [true, false]) {
+    testWidgets(
+      'explicit operator approval, cancellation and removal wide=$wide',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(wide ? 1000 : 360, 640);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final manager = OperatorManager();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: wide ? ThemeData.light() : ThemeData.dark(),
+            home: Scaffold(body: IntegrationSettings(manager: manager)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(manager.actions, isEmpty);
+        expect(find.text('启动后台'), findsNothing);
+        expect(find.text('自动启动'), findsNothing);
+        manager.cancel = true;
+        await tester.tap(find.text('授权管理'));
+        await tester.pumpAndSettle();
+        expect(find.text('已取消权限变更'), findsOneWidget);
+        manager.cancel = false;
+        await tester.tap(find.text('授权管理'));
+        await tester.pumpAndSettle();
+        expect(find.text('启动后台'), findsOneWidget);
+        expect(find.text('授权管理'), findsNothing);
+        await tester.tap(find.text('撤销授权'));
+        await tester.pumpAndSettle();
+        expect(find.text('启动后台'), findsNothing);
+        expect(find.text('授权管理'), findsOneWidget);
+        expect(manager.actions, ['grant', 'grant', 'revoke']);
+      },
+    );
+  }
+
   for (final failures in [1, 2]) {
     testWidgets(
       'late running receipt resumes one observation after $failures pipe failures',

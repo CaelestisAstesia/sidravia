@@ -185,7 +185,8 @@ class GuiController extends ChangeNotifier {
   bool get _managedBackendStopped =>
       _userServiceStatus?.canControl == true && !_userServiceStatus!.running;
   bool get _pauseServiceReconnect =>
-      _managedBackendStopped && _userServiceStatus?.controlOnly == true;
+      _userServiceStatus?.controlOnly == true &&
+      (_managedBackendStopped || _userServiceStatus?.operatorAction == 'grant');
   GuiCapabilities get capabilities => GuiCapabilities(
     state: _state,
     snapshot: _snapshot,

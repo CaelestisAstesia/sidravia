@@ -162,6 +162,7 @@ class UserServiceStatus {
     required this.canDiscardDamaged,
     this.registrationKnown = true,
     this.controlOnly = false,
+    this.operatorAction,
   });
   final String? directory;
   final bool available,
@@ -174,11 +175,16 @@ class UserServiceStatus {
       recoveryBlocked,
       canDiscardDamaged;
   final bool registrationKnown;
-  // The installation owns registration. Only status, start and stop apply.
+  // The installation owns the service. Its operator is managed separately.
   final bool controlOnly;
+  final String? operatorAction;
 
   bool get canControl =>
-      available && matchesInstallation && !recoveryPending && !recoveryBlocked;
+      available &&
+      matchesInstallation &&
+      operatorAction != 'grant' &&
+      !recoveryPending &&
+      !recoveryBlocked;
 }
 
 abstract interface class UserServiceManager {
