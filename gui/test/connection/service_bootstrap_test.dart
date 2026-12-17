@@ -39,6 +39,31 @@ class _Client
   final int pid;
   final subscription = _Subscription();
   final calls = <Symbol>[];
+  OrdinaryAutomation? automation;
+
+  @override
+  Future<OrdinaryAutomation?> ordinaryAutomation() async {
+    calls.add(#ordinaryAutomation);
+    return automation;
+  }
+
+  @override
+  Future<OrdinaryAutomation> updateOrdinaryAutomation({
+    ConfigurationSummary? target,
+    bool? autoLogin,
+    bool? autoReconnect,
+    bool allowInsecureStorage = false,
+  }) async {
+    calls.add(#updateOrdinaryAutomation);
+    expect(allowInsecureStorage, isFalse);
+    return automation = OrdinaryAutomation(
+      selectedConfigurationId:
+          target?.id ?? automation!.selectedConfigurationId,
+      autoLogin: autoLogin ?? automation!.autoLogin,
+      autoReconnect: autoReconnect ?? automation!.autoReconnect,
+    );
+  }
+
   @override
   Future<DaemonStatus> daemonStatus() async {
     calls.add(#daemonStatus);
@@ -220,6 +245,41 @@ void main() {
       expect(client.selected, ('second', 'v-second'));
     },
   );
+  test('service automation follows the verified connection and stops on disconnect', () async {
+    final client = _Multiple()
+      ..automation = const OrdinaryAutomation(
+        selectedConfigurationId: 'first',
+        autoLogin: false,
+        autoReconnect: false,
+      );
+    final c = GuiController(
+      bootstrapper: _ServiceBootstrap(),
+      connector: (_) async => client,
+    );
+    addTearDown(c.close);
+    await c.start();
+    expect(c.capabilities.selectedConfiguration?.id, 'first');
+    expect(c.capabilities.ordinaryAutomation?.autoLogin, isFalse);
+    expect(
+      await c.setOrdinaryAutomation(target: c.snapshot!.configurations.last),
+      isTrue,
+    );
+    expect(c.capabilities.selectedConfiguration?.id, 'second');
+    expect(await c.setOrdinaryAutomation(autoLogin: true), isTrue);
+    expect(await c.setOrdinaryAutomation(autoReconnect: true), isTrue);
+    expect(c.capabilities.ordinaryAutomation?.autoLogin, isTrue);
+    expect(c.capabilities.ordinaryAutomation?.autoReconnect, isTrue);
+    expect(c.supportsOverrideEditing, isFalse);
+    expect(c.canRestartCore, isFalse);
+    await client.subscription.source.close();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.capabilities.canSetOrdinaryAutomation, isFalse);
+    expect(await c.setOrdinaryAutomation(autoLogin: false), isFalse);
+    expect(
+      client.calls.where((call) => call == #updateOrdinaryAutomation),
+      hasLength(3),
+    );
+  });
   for (final pid in [42, 43]) {
     test(
       'service checks PID $pid before opening a shared subscription',
@@ -236,6 +296,7 @@ void main() {
           expect(c.state, GuiConnectionState.ready);
           expect(c.snapshot?.network?.revision, BigInt.zero);
           expect(c.snapshot?.ordinaryAutomation, isNull);
+          expect(await c.setOrdinaryAutomation(autoLogin: true), isFalse);
           expect(c.supportsOverrideEditing, isFalse);
         } else {
           expect(c.failure?.code, 'ipc_handshake_failed');
@@ -248,6 +309,7 @@ void main() {
           if (pid == 42) ...[
             #profileList,
             #configurationList,
+            #ordinaryAutomation,
             #subscribeStateEvents,
           ],
           #close,

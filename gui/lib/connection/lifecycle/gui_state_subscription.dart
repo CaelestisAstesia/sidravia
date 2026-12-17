@@ -27,8 +27,7 @@ extension _GuiStateSubscription on GuiController {
       if (!_canUseClient(generation, client)) return;
       final configurations = await client.configurationList();
       if (!_canUseClient(generation, client)) return;
-      final automation =
-          service == null && client is SidraviaOrdinaryAutomationClient
+      final automation = client is SidraviaOrdinaryAutomationClient
           ? await (client as SidraviaOrdinaryAutomationClient)
                 .ordinaryAutomation()
           : null;
