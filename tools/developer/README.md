@@ -194,6 +194,38 @@ alongside their `.msi.json` receipts. A failed run may leave an empty
 directory. These unsigned local packages still need isolated native
 installation and upgrade acceptance. This command does not publish them.
 
+### Verify Windows service replacement
+
+Use a disposable Windows x64 guest and two distinct, receipt-verified MSI
+versions built with the same service component identity. Keep the user and
+machine scopes separate. The shared payload does not imply shared privileges.
+
+1. Install the older machine package and grant the interactive local administrator
+   access. Stop the service. Record the installed product, daemon hash, service
+   start type and equality checks for the operator, service DACL and registry
+   permissions. Keep identities and raw security descriptors out of reports.
+2. Start the newer MSI from the filtered desktop. Check cancellation first,
+   then approve UAC. Verify both the new install and nested old removal.
+   In the verbose Installer log, check actual execution of both deferred
+   `CheckServiceIntegrity` actions, not only the scheduling return codes.
+   Neither transaction should reinstall the service. Repeat with automatic
+   and manual startup and confirm ordinary start and stop still work.
+3. In separate negative runs, use another local administrator and alter the
+   service DACL. Expect rejection before replacement. In a disposable unsigned
+   test copy with its own package code, inject a failing Type 19 action between
+   RemoveExistingProducts and InstallFinalize. Verify restoration against the
+   original snapshot, then retry with the unchanged new package.
+4. Confirm a per-user MSI cannot take over the machine installation. Restore
+   manual startup before revocation, revoke and uninstall. Verify the service,
+   registration and product are absent. Install, upgrade and uninstall the user
+   pair without elevation.
+
+Exit codes 41–43 identify the invoking account, ownership checks and operator
+registration respectively. The deferred checker uses 44–47 for SCM access,
+stopped state and descriptor retrieval, 48–52 for protected registration and
+ACL checks, and 53 for the execution context. A final 1603 alone cannot
+identify the rejected check.
+
 ## Core distributions
 
 The supported delivery matrix is smaller than the Cartesian product of UI,

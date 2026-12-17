@@ -85,7 +85,28 @@ MGR 管理计划任务根目录中的 `SidraviaDaemon`，按当前用户登录�
 
 ## 安装与卸载
 
-MSI 负责程序文件的安装、更新和卸载。首次安装可配置自启、PATH 和快捷方式，步骤见[快速开始](quick-start.md#windows)。日常更新保留自启和 PATH 设置。最终卸载尝试清理该安装拥有的登录任务及 PATH，保留其他应用的登记。单独删除本机数据前，先按[备份与卸载](privacy.md#备份与卸载)确认范围。若卸载后仍启动旧版，请核对任务计划里的执行路径和账户，以及 PATH 指向的旧目录。
+当前用户版 MSI 负责程序文件的安装、更新和卸载。首次安装可配置自启、PATH 和快捷方式，步骤见[快速开始](quick-start.md#windows)。日常更新保留自启和 PATH 设置。最终卸载尝试清理该安装拥有的登录任务及 PATH，保留其他应用的登记。单独删除本机数据前，先按[备份与卸载](privacy.md#备份与卸载)确认范围。若卸载后仍启动旧版，请核对任务计划里的执行路径和账户，以及 PATH 指向的旧目录。
+
+### 系统服务维护
+
+仅适用于 Windows x64 系统安装包。日常启停使用已登记的管理员账户，无需提升权限。要卸载已授权的系统版，先停止服务并退出客户端。由登记管理员本人以管理员身份打开 PowerShell，进入系统版安装目录，核对服务的可执行路径、账户和启动方式。
+
+```powershell
+Get-CimInstance Win32_Service -Filter "Name='Sidravia'" |
+    Select-Object State, StartMode, StartName, PathName
+```
+
+确认服务已停止、账户为 `NT SERVICE\Sidravia`，且路径指向本次安装的 `sidraviad.exe`。如果服务设为自动启动，先恢复手动启动。遇到路径或账户不符时停止操作。
+
+```powershell
+Set-Service -Name Sidravia -StartupType Manual
+```
+
+在同一窗口运行以下命令，核对提示并确认撤销。撤销成功后再从 Windows 已安装的应用中卸载。
+
+```powershell
+.\sidraviamanager.exe service operator revoke --interactive
+```
 
 ## JSON 输出与退出码
 
