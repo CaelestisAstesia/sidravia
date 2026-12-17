@@ -22,10 +22,10 @@ jobs:
         run: |
           flutter pub get --enforce-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          flutter build windows --release --no-pub --build-name 0.8.0-dev.msi.24 --build-number 153
+          flutter build windows --release --no-pub --build-name 0.8.0-alpha.1 --build-number 2
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item -Recurse -LiteralPath build/windows/x64/runner/Release -Destination ../application
-          flutter build windows --release --no-pub --target integration_test/windows_service_control_test.dart --build-name 0.8.0-dev.msi.24 --build-number 153
+          flutter build windows --release --no-pub --target integration_test/windows_service_control_test.dart --build-name 0.8.0-alpha.1 --build-number 2
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Move-Item -LiteralPath build/windows/x64/runner/Release -Destination ../runner
           exit $LASTEXITCODE
