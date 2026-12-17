@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sidravia_gui/app/navigation/app_destination.dart';
+import 'package:sidravia_gui/features/home/home_page.dart';
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/desktop/tray_popover_contract.dart';
@@ -192,6 +194,42 @@ void main() {
       },
     );
   }
+
+  testWidgets('pending grant links to settings without changing access', (
+    tester,
+  ) async {
+    final manager = OperatorManager()..running = false;
+    final controller = GuiController(bootstrapper: manager)
+      ..bindUserService(manager);
+    await controller.start();
+    await tester.pump();
+    final home = controller.connectionPresentation;
+    expect(home.statusTitle, '后台待授权');
+    final destinations = <AppPage>[];
+    for (final wide in [true, false]) {
+      await tester.binding.setSurfaceSize(Size(wide ? 1050 : 390, 780));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: wide ? ThemeData.light() : ThemeData.dark(),
+          home: Scaffold(
+            body: HomePage(
+              controller: controller,
+              onNavigate: destinations.add,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('请在设置中选择「授权管理」'), findsOneWidget);
+      await tester.ensureVisible(find.text('设置'));
+      await tester.tap(find.text('设置'));
+      expect(destinations.removeLast(), AppPage.settings);
+    }
+    await tester.binding.setSurfaceSize(null);
+    expect(home.primaryLabel, '重试连接');
+    expect(manager.actions, isEmpty);
+    await controller.close();
+  });
 
   for (final failures in [1, 2]) {
     testWidgets(
