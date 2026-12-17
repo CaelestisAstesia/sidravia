@@ -22,10 +22,11 @@ using namespace sidravia_desktop;
 // outside the Flutter task, so shutdown can safely join the raster thread.
 static void defer_engine_release(gpointer data, GObject* engine, gboolean last) {
   if (!last) return;
+  g_object_ref(engine);
+  g_object_remove_toggle_ref(engine, defer_engine_release, data);
   g_idle_add_full(G_PRIORITY_HIGH, +[](gpointer) -> gboolean {
     return G_SOURCE_REMOVE;
-  }, g_object_ref(engine), g_object_unref);
-  g_object_remove_toggle_ref(engine, defer_engine_release, data);
+  }, engine, g_object_unref);
 }
 
 static FlValue* main_visibility(DesktopShell* s) {
@@ -105,9 +106,13 @@ static void frame_pressed(GtkGestureMultiPress* gesture, gint presses,
         button->x_root, button->y_root, button->time);
   }
 }
-static void restore(DesktopShell* s) {
+static void finish_startup(DesktopShell* s) {
   s->starting = false;
   if (s->startup_timeout) { g_source_remove(s->startup_timeout); s->startup_timeout = 0; }
+}
+static void restore(DesktopShell* s) {
+  if (s->destroying) return;
+  finish_startup(s);
   gtk_window_deiconify(s->window);
   gtk_window_present(s->window);  // Wayland compositor owns placement/activation policy.
   visibility(s);
@@ -135,9 +140,9 @@ static gboolean delete_window(GtkWidget*, GdkEvent*, gpointer data) {
 }
 static void tray_connection(AppIndicator*, gboolean connected, gpointer data) {
   auto* s = static_cast<DesktopShell*>(data);
+  if (s->destroying) return;
   if (connected && s->starting && s->frame_received && s->hidden) {
-    s->starting = false;
-    if (s->startup_timeout) { g_source_remove(s->startup_timeout); s->startup_timeout = 0; }
+    finish_startup(s);
   } else if (!connected && s->frame_received && !s->starting) {
     restore(s);
     invoke(s->desktop, "trayUnavailable");
@@ -232,8 +237,10 @@ static void desktop_call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     s->exiting = false; reply(call);
   } else if (g_str_equal(method, "destroy")) {
     reply(call);
+    if (s->destroying) return;
+    s->destroying = true;
+    finish_startup(s);
     auto* engine = fl_view_get_engine(s->view);
-    if (!engine) return;  // The window has already been destroyed.
     app_indicator_set_status(s->indicator, APP_INDICATOR_STATUS_PASSIVE);
     g_cancellable_cancel(s->cancel);
     // Removing the last window can otherwise end the loop while Flutter
