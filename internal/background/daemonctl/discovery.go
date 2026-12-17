@@ -103,16 +103,13 @@ func probeInContext(ctx context.Context, identity Identity, ns productlayout.Nam
 	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			busy, lockErr := inspectSingleton(ns, path, deps)
-			if busy || lockErr != nil {
-				return ProbeResult{State: ProbeUnreachable, leaseBusy: busy}, nil
-			}
-			return ProbeResult{State: ProbeStopped}, nil
+			return probeWithoutStatus(ns, path, deps, contract.RuntimeInfo{}, ProbeUnreachable), nil
 		}
 		return ProbeResult{State: ProbeMalformed}, nil
 	}
 	if !matchesIdentity(identity, info) {
-		return ProbeResult{Info: info, State: ProbeIncompatible}, nil
+		// Never dial a different build, even if its record looks valid.
+		return probeWithoutStatus(ns, path, deps, info, ProbeIncompatible), nil
 	}
 	status, statusErr := statusFor(ctx, identity, deps, info)
 	if err := ctx.Err(); err != nil {
@@ -122,24 +119,31 @@ func probeInContext(ctx context.Context, identity Identity, ns productlayout.Nam
 		return ProbeResult{Info: info, State: ProbeIncompatible}, nil
 	}
 	if statusErr != nil || !validApplicationMode(status) {
-		if status == nil && deps.singletonBusy != nil {
-			busy, lockErr := inspectSingleton(ns, path, deps)
-			if !busy && lockErr == nil {
-				// A dead generation can leave its runtime record behind.
-				return ProbeResult{State: ProbeStopped}, nil
-			}
-			return ProbeResult{Info: info, State: ProbeUnreachable, leaseBusy: busy}, nil
+		if status == nil {
+			return probeWithoutStatus(ns, path, deps, info, ProbeUnreachable), nil
 		}
 		return ProbeResult{Info: info, State: ProbeUnreachable, Status: status}, nil
 	}
 	return ProbeResult{Info: info, State: ProbeReachable, Status: status}, nil
 }
 
-func inspectSingleton(ns productlayout.Namespace, path string, deps dependencies) (bool, error) {
+// A record can outlive its writer, including across an upgrade. Only a
+// confirmed free lease permits treating such a record as stopped.
+func probeWithoutStatus(ns productlayout.Namespace, path string, deps dependencies, info contract.RuntimeInfo, fallback ProbeState) ProbeResult {
+	result := ProbeResult{Info: info, State: fallback}
 	if deps.singletonBusy == nil {
-		return false, nil
+		if info == (contract.RuntimeInfo{}) {
+			return ProbeResult{State: ProbeStopped}
+		}
+		return result
 	}
-	return deps.singletonBusy(ns, path)
+	busy, err := deps.singletonBusy(ns, path)
+	if !busy && err == nil {
+		result.State = ProbeStopped
+	} else if fallback == ProbeUnreachable {
+		result.leaseBusy = busy
+	}
+	return result
 }
 
 // Connect opens a direct connection to exactly the supplied runtime generation.

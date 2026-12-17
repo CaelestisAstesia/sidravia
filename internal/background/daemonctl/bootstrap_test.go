@@ -524,3 +524,55 @@ func TestColdAcquisitionChecksInstallationOfPublishedPeer(t *testing.T) {
 		t.Fatalf("err=%v checked=%d connections=%d", err, checked, probes)
 	}
 }
+
+func TestUpgradeWithPreviousRuntimeRecord(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		busy       bool
+		lockErr    error
+		replaced   bool
+		version    string
+		wantLaunch int
+		wantErr    error
+	}{
+		{"old version stopped", false, nil, false, "0.7.0-alpha.5", 1, nil},
+		{"same version rebuilt", false, nil, false, "1.0.0", 1, nil},
+		{"previous process active", true, nil, false, "0.7.0-alpha.5", 0, ErrIncompatibleGeneration},
+		{"lease unknown", false, os.ErrPermission, false, "0.7.0-alpha.5", 0, ErrIncompatibleGeneration},
+		{"different incompatible winner", false, nil, true, "0.7.0-alpha.5", 1, ErrIncompatibleGeneration},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := runtime(7)
+			old.ProductVersion = tc.version
+			old.BuildID = "old"
+			launches, reads := 0, 0
+			deps := testDependencies(func(string) (contract.RuntimeInfo, error) {
+				if launches == 0 {
+					return old, nil
+				}
+				reads++
+				if tc.replaced {
+					winner := old
+					winner.Token = "replacement"
+					return winner, nil
+				}
+				// The new process holds the lease before publishing.
+				if reads == 1 {
+					return old, nil
+				}
+				return runtime(1), nil
+			}, func(_ context.Context, info contract.RuntimeInfo, _ Identity) (Client, error) {
+				if info != runtime(1) {
+					t.Fatal("contacted an incompatible generation")
+				}
+				return statusClient(t, "desktop", intPtr(42)), nil
+			})
+			deps.singletonBusy = func(productlayout.Namespace, string) (bool, error) { return tc.busy || launches > 0, tc.lockErr }
+			deps.launch = func(launchcontract.Options, string) (daemonLaunch, error) { launches++; return daemonLaunch{}, nil }
+			got, err := ensure(testIdentity(t), mustDesktop(t, 42), "", deps)
+			if !errors.Is(err, tc.wantErr) || launches != tc.wantLaunch || (err == nil && got != Started) {
+				t.Fatalf("got %s err=%v launches=%d", got, err, launches)
+			}
+		})
+	}
+}
