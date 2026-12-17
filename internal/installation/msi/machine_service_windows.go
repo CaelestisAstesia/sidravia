@@ -16,7 +16,7 @@ const machineService = "Sidravia"
 
 var (
 	ErrMachineRegistrationPresent = errors.New("machine service registration must be absent before installation, removal or replacement")
-	ErrMachineOwnerMismatch       = errors.New("machine service has no matching unique owning product")
+	ErrMachineOwnerMismatch       = errors.New("machine service ownership does not match the installed products")
 	ErrMachineServiceActive       = errors.New("machine service is not stopped")
 )
 
@@ -24,13 +24,16 @@ var (
 // Installer owns the actual service transaction. A preflight does not lock
 // out other administrators changing SCM configuration after the check.
 func CheckMachineService(code, executable string, removing bool) error {
-	return checkUnprovisionedMachine(Product{Code: code}, executable, removing)
+	if !removing {
+		return checkUnprovisionedMachine(executable)
+	}
+	return checkUnprovisionedMachine(executable, Product{Code: code})
 }
 
-// No MSI transaction may inherit, revoke or transfer an operator grant.
+// Ordinary installs and removals never inherit or change an operator grant.
 // Even when SCM has no service, a stale registration blocks installation.
-func checkUnprovisionedMachine(owner Product, executable string, requireOwner bool) error {
-	if err := checkMachineService(owner, executable, requireOwner); err != nil {
+func checkUnprovisionedMachine(executable string, owners ...Product) error {
+	if err := checkMachineService(executable, owners...); err != nil {
 		return err
 	}
 	return requireRegistrationAbsent(registry.LOCAL_MACHINE, `SOFTWARE\Sidravia\Service`)
@@ -50,10 +53,10 @@ func requireRegistrationAbsent(root registry.Key, path string) error {
 // CheckStoppedMachineService requires one registered product owning a stopped
 // service. Operator authorization is separate from installation ownership.
 func CheckStoppedMachineService(code, executable string) error {
-	return checkMachineService(Product{Code: code}, executable, true)
+	return checkMachineService(executable, Product{Code: code})
 }
 
-func checkMachineService(owner Product, executable string, requireOwner bool) (result error) {
+func checkMachineService(executable string, owners ...Product) (result error) {
 	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
 	if err != nil {
 		return err
@@ -73,9 +76,13 @@ func checkMachineService(owner Product, executable string, requireOwner bool) (r
 	if err != nil {
 		return err
 	}
-	if requireOwner {
+	requireOwner := len(owners) != 0
+	if len(products) != len(owners) {
+		return ErrMachineOwnerMismatch
+	}
+	for _, owner := range owners {
 		product, found := products[owner.Code]
-		if !found || len(products) != 1 {
+		if !found {
 			return ErrMachineOwnerMismatch
 		}
 		desktop, err := PerMachine.HasDesktop(product)
@@ -85,8 +92,6 @@ func checkMachineService(owner Product, executable string, requireOwner bool) (r
 		if owner.Version != "" && (owner != product || desktop) {
 			return errors.New("upgrade trial requires the exact Core-only product")
 		}
-	} else if len(products) != 0 {
-		return errors.New("machine product already installed")
 	}
 
 	scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)

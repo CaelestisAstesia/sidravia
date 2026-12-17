@@ -26,12 +26,45 @@ func trialOwner(code string, removing bool) (Product, error) {
 	}
 }
 
-// CheckUpgradeTrial never transfers operator authorization. Any service
-// registration key, including an incomplete one, excludes this isolated test.
-func CheckUpgradeTrial(code, executable string, removing bool) error {
-	owner, err := trialOwner(code, removing)
+// CheckUpgradeTrial permits an existing grant only during the two halves of
+// the isolated replacement. The manager owns operator identity verification.
+func CheckUpgradeTrial(code, executable, action string, checkOperator func() error) error {
+	owners, replacing, err := trialOwners(code, action)
 	if err != nil {
 		return err
 	}
-	return checkUnprovisionedMachine(owner, executable, owner.Code != "")
+	if !replacing {
+		return checkUnprovisionedMachine(executable, owners...)
+	}
+	if err := checkMachineService(executable, owners...); err != nil {
+		return err
+	}
+	if checkOperator == nil {
+		return ErrMachineRegistrationPresent
+	}
+	return checkOperator()
+}
+
+// A caller-supplied upgrade property alone cannot authorize removal: the
+// late nested action must see both exact products as installed owners.
+func trialOwners(code, action string) ([]Product, bool, error) {
+	owner, err := trialOwner(code, action != "check-trial-install")
+	if err != nil {
+		return nil, false, err
+	}
+	switch action {
+	case "check-trial-install":
+		if code == trialA {
+			return nil, false, nil
+		}
+		return []Product{owner}, true, nil
+	case "check-trial-remove":
+		return []Product{owner}, false, nil
+	case "check-trial-replace":
+		if code == trialA {
+			successor, err := trialOwner(trialB, true)
+			return []Product{owner, successor}, true, err
+		}
+	}
+	return nil, false, ErrMachineOwnerMismatch
 }
