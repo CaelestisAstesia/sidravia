@@ -285,7 +285,10 @@ def accept(root, packages, env, source, *, go, flutter):
     # root inspect them without acquiring any privilege over the real host.
     local = root / '.local'
     local.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='linux-rpm-session-', dir=local) as tmp:
+    # Installed and portable processes share this directory across bwrap.
+    # Keep socket names within sockaddr_un even in a deeply nested checkout.
+    with (tempfile.TemporaryDirectory(prefix='linux-rpm-session-', dir=local) as tmp,
+          tempfile.TemporaryDirectory(prefix='sdrv-rpm-', dir='/tmp') as runtime):
         session = Path(tmp)
         verified_packages = []
         for index, (package, receipt) in enumerate(zip(packages, receipts, strict=True)):
@@ -296,8 +299,6 @@ def accept(root, packages, env, source, *, go, flutter):
             verify(staged, receipt)
             Path(str(staged) + '.json').write_text(json.dumps(receipt))
             verified_packages.append(staged)
-        runtime = session / 'runtime'
-        runtime.mkdir(mode=0o700)
         config = session / 'bus.conf'
         config.write_text('<busconfig><type>session</type><listen>unix:abstract=sidravia-rpm-' + uuid.uuid4().hex + '</listen>'
             '<auth>EXTERNAL</auth><policy context="default"><allow own="*"/>'

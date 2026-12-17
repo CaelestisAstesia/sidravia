@@ -153,8 +153,8 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
                '--ro-bind', str(sysroot / 'usr/share/applications'), '/usr/share/applications',
                '--ro-bind', str(sysroot / 'usr/share/icons/hicolor'), '/usr/share/icons/hicolor',
                '--tmpfs', '/home', '--bind', str(owned), str(owned),
-               '--bind', session_runtime, session_runtime,
-               '--bind', env['TMPDIR'], '/tmp', '--chdir', str(owned)]
+               '--bind', env['TMPDIR'], '/tmp',
+               '--bind', session_runtime, session_runtime, '--chdir', str(owned)]
         if not core:
             prefix += ['--ro-bind', environment['WAYLAND_DISPLAY'], environment['WAYLAND_DISPLAY']]
         if (sysroot / APP.relative_to('/')).exists():
