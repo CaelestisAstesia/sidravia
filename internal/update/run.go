@@ -118,7 +118,7 @@ func Run(ctx context.Context, args []string, version, buildID string, out io.Wri
 	outcome := store.WithMutation(ctx, func(m candidatecache.Mutation) request.Outcome {
 		logger.Debug("复核发行候选", "event", "update_phase", "phase", "verify_candidate")
 		source := github.NewGitHub(nil)
-		state, outcome := query.Check(ctx, source, selection, layout, false, m)
+		state, outcome := query.Check(ctx, source, selection, layout, m)
 		if !outcome.OK {
 			return outcome
 		}

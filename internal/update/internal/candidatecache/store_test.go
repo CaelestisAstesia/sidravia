@@ -1,6 +1,7 @@
 package candidatecache
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -8,8 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"sidravia/internal/release"
+	"sidravia/internal/update/internal/github"
 	"sidravia/internal/update/internal/request"
 )
 
@@ -150,5 +153,57 @@ func TestMutationPreservesVerifiedDownloadAndRetiresSupersededPackage(t *testing
 	})
 	if out.OK || out.Code != "cache_invalid" {
 		t.Fatalf("cache accepted a same-size replacement with different bytes: %+v", out)
+	}
+}
+
+func TestSystemPackageCheckSharesBackoffWithoutReadingDeployment(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", home)
+	t.Setenv("LOCALAPPDATA", home)
+	t.Setenv("HOME", home)
+	ctx := context.Background()
+	store, failure := Open(t.TempDir(), release.Selection{Kind: "gui-rpm", Channel: "stable"})
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	noQuery := func(Source) request.Outcome {
+		t.Fatal("unexpected concurrent or rate-limited query")
+		return request.Success(nil)
+	}
+	out := store.WithSource(ctx, func(Source) request.Outcome {
+		if competing := store.WithSource(ctx, noQuery); competing.Code != "update_busy" {
+			t.Fatalf("competing check: %+v", competing)
+		}
+		return request.Success(nil)
+	})
+	if !out.OK {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(store.Root()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected deployment directory: %v", err)
+	}
+	path := filepath.Join(store.Root(), stateFileName)
+	if err := store.secure.Replace(ctx, path, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, failure := store.Read(ctx); failure == nil || failure.Code != "cache_invalid" {
+		t.Fatalf("invalid fixture: %+v", failure)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = store.WithSource(ctx, func(source Source) request.Outcome {
+		err := &github.RateLimitError{RetryAt: time.Now().Add(time.Hour)}
+		return source.SourceFailure(ctx, err, request.SourceCode(err), request.SourceMessage(err), nil)
+	})
+	if out.Code != "rate_limited" {
+		t.Fatalf("source failed on invalid deployment: %+v", out)
+	}
+	if out = store.WithSource(ctx, noQuery); out.Code != "rate_limited" {
+		t.Fatalf("missing backoff: %+v", out)
+	}
+	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(before, data) {
+		t.Fatalf("deployment receipt changed: %q %v", data, err)
 	}
 }

@@ -59,12 +59,25 @@ func Run(ctx context.Context, args []string, version string, out io.Writer) int 
 	if failure != nil {
 		return write(request.Fail(failure.Code, failure.Message, failure.Result))
 	}
+	if systemManaged {
+		return write(store.WithSource(ctx, func(session candidatecache.Source) request.Outcome {
+			state, err := discover(ctx, source, selection)
+			if err != nil {
+				return session.SourceFailure(ctx, err, request.SourceCode(err), request.SourceMessage(err), nil)
+			}
+			if candidate := state.Check.Candidate; candidate != nil {
+				candidate.CanApply = false
+				candidate.ApplyReason = "system_package_managed"
+			}
+			return request.Success(state)
+		}))
+	}
 	if _, _, failure := store.Read(ctx); failure != nil {
 		return write(request.Fail(failure.Code, failure.Message, failure.Result))
 	}
 	outcome := store.WithMutation(ctx, func(m candidatecache.Mutation) request.Outcome {
-		state, outcome := Check(ctx, source, selection, layout, systemManaged, m)
-		if !outcome.OK || systemManaged {
+		state, outcome := Check(ctx, source, selection, layout, m)
+		if !outcome.OK {
 			return outcome
 		}
 		return m.Commit(ctx, state, "")
@@ -74,18 +87,12 @@ func Run(ctx context.Context, args []string, version string, out io.Writer) int 
 
 // Check shares selection and cache projection with updater's download/apply
 // path. It runs while the caller owns the candidate cache mutation.
-func Check(ctx context.Context, source *github.GitHub, selection release.Selection, layout productlayout.Layout, systemManaged bool, m candidatecache.Mutation) (candidatecache.State, request.Outcome) {
+func Check(ctx context.Context, source *github.GitHub, selection release.Selection, layout productlayout.Layout, m candidatecache.Mutation) (candidatecache.State, request.Outcome) {
 	state, err := discover(ctx, source, selection)
 	if err != nil {
 		return candidatecache.State{}, m.SourceFailure(ctx, err, request.SourceCode(err), request.SourceMessage(err), nil)
 	}
 	result := state.Check
-	if systemManaged {
-		if result.Candidate != nil {
-			result.Candidate.ApplyReason = "system_package_managed"
-		}
-		return state, request.Success(state)
-	}
 	ProjectApplyOffer(result, request.ValidApplyTarget(layout, selection.Kind), request.ApplyPlatformSupported())
 	if failure := m.PreserveDownload(&state); failure != nil {
 		return candidatecache.State{}, request.Fail(failure.Code, failure.Message, failure.Result)

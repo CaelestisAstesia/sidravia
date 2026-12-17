@@ -51,16 +51,50 @@ func (s *Store) Read(ctx context.Context) (State, bool, *request.Failure) {
 	return state, exists, nil
 }
 
-type Mutation struct {
+type Source struct {
 	store       *Store
-	previous    State
 	backoffPath string
+}
+
+type Mutation struct {
+	Source
+	previous State
 }
 
 // WithMutation keeps selection, download and synchronous application or
 // handoff under the same cache lock. The caller must consume the selection
 // inside the callback. Installation still authenticates the bytes it reads.
 func (s *Store) WithMutation(ctx context.Context, run func(Mutation) request.Outcome) request.Outcome {
+	return s.withSourceLock(ctx, func(source Source) request.Outcome {
+		// The pre-lock read serves status and protects the directory. It cannot
+		// authorize a mutation because another host may have changed the state.
+		previous, _, failure := s.Read(ctx)
+		if failure != nil {
+			return request.Fail(failure.Code, failure.Message, failure.Result)
+		}
+		if previous.Retired != nil {
+			if previous.Retired.Path == previous.Downloaded {
+				return request.Fail("cache_invalid", "更新缓存无效。", nil)
+			}
+			if err := removeCached(s.root, previous.Retired.Path, previous.Retired.Candidate); err != nil {
+				return request.Fail("cache_cleanup_failed", "旧更新缓存仍无法清理，请检查缓存。", nil)
+			}
+		}
+		return source.withBackoff(ctx, func(source Source) request.Outcome {
+			return run(Mutation{Source: source, previous: previous})
+		})
+	})
+}
+
+// WithSource shares the GitHub lock and rate limit without touching deployment
+// state. System packages never commit downloads or retire them during checks.
+func (s *Store) WithSource(ctx context.Context, run func(Source) request.Outcome) request.Outcome {
+	return s.withSourceLock(ctx, func(source Source) request.Outcome {
+		return source.withBackoff(ctx, run)
+	})
+}
+
+func (s *Store) withSourceLock(ctx context.Context, run func(Source) request.Outcome) request.Outcome {
 	backoffPath := filepath.Join(s.base, "github-backoff.json")
 	if _, _, err := s.secure.Read(ctx, backoffPath, 1024); err != nil {
 		return request.Fail("cache_unavailable", "更新来源缓存不可用。", nil)
@@ -70,21 +104,11 @@ func (s *Store) WithMutation(ctx context.Context, run func(Mutation) request.Out
 		return request.Fail("update_busy", "另一项更新操作正在进行。", nil)
 	}
 	defer releaseLock()
-	// The pre-lock read serves status and protects the directory. It cannot
-	// authorize a mutation because another host may have changed the state.
-	previous, _, failure := s.Read(ctx)
-	if failure != nil {
-		return request.Fail(failure.Code, failure.Message, failure.Result)
-	}
-	if previous.Retired != nil {
-		if previous.Retired.Path == previous.Downloaded {
-			return request.Fail("cache_invalid", "更新缓存无效。", nil)
-		}
-		if err := removeCached(s.root, previous.Retired.Path, previous.Retired.Candidate); err != nil {
-			return request.Fail("cache_cleanup_failed", "旧更新缓存仍无法清理，请检查缓存。", nil)
-		}
-	}
-	if data, exists, err := s.secure.Read(ctx, backoffPath, 1024); err != nil {
+	return run(Source{store: s, backoffPath: backoffPath})
+}
+
+func (source Source) withBackoff(ctx context.Context, run func(Source) request.Outcome) request.Outcome {
+	if data, exists, err := source.store.secure.Read(ctx, source.backoffPath, 1024); err != nil {
 		return request.Fail("cache_unavailable", "更新限流记录不可用。", nil)
 	} else if exists {
 		var wait backoff
@@ -95,7 +119,7 @@ func (s *Store) WithMutation(ctx context.Context, run func(Mutation) request.Out
 			return request.Fail("rate_limited", "GitHub 请求受限，请稍后重试。", wait)
 		}
 	}
-	return run(Mutation{store: s, previous: previous, backoffPath: backoffPath})
+	return run(source)
 }
 
 func (s *Store) Root() string { return s.root }
@@ -146,7 +170,7 @@ func (m Mutation) Commit(ctx context.Context, state State, newDownload string) r
 
 // SourceFailure saves source backoff for every network stage, while allowing
 // callers to retain the appropriate presentation for the operation.
-func (m Mutation) SourceFailure(ctx context.Context, err error, code, message string, result any) request.Outcome {
+func (m Source) SourceFailure(ctx context.Context, err error, code, message string, result any) request.Outcome {
 	var limited *github.RateLimitError
 	if errors.As(err, &limited) {
 		data, _ := json.Marshal(backoff{SchemaVersion: 1, Until: limited.RetryAt})
