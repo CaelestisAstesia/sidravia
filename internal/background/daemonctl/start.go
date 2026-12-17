@@ -221,7 +221,12 @@ func AcquireForOperation(ctx context.Context, identity Identity) (Client, error)
 		return connectService(ctx, identity, layout)
 	}
 	options := headlessOptions(ns)
-	return acquireWithNamespace(ctx, identity, options, "", ns, deps)
+	conn, err := acquireWithNamespace(ctx, identity, options, "", ns, deps)
+	if errors.Is(err, errMachineService) {
+		machine, _, err := openMachine(ctx, identity)
+		return machine.Client, err
+	}
+	return conn, err
 }
 
 func acquire(ctx context.Context, identity Identity, options launchcontract.Options, logLevel string, deps dependencies) (Client, error) {

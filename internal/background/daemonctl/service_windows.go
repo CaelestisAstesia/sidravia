@@ -11,18 +11,26 @@ import (
 	"sidravia/internal/ipc/transport"
 )
 
-func probeMachineStatus(ctx context.Context, identity Identity) (ProbeResult, error) {
+// Keep the verified handle for business calls. A status probe owns it only
+// for the duration of the check and closes it before returning.
+func openMachine(ctx context.Context, identity Identity) (GenerationConnection, ProbeResult, error) {
+	if err := identity.validate(); err != nil {
+		return GenerationConnection{}, ProbeResult{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, defaultDependencies().callTimeout)
+	defer cancel()
 	raw, peer, err := winservice.DialStream(ctx, identity.BuildID, identity.ProductVersion)
 	if err != nil {
-		return ProbeResult{}, wrapSafeOperation("连接 Windows 系统服务", err)
+		return GenerationConnection{}, ProbeResult{}, wrapSafeOperation("连接 Windows 系统服务", err)
 	}
 	conn := client.NewConnected(transport.Stream(raw), identity.BuildID)
 	result, err := inspectMachineStatus(ctx, conn, identity, int(peer.PID))
-	if err := errors.Join(err, conn.Close()); err != nil {
-		return ProbeResult{}, wrapSafeOperation("核对 Windows 系统服务状态", err)
+	if err != nil {
+		return GenerationConnection{}, ProbeResult{}, wrapSafeOperation("核对 Windows 系统服务状态", errors.Join(err, conn.Close()))
 	}
-	result.serviceGeneration = ServiceGenerationID(peer.Generation)
-	return result, nil
+	digest := sha256.Sum256([]byte(peer.Generation))
+	result.serviceGeneration = hex.EncodeToString(digest[:])
+	return GenerationConnection{Client: conn, Generation: digest}, result, nil
 }
 
 // ServiceGenerationID binds a subsequent GUI relay to the service observed
@@ -38,11 +46,6 @@ func ConfirmMachineService(ctx context.Context, identity Identity, pid uint32) e
 	if pid == 0 {
 		return ErrConnectionUnavailable
 	}
-	if err := identity.validate(); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, defaultDependencies().callTimeout)
-	defer cancel()
 	result, err := probeMachineStatus(ctx, identity)
 	if err != nil {
 		return err

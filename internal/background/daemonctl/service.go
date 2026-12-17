@@ -11,10 +11,9 @@ import (
 	"sidravia/internal/installation/userservice/registration"
 )
 
-var errMachineService = errors.New("Windows 系统服务目前仅支持查询后台状态")
+var errMachineService = errors.New("Windows 系统服务不使用应用后台记录")
 
-// Only the default status probe may follow a machine installation to its
-// service. User discovery, bootstrap and reconnect must never read a stale
+// A machine installation has no application runtime. Never read a stale
 // runtime record or start an application daemon in its place.
 func applicationRuntimePath(ns productlayout.Namespace) (string, error) {
 	if !ns.IsProduction() {
@@ -171,4 +170,15 @@ func HasService() (bool, error) {
 	}
 	_, registered, err := serviceLayout(ns)
 	return registered, err
+}
+
+func probeMachineStatus(ctx context.Context, identity Identity) (ProbeResult, error) {
+	conn, result, err := openMachine(ctx, identity)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	if err := conn.Client.Close(); err != nil {
+		return ProbeResult{}, wrapSafeOperation("关闭 Windows 系统服务连接", err)
+	}
+	return result, nil
 }

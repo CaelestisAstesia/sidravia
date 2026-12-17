@@ -200,7 +200,11 @@ func connectExistingPolicy(ctx context.Context, identity Identity, verifyDesktop
 		}
 		return connectServiceGeneration(ctx, identity, layout)
 	}
-	return connectExistingApplicationPolicy(ctx, identity, deps, verifyDesktop, verifyHeadless)
+	conn, err := connectExistingApplicationPolicy(ctx, identity, deps, verifyDesktop, verifyHeadless)
+	if errors.Is(err, errMachineService) {
+		conn, _, err = openMachine(ctx, identity)
+	}
+	return conn, err
 }
 
 func connectExistingApplication(ctx context.Context, identity Identity, deps dependencies, verifyDesktop func(int) error) (Client, error) {

@@ -4,6 +4,6 @@ package daemonctl
 
 import "context"
 
-func probeMachineStatus(context.Context, Identity) (ProbeResult, error) {
-	return ProbeResult{}, ErrModeConflict
+func openMachine(context.Context, Identity) (GenerationConnection, ProbeResult, error) {
+	return GenerationConnection{}, ProbeResult{}, ErrModeConflict
 }
