@@ -679,6 +679,15 @@ are not native acceptance receipts; supply the existing VM stage report for
 execution evidence. Keep the native MSI console logs and per-scenario results
 with the exact MSI and source identity.
 
+Use `--kind windows-msi-scope` with `--expected-sha` for the fixture directory
+or add `--artifact-digest` for its original ZIP. The eleven cases run only
+AppSearch and LaunchConditions with inert files and injected properties.
+For a machine package, `SIDRAVIA_REPLACED_PRODUCTS` allows a same-scope
+predecessor but cannot bypass a visible user installation.
+`SIDRAVIA_MACHINE_PRODUCTS` blocks an equal or newer product even without
+visible files. Actual product detection, replacement and rollback require
+separate installation evidence.
+
 For a Windows service ZIP, supply `--expected-sha`, the independent author
 job's `--expected-machine-sha256` and the original `--artifact-digest`.
 Use `--kind windows-service-setup` for elevated installation, service profile
