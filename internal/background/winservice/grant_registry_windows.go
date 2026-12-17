@@ -75,14 +75,19 @@ func grantOperator(h windows.Handle, sid string, service *windows.SID) error {
 	return nil
 }
 
-func stageGrant(tx grantTransaction, h windows.Handle, sid string, service *windows.SID, old *windows.SECURITY_DESCRIPTOR, saved string) (result error) {
+func grantKeyACLs(sid string, service *windows.SID) (string, string) {
 	acl := fmt.Sprintf("O:BAD:P(A;;KA;;;BA)(A;;KA;;;SY)(A;;KR;;;%s)(A;;KR;;;%s)", sid, service)
+	return acl, acl + fmt.Sprintf("(A;;0x2;;;%s)", service)
+}
+
+func stageGrant(tx grantTransaction, h windows.Handle, sid string, service *windows.SID, old *windows.SECURITY_DESCRIPTOR, saved string) (result error) {
+	acl, runtimeACL := grantKeyACLs(sid, service)
 	base, err := tx.create(serviceKey, acl)
 	if err != nil {
 		return err
 	}
 	defer func() { result = errors.Join(result, base.Close()) }()
-	rt, err := tx.create(runtimeKey, acl+fmt.Sprintf("(A;;0x2;;;%s)", service))
+	rt, err := tx.create(runtimeKey, runtimeACL)
 	if err != nil {
 		return err
 	}
@@ -122,6 +127,27 @@ func revokeOperator(h windows.Handle, sid string, service *windows.SID) error {
 	})
 }
 
+func readGrant(base registry.Key, sid string) (*windows.SECURITY_DESCRIPTOR, *registry.KeyInfo, error) {
+	actual, typ, err := base.GetStringValue("OperatorSID")
+	if err != nil || typ != registry.SZ || actual != sid {
+		return nil, nil, errors.Join(ErrAccessDenied, err)
+	}
+	saved, typ, err := base.GetStringValue(previousACL)
+	if err != nil || typ != registry.SZ {
+		return nil, nil, errors.Join(ErrAccessDenied, err)
+	}
+	original, err := windows.SecurityDescriptorFromString(saved)
+	if err != nil {
+		return nil, nil, err
+	}
+	stats, err := base.Stat()
+	if err != nil || stats.ValueCount != 2 || stats.SubKeyCount > 1 {
+		return nil, nil, errors.Join(ErrAccessDenied, err)
+	}
+
+	return original, stats, nil
+}
+
 func stageRevocation(tx grantTransaction, h windows.Handle, sid string, service *windows.SID) (result error) {
 	next, err := operatorACL(sid)
 	if err != nil {
@@ -132,21 +158,9 @@ func stageRevocation(tx grantTransaction, h windows.Handle, sid string, service 
 		return err
 	}
 	defer func() { result = errors.Join(result, base.Close()) }()
-	actual, typ, err := base.GetStringValue("OperatorSID")
-	if err != nil || typ != registry.SZ || actual != sid {
-		return errors.Join(ErrAccessDenied, err)
-	}
-	saved, typ, err := base.GetStringValue(previousACL)
-	if err != nil || typ != registry.SZ {
-		return errors.Join(ErrAccessDenied, err)
-	}
-	original, err := windows.SecurityDescriptorFromString(saved)
+	original, stats, err := readGrant(base, sid)
 	if err != nil {
 		return err
-	}
-	stats, err := base.Stat()
-	if err != nil || stats.ValueCount != 2 || stats.SubKeyCount > 1 {
-		return errors.Join(ErrAccessDenied, err)
 	}
 	if stats.SubKeyCount == 1 {
 		rt, err := tx.open(runtimeKey, service)
