@@ -47,6 +47,14 @@ func CheckStoppedMachineService(code, executable string) error {
 }
 
 func checkMachineService(executable string, owners ...Product) error {
+	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return err
+	}
+	member, err := windows.Token(0).IsMember(admins)
+	if err != nil || !member || !windows.GetCurrentProcessToken().IsElevated() {
+		return errors.Join(errors.New("machine service check requires an elevated administrator"), err)
+	}
 	return inspectMachineService(executable, func(products map[string]Product) error {
 		if len(products) != len(owners) {
 			return ErrMachineOwnerMismatch
@@ -71,14 +79,6 @@ func checkMachineService(executable string, owners ...Product) error {
 // The Installer owns the transaction. This read-only check does not lock
 // out other administrators changing SCM configuration after the check.
 func inspectMachineService(executable string, checkOwners func(map[string]Product) error) (result error) {
-	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
-	if err != nil {
-		return err
-	}
-	member, err := windows.Token(0).IsMember(admins)
-	if err != nil || !member || !windows.GetCurrentProcessToken().IsElevated() {
-		return errors.Join(errors.New("machine service check requires an elevated administrator"), err)
-	}
 	directory, err := machineDirectory()
 	if err != nil {
 		return err

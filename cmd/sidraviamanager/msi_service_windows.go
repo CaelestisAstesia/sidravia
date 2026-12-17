@@ -7,6 +7,12 @@ import (
 
 // The embedded MSI action consumes only the exit code. Do not open user logs.
 func checkMachinePackage(action, code, executable, version, related string) int {
+	// Installer obtains consent for the per-machine transaction. Its
+	// immediate read-only action can still run with the invoking
+	// administrator's filtered token. No service grant is made here.
+	if _, err := winservice.EligibleOperatorSID(); err != nil {
+		return 1
+	}
 	product := msi.Product{Code: code, Version: version}
 	if err := msi.CheckMachinePackage(action, product, executable, related, winservice.CheckUpgradeOperator); err != nil {
 		return 1
