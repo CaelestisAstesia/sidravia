@@ -173,6 +173,27 @@ Invoke the helper as a separate process (`-File`), never dot-source it.
 Successful native compilation does not prove
 GUI interaction, installation, notification delivery or campus behavior.
 
+### Author both Windows x64 installer scopes locally
+
+On Linux use a clean checkout of the exact native build commit. Copy the
+`msi-input` directory from the Windows distribution above, preserving its
+`installer.json` and `payload/`. Reuse the pinned toolchain from
+`bash packaging/windows/msi/build-toolchain.sh /path/to/msi-tools`.
+
+```bash
+python3 tools/developer/dev.py msi --input /path/to/msi-input \
+  --toolchain /path/to/msi-tools --output /path/to/new-msi-pair \
+  --build-id "$(git rev-parse HEAD)"
+```
+
+Choose a new directory outside the input and the tracked source tree.
+The existing MSI author verifies each package against the native payload.
+The command checks both receipts against the same native file manifest
+before exposing the per-user `-setup.msi` and system `-system-setup.msi`
+alongside their `.msi.json` receipts. A failed run may leave an empty
+directory. These unsigned local packages still need isolated native
+installation and upgrade acceptance. This command does not publish them.
+
 ## Core distributions
 
 The supported delivery matrix is smaller than the Cartesian product of UI,
