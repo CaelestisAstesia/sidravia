@@ -71,7 +71,7 @@ func TestServiceUsesSharedApplicationWithoutUserRuntime(t *testing.T) {
 	go rt.hostCfg.ServeLocal(ctx, transport.Stream(remote))
 	c := client.NewConnected(transport.Stream(local), "build")
 	defer c.Close()
-	for _, method := range []string{contract.MethodProfileList, contract.MethodConfigurationList, contract.MethodSessionList, contract.MethodDaemonStop, contract.MethodDaemonStatus} {
+	for _, method := range []string{contract.MethodProfileList, contract.MethodDaemonIssues, contract.MethodConfigurationList, contract.MethodSessionList, contract.MethodDaemonStop, contract.MethodDaemonStatus} {
 		response, err := c.Call(ctx, method, json.RawMessage("{}"))
 		if err != nil {
 			t.Fatalf("%s: %v", method, err)
@@ -102,6 +102,40 @@ func TestServiceUsesSharedApplicationWithoutUserRuntime(t *testing.T) {
 		case <-time.After(time.Millisecond):
 		}
 	}
+	// Subscription owns a separate connection. It must observe the same
+	// snapshot as RPC without granting maintenance or SCM lifetime control.
+	reader, writer := net.Pipe()
+	subscriberDone := make(chan struct{})
+	go func() {
+		defer close(subscriberDone)
+		rt.hostCfg.ServeLocal(ctx, transport.Stream(writer))
+	}()
+	events := client.NewConnected(transport.Stream(reader), "build")
+	defer events.Close()
+	boot, stream, err := events.SubscribeStateEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !boot.Network.Available || boot.Network.Revision != 7 || len(boot.Sessions.Sessions) != 0 {
+		t.Fatal("subscription did not bootstrap from the service snapshot")
+	}
+	for _, method := range []string{contract.MethodDaemonStop, contract.MethodUpdatePrepare} {
+		response, err := c.Call(ctx, method, json.RawMessage("{}"))
+		if err != nil || response.OK || response.Error == nil || response.Error.Code != contract.ErrorCodeMaintenance {
+			t.Fatalf("expected %s rejection with active subscriber: %v / %v", method, err, response.Error)
+		}
+	}
+	if err := rt.snapshotSink.ApplySystemNetworkSnapshot(ctx, environment.NewSnapshot(8, time.Unix(101, 0), nil)); err != nil {
+		t.Fatal(err)
+	}
+	event, err := stream.Next(ctx)
+	if err != nil || event.Method != contract.EventMethodNetworkChanged || event.NetworkChanged == nil || event.NetworkChanged.Revision != 8 {
+		t.Fatalf("missing network event after bootstrap: %s / %v", event.Method, err)
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	waitForSignal(t, subscriberDone, "service subscription cleanup")
 	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
 		t.Fatalf("unexpected user data: %v (%v)", entries, err)
 	}

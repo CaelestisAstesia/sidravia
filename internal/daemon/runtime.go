@@ -346,10 +346,8 @@ func composeObjectGraphWithLaunchOptions(
 
 	var stopCh chan struct{}
 	var responseCommitted func(string)
-	var stateSource contract.StateEventSource
 	if !service {
 		stopCh = make(chan struct{}, 1)
-		stateSource = application
 		var stopOnce sync.Once
 		responseCommitted = func(method string) {
 			// Stop only after the IPC response commits. SCM is the sole
@@ -359,7 +357,7 @@ func composeObjectGraphWithLaunchOptions(
 			}
 		}
 	}
-	srv, err := server.NewServer(token, buildID, application.HandleIPC, logger, responseCommitted, stateSource)
+	srv, err := server.NewServer(token, buildID, application.HandleIPC, logger, responseCommitted, application)
 	if err != nil {
 		return nil, closeAfterCompositionFailure(application, fmt.Errorf("sidraviad: create ipc server: %w", err))
 	}

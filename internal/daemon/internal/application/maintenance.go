@@ -47,7 +47,7 @@ func (state *maintenanceState) marshalStatus() (json.RawMessage, *contract.Error
 // payload validation, serialization, and the actual configuration/session work.
 func serviceMethodAllowed(method string) bool {
 	switch method {
-	case contract.MethodDaemonStatus, contract.MethodProfileList, contract.MethodUpdateStatus,
+	case contract.MethodDaemonStatus, contract.MethodDaemonIssues, contract.MethodProfileList, contract.MethodUpdateStatus,
 		contract.MethodNetworkInterfaces,
 		contract.MethodConfigurationList, contract.MethodConfigurationGet,
 		contract.MethodConfigurationCreate, contract.MethodConfigurationUpdate,

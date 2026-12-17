@@ -442,6 +442,7 @@ func TestWindowsServiceRestrictsMaintenanceAndUnreviewedMethods(t *testing.T) {
 		{contract.MethodUpdateAcknowledge, `{}`},
 		{contract.MethodUpdateAbort, `{}`},
 		{contract.MethodSessionStartOneShot, oneShot},
+		{contract.MethodOrdinaryAutomationGet, `{}`},
 		{contract.MethodOrdinaryAutomationUpdate, `{}`},
 		{contract.MethodDiagnosticsExport, `{}`},
 		{"future.mutation", `{}`},
@@ -462,7 +463,7 @@ func TestWindowsServiceRestrictsMaintenanceAndUnreviewedMethods(t *testing.T) {
 	if decodeErr != nil || len(profiles.Profiles) != 1 || profiles.Profiles[0].InstitutionProfileID != "profile-1" {
 		t.Fatalf("unexpected profiles: %v, %v", profiles, decodeErr)
 	}
-	for _, method := range []string{contract.MethodUpdateStatus, contract.MethodDaemonStatus, contract.MethodProfileList} {
+	for _, method := range []string{contract.MethodUpdateStatus, contract.MethodDaemonStatus, contract.MethodDaemonIssues, contract.MethodProfileList} {
 		if _, err := handler(t.Context(), method, json.RawMessage(`{"extra":true}`)); err == nil || err.Code != contract.ErrorCodeInvalidArgument {
 			t.Errorf("unexpected payload accepted by %s: %v", method, err)
 		}
