@@ -35,3 +35,44 @@ func TestMSISelectionRequiresUserInstallation(t *testing.T) {
 		})
 	}
 }
+
+func TestExternalUpdateOwnership(t *testing.T) {
+	for _, tc := range []struct {
+		pkg, method, blocked string
+	}{
+		{"rpm", "system", "system_package_managed"},
+		{"deb", "system", "system_package_managed"},
+		{"portable", "manual", "portable_download_only"},
+		{"flatpak", "unavailable", "apply_unavailable"},
+	} {
+		for _, profile := range []string{"gui", "core"} {
+			if tc.pkg == "flatpak" && profile == "core" {
+				continue
+			}
+			t.Run(tc.pkg+"/"+profile, func(t *testing.T) {
+				facts := layout.Installation{DataMode: layout.ModeInstalled, Package: tc.pkg, Profile: profile, UpdateMethod: tc.method}
+				if tc.pkg == "portable" {
+					facts.DataMode = layout.ModePortable
+				}
+				managed := tc.method == "system"
+				got, system, failure := resolvePackage(facts, "", true)
+				if tc.pkg == "flatpak" {
+					if got != "" || system || failure == nil || failure.Code != tc.blocked {
+						t.Fatalf("sandbox check: %q %t %v", got, system, failure)
+					}
+				} else if got != profile+"-"+tc.pkg || system != managed || failure != nil {
+					t.Fatalf("version hint: %q %t %v", got, system, failure)
+				}
+				for _, kind := range []string{"", "gui-portable", release.MSIInstaller} {
+					got, system, failure := resolvePackage(facts, kind, false)
+					if got != "" || system != managed || failure == nil || failure.Code != tc.blocked {
+						t.Fatalf("deployment with %q: %q %t %v", kind, got, system, failure)
+					}
+				}
+				if got, _, failure := resolvePackage(facts, release.MSIInstaller, true); got != "" || failure == nil {
+					t.Fatal("check accepted an MSI override")
+				}
+			})
+		}
+	}
+}

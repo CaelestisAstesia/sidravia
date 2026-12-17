@@ -58,6 +58,8 @@ func Resolve(kind string, check bool) (productlayout.Layout, string, bool, *Fail
 	return layout, wanted, managed, failure
 }
 
+const SystemPackageManaged = "system_package_managed"
+
 func resolvePackage(facts productlayout.Installation, kind string, check bool) (string, bool, *Failure) {
 	manager := facts.Package
 	wanted := ""
@@ -69,7 +71,7 @@ func resolvePackage(facts productlayout.Installation, kind string, check bool) (
 		wanted = release.MSIInstaller
 	case facts.UpdateMethod == "system":
 		if !check {
-			return "", true, &Failure{"system_package_managed", "此安装由 " + strings.ToUpper(manager) + " 管理，请使用系统包管理器更新。", nil}
+			return "", true, &Failure{SystemPackageManaged, "此安装由 " + strings.ToUpper(manager) + " 管理，请使用系统包管理器更新。", nil}
 		}
 		wanted = facts.Profile + "-" + manager
 		if kind != "" {

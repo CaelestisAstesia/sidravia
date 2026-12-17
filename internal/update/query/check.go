@@ -39,21 +39,13 @@ func Run(ctx context.Context, args []string, version string, out io.Writer) int 
 		return write(request.Fail(failure.Code, failure.Message, failure.Result))
 	}
 	selection := release.Selection{OS: runtime.GOOS, Arch: runtime.GOARCH, Kind: kind, Channel: options.Channel, CurrentVersion: version}
-	source := github.NewGitHub(nil)
-	if systemManaged {
-		source = github.NewSystemPackageGitHub()
-	}
 	if layout.Mode == productlayout.ModePortable {
 		// A version hint neither reads nor reconciles old deployment cache.
-		state, err := discover(ctx, source, selection)
+		state, err := discover(ctx, github.NewGitHub(nil), selection)
 		if err != nil {
 			return write(request.Fail(request.SourceCode(err), request.SourceMessage(err), nil))
 		}
-		if candidate := state.Check.Candidate; candidate != nil {
-			candidate.CanApply = false
-			candidate.ApplyReason = request.PortableDownloadOnly().Code
-		}
-		return write(request.Success(state))
+		return write(versionHint(state, request.PortableDownloadOnly().Code))
 	}
 	store, failure := candidatecache.Open(layout.ExecutableDirectory, selection)
 	if failure != nil {
@@ -61,28 +53,32 @@ func Run(ctx context.Context, args []string, version string, out io.Writer) int 
 	}
 	if systemManaged {
 		return write(store.WithSource(ctx, func(session candidatecache.Source) request.Outcome {
-			state, err := discover(ctx, source, selection)
+			state, err := discover(ctx, github.NewSystemPackageGitHub(), selection)
 			if err != nil {
 				return session.SourceFailure(ctx, err, request.SourceCode(err), request.SourceMessage(err), nil)
 			}
-			if candidate := state.Check.Candidate; candidate != nil {
-				candidate.CanApply = false
-				candidate.ApplyReason = "system_package_managed"
-			}
-			return request.Success(state)
+			return versionHint(state, request.SystemPackageManaged)
 		}))
 	}
 	if _, _, failure := store.Read(ctx); failure != nil {
 		return write(request.Fail(failure.Code, failure.Message, failure.Result))
 	}
 	outcome := store.WithMutation(ctx, func(m candidatecache.Mutation) request.Outcome {
-		state, outcome := Check(ctx, source, selection, layout, m)
+		state, outcome := Check(ctx, github.NewGitHub(nil), selection, layout, m)
 		if !outcome.OK {
 			return outcome
 		}
 		return m.Commit(ctx, state, "")
 	})
 	return write(outcome)
+}
+
+func versionHint(state candidatecache.State, reason string) request.Outcome {
+	if candidate := state.Check.Candidate; candidate != nil {
+		candidate.CanApply = false
+		candidate.ApplyReason = reason
+	}
+	return request.Success(state)
 }
 
 // Check shares selection and cache projection with updater's download/apply
