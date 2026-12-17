@@ -53,6 +53,11 @@ func platformServiceOperation(ctx context.Context, identity daemonctl.Identity, 
 	switch action {
 	case "status":
 		status, err = controller.Status(ctx)
+		if errors.Is(err, winservice.ErrAccessDenied) && winservice.CanRequestGrant(ctx) {
+			return userservice.ServiceState{
+				Supported: true, RegistrationKnown: true, Directory: directory, OperatorAction: "grant",
+			}, nil
+		}
 	case "start":
 		status, _, err = controller.Start(ctx)
 		if err == nil {
@@ -75,7 +80,11 @@ func platformServiceOperation(ctx context.Context, identity daemonctl.Identity, 
 			err = errors.Join(err, observeErr)
 		}
 	}
-	return machineServiceState(directory, status, err)
+	state, err = machineServiceState(directory, status, err)
+	if action == "status" && err == nil && state.Registered && !state.Running {
+		state.OperatorAction = "revoke"
+	}
+	return state, err
 }
 
 func machineServiceState(directory string, status winservice.Status, err error) (userservice.ServiceState, error) {

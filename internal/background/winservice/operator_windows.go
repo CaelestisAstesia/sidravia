@@ -1,6 +1,7 @@
 package winservice
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"unsafe"
@@ -32,7 +33,13 @@ func ElevatedOperatorSID() (string, error) {
 	if err != nil || !admin {
 		return "", errors.Join(ErrAccessDenied, err)
 	}
-	user, err := token.GetTokenUser()
+	return EligibleOperatorSID()
+}
+
+// EligibleOperatorSID checks the account even for filtered tokens. It only
+// determines whether to offer setup. Mutations require ElevatedOperatorSID.
+func EligibleOperatorSID() (string, error) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return "", err
 	}
@@ -117,4 +124,24 @@ func localAdministrator(value string) (result error) {
 		return errors.Join(ErrAccessDenied, ErrOperatorRecoveryRequired)
 	}
 	return nil
+}
+
+// CanRequestGrant only offers the initial elevation prompt. Before a
+// grant, the filtered token may query status but not configuration.
+// The elevated manager must independently verify the installed service.
+func CanRequestGrant(ctx context.Context) bool {
+	sid, err := EligibleOperatorSID()
+	if err != nil {
+		return false
+	}
+	registered, err := CheckOperatorRegistration(sid)
+	if err != nil || registered {
+		return false
+	}
+	observer, err := NewController(serviceName)
+	if err != nil {
+		return false
+	}
+	status, err := observer.Status(ctx)
+	return err == nil && status.State == StateStopped
 }
