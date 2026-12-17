@@ -20,16 +20,6 @@ var (
 	ErrMachineServiceActive       = errors.New("machine service is not stopped")
 )
 
-// CheckMachineService is the read-only preflight for the trial MSI. The
-// Installer owns the actual service transaction. A preflight does not lock
-// out other administrators changing SCM configuration after the check.
-func CheckMachineService(code, executable string, removing bool) error {
-	if !removing {
-		return checkUnprovisionedMachine(executable)
-	}
-	return checkUnprovisionedMachine(executable, Product{Code: code})
-}
-
 // Ordinary installs and removals never inherit or change an operator grant.
 // Even when SCM has no service, a stale registration blocks installation.
 func checkUnprovisionedMachine(executable string, owners ...Product) error {
@@ -56,7 +46,31 @@ func CheckStoppedMachineService(code, executable string) error {
 	return checkMachineService(executable, Product{Code: code})
 }
 
-func checkMachineService(executable string, owners ...Product) (result error) {
+func checkMachineService(executable string, owners ...Product) error {
+	return inspectMachineService(executable, func(products map[string]Product) error {
+		if len(products) != len(owners) {
+			return ErrMachineOwnerMismatch
+		}
+		for _, owner := range owners {
+			product, found := products[owner.Code]
+			if !found || (owner.Version != "" && owner != product) {
+				return ErrMachineOwnerMismatch
+			}
+			desktop, err := PerMachine.HasDesktop(product)
+			if err != nil {
+				return err
+			}
+			if owner.Version != "" && desktop {
+				return errors.New("upgrade trial requires the exact Core-only product")
+			}
+		}
+		return nil
+	})
+}
+
+// The Installer owns the transaction. This read-only check does not lock
+// out other administrators changing SCM configuration after the check.
+func inspectMachineService(executable string, checkOwners func(map[string]Product) error) (result error) {
 	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
 	if err != nil {
 		return err
@@ -76,21 +90,16 @@ func checkMachineService(executable string, owners ...Product) (result error) {
 	if err != nil {
 		return err
 	}
-	requireOwner := len(owners) != 0
-	if len(products) != len(owners) {
-		return ErrMachineOwnerMismatch
+	if err := checkOwners(products); err != nil {
+		return err
 	}
-	for _, owner := range owners {
-		product, found := products[owner.Code]
-		if !found {
-			return ErrMachineOwnerMismatch
-		}
-		desktop, err := PerMachine.HasDesktop(product)
-		if err != nil {
-			return err
-		}
-		if owner.Version != "" && (owner != product || desktop) {
-			return errors.New("upgrade trial requires the exact Core-only product")
+	requireOwner := len(products) != 0
+	if !requireOwner {
+		// Inventory has no installed machine client on a first install, so its
+		// opposite-scope conflict check does not run. Check it explicitly.
+		users, err := PerUser.Inventory(directory)
+		if err != nil || len(users) != 0 {
+			return errors.Join(ErrMachineOwnerMismatch, err)
 		}
 	}
 
