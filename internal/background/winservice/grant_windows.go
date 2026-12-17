@@ -3,6 +3,7 @@ package winservice
 import (
 	"errors"
 	"fmt"
+	"net"
 
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
@@ -42,16 +43,14 @@ func changeOperator(code, exe, sid string, change func(windows.Handle, string, *
 		return err
 	}
 	defer func() { result = errors.Join(result, windows.CloseServiceHandle(h)) }()
-	if err := msi.CheckStoppedMachineService(code, exe); err != nil {
-		return err
-	}
-	// Keep existing START handles from racing a live listener into the change.
-	// Never accept here. Exiting releases the reservation even after a crash.
-	guard, err := winio.ListenPipe(servicePipe, &winio.PipeConfig{SecurityDescriptor: "D:P(A;;GA;;;BA)(A;;GA;;;SY)"})
+	guard, err := reserveOperatorChange()
 	if err != nil {
 		return err
 	}
 	defer func() { result = errors.Join(result, guard.Close()) }()
+	if err := msi.CheckStoppedMachineService(code, exe); err != nil {
+		return err
+	}
 	if err := requireStopped(h); err != nil {
 		return err
 	}
@@ -60,6 +59,13 @@ func changeOperator(code, exe, sid string, change func(windows.Handle, string, *
 		return err
 	}
 	return change(h, sid, service)
+}
+
+// Serialize grant, revocation and startup changes before checking mutable
+// state. This first-instance reservation also excludes a live listener.
+// Never accept here. Process exit releases it even after a crash.
+func reserveOperatorChange() (net.Listener, error) {
+	return winio.ListenPipe(servicePipe, &winio.PipeConfig{SecurityDescriptor: "D:P(A;;GA;;;BA)(A;;GA;;;SY)"})
 }
 
 func requireStopped(h windows.Handle) error {

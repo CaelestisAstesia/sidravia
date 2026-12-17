@@ -18,6 +18,11 @@ func SetOperatorStartup(productCode, executable, confirmedSID string, automatic 
 	if err != nil || sid != confirmedSID {
 		return errors.Join(ErrAccessDenied, err)
 	}
+	guard, err := reserveOperatorChange()
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, guard.Close()) }()
 	product, exe, current, err := msi.InstalledStartupTarget()
 	if err != nil || product.Code != productCode || !strings.EqualFold(exe, executable) {
 		return errors.Join(msi.ErrMachineOwnerMismatch, err)
