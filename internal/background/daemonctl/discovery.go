@@ -68,7 +68,15 @@ type ProbeResult struct {
 	State             ProbeState
 	Status            *contract.StatusResult
 	leaseBusy         bool
+	staleRecord       *contract.RuntimeInfo
 	serviceGeneration string
+}
+
+// IncompatibleAfterLaunch rejects a competing build. Between lease acquisition
+// and publication, the exact abandoned record observed before launch can still
+// be on disk. Only that record may be waited out within the startup deadline.
+func (r ProbeResult) IncompatibleAfterLaunch(before ProbeResult) bool {
+	return r.State == ProbeIncompatible && (before.staleRecord == nil || r.Info != *before.staleRecord)
 }
 
 // Probe is read-only and never starts, stops, removes or rewrites runtime state.
@@ -139,7 +147,10 @@ func probeWithoutStatus(ns productlayout.Namespace, path string, deps dependenci
 	}
 	busy, err := deps.singletonBusy(ns, path)
 	if !busy && err == nil {
-		result.State = ProbeStopped
+		result = ProbeResult{State: ProbeStopped}
+		if fallback == ProbeIncompatible {
+			result.staleRecord = &info
+		}
 	} else if fallback == ProbeUnreachable {
 		result.leaseBusy = busy
 	}

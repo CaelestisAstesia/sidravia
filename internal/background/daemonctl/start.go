@@ -169,8 +169,7 @@ func ensureInContext(ctx context.Context, identity Identity, options launchcontr
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	stale := result.State == ProbeStopped && result.Info.PID != 0 && !matchesIdentity(identity, result.Info)
-	previous := result.Info
+	before := result
 	launched, err := deps.launch(options, logLevel)
 	if err != nil {
 		return "", wrapSafeOperation("启动 sidraviad", err)
@@ -189,12 +188,7 @@ func ensureInContext(ctx context.Context, identity Identity, options launchcontr
 		if err != nil {
 			return false, err
 		}
-		if result.State == ProbeIncompatible {
-			// Our child takes the lease before it replaces the stale record.
-			// Wait only for that exact record, within the original deadline.
-			if stale && previous == result.Info {
-				return false, nil
-			}
+		if result.IncompatibleAfterLaunch(before) {
 			return false, ErrIncompatibleGeneration
 		}
 		if result.State == ProbeReachable && !matchesOptions(result.Status, options) {

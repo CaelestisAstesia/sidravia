@@ -8,11 +8,12 @@ import (
 	"testing"
 
 	launchcontract "sidravia/internal/background/launch"
+	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/ipc/contract"
 )
 
 func TestRecoveryNeverAdoptsAConcurrentGeneration(t *testing.T) {
-	for _, mode := range []string{"own", "foreign", "own-exited", "observation-error", "hot"} {
+	for _, mode := range []string{"own", "upgrade", "foreign", "own-exited", "observation-error", "hot"} {
 		t.Run(mode, func(t *testing.T) {
 			reads, launched, released := 0, 0, 0
 			observationErr := errors.New("process observation unavailable")
@@ -22,6 +23,11 @@ func TestRecoveryNeverAdoptsAConcurrentGeneration(t *testing.T) {
 			}
 			deps := testDependencies(func(string) (contract.RuntimeInfo, error) {
 				reads++
+				if mode == "upgrade" && reads <= 2 {
+					old := runtime(7)
+					old.BuildID = "previous"
+					return old, nil
+				}
 				if reads == 1 && mode != "hot" {
 					return contract.RuntimeInfo{}, os.ErrNotExist
 				}
@@ -31,6 +37,9 @@ func TestRecoveryNeverAdoptsAConcurrentGeneration(t *testing.T) {
 					return statusResponseValue(t, contract.StatusResult{ProductVersion: "1.0.0", BuildID: "build", PID: info.PID, Status: "running", Mode: "headless"}), nil
 				}}, nil
 			})
+			if mode == "upgrade" {
+				deps.singletonBusy = func(productlayout.Namespace, string) (bool, error) { return launched > 0, nil }
+			}
 			deps.launch = func(options launchcontract.Options, _ string) (daemonLaunch, error) {
 				launched++
 				if !options.SkipAutoLogin {
@@ -44,7 +53,7 @@ func TestRecoveryNeverAdoptsAConcurrentGeneration(t *testing.T) {
 				}, release: func() { released++ }}, nil
 			}
 			info, err := startHeadlessForRecovery(testIdentity(t), "debug", deps)
-			if mode == "own" {
+			if mode == "own" || mode == "upgrade" {
 				if err != nil || info.PID != 1 {
 					t.Fatalf("%+v %v", info, err)
 				}

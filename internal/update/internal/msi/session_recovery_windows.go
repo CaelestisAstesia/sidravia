@@ -62,7 +62,7 @@ func (tx *msiTransaction) resumeSavedSessions(identity daemonctl.Identity, targe
 		tx.Outcome.Recovery = recoverySessionsUnconfirmed
 		return err
 	}
-	info, err := tx.startRecoveryDaemon(ctx, identity, target)
+	info, err := tx.startRecoveryDaemon(ctx, identity, target, probe)
 	if err != nil {
 		tx.Outcome.Recovery = recoverySessionsUnconfirmed
 		return err
@@ -85,7 +85,7 @@ func (tx *msiTransaction) resumeSavedSessions(identity daemonctl.Identity, targe
 	return observeRecoveredSessions(ctx, peer, tx.Outcome.Sessions)
 }
 
-func (tx *msiTransaction) startRecoveryDaemon(ctx context.Context, identity daemonctl.Identity, target layout.Layout) (contract.RuntimeInfo, error) {
+func (tx *msiTransaction) startRecoveryDaemon(ctx context.Context, identity daemonctl.Identity, target layout.Layout, before daemonctl.ProbeResult) (contract.RuntimeInfo, error) {
 	if tx.RestartMode == "headless" {
 		tx.Outcome.RestartRequestedAt = time.Now().UTC()
 		info, err := daemonctl.StartInstalledHeadlessForRecovery(ctx, identity, tx.LogLevel, tx.RecoveryIntent.SessionMode, tx.Token, target)
@@ -115,7 +115,7 @@ func (tx *msiTransaction) startRecoveryDaemon(ctx context.Context, identity daem
 			}
 			return probe.Info, nil
 		}
-		if probe.State == daemonctl.ProbeIncompatible || probe.State == daemonctl.ProbeMalformed {
+		if probe.IncompatibleAfterLaunch(before) || probe.State == daemonctl.ProbeMalformed {
 			return contract.RuntimeInfo{}, daemonctl.ErrIncompatibleGeneration
 		}
 		select {

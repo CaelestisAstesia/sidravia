@@ -66,7 +66,7 @@ func launchHeadlessRecovery(ctx context.Context, identity Identity, level string
 			ready = result.Info
 			return true, nil
 		}
-		if result.State == ProbeIncompatible {
+		if result.IncompatibleAfterLaunch(before) {
 			return false, ErrIncompatibleGeneration
 		}
 		return false, nil
