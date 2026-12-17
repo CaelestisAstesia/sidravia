@@ -21,6 +21,7 @@ MACHINE_CONDITION = 'ALLUSERS = "1" AND NOT MSIINSTALLPERUSER AND UILevel = 2'
 ARCHITECTURES = {"amd64": "x64", "arm64": "arm64"}
 INSTALL_DIRECTORY = "SidraviaFolder"
 GENERATION_KEY = r"Software\Sidravia\Installer\Products"
+FILES_KEY = r"Software\Sidravia\Installer\Files"
 GENERATION_PROPERTY = "SIDRAVIAINSTALLGENERATION"
 NAMESPACE = "http://schemas.microsoft.com/wix/2006/wi"
 SERVICE_CHECK_MANAGER = "SidraviaServiceCheckManager"
@@ -206,7 +207,7 @@ def author_user_shortcuts(target, desktop):
         shortcut_id = component_id(f"{identity}/Sidravia.lnk")
         shortcut = element(folder, "Component", Id="c" + shortcut_id,
                            Guid=guid(uuid.UUID(shortcut_id)), Win64="yes")
-        element(shortcut, "RegistryValue", Root="HKCU", Key=r"Software\Sidravia\Installer\Files",
+        element(shortcut, "RegistryValue", Root="HKCU", Key=FILES_KEY,
                 Name=shortcut_id, Type="string", Value="1", KeyPath="yes")
         element(shortcut, "Shortcut", Id=shortcut_name, Name="Sidravia",
                 Target=f"[#f{component_id('Sidravia.exe')}]", WorkingDirectory=INSTALL_DIRECTORY)
@@ -362,7 +363,7 @@ def author(payload, inputs, desktop_paths, work, *, machine=False, upgrade_trial
                 element(component, "ServiceControl", Id="RemoveSidraviaService", Name=SERVICE_NAME,
                         Stop="uninstall", Remove="uninstall", Wait="yes")
             else:
-                element(component, "RegistryValue", Root=registry_root, Key=r"Software\Sidravia\Installer\Files",
+                element(component, "RegistryValue", Root=registry_root, Key=FILES_KEY,
                         Name=stable_id, Type="string", Value="1", KeyPath="yes")
             feature = desktop if relative.as_posix() in desktop_paths else core
             element(feature, "ComponentRef", Id="c" + stable_id)
@@ -476,7 +477,7 @@ def verify_tables(msiinfo, package, inputs, payload, *, machine=False, upgrade_t
         raise ValueError("MSI unattended installations must check local ownership")
     verify_scope(msiinfo, package, machine, inputs["productVersion"], upgrade_trial=upgrade_trial)
     if machine:
-        verify_machine(msiinfo, package, expected, expected_generation[-1], payload, execute_actions, upgrade_trial=upgrade_trial)
+        verify_machine(msiinfo, package, files, expected_generation[-1], payload, execute_actions, upgrade_trial=upgrade_trial)
         verify_service(msiinfo, package, files, execute_actions, upgrade_trial=upgrade_trial)
         return
     tables = subprocess.check_output([msiinfo, "tables", package], text=True).splitlines()
@@ -532,16 +533,42 @@ def verify_tables(msiinfo, package, inputs, payload, *, machine=False, upgrade_t
     verify_wizard(msiinfo, package)
 
 
-def verify_machine(msiinfo, package, files, generation, payload, sequence, *, upgrade_trial=False):
+def verify_machine_ownership(msiinfo, package, files, generation):
     directory = next(row for row in msi_table(msiinfo, package, "Directory") if row[0] == INSTALL_DIRECTORY)
     if directory[1:] != ["ProgramFiles64Folder", "Sidravia"]:
         raise ValueError("Machine test requires the fixed 64-bit Program Files directory")
-    if any(row[1] != "2" for row in msi_table(msiinfo, package, "Registry")):
-        raise ValueError("Machine test must not own user registry entries")
-    components = {row[0]: row[1] for row in msi_table(msiinfo, package, "Component")}
+    components = {row[0]: row[1:] for row in msi_table(msiinfo, package, "Component")}
     identities = {generation} | {"c" + key[1:] for key in files}
-    if components != {key: guid(uuid.UUID(key[1:])) for key in identities}:
+    if {key: row[0] for key, row in components.items()} != {key: guid(uuid.UUID(key[1:])) for key in identities}:
         raise ValueError("Machine test component identity mismatch")
+
+    # MSI may manage its own markers, never the operator grant or runtime
+    # publication. Even Core-only installs need the manager for explicit consent.
+    tables = set(subprocess.check_output([msiinfo, "tables", package], text=True).splitlines())
+    if {"RemoveRegistry", "LockPermissions", "MsiLockPermissionsEx"} & tables:
+        raise ValueError("Machine MSI must not remove registry entries or change permissions")
+    daemon = "c" + component_id(SERVICE_EXE, MACHINE_UPGRADE)
+    manager = "c" + component_id("sidraviamanager.exe", MACHINE_UPGRADE)
+    code = dict(msi_table(msiinfo, package, "Property"))["ProductCode"]
+    markers = {key: ["2", FILES_KEY, key[1:], "1"] for key in identities - {daemon, generation}}
+    markers[generation] = ["2", GENERATION_KEY, code, f"[{GENERATION_PROPERTY}]"]
+    for marker, root, path, name, value, owner in msi_table(msiinfo, package, "Registry"):
+        if markers.pop(owner, None) != [root, path, name, value] or components[owner][2:] != ["260", "", marker]:
+            raise ValueError("Machine registry ownership must be limited to MSI installation markers")
+    if markers:
+        raise ValueError("Machine MSI is missing installation markers")
+    required = {daemon, manager, generation}
+    associations = [(feature, key) for feature, key in msi_table(msiinfo, package, "FeatureComponents") if key in required]
+    if sorted(associations) != sorted(("Core", key) for key in required):
+        raise ValueError("Machine Core must own the service, manager and installation generation")
+    installed = files.get("f" + manager[1:])
+    if (not installed or installed[1] != manager or installed[2].split("|")[-1] != "sidraviamanager.exe" or
+            components[manager][1] != INSTALL_DIRECTORY):
+        raise ValueError("Machine manager must be installed alongside the service")
+
+
+def verify_machine(msiinfo, package, files, generation, payload, sequence, *, upgrade_trial=False):
+    verify_machine_ownership(msiinfo, package, files, generation)
     embedded = subprocess.check_output([msiinfo, "extract", package, "Binary." + SERVICE_CHECK_MANAGER])
     if hashlib.sha256(embedded).hexdigest() != digest(payload / "sidraviamanager.exe"):
         raise ValueError("Machine preflight must use the exact packaged manager")
