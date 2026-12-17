@@ -26,9 +26,9 @@ func runOperator(args []string, out io.Writer) int {
 		// the process exit code and refreshes service state independently.
 		switch {
 		case len(args) == 2 && args[1] == "--interactive":
-			return requestInteractiveOperator(args[0], "")
-		case len(args) == 3 && args[1] == "--interactive-self" && args[2] != "":
-			return requestInteractiveOperator(args[0], args[2])
+			return requestInteractiveOperator(args[0], nil)
+		case len(args) == 4 && args[1] == "--interactive-self":
+			return requestInteractiveOperator(args[0], args[2:])
 		}
 	}
 	result := struct {
@@ -70,7 +70,7 @@ func runOperator(args []string, out io.Writer) int {
 }
 
 // Interactive approval is bound to the same target as a CLI preview. Never
-// retain a handle or hold the registration lock while waiting for a decision.
+// retain a service handle or hold the registration lock while waiting for a decision.
 func runInteractiveOperator(action, expectedSID string, resolve func(string) (operatorTarget, string), ask func(operatorTarget) (bool, error), apply func(operatorTarget) error) int {
 	target, code := resolve(action)
 	// The initiating SID can only restrict the actual elevated account.

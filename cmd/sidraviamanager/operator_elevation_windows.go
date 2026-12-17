@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -17,15 +18,16 @@ import (
 	"sidravia/internal/background/management/servicecommand"
 	"sidravia/internal/background/winservice"
 	"sidravia/internal/installation/startgate"
+	"sidravia/internal/process/winproc"
 )
 
-func requestInteractiveOperator(action, expectedSID string) int {
+func requestInteractiveOperator(action string, initiator []string) int {
 	if !inInteractiveSession() {
 		return 1
 	}
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		// Never recurse if the shell failed to elevate the child.
-		if expectedSID != "" {
+		if initiator != nil {
 			return 1
 		}
 		sid, err := winservice.EligibleOperatorSID()
@@ -36,9 +38,30 @@ func requestInteractiveOperator(action, expectedSID string) int {
 		if !ok {
 			return 1
 		}
-		return elevateOperator(path, action, sid)
+		return elevateOperator(path, action)
 	}
-	return runInteractiveOperator(action, expectedSID, currentOperatorTarget, confirmOperator, applyOperator)
+	var owner *winproc.Process
+	var expectedSID string
+	if initiator != nil {
+		owner = operatorInitiator(initiator)
+		if owner == nil {
+			return 1
+		}
+		defer owner.Close()
+		expectedSID = owner.SID
+	}
+	// The caller owns the request until the last admission check. Once
+	// admitted, let the registration transaction finish or roll back.
+	deadline := time.Now().Add(4 * time.Minute)
+	active := func() bool { return time.Now().Before(deadline) && (owner == nil || owner.Running()) }
+	return runInteractiveOperator(action, expectedSID, currentOperatorTarget, func(target operatorTarget) (bool, error) {
+		return confirmOperator(target, active)
+	}, func(target operatorTarget) error {
+		if !active() {
+			return windows.ERROR_CANCELLED
+		}
+		return applyOperator(target)
+	})
 }
 
 func installedOperatorManager(action string) (string, bool) {
@@ -77,7 +100,7 @@ type shellExecuteInfo struct {
 	process                           windows.Handle
 }
 
-func elevateOperator(path, action, sid string) int {
+func elevateOperator(path, action string) int {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err != nil && err != syscall.Errno(1) { // S_FALSE
@@ -104,7 +127,11 @@ func elevateOperator(path, action, sid string) int {
 	if err != nil {
 		return 1
 	}
-	info.parameters, err = windows.UTF16PtrFromString(windows.ComposeCommandLine([]string{"service", "operator", action, "--interactive-self", sid}))
+	created, err := winproc.CreationTime(windows.CurrentProcess())
+	if err != nil {
+		return 1
+	}
+	info.parameters, err = windows.UTF16PtrFromString(windows.ComposeCommandLine([]string{"service", "operator", action, "--interactive-self", strconv.Itoa(os.Getpid()), strconv.FormatUint(created, 10)}))
 	if err != nil {
 		return 1
 	}
@@ -124,7 +151,7 @@ func elevateOperator(path, action, sid string) int {
 		return 1
 	}
 	defer windows.CloseHandle(info.process)
-	if state, err := windows.WaitForSingleObject(info.process, windows.INFINITE); err != nil || state != windows.WAIT_OBJECT_0 {
+	if state, err := windows.WaitForSingleObject(info.process, uint32((5*time.Minute)/time.Millisecond)); err != nil || state != windows.WAIT_OBJECT_0 {
 		return 1
 	}
 	var exit uint32
@@ -132,4 +159,30 @@ func elevateOperator(path, action, sid string) int {
 		return 1
 	}
 	return int(exit)
+}
+
+// Read the initiating account from the original filtered manager itself.
+// Keep this same process handle until authorization completes.
+func operatorInitiator(args []string) *winproc.Process {
+	pid, err := strconv.ParseUint(args[0], 10, 32)
+	if err != nil || pid == 0 {
+		return nil
+	}
+	created, err := strconv.ParseUint(args[1], 10, 64)
+	if err != nil || created == 0 {
+		return nil
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	owner, err := winproc.Observe(uint32(pid))
+	if err != nil {
+		return nil
+	}
+	if owner.Created != created || owner.SID == "" || !strings.EqualFold(owner.Path, self) || !owner.Running() {
+		owner.Close()
+		return nil
+	}
+	return owner
 }

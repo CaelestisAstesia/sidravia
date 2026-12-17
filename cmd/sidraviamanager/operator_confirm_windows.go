@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
+	"time"
 	"unicode"
 
 	"golang.org/x/sys/windows"
@@ -24,7 +26,7 @@ func inInteractiveSession() bool {
 	return err == nil && member
 }
 
-func confirmOperator(target operatorTarget) (bool, error) {
+func confirmOperator(target operatorTarget, active func() bool) (bool, error) {
 	sid, err := windows.StringToSid(target.SID)
 	if err != nil {
 		return false, err
@@ -56,7 +58,56 @@ func confirmOperator(target operatorTarget) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if !active() {
+		return false, nil
+	}
+	post := windows.NewLazySystemDLL("user32.dll").NewProc("PostMessageW")
+	if err := post.Find(); err != nil {
+		return false, err
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	thread := windows.GetCurrentThreadId()
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		watchOperatorDialog(thread, post, active, stop)
+	}()
 	const idYes = 6
 	answer, err := windows.MessageBox(0, body, title, windows.MB_YESNO|windows.MB_DEFBUTTON2|windows.MB_ICONWARNING|windows.MB_SETFOREGROUND)
-	return answer == idYes, err
+	close(stop)
+	<-done
+	return answer == idYes && active(), err
+}
+
+// MessageBoxW owns a modal message loop. If the requesting manager exits,
+// choose No on this thread's own dialog. Repeat if the loss raced creation.
+func watchOperatorDialog(thread uint32, post *windows.LazyProc, active func() bool, stop <-chan struct{}) {
+	ticker := time.NewTicker(150 * time.Millisecond)
+	defer ticker.Stop()
+	var dismiss uintptr
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+			if active() {
+				continue
+			}
+			if dismiss == 0 {
+				dismiss = windows.NewCallback(func(window windows.HWND, _ uintptr) uintptr {
+					var pid uint32
+					tid, err := windows.GetWindowThreadProcessId(window, &pid)
+					if err == nil && tid == thread && pid == windows.GetCurrentProcessId() {
+						const wmCommand, idNo = 0x111, 7
+						post.Call(uintptr(window), wmCommand, idNo, 0)
+					}
+					return 1
+				})
+			}
+			// Enumeration can precede creation of the message box.
+			_ = windows.EnumWindows(dismiss, nil)
+		}
+	}
 }
