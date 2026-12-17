@@ -163,12 +163,6 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
     session_runtime = environment.get('XDG_RUNTIME_DIR', '')
     if not session_runtime or not Path(session_runtime).is_absolute():
         raise RuntimeError('installed GUI acceptance requires a desktop session runtime')
-    if not core:
-        # RPM runs as namespace root. Desktop integration refuses root and
-        # resolves its home through NSS independently of HOME and XDG.
-        (owned / 'desktop-passwd').write_text(f'fixture:x:1000:1000:Fixture:{home}:/bin/sh\n')
-        (owned / 'desktop-group').write_text('fixture:x:1000:\n')
-
     def sandbox():
         prefix = ['bwrap', '--die-with-parent', '--ro-bind', '/', '/',
                '--dev', '/dev', '--proc', '/proc', '--dev-bind-try', '/dev/dri', '/dev/dri',
@@ -181,10 +175,7 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
                '--bind', env['TMPDIR'], '/tmp',
                '--bind', session_runtime, session_runtime, '--chdir', str(owned)]
         if not core:
-            prefix += ['--unshare-user', '--uid', '1000', '--gid', '1000',
-                       '--ro-bind', str(owned / 'desktop-passwd'), '/etc/passwd',
-                       '--ro-bind', str(owned / 'desktop-group'), '/etc/group',
-                       '--ro-bind', environment['WAYLAND_DISPLAY'], environment['WAYLAND_DISPLAY']]
+            prefix += ['--ro-bind', environment['WAYLAND_DISPLAY'], environment['WAYLAND_DISPLAY']]
         if (sysroot / APP.relative_to('/')).exists():
             prefix += ['--ro-bind', str(sysroot / APP.relative_to('/')), str(APP)]
         return prefix
