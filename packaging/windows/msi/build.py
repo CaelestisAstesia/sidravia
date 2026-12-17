@@ -136,7 +136,7 @@ def machine_dialogs(fragment):
                 control.set("Text", r"{\SidraviaSection}Shortcuts for all users")
             elif key == "Description" and name == "SidraviaSetupComplete":
                 control.set("Height", "98")
-                control.set("Text", "To manage the service, authorize your local administrator account in Settings or run sidraviamanager.exe service operator grant --interactive in the installation folder.")
+                control.set("Text", "To manage the service, authorize your local administrator account in Settings or run .\\sidraviamanager.exe service operator grant --interactive in the installation folder.")
             elif key == "Description" and name == "SidraviaUninstall":
                 control.set("Height", "85")
                 control.set("Text", "Remove Sidravia for all users. Stop the service and revoke its authorization before removal. Local data is kept.")
