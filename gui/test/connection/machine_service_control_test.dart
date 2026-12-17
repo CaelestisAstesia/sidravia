@@ -87,6 +87,12 @@ class _Client implements SidraviaIpcClient {
     mode: 'windows_service',
   );
   @override
+  Future<List<InstitutionProfile>> profileList() async => [];
+  @override
+  Future<List<ConfigurationSummary>> configurationList() async => [];
+  @override
+  Future<List<SessionSummary>> sessionList() async => [];
+  @override
   Future<void> close() async {}
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -114,10 +120,7 @@ void main() {
         await controller.retry();
         await tester.pump();
         expect(manager.observations, before + 2);
-        expect(
-          controller.failure?.code == 'service_status_only',
-          failures == 1,
-        );
+        expect(controller.state == GuiConnectionState.ready, failures == 1);
         expect(manager.actions, isEmpty);
         await controller.close();
       },
@@ -175,10 +178,10 @@ void main() {
       manager.running = true;
       await restore();
       expect(find.text('停止后台'), findsOneWidget);
-      expect(tray().statusTitle, '上次查询时运行中');
+      expect(controller.state, GuiConnectionState.ready);
       expect(connections, 2);
       await restore();
-      expect(connections, 3);
+      expect(connections, 2);
       manager.running = false;
       await restore();
       expect(find.text('启动后台'), findsOneWidget);
@@ -191,7 +194,7 @@ void main() {
       expect(manager.actions, isEmpty);
       expect(manager.opens, opens);
       await controller.close();
-      expect(connections, 3);
+      expect(connections, 2);
     },
   );
 
@@ -249,7 +252,7 @@ void main() {
       );
     },
   );
-  testWidgets('fixed service stop and start return to read-only status', (
+  testWidgets('fixed service stop and start restore the business snapshot', (
     tester,
   ) async {
     final manager = Machine();
@@ -290,8 +293,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(manager.actions, ['stop', 'start']);
     expect(manager.observations, stoppedAt + 1);
-    expect(controller.failure?.code, 'service_status_only');
-    expect(controller.snapshot, isNull);
+    expect(controller.failure, isNull);
+    expect(controller.snapshot?.daemon.mode, 'windows_service');
     expect(find.text('上次查询时运行中'), findsOneWidget);
     expect(find.textContaining('操作未完成'), findsNothing);
     await tester.pumpWidget(

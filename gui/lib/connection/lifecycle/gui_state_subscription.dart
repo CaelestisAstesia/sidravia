@@ -4,7 +4,10 @@ part of '../gui_controller.dart';
 extension _GuiStateSubscription on GuiController {
   Future<void> _refresh(int generation, SidraviaIpcClient client) async {
     try {
-      final daemon = await client.daemonStatus();
+      final service = _serviceIdentity;
+      final daemon = service == null
+          ? await client.daemonStatus()
+          : await readServiceStatus(client, service);
       if (!_canUseClient(generation, client)) return;
       if (daemon.sessionMode == DaemonSessionMode.multi) {
         _backendMode = null;
@@ -24,7 +27,8 @@ extension _GuiStateSubscription on GuiController {
       if (!_canUseClient(generation, client)) return;
       final configurations = await client.configurationList();
       if (!_canUseClient(generation, client)) return;
-      final automation = client is SidraviaOrdinaryAutomationClient
+      final automation =
+          service == null && client is SidraviaOrdinaryAutomationClient
           ? await (client as SidraviaOrdinaryAutomationClient)
                 .ordinaryAutomation()
           : null;
@@ -88,7 +92,7 @@ extension _GuiStateSubscription on GuiController {
       _failure = null;
       _notice = null;
       _scheduleRefresh(generation, client);
-      _scheduleMaintenance(generation, client);
+      if (service == null) _scheduleMaintenance(generation, client);
       _notify();
     } on Object catch (error) {
       if (!_ownsClient(generation, client)) return;

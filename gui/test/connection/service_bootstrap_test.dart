@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,8 @@ import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
+import 'package:sidravia_gui/ipc/state_models.dart';
+import 'package:sidravia_gui/ipc/state_subscription.dart';
 import 'package:sidravia_gui/ipc/web_socket_ipc_client.dart';
 import 'package:sidravia_gui/platform/ipc/unix_socket_ipc.dart';
 
@@ -24,9 +27,17 @@ class _ServiceBootstrap implements GuiBootstrapper {
       decodeGuiBootstrap(jsonEncode(_document), allowWindowsService: true);
 }
 
-class _Client implements SidraviaIpcClient, SidraviaStateClient {
+class _Client
+    implements
+        SidraviaIpcClient,
+        SidraviaStateClient,
+        SidraviaOrdinaryAutomationClient,
+        SidraviaOverrideClient,
+        SidraviaDesktopClient,
+        SidraviaMaintenanceClient {
   _Client(this.pid);
   final int pid;
+  final subscription = _Subscription();
   final calls = <Symbol>[];
   @override
   Future<DaemonStatus> daemonStatus() async {
@@ -41,6 +52,24 @@ class _Client implements SidraviaIpcClient, SidraviaStateClient {
   }
 
   @override
+  Future<List<InstitutionProfile>> profileList() async {
+    calls.add(#profileList);
+    return [];
+  }
+
+  @override
+  Future<List<ConfigurationSummary>> configurationList() async {
+    calls.add(#configurationList);
+    return [];
+  }
+
+  @override
+  Future<StateSubscription> subscribeStateEvents() async {
+    calls.add(#subscribeStateEvents);
+    return subscription;
+  }
+
+  @override
   Future<void> close() async {
     calls.add(#close);
   }
@@ -50,6 +79,23 @@ class _Client implements SidraviaIpcClient, SidraviaStateClient {
     calls.add(invocation.memberName);
     throw StateError('Unexpected service operation');
   }
+}
+
+class _Subscription implements StateSubscription {
+  @override
+  final initial = StateBootstrap(
+    sessions: [],
+    network: NetworkInterfacesSnapshot(
+      available: false,
+      revision: BigInt.zero,
+      interfaces: [],
+    ),
+  );
+  final source = StreamController<StateEvent>();
+  @override
+  Stream<StateEvent> get events => source.stream;
+  @override
+  Future<void> close() => source.close();
 }
 
 void main() {
@@ -85,9 +131,38 @@ void main() {
       }
     },
   );
+  test(
+    'service events update the snapshot and disconnect disables mutations',
+    () async {
+      final client = _Client(42);
+      final controller = GuiController(
+        bootstrapper: _ServiceBootstrap(),
+        connector: (_) async => client,
+      );
+      addTearDown(controller.close);
+      await controller.start();
+      final stream = client.subscription.source;
+      stream.add(
+        NetworkChanged(
+          NetworkInterfacesSnapshot(
+            available: true,
+            revision: BigInt.one,
+            interfaces: [],
+          ),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.snapshot?.network?.revision, BigInt.one);
+      await stream.close();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.state, GuiConnectionState.stale);
+      expect(controller.capabilities.catalogReady, isFalse);
+      expect(client.calls.last, #close);
+    },
+  );
   for (final pid in [42, 43]) {
     test(
-      'service status checks PID $pid and never subscribes or writes',
+      'service checks PID $pid before opening a shared subscription',
       () async {
         final client = _Client(pid);
         final c = GuiController(
@@ -98,18 +173,25 @@ void main() {
         addTearDown(c.close);
         await c.start();
         if (pid == 42) {
-          expect(c.state, GuiConnectionState.unsupported);
-          expect(c.failure?.code, 'service_status_only');
-          expect(c.connectionPresentation.statusTitle, '上次查询时运行中');
-          expect(c.connectionPresentation.statusDetail, 'Windows 服务暂不支持认证');
-          await Future<void>.delayed(const Duration(milliseconds: 25));
+          expect(c.state, GuiConnectionState.ready);
+          expect(c.snapshot?.network?.revision, BigInt.zero);
+          expect(c.snapshot?.ordinaryAutomation, isNull);
+          expect(c.supportsOverrideEditing, isFalse);
         } else {
           expect(c.failure?.code, 'ipc_handshake_failed');
+          expect(c.snapshot, isNull);
         }
-        expect(c.snapshot, isNull);
         expect(c.canRestartCore, isFalse);
         await c.exitAndDisconnect();
-        expect(client.calls, [#daemonStatus, #close]);
+        expect(client.calls, [
+          #daemonStatus,
+          if (pid == 42) ...[
+            #profileList,
+            #configurationList,
+            #subscribeStateEvents,
+          ],
+          #close,
+        ]);
       },
     );
   }

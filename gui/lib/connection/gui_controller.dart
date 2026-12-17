@@ -86,7 +86,8 @@ class GuiController extends ChangeNotifier {
   GuiSnapshot? _snapshot;
   String? _notice;
   bool _multiNoticeDismissed = false;
-  String? _daemonToken;
+  String? _daemonIdentity;
+  WindowsServiceBootstrap? _serviceIdentity;
   BigInt? _dismissedIssueRevision;
   DaemonIssues? _issues;
 
@@ -140,7 +141,7 @@ class GuiController extends ChangeNotifier {
   void _updateBusiness() {
     business.update(
       connection: _client,
-      client: _client is SidraviaBusinessClient
+      client: _serviceIdentity == null && _client is SidraviaBusinessClient
           ? _client as SidraviaBusinessClient
           : null,
       session: capabilities.retainedSession,
@@ -199,7 +200,6 @@ class GuiController extends ChangeNotifier {
         supportsVersionedStart: supportsOverrideEditing,
         generation: _generation,
         managedBackendStopped: _managedBackendStopped || _localStopped,
-        serviceStatusOnly: _failure?.code == 'service_status_only',
         headlessBackendStopped:
             attachedToHeadless && _failure?.code == 'daemon_stopped',
         notice: notice ?? _issueNotice,
@@ -285,13 +285,14 @@ class GuiController extends ChangeNotifier {
         _pauseServiceReconnect && _state == GuiConnectionState.failed;
     _machineService |= denied || status?.controlOnly == true;
     _userServiceStatus = status;
-    // A service observation has no live session or event stream. Discard
-    // the previous pipe result as soon as SCM no longer confirms it.
-    if (_machineService &&
-        status?.running != true &&
-        _failure?.code == 'service_status_only') {
-      _failure = GuiBootstrapFailure.failed;
-      _state = GuiConnectionState.failed;
+    // A retained pipe must not keep authorizing actions after loss of SCM access.
+    final client = _client;
+    if (_serviceIdentity != null &&
+        client != null &&
+        (status?.running != true || status?.canControl != true)) {
+      _snapshot = null;
+      await _invalidate(_generation, client, GuiBootstrapFailure.failed);
+      return;
     }
     // The SCM read may complete after bootstrap has scheduled a retry.
     if (_pauseServiceReconnect) {
@@ -303,6 +304,7 @@ class GuiController extends ChangeNotifier {
         status?.controlOnly == true &&
         status!.canControl &&
         status.running &&
+        _client == null &&
         !_firstOpen &&
         !busy &&
         _transition == null &&
@@ -373,9 +375,6 @@ class GuiController extends ChangeNotifier {
       _coreRestartFailed = false;
       await start();
       if (action == 'stop') return true;
-      if (actual.controlOnly && _failure?.code == 'service_status_only') {
-        return true;
-      }
       if (state != GuiConnectionState.ready) {
         _notice = '后台操作已完成，但主界面尚未连接到后台。';
         return false;
@@ -427,7 +426,8 @@ class GuiController extends ChangeNotifier {
       (_userServiceStatus?.canControl == true &&
           !_userServiceStatus!.controlOnly);
 
-  bool get supportsCoreRestart => bootstrapper is GuiCoreRestarter;
+  bool get supportsCoreRestart =>
+      !_machineService && bootstrapper is GuiCoreRestarter;
   bool get canRestartCore =>
       supportsCoreRestart &&
       !attachedToHeadless &&
@@ -554,7 +554,8 @@ class GuiController extends ChangeNotifier {
     }
   }
 
-  bool get supportsOverrideEditing => _client is SidraviaOverrideClient;
+  bool get supportsOverrideEditing =>
+      _serviceIdentity == null && _client is SidraviaOverrideClient;
 
   Future<ConfigurationOverride?> readConfigurationOverride(
     String id, {
@@ -1002,10 +1003,15 @@ class GuiController extends ChangeNotifier {
     }
   }
 
-  void _attach(SidraviaIpcClient client, ApplicationBootstrap bootstrap) {
-    if (_daemonToken != bootstrap.token) {
+  void _attach(SidraviaIpcClient client, GuiBootstrap bootstrap) {
+    _serviceIdentity = bootstrap is WindowsServiceBootstrap ? bootstrap : null;
+    final identity = switch (bootstrap) {
+      WindowsServiceBootstrap() => bootstrap.serviceGeneration,
+      ApplicationBootstrap() => bootstrap.token,
+    };
+    if (_daemonIdentity != identity) {
       _dismissedIssueRevision = null;
-      _daemonToken = bootstrap.token;
+      _daemonIdentity = identity;
     }
     _client = client;
   }
@@ -1050,31 +1056,18 @@ class GuiController extends ChangeNotifier {
       }
       final bootstrap = boot.value!;
       _backendMode = bootstrap.mode;
-      if (_serviceManaged) _managedReconnect = true;
+      if (bootstrap is WindowsServiceBootstrap) _machineService = true;
+      if (_serviceManaged || _machineService) _managedReconnect = true;
+      if (_machineService && bootstrap is! WindowsServiceBootstrap) {
+        _setFailure(GuiBootstrapFailure.failed);
+        return;
+      }
       final client = await connector(bootstrap);
       if (!_canContinue(generation)) {
         await _closeQuietly(client);
         return;
       }
-      if (bootstrap is WindowsServiceBootstrap) {
-        // The service does not offer business data or event subscriptions.
-        // Never attach its client to the normal interactive session.
-        try {
-          await readServiceStatus(client, bootstrap);
-        } finally {
-          await _closeQuietly(client);
-        }
-        if (!_canContinue(generation)) return;
-        _snapshot = null;
-        _setFailure(
-          const GuiBootstrapFailure(
-            'service_status_only',
-            '上次查询时 Windows 服务正在运行，暂不支持认证。',
-          ),
-        );
-        return;
-      }
-      _attach(client, bootstrap as ApplicationBootstrap);
+      _attach(client, bootstrap);
       await _refresh(generation, client);
     } on Object catch (error) {
       if (_current(generation)) _setFailure(_ipcFailure(error));
@@ -1234,7 +1227,6 @@ class GuiController extends ChangeNotifier {
         _exitRequested ||
         _client != null ||
         _failure?.code == 'unsupported_platform' ||
-        _failure?.code == 'service_status_only' ||
         _pauseServiceReconnect ||
         _coreRestartFailed ||
         _timer != null) {
@@ -1268,6 +1260,7 @@ class GuiController extends ChangeNotifier {
     final events = _events;
     final subscription = _subscription;
     _client = null;
+    _serviceIdentity = null;
     _events = null;
     _subscription = null;
     final previous = _releasing;
@@ -1350,8 +1343,7 @@ class GuiController extends ChangeNotifier {
     if (failure.code == 'installation_mismatch') _notice = failure.message;
     _state = _snapshot != null
         ? GuiConnectionState.stale
-        : failure.code == 'unsupported_platform' ||
-              failure.code == 'service_status_only'
+        : failure.code == 'unsupported_platform'
         ? GuiConnectionState.unsupported
         : GuiConnectionState.failed;
     _notify();
