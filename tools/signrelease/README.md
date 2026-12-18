@@ -77,21 +77,22 @@ Use the pinned Go toolchain to run:
 go run ./tools/signrelease --manifest /path/to/sidravia-release.json --output /path/to/sidravia-release.sig
 ```
 
-Prepare one request per published metadata pair. The request's `expectedAssets`
-lists the portable archives and Setup executables for that pair.
+Use [stage_release.py](../developer/stage_release.py) to group the current release.
+It prepares three portable requests and one unsigned MSI manifest. Sign each
+reviewed manifest separately. Each JSON file has a matching `.sig` file with
+the same stem.
 
-| Published manifests and signatures | Assets |
+| Manifest | Staged assets |
 | --- | --- |
-| `sidravia-release.json`, `sidravia-release.sig` | Existing gzip/ZIP portable and AMD64 Windows Setup, including ARM64 core portable |
-| `sidravia-release-xz.json`, `sidravia-release-xz.sig` | Linux XZ assets for existing targets, with matching gzip ownership in the primary manifest |
-| `sidravia-release-extended.json`, `sidravia-release-extended.sig` | ARM64 Linux GUI portable (gzip and/or XZ), ARM64 Windows GUI portable and ARM64 Windows Setup |
+| `sidravia-release.json` | Windows Core ZIPs and x86_64 GUI ZIP |
+| `sidravia-release-xz.json` | Linux Core XZ archives and x86_64 GUI XZ |
+| `sidravia-release-extended.json` | ARM64 Windows GUI ZIP and Linux GUI XZ |
+| `sidravia-release-msi.json` | Windows per-user MSI for x86_64 and ARM64 |
 
-When publishing both encodings for the ARM64 Linux GUI, prepare each producer
-output in its own directory and list both in the extended request. Both archives
-must carry the same ownership index. Verify each metadata pair with
-`dev.py release verify` against its own request. System-managed RPM and DEB
-packages are discovered by package name and architecture, then installed by the
-system package manager.
+System MSI packages are listed in the staged checksums and excluded from the
+per-user update manifest. RPM and DEB installation belongs to the system
+package manager. Check the staged inventory and native installation evidence
+separately from detached signature verification.
 
 Standard input must contain a base64-encoded 32-byte Ed25519 seed supplied by the
 local key-unlocking process. Keep the encrypted private key local; do not put the
@@ -121,33 +122,4 @@ go run ./tools/signrelease verify --manifest /path/to/sidravia-release.json --pu
 The public key file contains one base64-encoded 32-byte Ed25519 **public key**.
 `inspect` validates the shared v2 structure and matching key ID; its result says
 `signature: not_checked`. `verify` authenticates the exact manifest bytes and
-reports `signature: passed`. For Qt releases, pass the directory of the signed
-Core and GUI repository archives to verify the staged bytes and their embedded
-publisher signatures against the release manifest.
-
-```sh
-go run ./tools/signrelease verify --published \
-  --manifest /path/to/sidravia-release-qt.json --signature /path/to/sidravia-release-qt.sig \
-  --public-key /path/to/publisher-public.txt --qt-artifacts /path/to/signed-repositories --json
-```
-
-The result reports `artifactBytes: passed` after checking all archives named in
-the Qt manifest. To check the matching offline installer, add
-`--qt-maintenance /path/to/toolchains` and put its `-qt-setup.exe` alongside the
-signed archives. Place each toolchain's reference executable at
-`toolchains/windows-amd64/installerbase.exe` or
-`toolchains/windows-arm64/installerbase.exe`. The verifier checks the reference
-against the signed repository index and checks that the offline installer starts
-with those same bytes. Its `installerMaintenancePrefix` result covers the part
-Qt installs as the maintenance program. Use native lifecycle acceptance to
-check the product payload and update behavior.
-
-To bind the complete offline installers in the same detached release signature,
-prepare the Qt manifest with both `qt-manifest --qt-installers /path/to/installers`
-and `--qt-maintenance /path/to/toolchains`. The tool adds one signed
-`qt-setup` asset per repository architecture. The asset binds the full installer
-size and SHA-256 and records the matched maintenance image digest. Sign that
-manifest using the regular detached-signature command above. For final staged
-verification, place the installers alongside the signed repositories and pass
-both `--qt-artifacts` and `--qt-maintenance`. Successful full installer
-verification also reports `installerBytes: passed`.
+reports `signature: passed`.

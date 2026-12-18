@@ -821,14 +821,9 @@ in `expectedAssets`; missing, extra and duplicate assets fail explicitly.
 ```
 
 Add distribution groups for the selected targets. GUI groups also require
-`guiDirectory` naming the exact bundle supplied to the producer. A Windows GUI
-group contributes both its portable archive and setup executable. Their
-`filesSha256` binds each format's exact producer ownership index: the setup
-includes its installer display icon while the portable omits it. Static consumption
-only checks the setup's outer bytes/PE header: its report explicitly retains
-`installerPayload: requires_native_acceptance`. Real installation/update
-validation remains required before signing/publishing. No package matrix or
-compression format is changed by this tool.
+`guiDirectory` naming the exact bundle supplied to the producer. The Windows GUI portable group supplies the ZIP.
+The MSI producer uses separate installer inputs. Check both installation scopes
+on the target architecture before release.
 
 Use the pinned Go toolchain for the public structure/signature verifier:
 
@@ -1040,30 +1035,14 @@ port (`github.com/xi2/xz`), limited to an 8 MiB dictionary, with the existing to
 expansion/cancellation/file checks. The format implementation is behind the
 portable archive reader; local startup/signature validation does not import it.
 
-### Publisher metadata and 0.5 compatibility
+### Publisher metadata and archive compatibility
 
-A 0.5 client validates the entire signed manifest and rejects unknown archive
-names. Merely adding gzip alongside xz in the same manifest is incompatible.
-Keep `sidravia-release.json` and `sidravia-release.sig` for the existing gzip/ZIP/
-setup assets. Prepare a second request containing **only xz distributions**, then
-write `sidravia-release-xz.json`; its signature is `sidravia-release-xz.sig`.
-These are additional fixed names, not keys obtained from a release. They use the
-same publisher root and schema-2 verification, and require the same deliberate
-signing/release authorization as the primary files.
-
-Prepare/verify the legacy request first. Both metadata pairs must be in the same
-release. The xz preparer/verifier requires the primary manifest in the same local
-directory, the same version/build/key/protocol, and a gzip counterpart with the
-identical `filesSha256` and `payloadKind` for every xz asset. This preserves the
-installed-source proof used by later updates. Use identical native GUI input
-bytes when encoding the two formats; independently rebuilt Flutter outputs may
-differ, in which case preparation correctly refuses them.
-
-New clients prefer xz when an asset exists and verify the xz metadata pair;
-gzip-only releases remain supported. A failed signature is not treated as a
-successful gzip fallback. Publish the complete xz metadata pair with every xz
-asset. RPM remains managed by the system package manager; its producer can wrap
-a verified gzip or xz input without changing installed files.
+For the current asset groups see the [signing guide](../signrelease/README.md#signing-an-exact-release-manifest).
+Prepare the primary manifest first. Keep it beside the XZ manifest for verification.
+Both must agree on version, build, key and protocol. The current primary manifest
+contains Windows ZIPs only. Linux gzip intermediates are checked against XZ for
+payload ownership during staging. Legacy sets with Linux gzip in the primary
+manifest also require a matching ownership index for each corresponding XZ asset.
 
 ### Explicit isolated Windows updater acceptance
 

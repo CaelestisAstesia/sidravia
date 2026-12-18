@@ -10,13 +10,15 @@ Sidravia 将认证核心与用户界面分开。GUI 面向日常使用，CTL 提
 | `sidraviactl` | 命令行意图收集、结果呈现，以及 GUI 启动所需的受限桥接 |
 | `sidraviad` | 配置和凭据、网络观察、认证会话与协议执行 |
 | `sidraviamanager` | 管理当前用户的命令入口、登录自启和受支持的后台服务方式 |
-| `sidraviaupdater` | Windows MSI 安装版的下载、校验、更新交接和故障恢复 |
+| `sidraviaupdater` | Windows 当前用户 MSI 安装版的下载、校验、更新交接和故障恢复 |
 
-Windows 和 Linux 的 `sidraviactl update check` 在 CTL 进程内检查更新。Windows MSI 更新需用户确认，更新器会核对发布者、安装包摘要和已安装文件。Linux 的 RPM 和 DEB 由系统包管理器维护。便携版检查可用更新后由用户替换。见[更新说明](advance.md#更新检查与下载)。
+Windows 和 Linux 的 `sidraviactl update check` 在 CTL 进程内检查更新。Windows 当前用户 MSI 更新需用户确认，更新器会核对发布者、安装包摘要和已安装文件。Windows 系统版通过同范围安装包升级。Linux 的 RPM 和 DEB 由系统包管理器维护。便携版检查可用更新后由用户替换。见[更新说明](advance.md#更新检查与下载)。
 
 本文描述当前源码职责，各发行版的支持范围以对应说明为准。Linux 核心包也包含管理工具，支持能力由安装形态和平台决定。系统集成见 [维护工具说明](manager.md)。
 
 GUI 与 CTL 通过本机 IPC 调用后台。客户端不直接改写后台配置文件；维护工具不拥有认证会话。
+
+通信契约在 `internal/ipc/contract` 中定义。排查连接问题时，先区分后台管理方式和实际传输。Linux 使用的 Unix 域套接字、Windows 系统服务的命名管道以及本机回环 WebSocket 有不同的端点和身份检查。传输建立成功后还需核对连接的后台实例。
 
 ## 对象与状态归属
 
@@ -40,6 +42,8 @@ GUI 与 CTL 通过本机 IPC 调用后台。客户端不直接改写后台配置
 **desktop** 后台绑定 GUI 的精确进程身份。GUI 退出或崩溃后，后台需要有界取消、等待与清理；窗口隐藏到托盘时后台继续运行。同一安装的 CTL 可以连接已有后台，进程的生命周期仍由 GUI 管理。
 
 **systemd** 后台由 Linux 用户服务管理器托管。GUI 和 CTL 可连接同一后台，退出 GUI 后后台继续运行。主动停止服务或切换管理方式请用[用户服务命令](linux-portable.md#systemd-用户服务)。
+
+**Windows 系统服务**由服务控制管理器托管。服务账户按已授权管理员的 SID 隔离连接配置，凭据存入服务账户的凭据管理器。GUI 偏好仍属于桌面用户。撤销管理授权会保留该账户的数据，不能据此认定凭据已删除。
 
 同一用户的数据实例只能由一个后台管理。平台差异集中在主机、文件保护与系统集成等边界，认证核心保持共享。未支持的能力明确返回 Unsupported。
 
