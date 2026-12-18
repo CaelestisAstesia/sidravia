@@ -2,7 +2,7 @@
 
 本文面向修改代码、验证和构建发行包的开发者。日常 GUI 使用见[使用指南](guide.md)，CTL 操作见[命令行高级使用](advance.md)。
 
-后台、CTL 和系统维护工具使用 Go，GUI 使用 Flutter。当前优先 Linux 原生日常使用、共享 GUI 与 Linux 分发，同时保留 Windows GUI 和安装器。先理解[架构中的状态归属](architecture.md)，再按改动范围选择验证。
+后台、CTL 和系统维护工具使用 Go，GUI 使用 Flutter。当前优先 Linux 原生日常使用、共享 GUI 与 Linux 分发，同时保留 Windows GUI 和安装器。先阅读[设计哲学](development/design.md)，了解[架构中的状态归属](architecture.md)，再按改动范围选择验证。
 
 ## 工具与验证入口
 
