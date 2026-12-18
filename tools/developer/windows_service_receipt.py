@@ -94,7 +94,8 @@ def _inputs(path, expected, machine, digest, *, setup_only):
         raise ValueError('provide the author job --expected-machine-sha256')
     path, facts, meta, ownership, installed, operator, probe = receipt.inputs(
         path, 'service.json', 'ownership.jsonl', expected, digest, 'layout.jsonl', 'operator.jsonl', 'probe.jsonl')
-    receipt.verify_runner(meta)
+    receipt.verify_runner(meta, architectures=('X64', 'ARM64'))
+    facts['architecture'] = meta['arch']
     if meta.get('setupOnly', False) is not setup_only:
         raise ValueError('service receipt does not match requested verification scope')
     if (type(meta.get('schema')) is not int or meta['schema'] != 1

@@ -110,6 +110,13 @@ class ServiceReceipt(unittest.TestCase):
 
         return result
 
+    def test_service_architecture(self):
+        for arch in ('X64', 'ARM64'):
+            self.meta['arch'] = arch
+            self.assertEqual(self.check(True)['facts']['architecture'], arch)
+        self.meta['arch'] = 'X86'
+        self.check(False)
+
     def test_gui_pids(self):
         original = self.files['probe.jsonl']
         for final in (9100, 8100):

@@ -46,4 +46,4 @@ class ServiceProof(unittest.TestCase):
                 if '-Hook' in args:
                     self.assertIn(b'Hook', run.stderr)
                 else:
-                    self.assertIn(b'Disposable hosted Windows x64 runner required', run.stderr)
+                    self.assertIn(b'Disposable hosted Windows x86_64 or ARM64 runner required', run.stderr)

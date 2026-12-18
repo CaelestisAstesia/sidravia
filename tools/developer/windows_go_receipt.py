@@ -139,9 +139,9 @@ def verify_events(events, package, required, *, on_output=None):
         raise ValueError('missing package pass or required native tests')
 
 
-def verify_runner(runner):
+def verify_runner(runner, *, architectures=('X64',)):
     if (runner.get('runner') != 'github-hosted' or runner.get('os') != 'Windows'
-            or runner.get('arch') != 'X64' or runner.get('admin') is not True):
+            or runner.get('arch') not in architectures or runner.get('admin') is not True):
         raise ValueError('unexpected Windows runner')
 
 
