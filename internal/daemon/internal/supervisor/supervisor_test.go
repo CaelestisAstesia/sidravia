@@ -3,6 +3,7 @@ package supervisor
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"testing"
 
 	"sidravia/internal/daemon/internal/session"
@@ -95,5 +96,21 @@ func TestSupervisorListReturnsAllSessions(t *testing.T) {
 	}
 	if snapshots[0].State != session.Suspended {
 		t.Errorf("first retained Session state = %q, want suspended", snapshots[0].State)
+	}
+}
+
+func TestMultiSessionRequiresExplicitBindingFromFirstSession(t *testing.T) {
+	deps := testSupervisorDeps()
+	deps.MultiSession = true
+	s := New(deps)
+	defer closeTestSupervisor(s)
+	def := testRuntimeDefinition()
+	if _, _, err := s.StartResolved(t.Context(), def, session.MaintainAuthentication); !errors.Is(err, ErrExplicitBindingRequired) {
+		t.Fatalf("automatic start: %v", err)
+	}
+	def.Configuration.NetworkBindingPolicy = session.NetworkBindingPolicy{Mode: session.ExplicitInterfaceAndLocalIPv4, InterfaceID: "target", LocalIPv4Address: netip.MustParseAddr("192.0.2.2")}
+	id, snapshot, err := s.StartResolved(t.Context(), def, session.MaintainAuthentication)
+	if err != nil || id != "session-1" || snapshot.State != session.WaitingForNetwork {
+		t.Fatalf("explicit but absent: %s, %s, %v", id, snapshot.State, err)
 	}
 }

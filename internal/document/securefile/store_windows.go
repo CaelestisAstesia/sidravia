@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"golang.org/x/sys/windows"
 	"io"
 	"os"
 	"path/filepath"
@@ -67,7 +68,7 @@ func (*windowsSecureFileOperations) openForRead(path string) (io.ReadCloser, err
 	return os.Open(path)
 }
 
-func (*windowsSecureFileOperations) createTemp(directory string, owner resolvedOwner) (writableTemp, error) {
+func (*windowsSecureFileOperations) createTemp(directory, stem string, owner resolvedOwner) (writableTemp, error) {
 	descriptor, err := fileSecurityDescriptor(owner)
 	if err != nil {
 		return nil, classifyWindowsProtection(err)
@@ -82,7 +83,7 @@ func (*windowsSecureFileOperations) createTemp(directory string, owner resolvedO
 		if _, err := io.ReadFull(secureTempRandom, random); err != nil {
 			return nil, err
 		}
-		path := filepath.Join(directory, secureTempBasename(random))
+		path := filepath.Join(directory, secureTempBasename(stem, random))
 		if !validDirectChild(directory, path) {
 			return nil, errorInvalidName
 		}
@@ -109,13 +110,13 @@ func (*windowsSecureFileOperations) ensureUnprotectedDirectory(path string) erro
 	return os.MkdirAll(path, 0700)
 }
 
-func (*windowsSecureFileOperations) createUnprotectedTemp(directory string) (writableTemp, error) {
+func (*windowsSecureFileOperations) createUnprotectedTemp(directory, stem string) (writableTemp, error) {
 	for attempt := 0; attempt < secureTempAttempts; attempt++ {
 		random := make([]byte, secureTempRandomBytes)
 		if _, err := io.ReadFull(secureTempRandom, random); err != nil {
 			return nil, err
 		}
-		path := filepath.Join(directory, secureTempBasename(random))
+		path := filepath.Join(directory, secureTempBasename(stem, random))
 		if !validDirectChild(directory, path) {
 			return nil, errorInvalidName
 		}
@@ -138,8 +139,8 @@ func classifyWindowsProtection(err error) error {
 	return err
 }
 
-func secureTempBasename(random []byte) string {
-	return ".sidravia-" + hex.EncodeToString(random) + ".tmp"
+func secureTempBasename(stem string, random []byte) string {
+	return "." + stem + "." + hex.EncodeToString(random) + ".tmp"
 }
 
 func (*windowsSecureFileOperations) commit(tempPath, destinationPath string, destinationExists bool) (bool, error) {
@@ -218,3 +219,18 @@ func (temp *windowsWritableTemp) Close() error {
 }
 
 func (temp *windowsWritableTemp) Name() string { return temp.path }
+
+func checkPlainComponent(path string) error {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	attr, err := windows.GetFileAttributes(p)
+	if err != nil {
+		return err
+	}
+	if attr&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return windows.ERROR_ACCESS_DENIED
+	}
+	return nil
+}

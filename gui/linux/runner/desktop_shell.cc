@@ -5,7 +5,6 @@
 #include "../../native/layout_description.h"
 
 #include <libayatana-appindicator/app-indicator.h>
-#include <webkit2/webkit2.h>
 #include <glib-unix.h>
 #include <csignal>
 #include <sstream>
@@ -17,6 +16,18 @@
 #include <string>
 
 using namespace sidravia_desktop;
+
+// Flutter 3.47 can drop its last engine reference while the task runner
+// holds its mutex. Transfer that last reference to the next GTK dispatch,
+// outside the Flutter task, so shutdown can safely join the raster thread.
+static void defer_engine_release(gpointer data, GObject* engine, gboolean last) {
+  if (!last) return;
+  g_object_ref(engine);
+  g_object_remove_toggle_ref(engine, defer_engine_release, data);
+  g_idle_add_full(G_PRIORITY_HIGH, +[](gpointer) -> gboolean {
+    return G_SOURCE_REMOVE;
+  }, engine, g_object_unref);
+}
 
 static FlValue* main_visibility(DesktopShell* s) {
   auto* window = gtk_widget_get_window(GTK_WIDGET(s->window));
@@ -95,9 +106,13 @@ static void frame_pressed(GtkGestureMultiPress* gesture, gint presses,
         button->x_root, button->y_root, button->time);
   }
 }
-static void restore(DesktopShell* s) {
+static void finish_startup(DesktopShell* s) {
   s->starting = false;
   if (s->startup_timeout) { g_source_remove(s->startup_timeout); s->startup_timeout = 0; }
+}
+static void restore(DesktopShell* s) {
+  if (s->destroying) return;
+  finish_startup(s);
   gtk_window_deiconify(s->window);
   gtk_window_present(s->window);  // Wayland compositor owns placement/activation policy.
   visibility(s);
@@ -125,16 +140,22 @@ static gboolean delete_window(GtkWidget*, GdkEvent*, gpointer data) {
 }
 static void tray_connection(AppIndicator*, gboolean connected, gpointer data) {
   auto* s = static_cast<DesktopShell*>(data);
+  if (s->destroying) return;
   if (connected && s->starting && s->frame_received && s->hidden) {
-    s->starting = false;
-    if (s->startup_timeout) { g_source_remove(s->startup_timeout); s->startup_timeout = 0; }
+    finish_startup(s);
   } else if (!connected && s->frame_received && !s->starting) {
     restore(s);
     invoke(s->desktop, "trayUnavailable");
   }
 }
 static void tray_restore(GtkMenuItem*, gpointer data) { restore(static_cast<DesktopShell*>(data)); }
-static void tray_exit(GtkMenuItem*, gpointer data) { exit_requested(static_cast<DesktopShell*>(data)); }
+static void tray_exit(GtkMenuItem*, gpointer data) {
+  auto* s = static_cast<DesktopShell*>(data);
+  if (s->exiting) return;
+  g_autoptr(FlValue) intent = fl_value_new_map();
+  fl_value_set_string_take(intent, "kind", fl_value_new_string("exit"));
+  invoke(s->desktop, "trayAction", intent);
+}
 static void tray_primary(GtkMenuItem*, gpointer data) {
   auto* s = static_cast<DesktopShell*>(data);
   if (s->primary_intent) invoke(s->desktop, "trayAction", s->primary_intent);
@@ -216,8 +237,22 @@ static void desktop_call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     s->exiting = false; reply(call);
   } else if (g_str_equal(method, "destroy")) {
     reply(call);
+    if (s->destroying) return;
+    s->destroying = true;
+    finish_startup(s);
+    auto* engine = fl_view_get_engine(s->view);
     app_indicator_set_status(s->indicator, APP_INDICATOR_STATUS_PASSIVE);
-    g_application_quit(G_APPLICATION(gtk_window_get_application(s->window)));
+    g_cancellable_cancel(s->cancel);
+    // Removing the last window can otherwise end the loop while Flutter
+    // still owns pending work and its raster thread is using the driver.
+    auto* app = G_APPLICATION(gtk_window_get_application(s->window));
+    g_application_hold(app);
+    g_object_weak_ref(G_OBJECT(engine),
+                      +[](gpointer data, GObject*) {
+                        g_application_release(G_APPLICATION(data));
+                      }, app);
+    g_object_add_toggle_ref(G_OBJECT(engine), defer_engine_release, nullptr);
+    gtk_widget_destroy(GTK_WIDGET(s->window));
   } else if (g_str_equal(method, "publishTray")) {
     std::string label = std::string(text(field(args, "statusTitle"))) + " · " + text(field(args, "statusDetail"));
     gtk_menu_item_set_label(GTK_MENU_ITEM(s->status), label.c_str());
@@ -271,10 +306,30 @@ static void window_call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     else gtk_window_maximize(s->window);
     reply(call);
   } else if (g_str_equal(method, "openProjectPage")) {
-    g_autoptr(GError) error = nullptr;
-    if (!gtk_show_uri_on_window(s->window, "https://github.com/CaelestisAstesia/sidravia", GDK_CURRENT_TIME, &error))
-      fail(call, "无法打开浏览器");
-    else reply(call);
+    // On Wayland GTK's wrapper can return before GIO tries to open the URI.
+    g_autoptr(GdkAppLaunchContext) context =
+        gdk_display_get_app_launch_context(gtk_widget_get_display(GTK_WIDGET(s->window)));
+    gdk_app_launch_context_set_timestamp(context, gtk_get_current_event_time());
+    struct ProjectOpen {
+      FlMethodCall* call;
+      GCancellable* cancel;
+    };
+    g_app_info_launch_default_for_uri_async(
+        "https://github.com/CaelestisAstesia/sidravia", G_APP_LAUNCH_CONTEXT(context), s->cancel,
+        [](GObject*, GAsyncResult* result, gpointer data) {
+          auto* request = static_cast<ProjectOpen*>(data);
+          g_autoptr(FlMethodCall) call = request->call;
+          g_autoptr(GCancellable) cancel = request->cancel;
+          delete request;
+          const bool opened = g_app_info_launch_default_for_uri_finish(result, nullptr);
+          // Closing the shell cancels the request and tears down the Flutter view.
+          if (g_cancellable_is_cancelled(cancel)) return;
+          if (opened)
+            reply(call);
+          else
+            fail(call, "无法打开浏览器");
+        },
+        new ProjectOpen{FL_METHOD_CALL(g_object_ref(call)), G_CANCELLABLE(g_object_ref(s->cancel))});
   } else if (g_str_equal(method, "setDarkMode")) {
     s->dark = boolean(fl_method_call_get_args(call));
     g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", s->dark, nullptr);

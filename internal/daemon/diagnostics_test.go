@@ -119,7 +119,7 @@ func diagnosticTestSnapshot() session.Snapshot {
 		AuthenticationSessionID:  "session-1",
 		InstitutionProfileID:     profilevalue.ID("jlu"),
 		InstitutionDisplayName:   "吉林大学",
-		AuthenticationProtocolID: profilevalue.ProtocolID("drcom-5.2.0-d"),
+		AuthenticationProtocolID: profilevalue.ProtocolID("drcom520d"),
 		AccountName:              "alice2024",
 		Intent:                   session.MaintainAuthentication,
 		State:                    session.Authenticated,

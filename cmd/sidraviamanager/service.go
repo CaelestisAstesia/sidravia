@@ -6,7 +6,9 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"os"
 	"runtime"
+	"slices"
 
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/logging"
@@ -39,7 +41,7 @@ func runService(ctx context.Context, args []string, out io.Writer) int {
 	if len(args) == 0 {
 		return write("invalid_arguments", 2)
 	}
-	if runtime.GOOS != "linux" {
+	if runtime.GOOS != "linux" && !slices.Contains(servicecommand.Actions(), args[0]) {
 		return write("unsupported", 1)
 	}
 	request := servicecommand.Request{Action: args[0]}
@@ -82,12 +84,19 @@ func runService(ctx context.Context, args []string, out io.Writer) int {
 	result, err := management.RunService(ctx, identity, request)
 	response.State = result.State
 	response.DaemonPID = result.Confirmed.Info.PID
+	if runtime.GOOS == "windows" && err == nil && result.State.Running && response.DaemonPID == 0 {
+		response.DaemonPID = result.State.MainPID
+	}
 	if code := layout.Diagnostic(err); code != "" {
 		return write(code, 1)
 	}
 	switch {
 	case err == nil:
 		return write("ok", 0)
+	case errors.Is(err, errors.ErrUnsupported):
+		return write("unsupported", 1)
+	case runtime.GOOS == "windows" && errors.Is(err, os.ErrPermission):
+		return write("service_access_denied", 1)
 	case errors.Is(err, servicecommand.ErrInvalidRequest):
 		return write("invalid_arguments", 2)
 	case errors.Is(err, userservice.ErrServiceJournalDamaged):

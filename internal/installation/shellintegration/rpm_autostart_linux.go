@@ -43,6 +43,11 @@ func lockPackageAutostart(create bool, manager string) (string, string, []string
 	if err != nil {
 		return "", "", nil, nil, err
 	}
+	index, err = productlayout.MaintenanceRecord(filepath.Join(dir, "."+manager+"-autostart.json"), index)
+	if err != nil {
+		unlock()
+		return "", "", nil, nil, errors.Join(errRPMDesktopConflict, err)
+	}
 	if err := integrationfile.ClearScratch(index + ".sidravia-tmp"); err != nil {
 		unlock()
 		return "", "", nil, nil, err

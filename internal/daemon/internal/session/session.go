@@ -388,6 +388,11 @@ func (session *AuthenticationSession) handleNetworkSnapshot(network environment.
 	if session.currentSnapshot.Intent != MaintainAuthentication {
 		return
 	}
+	if session.definition.OrdinaryAutoReconnect != nil && session.nextGeneration != 0 &&
+		!session.definition.automaticReconnectEnabled() && !session.automaticReconnectBlocked {
+		session.blockForAutomaticReconnectDisabled(nil)
+		return
+	}
 	if changed {
 		session.startRunForRelevantInputChangeIfNeeded()
 		return

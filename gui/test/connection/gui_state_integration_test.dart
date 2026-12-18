@@ -10,11 +10,14 @@ import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 import 'package:sidravia_gui/ipc/state_models.dart';
 import 'package:sidravia_gui/ipc/state_subscription.dart';
+import 'package:sidravia_gui/ipc/web_socket_ipc_client.dart';
 
 void main() {
   test('production bootstrap uses ordered metadata and full state, including zero-session network', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final calls = <String>[];
+    var issues =
+        '{"revision":1,"issues":[{"code":"configuration_auto_login_conflict","configurationIds":["one","two"]}]}';
     final connected = Completer<WebSocket>();
     WebSocket? currentSocket;
     server.listen((request) async {
@@ -27,10 +30,13 @@ void main() {
         calls.add(method);
         final result = switch (method) {
           'daemon.status' => '{"productVersion":"v","buildId":"b","pid":1,"status":"running","mode":"desktop","desktopOwnerPid":2}',
+          'daemon.issues' => issues,
           'profile.list' => '{"profiles":[]}',
           'configuration.list' =>
             '{"storageProtection":"protected","configurations":[]}',
+          'configuration.ordinary_automation' => '{"selectedConfigurationId":"","autoLogin":false,"autoReconnect":true}',
           'state.subscribe' => '{"sessions":{"sessions":[],"cleanupRequiredSessionIds":[]},"network":{"available":false,"revision":0,"interfaces":[]}}',
+          'state.unsubscribe' => '{}',
           _ => throw StateError('Unexpected RPC $method'),
         };
         socket.add(
@@ -38,8 +44,14 @@ void main() {
         );
       });
     });
+    final bootstrap = _Bootstrap(server.port);
     final c = GuiController(
-      bootstrapper: _Bootstrap(server.port),
+      bootstrapper: bootstrap,
+      // The binding's mocked HttpClient cannot upgrade to our loopback server.
+      connector: (value) => HttpOverrides.runWithHttpOverrides(
+        () => connectWebSocketIpc(value),
+        _LoopbackHttpOverrides(),
+      ),
       reconnectDelay: const Duration(milliseconds: 20),
     );
     addTearDown(() async {
@@ -52,12 +64,19 @@ void main() {
     expect(c.state, GuiConnectionState.ready);
     expect(calls, [
       'daemon.status',
+      'daemon.issues',
       'profile.list',
       'configuration.list',
+      'configuration.ordinary_automation',
       'state.subscribe',
     ]);
     expect(c.snapshot!.sessions, isEmpty);
     expect(c.snapshot!.network!.available, false);
+    final conflict = c.connectionPresentation.actionError!;
+    expect(conflict, '旧版中有多份配置启用了自动登录。请选择一份配置，再开启自动登录');
+    expect(c.legacyAutoLoginConflictIds, ['one', 'two']);
+    c.dismissNotice(conflict);
+    expect(c.connectionPresentation.actionError, isNot(conflict));
     final delivered = Completer<void>();
     c.addListener(() {
       if (c.snapshot?.network?.available == true && !delivered.isCompleted) {
@@ -69,7 +88,7 @@ void main() {
     );
     await delivered.future;
     expect(c.snapshot!.network!.revision, BigInt.parse('9007199254740993'));
-    expect(calls, hasLength(4));
+    expect(calls, hasLength(6));
     final stale = Completer<void>();
     final recovered = Completer<void>();
     c.addListener(() {
@@ -77,7 +96,7 @@ void main() {
         stale.complete();
       }
       if (c.state == GuiConnectionState.ready &&
-          calls.length == 8 &&
+          calls.length == 12 &&
           !recovered.isCompleted) {
         recovered.complete();
       }
@@ -86,13 +105,42 @@ void main() {
     await stale.future;
     expect(c.failure!.code, 'ipc_protocol_error');
     await recovered.future;
-    expect(calls.skip(4), [
+    expect(c.connectionPresentation.actionError, isNot(conflict));
+    expect(calls.skip(6), [
       'daemon.status',
+      'daemon.issues',
       'profile.list',
       'configuration.list',
+      'configuration.ordinary_automation',
       'state.subscribe',
     ]);
     expect(c.snapshot!.network!.available, false);
+    issues = '{"revision":2,"issues":[]}';
+    await c.retry();
+    expect(c.connectionPresentation.actionError, isNull);
+    expect(c.legacyAutoLoginConflictIds, isEmpty);
+    issues = '{"revision":3,"issues":[{"code":"configuration_auto_login_conflict","configurationIds":["one","two"]}]}';
+    await c.retry();
+    expect(c.connectionPresentation.actionError, conflict);
+    c.dismissNotice(conflict);
+    bootstrap.token = 'next-instance';
+    await c.retry();
+    expect(c.connectionPresentation.actionError, conflict);
+
+    for (final (revision, code, guidance) in [
+      (4, 'credential_missing', '找不到此配置的已保存密码，请编辑配置并重新输入密码'),
+      (5, 'credential_locked', '系统密钥环已锁定，请解锁后重试'),
+      (6, 'credential_store_unavailable', '系统密钥环暂不可用，请检查密码存储服务后重试'),
+    ]) {
+      issues =
+          '{"revision":$revision,"issues":[{"code":"$code","configurationIds":["one"]}]}';
+      await c.retry();
+      expect(c.connectionPresentation.actionError, guidance);
+      expect(c.legacyAutoLoginConflictIds, isEmpty);
+      c.dismissNotice(guidance);
+      await c.retry();
+      expect(c.connectionPresentation.actionError, isNull);
+    }
   });
 
   test('complete changed, same-revision cleanup, removed and network project live without polling', () async {
@@ -434,7 +482,7 @@ SessionSummary _session(
   accountName: 'u',
   institutionProfileId: 'jlu',
   institutionDisplayName: '吉林大学',
-  authenticationProtocolId: 'drcom-5.2.0-d',
+  authenticationProtocolId: 'drcom520d',
   state: state,
   intent: SessionIntent.suspendAuthentication,
   revision: revision,
@@ -601,12 +649,13 @@ class _LiveClient extends OfflineDemoClient implements SidraviaStateClient {
 
 class _Bootstrap implements GuiBootstrapper {
   _Bootstrap(this.port);
+  String token = 'fixture';
   final int port;
   @override
   Future<GuiBootstrapResult> bootstrap() async => GuiBootstrapResult.success(
     GuiBootstrap(
       endpoint: Uri.parse('ws://127.0.0.1:$port/ipc'),
-      token: 'fixture',
+      token: token,
       productVersion: 'v',
       buildId: 'b',
       daemonPid: 1,
@@ -625,3 +674,5 @@ class _Unsupported implements GuiBootstrapper {
     );
   }
 }
+
+class _LoopbackHttpOverrides extends HttpOverrides {}

@@ -131,7 +131,7 @@ func buildLinuxInterface(entry linuxInterfaceEntry, stat statFunc) (NetworkInter
 		PhysicalConnectorPresent: hardwareBacked,
 		FilterInterface:          false,
 		EndpointInterface:        !hardwareBacked,
-		HardwareAddress:          slices.Clone(entry.HardwareAddr),
+		HardwareAddress:          entry.HardwareAddr,
 		AddressAssignmentMethod:  AddressAssignmentUnknown,
 		IPv4AddressAssignments:   ipv4Assignments,
 	}

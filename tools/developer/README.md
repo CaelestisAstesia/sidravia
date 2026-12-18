@@ -173,6 +173,69 @@ Invoke the helper as a separate process (`-File`), never dot-source it.
 Successful native compilation does not prove
 GUI interaction, installation, notification delivery or campus behavior.
 
+### Author Windows Installer packages locally
+
+On Linux use a clean checkout of the exact native build commit. Copy the
+`msi-input` directory from the Windows distribution above, preserving its
+`installer.json`, `payload/` and the x64-only `msiservicecheck.exe`. The latter is a read-only, no-argument deferred machine action. It must never be installed into the application directory or included in the user MSI. Reuse the pinned toolchain from
+`bash packaging/windows/msi/build-toolchain.sh /path/to/msi-tools`.
+
+```bash
+python3 tools/developer/dev.py msi --input /path/to/msi-input \
+  --toolchain /path/to/msi-tools --output /path/to/new-msi-pair \
+  --build-id "$(git rev-parse HEAD)"
+```
+
+Choose a new directory outside the input and the tracked source tree.
+The existing MSI author verifies each package against the native payload.
+The command checks both receipts against the same native file manifest
+before exposing the per-user `-setup.msi` and system `-system-setup.msi`
+alongside their `.msi.json` receipts. A failed run may leave an empty
+directory. The default target is `windows-amd64`. Use `--target windows-arm64`
+for the per-user package alone. Pass `--version VERSION` to check the
+input against a specific release version.
+
+The Package workflow uses this same command. Its separate
+`sidravia-vVERSION-windows-amd64-system` artifact contains the unsigned
+machine MSI and its receipt for native acceptance. Release staging requires
+both x64 packages to match the same payload and product version. It lists
+both in `SHA256SUMS.txt`. Only per-user packages enter the MSI update manifest.
+System installations use the system MSI for manual upgrades.
+These unsigned local packages still need isolated native
+installation and upgrade acceptance. This command does not publish them.
+
+### Verify Windows service replacement
+
+Use a disposable Windows x64 guest and two distinct, receipt-verified MSI
+versions built with the same service component identity. Keep the user and
+machine scopes separate. The shared payload does not imply shared privileges.
+
+1. Install the older machine package and grant the interactive local administrator
+   access. Stop the service. Record the installed product, daemon hash, service
+   start type and equality checks for the operator, service DACL and registry
+   permissions. Keep identities and raw security descriptors out of reports.
+2. Start the newer MSI from the filtered desktop. Check cancellation first,
+   then approve UAC. Verify both the new install and nested old removal.
+   In the verbose Installer log, check actual execution of both deferred
+   `CheckServiceIntegrity` actions, not only the scheduling return codes.
+   Neither transaction should reinstall the service. Repeat with automatic
+   and manual startup and confirm ordinary start and stop still work.
+3. In separate negative runs, use another local administrator and alter the
+   service DACL. Expect rejection before replacement. In a disposable unsigned
+   test copy with its own package code, inject a failing Type 19 action between
+   RemoveExistingProducts and InstallFinalize. Verify restoration against the
+   original snapshot, then retry with the unchanged new package.
+4. Confirm a per-user MSI cannot take over the machine installation. Restore
+   manual startup before revocation, revoke and uninstall. Verify the service,
+   registration and product are absent. Install, upgrade and uninstall the user
+   pair without elevation.
+
+Exit codes 41–43 identify the invoking account, ownership checks and operator
+registration respectively. The deferred checker uses 44–47 for SCM access,
+stopped state and descriptor retrieval, 48–52 for protected registration and
+ACL checks, and 53 for the execution context. A final 1603 alone cannot
+identify the rejected check.
+
 ## Core distributions
 
 The supported delivery matrix is smaller than the Cartesian product of UI,
@@ -185,7 +248,7 @@ OS, architecture and package format:
 
 The packaging workflow produces Windows MSI packages, portable archives and Linux system packages. Windows ARM64 uses a native ARM64 payload and Windows Installer. The artifact receipt identifies the OS and architecture. Native lifecycle acceptance and formal signing are separate steps.
 
-Distribution archives use `-gui-portable` or `-core-portable` before `.zip`/`.tar.gz`, matching updater asset selection. Windows GUI and core archives therefore have distinct public asset names.
+Distribution archives use `-gui-portable` or `-core-portable` before the extension. The release stages Windows ZIP and Linux XZ for both payload kinds. Local Linux builds can still produce gzip inputs for system packaging.
 ZIP and gzip archives use the standard library's best compression level; their
 formats, content and extraction requirements are unchanged.
 
@@ -249,7 +312,7 @@ required). The integration fixture also uses system Python GObject bindings
 in-app, ephemeral announcement view. No custom window positioning is promised
 under Wayland: the compositor controls placement and focus.
 
-```
+```bash
 python3 tools/developer/dev.py linux --check-gui
 python3 tools/developer/dev.py linux --integration
 ```
@@ -298,8 +361,8 @@ stamps version.json and both producer/consumer check its actual version. For
 (the exact release request `guiDirectory`) and `receipt.json`. Keep this evidence
 with its candidate locally. Upload only the distribution assets. No installation, account autostart,
 release upload or signing is performed. Runtime requirements and movement rules
-are shipped in `data/linux-portable.md` from `docs/installation.md`.
-Supplemental links in that copy point to the exact producer revision and need network access.
+are shipped in `data/linux-portable.md` from `docs/linux-portable.md`.
+Supplemental links in that copy point to the exact producer revision and need network access. The copy keeps first connection, data migration, and service recovery steps readable offline. Update the docs source for future packages. Published package bytes retain the documentation from their build revision.
 
 After producing the archive, accept that exact clean-source package on the
 current KDE/Wayland desktop with:
@@ -342,7 +405,7 @@ project-downloaded replacements. Build the verified clean-source GUI portable
 first, then wrap that exact payload. The RPM replaces the portable layout description with the installed declaration and excludes the portable file inventory. CTL checks GitHub Releases metadata and reports package-manager ownership for downloads and installation. The RPM uses `/usr/lib64/sidravia` plus package-owned `/usr/bin` links, desktop entry,
 and icon. Reviewed Python pre/preun scriptlets coordinate only this installation;
 no account scan or automatic autostart registration is performed. Initial support
-and user-data/upgrade rules: [Fedora RPM guide](../../docs/installation.md#fedora).
+and user-data/upgrade rules: [linux-rpm.md](../../docs/linux-rpm.md).
 
 ```sh
 mkdir -p .local
@@ -366,7 +429,12 @@ eligibility. Full bundled notices remain in the payload.
 GUI acceptance requires user namespaces, a KDE/Wayland session, and the pinned
 Flutter SDK. Core acceptance does not use Flutter or Wayland. The fixture snapshots the
 host RPM SQLite inventory read-only, installs/updates/erases in a newly owned
-private root, with dependency checks enabled. Installed binaries run through
+private root, with dependency checks enabled. If the host already has a
+Sidravia RPM, the fixture checks ownership, omits the application paths from
+the borrowed filesystem and excludes that RPM only from the cloned database
+without running scripts or triggers. The receipt lists excluded packages.
+Unmanaged or ambiguous installations fail before the transaction.
+Installed binaries run through
 Bubblewrap over read-only host libraries and private HOME/XDG/namespace. A
 common private user/PID namespace and private session bus give the maintenance
 root a real process view without access to host production processes. Only the
@@ -408,18 +476,42 @@ producer copies it to `debian/` in the temporary source tree used by
 `dpkg-buildpackage`. Each package's maintainer scripts embed the shared Linux
 maintenance operations alongside its own transaction callbacks.
 
-Use APT to install the selected local DEB. See [Debian installation and removal](../../docs/installation.md#debian).
+Use APT to install the selected local DEB. See [Debian installation and removal](../../docs/linux-deb.md).
 
 
 ## Isolated account-business fixture
 
-`python3 tools/developer/dev.py linux --business-integration` uses the same pinned core/Flutter
-build entry and owned namespace/XDG fixture. It runs only the account-business
-native test, with fictional credentials and a UDP peer bound to loopback. The
-fixture verifies login statistics and checksummed plain text through the real
-Run, Session, IPC and shared GUI, reauthentication isolation and retained stopped
-data. Its result and source fingerprint remain in the owned fixture directory;
-no production configuration, user integration or campus authentication is used.
+Run this command from the worktree root in a Linux Wayland session with the
+pinned Go and Flutter SDKs, the native desktop build dependencies above,
+`libsecret-devel` (Fedora) or `libsecret-1-dev` (Debian), and `dbus-run-session`.
+
+```bash
+python3 tools/developer/dev.py linux --business-integration --flutter /path/to/flutter/bin/flutter
+```
+
+The command may briefly show a real Flutter window. The test fills the account
+and password fields, saves, then uses the home controls to connect, disconnect,
+and repeat the cycle. It checks the rendered balance and notice, the same
+Session's read-only CTL status and watch events, and login, keepalive and logout
+counts from the synthetic loopback peer. It also checks that saving alone
+starts no session and that stopped business data is retained across the stop.
+
+The fixture uses a temporary HOME, XDG directories, namespace and private
+session bus. Closing the window runs the application's shutdown path and
+checks that the daemon and its runtime file disappear. The integration binding
+acknowledges the final GTK quit request so Flutter can report the test result
+before the harness closes its window.
+
+Use the printed `result.json` path for the source and artifact hashes, phase
+timings, observed state categories, Flutter exit status and cleanup outcome.
+The final packet counts include any traffic during shutdown. The test checks
+the packet counts for each action before moving on. The fixture verifies that
+the UDP port can be rebound and removes the temporary data and logs.
+UI waits are capped at 20 seconds, each CTL query at 10 seconds, and the Flutter
+build and test command at 240 seconds. This scenario covers a native Linux
+development build and synthetic credentials. Release packages, compositor
+input delivery, system wallet prompts and campus authentication require their
+own tests.
 
 
 ## Fedora → Windows VM execution and evidence
@@ -442,6 +534,17 @@ policy is changed by this tool.
 `--domain` names the authorized VM. `--uri` defaults to `qemu:///session`.
 The sample request invokes the command-runner contracts, existing Windows builder
 safety tests. Its Go and Python paths must already exist. The MSI lifecycle runs separately with a fixture built for the target architecture.
+
+For a UAC preflight on the same authorized disposable VM, substitute
+`--request tools/developer/requests/windows-uac.json`. The probe reuses the interpreter selected by `--windows-python`. The usual VM snapshot
+and limited task still apply. For a read-only check from an existing guest
+shell, run `python -B tools/developer/windows_uac.py` directly. The probe
+reports EnableLUA, the current session and token facts as JSON on stdout
+(`windows-uac.stdout.log` in the VM run). Only an active medium-integrity
+limited token with a deny-only Administrators group and EnableLUA set passes.
+SYSTEM or an elevated shell cannot prove the daily-user context. The probe
+checks neither live account eligibility nor linked-token access, and cannot
+replace service acceptance.
 
 The root must be an empty/new dedicated directory below that user's profile or
 already carry this tool's ownership marker. Runs are unique, source is copied
@@ -644,6 +747,24 @@ are not native acceptance receipts; supply the existing VM stage report for
 execution evidence. Keep the native MSI console logs and per-scenario results
 with the exact MSI and source identity.
 
+Use `--kind windows-msi-scope` with `--expected-sha` for the fixture directory
+or add `--artifact-digest` for its original ZIP. The eleven cases run only
+AppSearch and LaunchConditions with inert files and injected properties.
+For a machine package, `SIDRAVIA_REPLACED_PRODUCTS` allows a same-scope
+predecessor but cannot bypass a visible user installation.
+`SIDRAVIA_MACHINE_PRODUCTS` blocks an equal or newer product even without
+visible files. Actual product detection, replacement and rollback require
+separate installation evidence.
+
+For a Windows service ZIP, supply `--expected-sha`, the independent author
+job's `--expected-machine-sha256` and the original `--artifact-digest`.
+Use `--kind windows-service-setup` for elevated installation, service profile
+and an empty protected configuration list with IPC shutdown denied. Older
+setup receipts expecting list denial cannot certify this behavior. The
+`filtered_token_verified` flag is always
+false. Daily operation requires a separate `--kind windows-service` receipt
+from a runner with a linked UAC token. Each verifier rejects the other scope.
+
 Text and JSON now include an `acceptance` section. Each receipt has independent
 `execution`, `evidence`, `cleanup`, source identity, errors and `not_covered`
 fields. VM stage outcome is separate from the overall reported status, so passed
@@ -838,7 +959,7 @@ is copied into native product font resources. Font bytes and the SDK license are
 checked before/after the run; input changes invalidate the capture.
 
 The default matrix is 400×800 and 960×700, each light/dark at text scale 1 and
-DPR 1: 108 actual page/control screenshots. `--request` accepts this optional
+DPR 1: 128 actual page/control screenshots. `--request` accepts this optional
 UTF-8 JSON matrix (unknown fields/duplicate frame ids are rejected):
 
 ```json
@@ -852,14 +973,15 @@ UTF-8 JSON matrix (unknown fields/duplicate frame ids are rejected):
 }
 ```
 
-Each frame captures the same 27 states, including messages, announcement,
-configuration/editing/confirmation, settings, licenses/search and diagnostics.
+Captures use production shadow blur. Compare with other scenario version 4 captures.
+Each frame captures the same 32 states, including idle, authentication, retry, multiple configurations, messages, announcement,
+configuration/editing/confirmation, settings and notification choices, licenses/search and diagnostics.
 Choose relevant frames without duplicating the page implementation. Width and
 height are 280..1600, text scale .8..3, at most 16 frames. The fixed timestamp
 requires a timezone and is normalized to UTC. Capture verifies actual local-time
 conversion is UTC; setting `TZ=UTC` alone is not assumed to configure every OS.
-`platform` selects a Linux/Windows *theme in a widget test*, not native platform
-acceptance. The renderer, actual host, Flutter engine, fonts, fixed time and
+`platform` selects a Linux, Windows, Android or iOS target in a widget test,
+not native platform acceptance. The renderer, actual host, Flutter engine, fonts, fixed time and
 scenario contract are recorded, so mismatched environments cannot silently pass.
 
 The demo freezes its existing in-memory data and display clock. Default product
@@ -1014,14 +1136,19 @@ including a failed profile when it cannot produce a successful receipt.
 ## Assembling a local release candidate
 
 Download the exact Package workflow artifact `release-inputs-v<VERSION>` from the
-desired build and unpack its lanes under `$CANDIDATE/inputs/`. Retain each
-Windows lane's `msi/` package and its adjacent JSON receipt.
+desired build and unpack its lanes under `$CANDIDATE/inputs/`. Keep the per-user
+MSI and JSON receipt in each Windows lane's `msi/` directory. Keep the
+x64 system MSI and receipt directly under
+`inputs/sidravia-v<VERSION>-windows-amd64-system/`.
 
 ```sh
 python3 tools/developer/stage_release.py --directory "$CANDIDATE" --version "$VERSION" --build-id "$BUILD_ID" --publisher-key "$PUBLIC_KEY"
 ```
 
 Staging verifies the package inventory, build identity and artifact hashes.
+Linux portable downloads are staged as `.tar.xz` for both payloads and architectures.
+The Package workflow uses gzip archives to build RPM and DEB and retains their
+verification reports to compare payload ownership with the XZ archives.
 It writes verified assets and `SHA256SUMS.txt` under `assets/` and the unsigned
 manifest material under `requests/`. The MSI request is
 `sidravia-release-msi.json`. Formal signing and publication take place separately.
@@ -1034,7 +1161,7 @@ component profile. Start with the candidate's own GUI or CTL.
 
 - Confirm one-time authentication, the selected network binding, successful
   keepalives, disconnect, and session removal. Use the existing CTL
-  [authentication commands](../../docs/cli.md) for a Core-only test.
+  [authentication commands](../../docs/advance.md) for a Core-only test.
 - If the test session is authorized to save credentials, check automatic
   authentication after restarting the background process with a protected
   test configuration.

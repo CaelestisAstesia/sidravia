@@ -1,3 +1,5 @@
+import 'package:sidravia_gui/shared/theme/design_effects.dart';
+
 import 'website_latency_section.dart';
 import 'website_latency.dart';
 import 'website_latency_platform.dart';
@@ -135,7 +137,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
     setState(() => _openingLogs = false);
     if (!success) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('打开日志目录失败，请确认日志目录存在后重试')));
+          .showSnackBar(const SnackBar(content: Text('无法打开日志目录，请确认目录存在后重试')));
     }
   }
 
@@ -151,16 +153,17 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
 
   Widget _build(BuildContext context) {
     final p = controller.connectionPresentation;
+    final legacyConflictIds = controller.legacyAutoLoginConflictIds;
     final scheme = Theme.of(context).colorScheme;
     final linked = controller.state == GuiConnectionState.ready;
     final snapshotNotice = switch ((_captured.hasBackend, linked)) {
-      (false, false) => '后台未连接 · 尚无快照',
-      (false, true) => '尚无快照 · 请刷新',
-      (true, false) => '后台未连接 · 上次获取的信息',
+      (false, false) => '后台未连接，暂无快照',
+      (false, true) => '暂无快照，请刷新',
+      (true, false) => '后台未连接 · 显示上次快照',
       (true, true)
           when !_captured.linked ||
               _captured.generation != controller.connectionGeneration =>
-        '上次获取的信息 · 请刷新',
+        '显示上次快照 · 请刷新',
       _ => null,
     };
     return DesignPage(
@@ -174,6 +177,14 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
               onDismiss: () => controller.dismissNotice(p.actionError!),
             ),
           ),
+        if (legacyConflictIds.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SelectableText(
+              '旧版自动登录冲突涉及的配置 ID：${legacyConflictIds.join('、')}',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+          ),
         WebsiteLatencySection(controller: _websiteLatency),
         const DesignSectionTitle('运行状态快照'),
         if (snapshotNotice != null)
@@ -185,24 +196,15 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
             ),
           ),
         Container(
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerLow,
-            border: Border.all(color: scheme.outlineVariant),
-            borderRadius: BorderRadius.circular(12),
-          ),
+          decoration: DesignEffects.groupDecoration(scheme),
           clipBehavior: Clip.antiAlias,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
+                  horizontal: 16,
                   vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(color: scheme.outlineVariant),
-                  ),
                 ),
                 child: Row(
                   children: [
@@ -222,6 +224,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
                   ],
                 ),
               ),
+              const DesignDivider(),
               SnapshotCodeView(text: _captured.text),
             ],
           ),
@@ -249,7 +252,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
             DesignRow(
               title: '重启核心',
               subtitle:
-                  coreRestartUnavailableReason(controller) ?? '重启后恢复原连接状态',
+                  coreRestartUnavailableReason(controller) ?? '重启后尝试恢复原连接',
               onTap: controller.canRestartCore
                   ? () => confirmCoreRestart(
                       context,
@@ -263,8 +266,8 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
             DesignRow(
               title: '移除当前会话',
               subtitle: controller.capabilities.canResetSession
-                  ? '清理当前 Session 记录'
-                  : '没有可清理的会话或当前不可操作',
+                  ? '清理当前会话记录'
+                  : '没有可清理的会话，或暂时无法操作',
               onTap: controller.capabilities.canResetSession
                   ? _confirmReset
                   : null,
@@ -282,8 +285,9 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
     final generation = controller.connectionGeneration;
     final confirmed = await showDesignConfirmation(
       context,
+      dangerous: true,
       title: const Text('移除当前会话？'),
-      content: const Text('此操作会清理当前 Session 记录。'),
+      content: const Text('将清理当前会话记录。'),
     );
     if (confirmed == true && mounted) {
       await controller.resetSession(session.id, generation: generation);

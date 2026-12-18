@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	connectionconfig "sidravia/internal/connection/config"
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
+	config "sidravia/internal/connection/configstore"
 	"sidravia/internal/daemon/internal/session"
 )
 

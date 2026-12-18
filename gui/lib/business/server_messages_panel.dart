@@ -1,6 +1,8 @@
+import 'package:sidravia_gui/shared/widgets/desktop_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:sidravia_gui/business/business_controller.dart';
 import 'package:sidravia_gui/ipc/business_models.dart';
+import 'package:sidravia_gui/shared/widgets/design_notice_card.dart';
 
 class ServerMessagesPanel extends StatelessWidget {
   const ServerMessagesPanel({super.key, required this.controller});
@@ -10,55 +12,101 @@ class ServerMessagesPanel extends StatelessWidget {
     listenable: controller,
     builder: (context, _) {
       final data = controller.snapshot;
-      if (data == null) {
-        return controller.feedback == null
-            ? const SizedBox.shrink()
-            : Padding(
-                padding: const EdgeInsets.only(top: 20),
-                child: Text(controller.feedback!),
-              );
-      }
-      if (!data.statisticsSupported && !data.textSupported) {
-        return const SizedBox.shrink();
-      }
-      final messages = data.messages.reversed.toList();
+      final messages = data?.textSupported == true
+          ? data!.messages.reversed.toList()
+          : const <ServerTextMessage>[];
+      final feedback = data == null || controller.stale && messages.isEmpty
+          ? controller.feedback
+          : null;
+      if (messages.isEmpty && feedback == null) return const SizedBox.shrink();
+
+      final previousMessages =
+          messages.isNotEmpty &&
+          !data!.statisticsSupported &&
+          (controller.stale || !data.current);
+      final status = previousMessages
+          ? controller.stale
+                ? '账户数据未更新 · 显示上次数据'
+                : '已停止 · 显示上次数据'
+          : null;
       return Padding(
-        padding: const EdgeInsets.only(top: 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (!data.statisticsSupported &&
-                (controller.stale || !data.current)) ...[
-              Text(
-                controller.stale ? '业务数据暂未更新 · 上次数据' : '已停止 · 上次数据',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 8),
-            ],
-            if (data.textSupported) ...[
-              Text('服务器消息', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              if (messages.isEmpty) const Text('暂无消息'),
-              if (messages.isNotEmpty) _Message(message: messages.first),
-              if (messages.length > 1)
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: EdgeInsets.zero,
-                  title: Text(
-                    '查看其余 ${messages.length - 1} 条消息',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  children: [
-                    for (final message in messages.skip(1))
-                      _Message(message: message),
-                  ],
-                ),
-            ],
-          ],
+        padding: EdgeInsets.only(top: DesktopLayout.active(context) ? 14 : 10),
+        child: DesignNoticeCard(
+          key: const ValueKey('home-messages-card'),
+          child: messages.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Text(feedback!),
+                )
+              : _MessageDisclosure(messages: messages, status: status),
         ),
       );
     },
   );
+}
+
+class _MessageDisclosure extends StatefulWidget {
+  const _MessageDisclosure({required this.messages, this.status});
+
+  final List<ServerTextMessage> messages;
+  final String? status;
+
+  @override
+  State<_MessageDisclosure> createState() => _MessageDisclosureState();
+}
+
+class _MessageDisclosureState extends State<_MessageDisclosure> {
+  final _expansion = ExpansibleController();
+
+  @override
+  void dispose() {
+    _expansion.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final preview = widget.messages.first.text
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return ExpansionTile(
+      controller: _expansion,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+      textColor: colors.onSurface,
+      collapsedTextColor: colors.onSurface,
+      leading: DesktopLayout.active(context)
+          ? DesignNoticeCard.leading(context, Icons.forum_outlined)
+          : Icon(
+              Icons.forum_outlined,
+              size: DesignNoticeCard.iconSize,
+              color: colors.onSurface,
+            ),
+      title: const Text('服务器消息'),
+      subtitle: Text(
+        widget.status ?? preview,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodySmall!.copyWith(
+          color: colors.onSurfaceVariant,
+        ),
+      ),
+      trailing: ListenableBuilder(
+        listenable: _expansion,
+        builder: (context, _) => Icon(
+          _expansion.isExpanded ? Icons.expand_more : Icons.chevron_right,
+          size: DesignNoticeCard.iconSize,
+          color: colors.onSurfaceVariant,
+        ),
+      ),
+      children: [
+        for (final message in widget.messages) _Message(message: message),
+      ],
+    );
+  }
 }
 
 class _Message extends StatelessWidget {

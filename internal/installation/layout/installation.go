@@ -31,6 +31,12 @@ type Installation struct {
 	CommandOwner string `json:"commandOwner"`
 }
 
+// IsPerUserMSI reports whether the verified installation supports the
+// existing user-owned MSI operations.
+func (i Installation) IsPerUserMSI() bool {
+	return i.DataMode == ModeInstalled && i.Package == "msi" && i.UpdateMethod == "application" && i.CommandOwner == "user"
+}
+
 type installationError struct {
 	code  string
 	cause error
@@ -54,6 +60,12 @@ func Diagnostic(err error) string {
 		return failure.code
 	}
 	return ""
+}
+
+// RunningInSidraviaFlatpak reports the sandbox identity of the current executable.
+func RunningInSidraviaFlatpak() bool {
+	exe, err := os.Executable()
+	return err == nil && IsSidraviaFlatpak(filepath.Dir(exe))
 }
 
 // Inspect validates the declaration and checks platform evidence for the
@@ -106,16 +118,25 @@ func Inspect(directory string) (Installation, error) {
 		}
 		return Installation{ModeInstalled, manager, profile, "system", "system"}, nil
 	}
+	if IsSidraviaFlatpak(directory) {
+		if description != InstalledDescription {
+			return Installation{}, &installationError{"layout_conflict", nil}
+		}
+		if err := checkRunner(directory, "gui"); err != nil {
+			return Installation{}, err
+		}
+		return Installation{ModeInstalled, "flatpak", "gui", "unavailable", "unavailable"}, nil
+	}
 	if description == InstalledDescription {
-		profile, err := msiProfile(directory)
+		installed, err := msiInstallation(directory)
 		if err != nil {
 			return Installation{}, err
 		}
-		if profile != "" {
-			if err := checkRunner(directory, profile); err != nil {
+		if installed.Profile != "" {
+			if err := checkRunner(directory, installed.Profile); err != nil {
 				return Installation{}, &installationError{"msi_runner_conflict", err}
 			}
-			return Installation{ModeInstalled, "msi", profile, "application", "user"}, nil
+			return installed, nil
 		}
 	}
 	switch description {

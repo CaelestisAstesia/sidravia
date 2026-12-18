@@ -89,18 +89,76 @@ def invoke(executable, argv, log, *, timeout=30, env=None, check=True):
     return result.returncode
 
 
-def wait_runtime(path, gui):
+def read_runtime_bytes(path):
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                       wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    create.restype = wintypes.HANDLE
+    read = kernel.ReadFile
+    read.argtypes = (wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
+                     ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID)
+    read.restype = wintypes.BOOL
+    close = kernel.CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    close.restype = wintypes.BOOL
+    generic_read = 0x80000000
+    share_read_write_delete = 0x7
+    open_existing = 3
+    limit = 4096  # Same runtime document size bound as the daemon.
+    buffer = ctypes.create_string_buffer(limit + 1)
+    count = wintypes.DWORD()
+    handle = create(str(path), generic_read, share_read_write_delete, None, open_existing, 0, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not read(handle, buffer, len(buffer), ctypes.byref(count), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        closed = close(handle)
+    if not closed:
+        raise ctypes.WinError(ctypes.get_last_error())
+    require(count.value <= limit, 'daemon_runtime_record_too_large')
+    return buffer.raw[:count.value]
+
+
+def wait_runtime(path, gui, *, retries=None):
     for _ in range(120):
         if gui is not None and gui.poll() is not None:
             raise RuntimeError(f'GUI exited before startup, code {gui.returncode}')
         try:
-            return json.loads(path.read_bytes())
-        except (FileNotFoundError, json.JSONDecodeError):
-            time.sleep(.25)
-    raise RuntimeError('daemon runtime record did not appear')
+            return json.loads(read_runtime_bytes(path))
+        except OSError as exc:
+            winerror = getattr(exc, 'winerror', None)
+            if winerror in (32, 33):  # ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+                if retries is not None:
+                    key = str(winerror)
+                    retries[key] = retries.get(key, 0) + 1
+            elif not isinstance(exc, FileNotFoundError):
+                raise
+            last_error = exc
+        time.sleep(.25)
+    raise RuntimeError('daemon runtime record did not appear') from last_error
 
 
-def smoke_runtime(processes, directory, evidence, label, version, build, *, gui):
+def failure_result(error):
+    result = {'status': 'failed', 'error': str(error)}
+    winerror = getattr(error, 'winerror', None) or getattr(error.__cause__, 'winerror', None)
+    if winerror is not None:
+        result['winerror'] = winerror
+    return result
+
+
+def path_absent(path):
+    try:
+        path.stat()
+    except FileNotFoundError:
+        return True
+    return False
+
+
+def smoke_runtime(processes, directory, evidence, report, version, build, *, gui):
+    label = report['label']
     env = dict(os.environ, SIDRAVIA_NAMESPACE='native-arm64-' + uuid.uuid4().hex)
     namespace = directory / 'namespaces' / env['SIDRAVIA_NAMESPACE']
     namespace.mkdir(parents=True)
@@ -112,9 +170,9 @@ def smoke_runtime(processes, directory, evidence, label, version, build, *, gui)
         (target_profiles / profile.name).write_bytes(profile.read_bytes())
     ctl = directory / 'sidraviactl.exe'
     runtime = namespace / 'runtime.json'
-    report = {'label': label, 'layout': 'portable'}
     child = None
     desktop_daemon = None
+    cleanup = report['cleanup'] = {'status': 'unconfirmed'}
     with contextlib.ExitStack() as handles:
         try:
             if gui:
@@ -126,12 +184,14 @@ def smoke_runtime(processes, directory, evidence, label, version, build, *, gui)
                 report['gui'] = processes.inspect(child.pid, exe)
             else:
                 invoke(ctl, ['daemon', 'start'], evidence / f'{label}-start.log', env=env)
-            record = wait_runtime(runtime, child)
+            retries = report['runtimeSharingRetries'] = {}
+            record = wait_runtime(runtime, child, retries=retries)
             require(record.get('buildId') == build and record.get('productVersion') == version, 'daemon_runtime_identity_mismatch')
             daemon = directory / 'sidraviad.exe'
             if gui:
-                desktop_daemon = handles.enter_context(processes.process_handle(record['pid'], synchronized=True))
-                report['daemon'] = processes.inspect_handle(desktop_daemon, record['pid'], daemon)
+                handle = handles.enter_context(processes.process_handle(record['pid'], synchronized=True))
+                report['daemon'] = processes.inspect_handle(handle, record['pid'], daemon)
+                desktop_daemon = handle
             else:
                 report['daemon'] = processes.inspect(record['pid'], daemon)
             status = evidence / f'{label}-ipc.log'
@@ -148,19 +208,42 @@ def smoke_runtime(processes, directory, evidence, label, version, build, *, gui)
             else:
                 raise RuntimeError(f'IPC did not report the expected build and mode, see {status.name}')
             report['ipc'] = {'buildId': build, 'version': version, 'mode': mode}
+        except BaseException as startup_error:
+            report['startup'] = failure_result(startup_error)
+            raise
+        else:
+            report['startup'] = {'status': 'passed'}
         finally:
-            if child is not None and child.poll() is None:
-                # Close only the GUI launched by this smoke. The desktop daemon
-                # observes the owner's exit and shuts down on its own.
-                child.terminate()
-                child.wait(timeout=15)
-            if desktop_daemon is not None:
-                processes.wait_for_exit(desktop_daemon)
-                report['shutdown'] = 'desktop_owner_exit'
-            elif not gui:
-                invoke(ctl, ['daemon', 'stop'], evidence / f'{label}-stop.log', env=env)
-            require(not runtime.exists(), 'daemon_runtime_record_remains')
-    return report
+            try:
+                if child is not None:
+                    # The desktop daemon observes its own GUI owner's exit.
+                    if child.poll() is None:
+                        child.terminate()
+                        child.wait(timeout=15)
+                    cleanup['guiExited'] = True
+                if desktop_daemon is not None:
+                    processes.wait_for_exit(desktop_daemon)
+                    report['shutdown'] = 'desktop_owner_exit'
+                    cleanup['daemonExited'] = True
+                elif not gui:
+                    invoke(ctl, ['daemon', 'stop'], evidence / f'{label}-stop.log', env=env)
+                    cleanup['stopCommandPassed'] = True
+                cleanup['runtimeRecordAbsent'] = path_absent(runtime)
+                if child is not None and desktop_daemon is None:
+                    # No validated process handle is available after an early startup error.
+                    # Observe only our runtime path briefly, without claiming daemon exit.
+                    for _ in range(8):
+                        if cleanup['runtimeRecordAbsent']:
+                            break
+                        time.sleep(.25)
+                        cleanup['runtimeRecordAbsent'] = path_absent(runtime)
+                require(cleanup['runtimeRecordAbsent'], 'daemon_runtime_record_remains')
+                if not gui or desktop_daemon is not None or child is None:
+                    cleanup['status'] = 'passed'
+            except Exception as cleanup_error:
+                cleanup.update(failure_result(cleanup_error))
+                if report['startup']['status'] == 'passed':
+                    raise
 
 
 def check_build(directory, version, build):
@@ -174,10 +257,18 @@ def fixture_directory(summary):
     root = Path(tempfile.mkdtemp(prefix='sdra64-'))
     try:
         yield root
-        shutil.rmtree(root)
-    except Exception:
+    except BaseException:
         summary['fixtureDirectory'] = str(root)
+        summary['fixtureCleanup'] = {'status': 'retained'}
         raise
+    try:
+        shutil.rmtree(root)
+        require(path_absent(root), 'fixture_directory_remains')
+    except Exception as cleanup_error:
+        summary['fixtureDirectory'] = str(root)
+        summary['fixtureCleanup'] = failure_result(cleanup_error)
+        raise
+    summary['fixtureCleanup'] = {'status': 'passed'}
 
 
 def exercise(args, summary):
@@ -193,8 +284,9 @@ def exercise(args, summary):
             require((directory / 'sidravia.layout').read_bytes() in (b'sidravia-layout-v1 portable core\n', b'sidravia-layout-v1 portable gui\n'), 'portable_layout_invalid')
             require(not (directory / 'sidraviaupdater.exe').exists(), 'portable_updater_unexpected')
             check_build(directory, args.version, args.build_id)
-            summary['checks'].append(smoke_runtime(processes, directory, e, f'portable-{kind}',
-                                                   args.version, args.build_id, gui=kind == 'gui'))
+            report = {'label': f'portable-{kind}', 'layout': 'portable'}
+            summary['checks'].append(report)
+            smoke_runtime(processes, directory, e, report, args.version, args.build_id, gui=kind == 'gui')
 
 
 def main():

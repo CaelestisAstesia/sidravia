@@ -7,11 +7,13 @@ class GuiSnapshot {
     required this.configurations,
     required this.sessions,
     this.network,
+    this.ordinaryAutomation,
   });
 
   /// Null only for explicit data-only preview clients.
   final NetworkInterfacesSnapshot? network;
   final DaemonStatus daemon;
+  final OrdinaryAutomation? ordinaryAutomation;
   final List<InstitutionProfile> profiles;
   final List<ConfigurationSummary> configurations;
   final List<SessionSummary> sessions;

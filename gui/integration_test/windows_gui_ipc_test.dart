@@ -12,6 +12,7 @@ import 'package:sidravia_gui/features/home/home_page.dart';
 import 'package:sidravia_gui/features/settings/settings_page.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
+import 'package:sidravia_gui/ipc/message_ipc_client.dart';
 import 'package:sidravia_gui/ipc/web_socket_ipc_client.dart';
 import 'package:sidravia_gui/main.dart' as production;
 
@@ -60,18 +61,20 @@ void main() {
       events.add('missing-ctl/actual-process-launch-failure');
       final boot = await c.bootstrapper.bootstrap();
       expect(boot.isSuccess, isTrue);
-      expect(boot.value!.daemonPid, initial.daemon.pid);
+      expect(boot.value, isA<ApplicationBootstrap>());
+      final desktop = boot.value as ApplicationBootstrap;
+      expect(desktop.daemonPid, initial.daemon.pid);
       for (final invalidBuild in [false, true]) {
         final rejected = GuiBootstrap(
-          endpoint: boot.value!.endpoint,
-          token: invalidBuild ? boot.value!.token : '0' * 64,
+          endpoint: desktop.endpoint,
+          token: invalidBuild ? desktop.token : '0' * 64,
           productVersion: boot.value!.productVersion,
           buildId: invalidBuild ? 'r6-mismatch' : boot.value!.buildId,
           daemonPid: boot.value!.daemonPid,
           mode: 'desktop',
         );
         await expectLater(
-          WebSocketIpcClient.connect(rejected),
+          connectWebSocketIpc(rejected),
           throwsA(
             isA<IpcTransportException>().having(
               (e) => e.code,
@@ -208,7 +211,7 @@ void main() {
       final faultController = GuiController(
         bootstrapper: c.bootstrapper,
         connector: (value) async => _StopAfterMutation(
-          await WebSocketIpcClient.connect(value),
+          await connectWebSocketIpc(value),
           () => _until(tester, () => !runtime.existsSync()),
         ),
         pollDelay: const Duration(days: 1),
@@ -284,9 +287,7 @@ void main() {
         'daemon-restart/new-pid/acknowledged-mutation-restored/false-round-trip/new-session-generation',
       );
       final persistedBoot = await c.bootstrapper.bootstrap();
-      final persistedControl = await WebSocketIpcClient.connect(
-        persistedBoot.value!,
-      );
+      final persistedControl = await connectWebSocketIpc(persistedBoot.value!);
       try {
         await persistedControl.daemonStop();
       } finally {
@@ -329,7 +330,7 @@ void main() {
         if (!await controller.exitAndDisconnect() && runtime.existsSync()) {
           final result = await controller.bootstrapper.bootstrap();
           if (result.isSuccess) {
-            final client = await WebSocketIpcClient.connect(result.value!);
+            final client = await connectWebSocketIpc(result.value!);
             try {
               await client.daemonStop();
             } finally {
@@ -361,7 +362,7 @@ Future<void> _until(WidgetTester tester, bool Function() condition) async {
 // methods are forwarded; an unexpected test call fails immediately.
 class _StopAfterMutation implements SidraviaDesktopClient {
   _StopAfterMutation(this.real, this.waitStopped);
-  final WebSocketIpcClient real;
+  final MessageIpcClient real;
   final Future<void> Function() waitStopped;
   @override
   Future<DaemonStatus> daemonStatus() => real.daemonStatus();

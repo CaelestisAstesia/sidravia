@@ -124,6 +124,27 @@ class ConsentClient extends OfflineDemoClient {
   }
 
   @override
+  Future<OrdinaryAutomation> updateOrdinaryAutomation({
+    ConfigurationSummary? target,
+    bool? autoLogin,
+    bool? autoReconnect,
+    bool allowInsecureStorage = false,
+  }) async {
+    final op = target != null
+        ? GuiOperation.selectConfiguration
+        : autoLogin != null
+        ? GuiOperation.autoLogin
+        : GuiOperation.autoReconnect;
+    reject(op, allowInsecureStorage, target?.id);
+    return super.updateOrdinaryAutomation(
+      target: target,
+      autoLogin: autoLogin,
+      autoReconnect: autoReconnect,
+      allowInsecureStorage: allowInsecureStorage,
+    );
+  }
+
+  @override
   Future<ConfigurationRemoveResult> configurationRemove(
     String configurationId, {
     required String expectedVersion,
@@ -162,6 +183,10 @@ Future<bool> invoke(
   GuiOperation.updatePassword => c.setPassword(
     configurationId: 'demo-config',
     password: 'fixture',
+    onInsecureStorageConfirmation: confirm,
+  ),
+  GuiOperation.selectConfiguration => c.setOrdinaryAutomation(
+    target: c.capabilities.selectedConfiguration,
     onInsecureStorageConfirmation: confirm,
   ),
   GuiOperation.autoLogin => c.setAutoLogin(
@@ -238,7 +263,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('home-configuration-button')));
       await tester.pumpAndSettle();
       if (delete) {
-        await tester.tap(find.text('删除登录配置'));
+        await tester.tap(find.text('删除连接配置'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('确认'));
       } else {
@@ -256,7 +281,10 @@ void main() {
       client.gate.complete();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('允许未受保护的存储？'), delete ? findsNothing : findsOneWidget);
+      expect(
+        find.text('允许本次保存未受保护的凭据？'),
+        delete ? findsNothing : findsOneWidget,
+      );
       if (!delete) {
         await tester.tap(find.text('取消').last);
         await tester.pumpAndSettle();
@@ -345,7 +373,14 @@ void main() {
           MaterialApp(home: SidraviaShell(controller: c)),
         );
         await tester.pumpAndSettle();
-        if (op == GuiOperation.autoLogin || op == GuiOperation.autoReconnect) {
+        if (op == GuiOperation.selectConfiguration) {
+          await tester.tap(find.byTooltip('设置'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('连接配置'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('吉林大学'));
+        } else if (op == GuiOperation.autoLogin ||
+            op == GuiOperation.autoReconnect) {
           await tester.tap(find.byTooltip('设置'));
           await tester.pumpAndSettle();
           await tester.tap(
@@ -363,8 +398,8 @@ void main() {
           );
           await tester.pumpAndSettle();
           if (op == GuiOperation.deleteConfiguration) {
-            await tester.ensureVisible(find.text('删除登录配置'));
-            await tester.tap(find.text('删除登录配置'));
+            await tester.ensureVisible(find.text('删除连接配置'));
+            await tester.tap(find.text('删除连接配置'));
             await tester.pumpAndSettle();
             await tester.tap(find.text('确认'));
           } else {
@@ -384,7 +419,7 @@ void main() {
         if (await tapConfigurationSaveConfirmation(tester)) {
           await tester.pumpAndSettle();
         }
-        expect(find.text('允许未受保护的存储？'), findsOneWidget);
+        expect(find.text('允许本次保存未受保护的凭据？'), findsOneWidget);
         expect(find.text(op.securityWarning), findsOneWidget);
         expect(client.attempts.map((a) => a.$2), [false]);
         expect(identical(c.snapshot, previous), isTrue);
@@ -395,7 +430,10 @@ void main() {
           confirm ? [false, true] : [false],
         );
         expect(client.refreshes, confirm ? 2 : 1);
-        if (confirm && op != GuiOperation.createConfiguration) {
+        if (confirm &&
+            op != GuiOperation.createConfiguration &&
+            op != GuiOperation.autoLogin &&
+            op != GuiOperation.autoReconnect) {
           expect(client.attempts.map((a) => a.$3), [
             'demo-config',
             'demo-config',

@@ -19,6 +19,7 @@ namespace {
 constexpr UINT kVisibilityChangedMessage = WM_APP + 2;
 constexpr UINT_PTR kExitFallbackTimerId = 1;
 constexpr UINT kExitFallbackMilliseconds = 6000;
+constexpr UINT kStartupTrayWaitMilliseconds = 5000;
 constexpr const wchar_t kSingleInstanceMutexName[] =
     L"Local\\Sidravia.Gui.DesktopPresence";
 constexpr const wchar_t kActivationMessageName[] = L"Sidravia.Gui.Activate";
@@ -299,8 +300,15 @@ bool FlutterWindow::OnCreate() {
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     first_frame_received_ = true;
+    if (exit_fallback_timer_ != 0) return;
     const bool requested_hidden = startup_hidden_.value_or(false);
-    if (requested_hidden && StartWatchingTray()) return;
+    if (requested_hidden) {
+      if (StartWatchingTray()) return;
+      waiting_for_startup_tray_ =
+          ::SetTimer(GetHandle(), kStartupTrayTimer,
+                     kStartupTrayWaitMilliseconds, nullptr) != 0;
+      if (waiting_for_startup_tray_) return;
+    }
     this->Show();
     if (requested_hidden) {
       RecoverFromUnavailableTray();
@@ -318,6 +326,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   destroying_ = true;
+  CancelStartupTrayWait();
   visibility_message_queued_ = false;
   if (exit_fallback_timer_ != 0 && GetHandle() != nullptr) {
     ::KillTimer(GetHandle(), exit_fallback_timer_);
@@ -373,6 +382,7 @@ void FlutterWindow::ReleaseDesktopPresence() {
 void FlutterWindow::CompleteExplicitExit() {
   if (exit_armed_) return;
   exit_armed_ = true;
+  CancelStartupTrayWait();
   if (exit_fallback_timer_ != 0 && GetHandle() != nullptr) {
     ::KillTimer(GetHandle(), exit_fallback_timer_);
     exit_fallback_timer_ = 0;
@@ -384,12 +394,29 @@ void FlutterWindow::CompleteExplicitExit() {
 
 void FlutterWindow::RestoreWindow() {
   HWND hwnd = GetHandle();
-  if (hwnd == nullptr) return;
+  if (hwnd == nullptr || exit_fallback_timer_ != 0) return;
+  CancelStartupTrayWait();
   ::ShowWindow(hwnd, ::IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
   if (!::SetForegroundWindow(hwnd)) {
     ::FlashWindow(hwnd, TRUE);
   }
   ::BringWindowToTop(hwnd);
+}
+
+void FlutterWindow::CancelStartupTrayWait() {
+  if (!waiting_for_startup_tray_) return;
+  waiting_for_startup_tray_ = false;
+  if (const HWND window = GetHandle()) ::KillTimer(window, kStartupTrayTimer);
+}
+
+void FlutterWindow::ResolveStartupTrayWait(bool deadline_reached) {
+  if (!waiting_for_startup_tray_) return;
+  if (StartWatchingTray()) {
+    CancelStartupTrayWait();
+  } else if (deadline_reached) {
+    CancelStartupTrayWait();
+    RecoverFromUnavailableTray();
+  }
 }
 
 void FlutterWindow::ScheduleVisibilityUpdate() {
@@ -435,7 +462,9 @@ bool FlutterWindow::BeginExplicitExit() {
   if (exit_fallback_timer_ != 0) return true;
   exit_fallback_timer_ = ::SetTimer(GetHandle(), kExitFallbackTimerId,
                                    kExitFallbackMilliseconds, nullptr);
-  return exit_fallback_timer_ != 0;
+  if (exit_fallback_timer_ == 0) return false;
+  CancelStartupTrayWait();
+  return true;
 }
 
 void FlutterWindow::CancelExplicitExit() {
@@ -551,7 +580,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (taskbar_created_message_ != 0 && message == taskbar_created_message_) {
     if (desktop_presence_initialized_) {
       CreateTrayIcon();
-      if (!tray_available_ && first_frame_received_) {
+      if (waiting_for_startup_tray_) {
+        ResolveStartupTrayWait(false);
+      } else if (!tray_available_ && first_frame_received_) {
         RecoverFromUnavailableTray();
       }
       PublishWindowState();
@@ -572,6 +603,16 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       }
       break;
     case WM_TIMER:
+      if (wparam == kStartupTrayTimer) {
+        if (waiting_for_startup_tray_) {
+          // Retry at the deadline as registration can become available without
+          // a new TaskbarCreated broadcast.
+          CreateTrayIcon();
+          ResolveStartupTrayWait(true);
+          PublishWindowState();
+        }
+        return 0;
+      }
       if (wparam == kTrayWatchTimer) {
         if (::IsWindowVisible(hwnd)) {
           ::KillTimer(hwnd, kTrayWatchTimer);

@@ -9,7 +9,7 @@ const _states = {
   'authenticated': ['已连接', '断开连接', '连接与诊断', 'session.stop'],
   'suspended': ['未连接', '开始连接', '更改配置', 'session.start_configuration'],
   'authenticating': ['正在认证', '取消连接', '连接与诊断', 'session.stop'],
-  'waiting_for_network': ['等待网络', '取消等待', '连接与诊断', 'session.stop'],
+  'waiting_for_network': ['无可用网络', '取消等待', '连接与诊断', 'session.stop'],
   'waiting_before_retry': ['等待重试', '立即重试', '停止重试', 'session.restart'],
   'blocked_by_error': ['认证失败', '重新连接', '检查账号配置', 'session.restart'],
   'empty': ['尚未配置', '添加配置', '设置', 'configuration'],

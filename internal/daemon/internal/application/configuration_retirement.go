@@ -6,6 +6,7 @@ import (
 	"time"
 
 	connectionconfig "sidravia/internal/connection/config"
+	config "sidravia/internal/connection/configstore"
 	"sidravia/internal/daemon/internal/supervisor"
 )
 
@@ -19,26 +20,42 @@ func (application *Application) retireConfigurationSession(ctx context.Context, 
 	if sessionID == "" {
 		return nil
 	}
+	application.sessionIndexMu.Lock()
 	application.invalidSessions[sessionID] = true
+	application.sessionIndexMu.Unlock()
 	// Once persistence commits, caller cancellation must not skip cleanup.
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
 	defer cancel()
 	if err := application.supervisor.Remove(cleanup, sessionID); err != nil && !errors.Is(err, supervisor.ErrSessionNotFound) {
 		return errors.Join(ErrConfigurationSessionInvalidation, err)
 	}
-	delete(application.invalidSessions, sessionID)
 	application.sessionIndexMu.Lock()
+	delete(application.invalidSessions, sessionID)
 	delete(application.sessionsByConfig, id)
-	application.sessionIndexMu.Unlock()
 	delete(application.reconnectByConfig, id)
+	application.sessionIndexMu.Unlock()
 	return nil
 }
 
-func (application *Application) RemoveConfiguration(ctx context.Context, id connectionconfig.ID, expectedVersion string, allow ...bool) error {
-	application.operationMu.Lock()
-	defer application.operationMu.Unlock()
-	if err := application.catalog.Delete(ctx, id, expectedVersion, allow...); err != nil {
+func (application *Application) RemoveConfiguration(ctx context.Context, id connectionconfig.ID, expectedVersion string, options ...config.RemoveOptions) error {
+	ctx, unlock, err := application.lockConfigurationWrite(ctx, id)
+	if err != nil {
 		return err
+	}
+	defer unlock()
+	option := config.RemoveOptions{}
+	if len(options) != 0 {
+		option = options[0]
+	}
+	option.KeepOrdinarySelection = !application.multiSession
+	if err := application.catalog.Delete(ctx, id, expectedVersion, option); err != nil {
+		return err
+	}
+	noteRecoveryChoice(ctx, id)
+	if len(application.issues.conflictIDs) > 0 {
+		if err := application.refreshLoginConflict(context.WithoutCancel(ctx)); err != nil {
+			return err
+		}
 	}
 	return application.retireConfigurationSession(ctx, id)
 }

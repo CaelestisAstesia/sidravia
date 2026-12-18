@@ -65,12 +65,13 @@ func mustDesktop(t *testing.T, owner int) launchcontract.Options {
 
 func testDependencies(read func(string) (contract.RuntimeInfo, error), connect func(context.Context, contract.RuntimeInfo, Identity) (Client, error)) dependencies {
 	return dependencies{
-		runtimeInfoPath: func(productlayout.Namespace) (string, error) { return "runtime", nil },
-		readRuntimeInfo: read,
-		connect:         connect,
-		launch:          func(launchcontract.Options, string) (daemonLaunch, error) { return daemonLaunch{}, nil },
-		namespace:       func() (productlayout.Namespace, error) { return productlayout.Namespace{}, nil },
-		callTimeout:     time.Second, totalWait: time.Second, pollInterval: time.Millisecond,
+		verifyInstallation: func(int) error { return nil },
+		runtimeInfoPath:    func(productlayout.Namespace) (string, error) { return "runtime", nil },
+		readRuntimeInfo:    read,
+		connect:            connect,
+		launch:             func(launchcontract.Options, string) (daemonLaunch, error) { return daemonLaunch{}, nil },
+		namespace:          func() (productlayout.Namespace, error) { return productlayout.Namespace{}, nil },
+		callTimeout:        time.Second, totalWait: time.Second, pollInterval: time.Millisecond,
 	}
 }
 

@@ -1,0 +1,46 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"sidravia/internal/background/daemonctl"
+	"sidravia/internal/background/management/servicecommand"
+)
+
+// HasService has already matched the registration to this installation.
+func manageDesktopService(id daemonctl.Identity, owner int, action, level string) (daemonctl.DesktopBootstrapResult, error) {
+	var empty daemonctl.DesktopBootstrapResult
+	exe, err := os.Executable()
+	if err != nil {
+		return empty, err
+	}
+	parent, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(parent, 135*time.Second)
+	defer cancel()
+	args := []string{"service", action}
+	if level != "" {
+		args = append(args, "--log-level", level)
+	}
+	output, err := exec.CommandContext(ctx, filepath.Join(filepath.Dir(exe), "sidraviamanager"), args...).Output()
+	if err != nil {
+		return empty, errors.New("service action failed")
+	}
+	var ack servicecommand.Response
+	if json.Unmarshal(output, &ack) != nil || ack.Version != 1 || !ack.OK || ack.Code != "ok" || ack.DaemonPID <= 0 {
+		return empty, errors.New("invalid service receipt")
+	}
+	result, err := daemonctl.BootstrapManagedDesktop(id, owner)
+	if err == nil && (result.Status.PID != ack.DaemonPID || level != "" && result.Status.LogLevel != level) {
+		return empty, daemonctl.ErrInvalidDesktopReply
+	}
+	return result, err
+}

@@ -197,6 +197,9 @@ def encoding_compatibility(manifest, path):
     require(isinstance(legacy, dict), 'invalid_legacy_manifest')
     require(all(legacy.get(k) == manifest[k] for k in ('schemaVersion', 'version', 'buildId', 'keyId', 'minimumProtocol')), 'xz_legacy_identity_mismatch')
     require(isinstance(legacy.get('assets'), list) and all(isinstance(a, dict) and isinstance(a.get('name'), str) for a in legacy['assets']) and not any(a['name'].endswith('.tar.xz') for a in legacy['assets']), 'xz_in_legacy_manifest')
+    # XZ-only Linux releases use the primary manifest only for Windows ZIPs.
+    if legacy['assets'] and all(a.get('os') == 'windows' for a in legacy['assets']):
+        return
     for asset in xz_assets:
         matches = [a for a in legacy['assets'] if all(a.get(k) == asset[k] for k in ('os', 'arch', 'kind'))]
         require(len(matches) == 1 and matches[0]['name'] == asset['name'][:-3] + '.gz' and all(matches[0].get(k) == asset[k] for k in ('filesSha256', 'payloadKind')), 'xz_legacy_ownership_mismatch')

@@ -95,7 +95,7 @@ func (operations *fakeSecureFileOperations) openForRead(string) (io.ReadCloser, 
 	}
 	return io.NopCloser(bytes.NewReader(operations.readData)), nil
 }
-func (operations *fakeSecureFileOperations) createTemp(directory string, _ resolvedOwner) (writableTemp, error) {
+func (operations *fakeSecureFileOperations) createTemp(directory, stem string, _ resolvedOwner) (writableTemp, error) {
 	operations.calls = append(operations.calls, "create-temp")
 	if operations.collisionsBeforeOpen >= 16 {
 		operations.createAttempts = 16
@@ -117,9 +117,9 @@ func (operations *fakeSecureFileOperations) ensureUnprotectedDirectory(string) e
 	operations.calls = append(operations.calls, "ensure-unprotected-directory")
 	return operations.unprotectedEnsureErr
 }
-func (operations *fakeSecureFileOperations) createUnprotectedTemp(directory string) (writableTemp, error) {
+func (operations *fakeSecureFileOperations) createUnprotectedTemp(directory, stem string) (writableTemp, error) {
 	operations.calls = append(operations.calls, "create-unprotected-temp")
-	return operations.createTemp(directory, resolvedOwner{})
+	return operations.createTemp(directory, stem, resolvedOwner{})
 }
 func (operations *fakeSecureFileOperations) commit(_, _ string, _ bool) (bool, error) {
 	operations.calls = append(operations.calls, "commit")
@@ -288,8 +288,8 @@ func TestSecureStoreShortWritePreservesDestinationAndCleansTemp(t *testing.T) {
 
 type zeroWriteOperations struct{ *fakeSecureFileOperations }
 
-func (operations *zeroWriteOperations) createTemp(directory string, owner resolvedOwner) (writableTemp, error) {
-	temp, err := operations.fakeSecureFileOperations.createTemp(directory, owner)
+func (operations *zeroWriteOperations) createTemp(directory, stem string, owner resolvedOwner) (writableTemp, error) {
+	temp, err := operations.fakeSecureFileOperations.createTemp(directory, "runtime", owner)
 	if err == nil {
 		operations.temp.writeLimit = 0
 	}
@@ -318,8 +318,8 @@ type failureTempOperations struct {
 	point string
 }
 
-func (operations *failureTempOperations) createTemp(directory string, owner resolvedOwner) (writableTemp, error) {
-	temp, err := operations.fakeSecureFileOperations.createTemp(directory, owner)
+func (operations *failureTempOperations) createTemp(directory, stem string, owner resolvedOwner) (writableTemp, error) {
+	temp, err := operations.fakeSecureFileOperations.createTemp(directory, "runtime", owner)
 	if err != nil {
 		return nil, err
 	}
@@ -367,8 +367,8 @@ type cancelOnCloseOperations struct {
 	cancel context.CancelFunc
 }
 
-func (operations *cancelOnCloseOperations) createTemp(directory string, owner resolvedOwner) (writableTemp, error) {
-	temp, err := operations.fakeSecureFileOperations.createTemp(directory, owner)
+func (operations *cancelOnCloseOperations) createTemp(directory, stem string, owner resolvedOwner) (writableTemp, error) {
+	temp, err := operations.fakeSecureFileOperations.createTemp(directory, "runtime", owner)
 	if err != nil {
 		return nil, err
 	}
@@ -458,8 +458,9 @@ func TestSecureStoreCommittedPostCommitFlushDiagnosticStillReturnsSuccess(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Replace(context.Background(), testDestination(t), []byte(`{"new":true}`)); err != nil {
-		t.Fatal(err)
+	confirmed, err := store.ReplaceSensitiveConfirmed(context.Background(), testDestination(t), []byte(`{"new":true}`), 1024, false)
+	if err != nil || confirmed {
+		t.Fatalf("committed replacement gave confirmed=%v, err=%v", confirmed, err)
 	}
 	if string(operations.destination) != "{\"new\":true}\n" || operations.liveTemp {
 		t.Fatalf("destination = %q, liveTemp = %v", operations.destination, operations.liveTemp)

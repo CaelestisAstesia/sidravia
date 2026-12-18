@@ -72,6 +72,9 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
     with contextlib.closing(sqlite3.connect(hostdb.as_uri() + '?mode=ro', uri=True)) as src:
         with contextlib.closing(sqlite3.connect(db / 'rpmdb.sqlite')) as dst:
             src.backup(dst)
+    # Do not alias an installed desktop or core payload into the new root.
+    # Validate ownership against the cloned inventory before any transaction.
+    reserved = {APP, *(Path('/usr/bin') / name for name in COMMANDS)}
     host_alias = Path('/run/sidravia-rpm-host/usr')
     # Provide real interpreters/tools for the dependency inventory's icon and
     # desktop file triggers. Only private cache/output directories are writable;
@@ -83,6 +86,8 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
         target = sysroot / relative
         target.mkdir(parents=True, exist_ok=True)
         for item in Path('/' + relative).iterdir():
+            if item in reserved:
+                continue
             child = target / item.name
             if child.exists() or child.is_symlink():
                 continue
@@ -117,12 +122,26 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
            '--dev', str(sysroot / 'dev'), '--proc', str(sysroot / 'proc'),
            'rpm', '--root', str(sysroot), '--dbpath', dbpath, '--nosignature', '--noplugins']
 
-    # Do not install over an existing Sidravia system package even in the clone:
-    # an unexpected inventory deserves diagnosis rather than silent replacement.
+    # The host may use Sidravia during this test. Remove only its cloned
+    # database record, never its files. Keep normal dependency checks.
+    present = [path for path in reserved if path.exists() or path.is_symlink()]
+    excluded = []
     for name in ('sidravia', 'sidravia-core'):
-        existing = subprocess.run(rpm + ['-q', name], stdout=subprocess.DEVNULL)
-        if existing.returncode != 1:
-            raise RuntimeError('unexpected existing system Sidravia package inventory')
+        query = subprocess.run(rpm + ['-q', name], capture_output=True, text=True)
+        if query.returncode == 0:
+            files = subprocess.check_output(rpm + ['-ql', name], text=True).splitlines()
+            if excluded or str(APP) not in files or not all(str(path) in files for path in present):
+                raise RuntimeError('ambiguous Sidravia package inventory')
+            excluded.append(name)
+        elif query.returncode != 1:
+            raise RuntimeError('cannot inspect private Sidravia package inventory')
+    if present and not excluded:
+        raise RuntimeError('unmanaged Sidravia files on host')
+    if excluded:
+        command(rpm + ['-e', '--justdb', '--noscripts', '--notriggers', *excluded],
+                'exclude-installed-package-from-private-database')
+        if subprocess.run(rpm + ['-q', *excluded], stdout=subprocess.DEVNULL).returncode != 1:
+            raise RuntimeError('private RPM inventory still contains Sidravia')
 
     view = owned / 'view/usr'
     view.mkdir(parents=True)
@@ -134,7 +153,7 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
                 if path.name == 'bin' and leaf.name in COMMANDS:
                     continue
                 if path.name == 'lib64' and leaf.name == APP.name:
-                    raise RuntimeError('unexpected host Sidravia library directory')
+                    continue
                 (directory / leaf.name).symlink_to(host_alias / path.name / leaf.name)
         else:
             (view / path.name).symlink_to(host_alias / path.name)
@@ -153,8 +172,8 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
                '--ro-bind', str(sysroot / 'usr/share/applications'), '/usr/share/applications',
                '--ro-bind', str(sysroot / 'usr/share/icons/hicolor'), '/usr/share/icons/hicolor',
                '--tmpfs', '/home', '--bind', str(owned), str(owned),
-               '--bind', session_runtime, session_runtime,
-               '--bind', env['TMPDIR'], '/tmp', '--chdir', str(owned)]
+               '--bind', env['TMPDIR'], '/tmp',
+               '--bind', session_runtime, session_runtime, '--chdir', str(owned)]
         if not core:
             prefix += ['--ro-bind', environment['WAYLAND_DISPLAY'], environment['WAYLAND_DISPLAY']]
         if (sysroot / APP.relative_to('/')).exists():
@@ -229,7 +248,7 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
         wait_for(runtime.exists, 'installed GUI desktop daemon')
         events.append('installed-GUI-bootstrap')
 
-    result = {'passed': False, 'scenarioPassed': False, 'source': source, 'source_unchanged': False,
+    result = {'excludedSnapshotPackages': excluded, 'passed': False, 'scenarioPassed': False, 'source': source, 'source_unchanged': False,
               'events': events, 'rpmSHA256': [r['sha256'] for r in receipts],
               'hostInstallation': False, 'campusTraffic': False}
     try:
@@ -327,8 +346,8 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
         launch()
         driver('verify')
         driver('start-loopback')
-        config_hash = digest(state / 'configurations-v5.json')
-        preferences_hash = digest(state / 'gui-settings.json')
+        config_hash = digest(state / 'configurations.json')
+        preferences_hash = digest(state / 'preferences.json')
         command(rpm + ['-Uvh', str(packages[1])], 'rpm-upgrade')
         transaction_stopped_gui()
         command(rpm + ['-V', 'sidravia'], 'rpm-verify-upgrade')
@@ -375,7 +394,7 @@ def run(root, packages, receipts, environment, source, current_source, *, dart):
         remaining = subprocess.run(rpm + ['-q', 'sidravia'], stdout=subprocess.DEVNULL)
         if remaining.returncode != 1:
             raise RuntimeError('RPM uninstall retained package inventory')
-        if digest(state / 'configurations-v5.json') != config_hash or digest(state / 'gui-settings.json') != preferences_hash:
+        if digest(state / 'configurations.json') != config_hash or digest(state / 'preferences.json') != preferences_hash:
             raise RuntimeError('upgrade/uninstall changed private user data')
         if not entry.exists() or (home / '.local/bin').exists():
             raise RuntimeError('RPM transaction changed explicit user integration')

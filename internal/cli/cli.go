@@ -56,9 +56,10 @@ func RunWithIdentity(args []string, productVersion, buildID string) error {
 		} else {
 			logger.Info("客户端操作已返回", "event", "client_operation_finished")
 		}
-		return err
+		return commandIssues(ctx, identity, args, err, os.Stderr)
 	}
-	return runCommand(args, defaultCommandDependencies(ctx, identity))
+	err = runCommand(args, defaultCommandDependencies(ctx, identity))
+	return commandIssues(ctx, identity, args, err, os.Stderr)
 }
 
 // WriteError writes a safe Chinese error line for err to w through the
@@ -99,7 +100,7 @@ func ExitCode(err error) int {
 type commandDependencies struct {
 	identity          daemonctl.Identity
 	daemonStatus      func() error
-	daemonStart       func(logLevel string) error
+	daemonStart       func(logLevel string, multi bool) error
 	daemonStop        func() error
 	daemonRestart     func(logLevel string) error
 	authStart         func(authcmd.StartOptions) error
@@ -128,7 +129,7 @@ func defaultCommandDependencies(ctx context.Context, identity daemonctl.Identity
 	return commandDependencies{
 		identity:      identity,
 		daemonStatus:  func() error { return daemonStatus(identity) },
-		daemonStart:   func(logLevel string) error { return daemonStart(identity, logLevel) },
+		daemonStart:   func(logLevel string, multi bool) error { return daemonStart(identity, logLevel, multi) },
 		daemonStop:    func() error { return daemonStop(ctx, identity) },
 		daemonRestart: func(logLevel string) error { return daemonRestart(ctx, identity, logLevel) },
 		authStart:     func(options authcmd.StartOptions) error { return authcmd.Start(identity, options) },
@@ -141,7 +142,8 @@ func defaultCommandDependencies(ctx context.Context, identity daemonctl.Identity
 		authRemove:  func(sessionID string) error { return authcmd.Remove(identity, sessionID) },
 		authList:    func() error { return authcmd.List(daemonconn.ForObservation(identity), os.Stdout) },
 		authWatch: func(ctx context.Context) error {
-			return authcmd.Watch(ctx, daemonconn.ForObservation(identity), os.Stdout, os.Stderr)
+			var notices watchNotices
+			return authcmd.Watch(ctx, daemonconn.ForObservation(identity), os.Stdout, os.Stderr, func(ctx context.Context) { notices.observe(ctx, identity, os.Stderr) })
 		},
 		profileList:       func() error { return profileList(identity) },
 		networkInterfaces: func() error { return networkInterfaces(identity) },
@@ -244,8 +246,9 @@ func newRootCommand(deps commandDependencies, output io.Writer, helpErr *error) 
 	root.CompletionOptions.DisableDefaultCmd = true
 
 	root.AddCommand(
-		newDaemonCommand(deps),
+		newPathsCommand(output), newDaemonCommand(deps),
 		newAuthCommand(deps),
+		newComposeCommand(deps.identity),
 		newProfileCommand(deps.profileList),
 		newNetworkCommand(deps.networkInterfaces),
 		newDiagnosticsCommand(deps.diagnosticsExport),
@@ -253,6 +256,7 @@ func newRootCommand(deps commandDependencies, output io.Writer, helpErr *error) 
 		newRetiredStatusCommand(),
 		newGUICommand(deps.identity, output, deps.guiBootstrap),
 		newIntegrationCommand(output, invokeInstallationManager),
+		newCleanupCommand(output, invokeInstallationManager),
 		newUpdateCommand(output, func(ctx context.Context, args []string) ([]byte, error) {
 			return invokeUpdater(ctx, args, deps.identity)
 		}),

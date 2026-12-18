@@ -387,7 +387,7 @@ func TestDaemonCommandFailuresUseSafePublicMessages(t *testing.T) {
 			name: "start",
 			args: []string{"daemon", "start"},
 			set: func(deps *commandDependencies, err error) {
-				deps.daemonStart = func(string) error { return err }
+				deps.daemonStart = func(string, bool) error { return err }
 			},
 			want: daemonStartFailureMessage,
 		},
@@ -538,7 +538,7 @@ func TestAuthStatusAndStopRejectInvalidSessionArguments(t *testing.T) {
 func TestNoSettingsCommandExists(t *testing.T) {
 	deps := commandDependencies{
 		daemonStatus:      func() error { return nil },
-		daemonStart:       func(string) error { return nil },
+		daemonStart:       func(string, bool) error { return nil },
 		daemonStop:        func() error { return nil },
 		daemonRestart:     func(string) error { return nil },
 		authStart:         func(authcmd.StartOptions) error { return nil },

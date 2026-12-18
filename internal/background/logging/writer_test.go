@@ -55,7 +55,7 @@ func TestWriterRotatesBeforeSizeAndAcrossLocalDateAndAppendsAfterRestart(t *test
 	writeRecord(t, w, "more\n")
 	now = now.Add(time.Minute)
 	writeRecord(t, w, "day\n")
-	for name, want := range map[string]string{"sidraviad-2026-10-12-000001.log": "first\ntwo\n", "sidraviad-2026-10-12-000002.log": "next\nmore\n", "sidraviad-2026-10-13-000001.log": "day\n"} {
+	for name, want := range map[string]string{"daemon-2026-10-12-000001.log": "first\ntwo\n", "daemon-2026-10-12-000002.log": "next\nmore\n", "daemon-2026-10-13-000001.log": "day\n"} {
 		got, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil || string(got) != want {
 			t.Fatalf("%s = %q, %v", name, got, err)
@@ -69,12 +69,12 @@ func TestWriterRotatesBeforeSizeAndAcrossLocalDateAndAppendsAfterRestart(t *test
 func TestWriterRetentionUsesCalendarDaysAndPreservesUnownedFiles(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
-	for name := range map[string]bool{"sidraviad-2026-10-05-000001.log": true, "sidraviad-2026-10-06-000001.log": true, "sidraviad-2026-10-31-000001.log": true, "sidraviad-2026-02-30-000001.log": true, "other.log": true} {
+	for name := range map[string]bool{"daemon-2026-10-05-000001.log": true, "daemon-2026-10-06-000001.log": true, "daemon-2026-10-31-000001.log": true, "daemon-2026-02-30-000001.log": true, "other.log": true} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	link := filepath.Join(dir, "sidraviad-2026-01-01-000001.log")
+	link := filepath.Join(dir, "daemon-2026-01-01-000001.log")
 	if runtime.GOOS != "windows" {
 		if err := os.Symlink(filepath.Join(dir, "other.log"), link); err != nil {
 			t.Fatal(err)
@@ -83,10 +83,10 @@ func TestWriterRetentionUsesCalendarDaysAndPreservesUnownedFiles(t *testing.T) {
 	var fallback bytes.Buffer
 	w := testWriter(t, dir, &now, retentionPolicy{10, 100, 7}, &fallback)
 	writeRecord(t, w, "new\n")
-	if _, err := os.Stat(filepath.Join(dir, "sidraviad-2026-10-05-000001.log")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "daemon-2026-10-05-000001.log")); !os.IsNotExist(err) {
 		t.Fatalf("expired log retained: %v", err)
 	}
-	for _, name := range []string{"sidraviad-2026-10-06-000001.log", "sidraviad-2026-10-31-000001.log", "sidraviad-2026-02-30-000001.log", "other.log"} {
+	for _, name := range []string{"daemon-2026-10-06-000001.log", "daemon-2026-10-31-000001.log", "daemon-2026-02-30-000001.log", "other.log"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -101,7 +101,7 @@ func TestWriterRetentionUsesCalendarDaysAndPreservesUnownedFiles(t *testing.T) {
 func TestWriterBudgetDeletesOldestAndCountsBootstrap(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
-	for _, name := range []string{"sidraviad.log", "sidraviad-2026-10-10-000001.log", "sidraviad-2026-10-11-000001.log"} {
+	for _, name := range []string{"sidraviad.log", "daemon-2026-10-10-000001.log", "daemon-2026-10-11-000001.log"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("12345678"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -109,13 +109,13 @@ func TestWriterBudgetDeletesOldestAndCountsBootstrap(t *testing.T) {
 	var fallback bytes.Buffer
 	w := testWriter(t, dir, &now, retentionPolicy{10, 30, 7}, &fallback)
 	writeRecord(t, w, "1234567\n")
-	if _, err := os.Stat(filepath.Join(dir, "sidraviad-2026-10-10-000001.log")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "daemon-2026-10-10-000001.log")); !os.IsNotExist(err) {
 		t.Fatal("oldest segment not removed")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "sidraviad.log")); err != nil {
 		t.Fatal("active bootstrap removed", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "sidraviad-2026-10-11-000001.log")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "daemon-2026-10-11-000001.log")); err != nil {
 		t.Fatal("newer segment removed", err)
 	}
 }

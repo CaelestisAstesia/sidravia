@@ -17,6 +17,15 @@ type RuntimeDefinition struct {
 	AuthenticationProtocolFactory protocol.AuthenticationProtocolFactory
 	SystemHostInformation         environment.SystemHostInformation
 	AutoReconnect                 bool
+	// OrdinaryAutoReconnect reads the current daemon policy without blocking the actor.
+	OrdinaryAutoReconnect func() bool
+}
+
+func (definition RuntimeDefinition) automaticReconnectEnabled() bool {
+	if definition.OrdinaryAutoReconnect != nil {
+		return definition.OrdinaryAutoReconnect()
+	}
+	return definition.AutoReconnect
 }
 
 func (definition RuntimeDefinition) Validate() error {

@@ -4,11 +4,11 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
-from linux_installation_docs import bundled_installation_guide
 from verification_commands import resolve_flutter_sdk
 from verify_distribution import native_arch
 
@@ -29,10 +29,21 @@ def read_portable_receipt(archive):
     return json.loads((producer_directory(archive.parent) / "receipt.json").read_text())
 
 
+def portable_guide(root, commit):
+    guide = (root / "docs/linux-portable.md").read_text()
+    # The archive contains this page. Supplemental links point to the exact
+    # published source; in-page recovery steps remain readable offline.
+    origin = f"https://github.com/CaelestisAstesia/sidravia/blob/{commit}/docs/"
+    return re.sub(r"\]\(((?:[a-z0-9-]+)\.md(?:#[^ )]+)?)\)", lambda match: "](" + origin + match[1] + ")", guide)
+
+
 def run(root, args, env, *, metadata, same_source):
     """Build/run only the explicit development target; never installs a product."""
     if platform.system() != "Linux":
         raise ValueError("linux desktop development requires native Linux")
+    desktop_only = getattr(args, "desktop_only", False)
+    if desktop_only and not args.package:
+        raise ValueError("--desktop-only requires --package")
     if args.check_gui and (args.verify_package or args.announcement_integration or args.rpm or args.rpm_core or args.verify_rpm_upgrade):
         raise ValueError("--check-gui must run separately from package or announcement native acceptance")
     source_before = metadata(args.go, env)
@@ -104,10 +115,9 @@ def run(root, args, env, *, metadata, same_source):
     if args.integration or args.business_integration:
         # Fixture setup and real-chain ownership checks live in the dedicated
         # helper; no production start command is part of this entry point.
-        if args.business_integration:
-            env = dict(env, SIDRAVIA_GUI_BUSINESS_FIXTURE="1")
         import linux_desktop_fixture
-        return linux_desktop_fixture.run(root, flutter, env, source_before, lambda: metadata(args.go, env))
+        return linux_desktop_fixture.run(root, flutter, env, source_before,
+                                         lambda: metadata(args.go, env), business=args.business_integration)
     bundle = linux_gui_bundle(root)
     target = f"linux-{native_arch()}"
     build = ["build", "linux", "--release", "--no-pub"]
@@ -137,10 +147,7 @@ def run(root, args, env, *, metadata, same_source):
         gui_version.update(version=args.version, build_number="1")
         version_file.write_text(json.dumps(gui_version, separators=(",", ":")))
         shutil.copy2(Path(sdk["flutterRoot"]) / "LICENSE", stage / "FLUTTER-LICENSE")
-        (stage / "data/linux-portable.md").write_text(
-            bundled_installation_guide(root, source_before["commit"]),
-            encoding="utf-8",
-        )
+        (stage / "data/linux-portable.md").write_text(portable_guide(root, source_before["commit"]))
         licenses = stage / "data/licenses"
         licenses.mkdir()
         shutil.copy2(Path(sdk["flutterRoot"]) / "bin/cache/pkg/sky_engine/LICENSE", licenses / "FLUTTER-ENGINE-LICENSE")
@@ -148,11 +155,13 @@ def run(root, args, env, *, metadata, same_source):
         if not same_source(source_before, metadata(args.go, env)):
             raise ValueError("source changed during GUI build")
         producer = [args.go, "run", "-mod=readonly", "./tools/build", "--artifact", "distribution", "--target", target, "--version", args.version, "--build-id", source_before["commit"], "--go", args.go, "--gui-directory", str(stage), "--output", str(output)]
+        if desktop_only:
+            producer += ["--desktop-only", "true"]
         if getattr(args, "compression", "gzip") == "xz":
             producer += ["--compression", "xz"]
         subprocess.run(producer, cwd=root, env=env, check=True)
         import verify_distribution
-        receipt = verify_distribution.verify(output, root, target, args.version, source_before["commit"], stage, args.go, smoke=True)
+        receipt = verify_distribution.verify(output, root, target, args.version, source_before["commit"], stage, args.go, smoke=True, desktop_only=desktop_only)
         if not same_source(source_before, metadata(args.go, env)):
             raise ValueError("source changed during packaging; candidate not accepted")
         receipt.update(source=source_before, source_unchanged=True, flutter=sdk["frameworkVersion"],

@@ -49,7 +49,7 @@ func usageErrorFor(root *cobra.Command, args []string) error {
 		return errCommandUsage
 	}
 	switch args[0] {
-	case "daemon", "auth", "profile", "config", "network", "diagnostics":
+	case "daemon", "auth", "compose", "profile", "config", "network", "diagnostics":
 		// These groups have historically offered contextual usage guidance.
 	default:
 		return errCommandUsage
@@ -94,6 +94,7 @@ type helpNode struct {
 var helpSpecs = map[string]helpNode{
 	"sidraviactl network":            {description: "只读查看已有 daemon 接受的网络观察。", usage: []string{"sidraviactl network <command>"}, children: []helpChild{{"interfaces", "列出已观察网卡"}}},
 	"sidraviactl network interfaces": {description: "列出网卡与 IPv4 候选；使用时重新核对绑定。", usage: []string{"sidraviactl network interfaces"}, examples: []string{"sidraviactl network interfaces"}},
+	"sidraviactl paths":              {description: "只读查询当前安装使用的路径，不检查文件是否已生成。", usage: []string{"sidraviactl paths [name] [--all] [--json]"}, options: []string{"--all    包含运行记录、安装布局和兼容路径", "--json   输出结构化结果"}, examples: []string{"sidraviactl paths logs", "sidraviactl paths --all --json"}},
 	"sidraviactl diagnostics":        {description: "只读导出安全白名单诊断摘要；连接已有独立后台或 systemd 用户服务。", usage: []string{"sidraviactl diagnostics <command>"}, children: []helpChild{{"export", "写入新的诊断文件"}}},
 	"sidraviactl diagnostics export": {description: "默认将脱敏诊断摘要写入一个新文件；不会覆盖已有路径。", usage: []string{"sidraviactl diagnostics export --output PATH [--full]"}, options: []string{"--output PATH    新诊断文件路径；目标必须尚不存在", "--full           完整运行状态，包含账号、网卡和网络地址"}, examples: []string{"sidraviactl diagnostics export --output diagnostics.json", "sidraviactl diagnostics export --full --output diagnostics-full.json"}},
 	"sidraviactl": {
@@ -102,9 +103,10 @@ var helpSpecs = map[string]helpNode{
 		children: []helpChild{
 			{"daemon", "管理本地 daemon 进程"},
 			{"auth", "管理认证 Session"},
+			{"compose", "按清单启动或停止多个配置"},
 			{"profile", "查看机构 Profile"},
 			{"network", "查看网络观察"},
-			{"diagnostics", "导出安全诊断摘要"},
+			{"paths", "查看当前安装的文件位置"}, {"diagnostics", "导出安全诊断摘要"},
 			{"config", "管理认证配置"},
 		},
 		examples: []string{
@@ -134,8 +136,9 @@ var helpSpecs = map[string]helpNode{
 	},
 	"sidraviactl daemon start": {
 		description: "启动本地 daemon 进程。",
-		usage:       []string{"sidraviactl daemon start [--log-level info|debug|trace]"},
+		usage:       []string{"sidraviactl daemon start [--multi-session] [--log-level info|debug|trace]"},
 		options: []string{
+			"--multi-session：启动支持多路认证的独立后台",
 			"--log-level info|debug|trace：子进程日志级别，默认 debug",
 		},
 		examples: []string{
@@ -166,7 +169,6 @@ var helpSpecs = map[string]helpNode{
 		usage:       []string{"sidraviactl auth <command>"},
 		children: []helpChild{
 			{"list", "列出 Session"},
-			{"business", "显示服务器账户统计及最近文字通知"},
 			{"watch", "持续查看最新 Session 与网络状态"},
 			{"start", "启动一次性认证 Session"},
 			{"status", "显示 Session 状态"},
@@ -209,14 +211,9 @@ var helpSpecs = map[string]helpNode{
 			"sidraviactl auth start --config campus",
 		},
 	},
-	"sidraviactl auth business": {
-		description: "显示服务器账户统计及最近文字通知（只读）。",
-		usage:       []string{"sidraviactl auth business <session-id>"},
-		args:        []string{"<session-id>：必填，Session ID"},
-	},
 	"sidraviactl auth status": {
 		description: "显示指定 Session 的公开状态。",
-		usage:       []string{"sidraviactl auth status <session-id>"},
+		usage:       []string{"sidraviactl auth status <session-id>", "sidraviactl auth status --config <configuration-id>"},
 		args: []string{
 			"<session-id>：Session ID",
 		},
@@ -226,7 +223,7 @@ var helpSpecs = map[string]helpNode{
 	},
 	"sidraviactl auth stop": {
 		description: "停止指定 Session。",
-		usage:       []string{"sidraviactl auth stop <session-id>"},
+		usage:       []string{"sidraviactl auth stop <session-id> | --config <configuration-id>"},
 		args: []string{
 			"<session-id>：Session ID",
 		},
@@ -236,13 +233,13 @@ var helpSpecs = map[string]helpNode{
 	},
 	"sidraviactl auth restart": {
 		description: "重启指定 retained Session。",
-		usage:       []string{"sidraviactl auth restart <session-id>"},
+		usage:       []string{"sidraviactl auth restart <session-id> | --config <configuration-id>"},
 		args:        []string{"<session-id>：Session ID"},
 		examples:    []string{"sidraviactl auth restart session-1"},
 	},
 	"sidraviactl auth remove": {
 		description: "停止并删除指定 retained Session。",
-		usage:       []string{"sidraviactl auth remove <session-id>"},
+		usage:       []string{"sidraviactl auth remove <session-id> | --config <configuration-id>"},
 		args:        []string{"<session-id>：Session ID"},
 		examples:    []string{"sidraviactl auth remove session-1"},
 	},
@@ -270,14 +267,14 @@ var helpSpecs = map[string]helpNode{
 	"sidraviactl config create": {
 		description: "创建认证配置。交互模式下默认提供自动绑定，并可按已观察网卡选择接口和 IPv4；非交互模式不提示并默认自动绑定。使用时 Session 会重新核对网卡事实。",
 		usage:       []string{"sidraviactl config create", "sidraviactl config create --id <id> --profile <profile-id> --username <username> --password-stdin [--password-storage keyring|plaintext] [--name <display-name>] [--auto-login] [--auto-reconnect=false] [--allow-insecure-storage] [--protocol-override-file PATH]"},
-		options:     []string{"--interface-id <id> 与 --local-ipv4 <IPv4>：同时提供以跳过交互选择并指定真实绑定；非交互未指定时自动绑定", "--id <id>：配置 ID（交互模式可输入）", "--profile <profile-id>：机构 Profile ID（交互模式可选择）", "--username <username>：认证账号（交互模式可输入）", "--name <display-name>：显示名称", "--password-stdin：从 stdin 读取密码；非交互模式必需", "--password-storage keyring|plaintext：默认系统密钥环；明文依赖配置文件权限保护", "--protocol-override-file PATH：读取替换用的严格 JSON 对象；保存后结束旧 Session，不自动连接", "--auto-login：启用自动登录，默认 false", "--auto-reconnect[=true|false]：自动重连，默认 true", "--allow-insecure-storage：确认未保护存储风险"},
+		options:     []string{"--interface-id <id> 与 --local-ipv4 <IPv4>：同时提供以跳过交互选择并指定真实绑定；非交互未指定时自动绑定", "--id <id>：配置 ID（交互模式可输入）", "--profile <profile-id>：机构 Profile ID（交互模式可选择）", "--username <username>：认证账号（交互模式可输入）", "--name <display-name>：显示名称", "--password-stdin：从 stdin 读取密码；非交互模式必需", "--password-storage keyring|plaintext：默认系统密钥环；明文依赖配置文件权限保护", "--protocol-override-file PATH：读取替换用的严格 JSON 对象；保存后结束旧 Session，不自动连接", "--auto-login：旧配置自动登录标志，默认 false", "--auto-reconnect[=true|false]：配置重连标志，默认 true", "--allow-insecure-storage：确认未保护存储风险"},
 		examples:    []string{"sidraviactl config create", "sidraviactl config create --id campus --profile jlu --username <username> --password-stdin", "sidraviactl config create --id campus --profile jlu --username <username> --password-stdin --auto-login --auto-reconnect=false"},
 	},
 	"sidraviactl config update": {
 		description: "更新认证配置。",
 		usage:       []string{"sidraviactl config update <configuration-id>", "sidraviactl config update <configuration-id> [--name <display-name>] [--profile <profile-id>] [--username <username>] [--auto-login true|false] [--auto-reconnect true|false] [--protocol-override-file PATH | --clear-protocol-override] [--allow-insecure-storage]"},
 		args:        []string{"<configuration-id>：配置 ID"},
-		options:     []string{"--interface-id <id> 与 --local-ipv4 <IPv4>：同时指定真实绑定", "--automatic-binding：恢复自动选择，与显式绑定互斥", "--name <display-name>：显示名称", "--profile <profile-id>：机构 Profile ID", "--username <username>：认证账号", "--auto-login true|false：设置自动登录", "--auto-reconnect true|false：设置自动重连", "--protocol-override-file PATH：替换为严格 JSON 对象；保存后结束旧 Session，不自动连接", "--clear-protocol-override：清除 Override；与文件选项互斥；保存后结束旧 Session，不自动连接", "--allow-insecure-storage：确认未保护存储风险"},
+		options:     []string{"--interface-id <id> 与 --local-ipv4 <IPv4>：同时指定真实绑定", "--automatic-binding：恢复自动选择，与显式绑定互斥", "--name <display-name>：显示名称", "--profile <profile-id>：机构 Profile ID", "--username <username>：认证账号", "--auto-login true|false：修改旧配置自动登录标志", "--auto-reconnect true|false：修改配置重连标志", "--protocol-override-file PATH：替换为严格 JSON 对象；保存后结束旧 Session，不自动连接", "--clear-protocol-override：清除 Override；与文件选项互斥；保存后结束旧 Session，不自动连接", "--allow-insecure-storage：确认未保护存储风险"},
 		examples:    []string{"sidraviactl config update campus --auto-login true", "sidraviactl config update campus --auto-reconnect false"},
 	},
 	"sidraviactl config set-password": {

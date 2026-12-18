@@ -134,14 +134,14 @@ void main() {
         );
         if (dark) {
           checker.install.completeError(
-            const IntegrationFailure('候选版本已变化，请重新检查更新。'),
+            const IntegrationFailure('可用版本已变化，请重新检查更新。'),
           );
         } else {
           checker.install.complete();
         }
         await tester.pumpAndSettle();
         expect(
-          find.text(dark ? '候选版本已变化，请重新检查更新' : '更新器已接管，请等待更新完成'),
+          find.text(dark ? '可用版本已变化，请重新检查更新' : '更新器已接管，请等待更新完成'),
           findsOneWidget,
         );
       },

@@ -24,10 +24,7 @@ void main() {
       ),
     );
     final before = tester.getRect(find.text('设置'));
-    await tester.drag(
-      find.byType(SingleChildScrollView),
-      const Offset(0, -500),
-    );
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -500));
     await tester.pumpAndSettle();
     expect(tester.getRect(find.text('设置')), before);
     expect(find.byTooltip('返回').hitTestable(), findsOneWidget);
@@ -75,9 +72,7 @@ void main() {
 
   for (final dark in [false, true]) {
     for (final scale in [1.0, 2.0]) {
-      testWidgets('Windows pinned glass dark=$dark scale=$scale', (
-        tester,
-      ) async {
+      testWidgets('pinned glass dark=$dark scale=$scale', (tester) async {
         var returned = false;
         await mount(
           tester,
@@ -134,12 +129,22 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
-  testWidgets('Android and headerless pages retain ordinary layout', (
-    tester,
-  ) async {
-    await mount(tester, platform: TargetPlatform.android);
-    expect(find.byType(CustomScrollView), findsNothing);
-    expect(find.byType(SingleChildScrollView), findsOneWidget);
+  for (final platform in TargetPlatform.values) {
+    testWidgets('scroll activates pinned glass on ${platform.name}', (
+      tester,
+    ) async {
+      await mount(tester, platform: platform);
+      final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+      scroll.position.jumpTo(32);
+      await tester.pump();
+      expect(
+        tester.widget<BackdropFilter>(find.byType(BackdropFilter)).enabled,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+  testWidgets('headerless pages retain ordinary layout', (tester) async {
     await mount(tester, header: false);
     expect(find.byType(CustomScrollView), findsNothing);
     expect(find.byType(BackdropFilter), findsNothing);

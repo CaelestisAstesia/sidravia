@@ -17,6 +17,37 @@ import 'package:sidravia_gui/ipc/ipc_models.dart';
 import '../support/connection_state_fixture.dart';
 
 void main() {
+  test('unavailable pinned binding explains what to check and how authentication resumes', () {
+    final presentation = ConnectionPresentation.project(
+      caps(
+        sessions: [
+          const SessionSummary(
+            id: 'demo-session',
+            displayName: '',
+            accountName: 'u',
+            state: SessionState.waitingForNetwork,
+            intent: SessionIntent.maintainAuthentication,
+            configurationId: 'demo-config',
+            stateReason: SessionStateReason(
+              code: 'network_binding_unavailable',
+              description: 'The selected network binding is unavailable.',
+            ),
+          ),
+        ],
+      ),
+    );
+    expect(presentation.statusTitle, '无可用网络');
+    expect(presentation.statusDetail, '指定的网卡或 IPv4 地址不可用');
+    expect(presentation.statusContext, '请检查网卡和 IPv4 地址，恢复后将自动继续认证');
+    expect(presentation.primaryLabel, '取消等待');
+    expect(presentation.primaryAction.kind, GuiConnectionActionKind.stop);
+    expect(presentation.secondaryLabel, '连接与诊断');
+    expect(
+      presentation.secondaryAction.kind,
+      GuiConnectionActionKind.showDetails,
+    );
+  });
+
   test('exhausted protocol recovery explains manual reconnection', () {
     final p = ConnectionPresentation.project(
       caps(
@@ -36,7 +67,7 @@ void main() {
         ],
       ),
     );
-    expect(p.statusContext, '已尝试 3 次自动恢复，请手动重新连接');
+    expect(p.statusContext, '已自动尝试恢复 3 次，请手动重新连接');
     expect(p.primaryLabel, '重新连接');
     expect(p.primaryAction.kind, GuiConnectionActionKind.reconnect);
   });
@@ -74,6 +105,36 @@ void main() {
     controller.dispose();
     client.dispose();
   });
+  test(
+    'an old stop cannot affect the reused session ID on a new connection',
+    () async {
+      final first = OfflineDemoClient()..selectScenario('authenticated');
+      final second = OfflineDemoClient()..selectScenario('authenticated');
+      var connections = 0;
+      final controller = GuiController(
+        bootstrapper: OfflineDemoBootstrap(),
+        connector: (_) async => connections++ == 0 ? first : second,
+        pollDelay: const Duration(days: 1),
+      );
+      try {
+        await controller.start();
+        final old = controller.connectionPresentation.primaryAction;
+        await controller.retry();
+        final current = controller.connectionPresentation.primaryAction;
+        expect(current.targetId, old.targetId);
+        expect(current.generation, isNot(old.generation));
+        expect(await controller.performConnectionAction(old), isFalse);
+        expect(second.operations, isNot(contains('session.stop')));
+        expect(await controller.performConnectionAction(current), isTrue);
+        expect(second.operations, contains('session.stop'));
+      } finally {
+        await controller.close();
+        controller.dispose();
+        first.dispose();
+        second.dispose();
+      }
+    },
+  );
   final matrix =
       <
         SessionState,
@@ -111,7 +172,7 @@ void main() {
           true,
         ),
         SessionState.waitingForNetwork: (
-          '等待网络',
+          '无可用网络',
           '取消等待',
           GuiConnectionActionKind.stop,
           '连接与诊断',
@@ -150,6 +211,11 @@ void main() {
       );
       final (title, label, action, secondary, secondaryAction, enabled) =
           entry.value;
+      expect(p.signal, switch (entry.key) {
+        SessionState.waitingBeforeRetry => HomeSignal.retry,
+        SessionState.waitingForNetwork => HomeSignal.offline,
+        _ => HomeSignal.normal,
+      });
       expect(p.statusTitle, title);
       expect(p.primaryLabel, label);
       expect(p.primaryAction.kind, action);
@@ -226,12 +292,11 @@ void main() {
     expect(empty.primaryAction.kind, GuiConnectionActionKind.addConfiguration);
     expect(empty.primaryEnabled, isTrue);
     for (final pair in <(List<ConfigurationSummary>, List<SessionSummary>)>[
-      ([configuration, otherConfiguration], []),
       (
         [configuration],
         [
           session(SessionState.authenticated),
-          session(SessionState.suspended, id: 'extra'),
+          session(SessionState.authenticating, id: 'extra'),
         ],
       ),
       (
@@ -296,12 +361,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('尚未配置'), findsNothing);
-      expect(find.text('检测到多个连接配置'), findsOneWidget);
+      expect(find.text('无法确定当前会话'), findsAtLeastNWidgets(1));
       await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
       expect(find.byType(SettingsPage), findsOneWidget);
-      expect(find.textContaining('存在多个连接配置'), findsAtLeastNWidgets(1));
+      expect(find.textContaining('无法确定当前会话'), findsAtLeastNWidgets(1));
       await tester.ensureVisible(find.text('连接与诊断'));
+      await tester.pump();
       await tester.tap(find.text('连接与诊断'));
       await tester.pumpAndSettle();
       expect(find.byType(ConnectionDiagnosticsPage), findsOneWidget);
@@ -372,6 +438,7 @@ GuiCapabilities caps({
     sessions: sessions,
   ),
 );
+
 class TopologyClient extends OfflineDemoClient {
   @override
   Future<List<ConfigurationSummary>> configurationList() async => [

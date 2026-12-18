@@ -49,17 +49,8 @@ func TestCommandHelpShowsCanonicalTree(t *testing.T) {
 	if err := runCommand([]string{"auth", "--help"}, deps); err != nil {
 		t.Fatalf("auth help = %v, want nil", err)
 	}
-	if got := authHelp.String(); !strings.Contains(got, "\n  list ") || !strings.Contains(got, "\n  business ") {
-		t.Errorf("auth help omitted list or business:\n%s", got)
-	}
-
-	var businessHelp bytes.Buffer
-	deps.output = &businessHelp
-	if err := runCommand([]string{"auth", "business", "--help"}, deps); err != nil {
-		t.Fatal(err)
-	}
-	if got := businessHelp.String(); !strings.Contains(got, "sidraviactl auth business <session-id>") || !strings.Contains(got, "<session-id>：必填，Session ID") {
-		t.Errorf("business help omitted required session ID:\n%s", got)
+	if got := authHelp.String(); !strings.Contains(got, "\n  list ") {
+		t.Errorf("auth help omitted list:\n%s", got)
 	}
 
 	var profileHelp bytes.Buffer
@@ -76,7 +67,7 @@ func TestUnifiedHelpEntrypointsAreIdenticalAndNeverDispatch(t *testing.T) {
 	dispatched := 0
 	deps := commandDependencies{
 		daemonStatus: func() error { dispatched++; return nil },
-		daemonStart:  func(string) error { dispatched++; return nil },
+		daemonStart:  func(string, bool) error { dispatched++; return nil },
 		daemonStop:   func() error { dispatched++; return nil },
 		authStart:    func(authcmd.StartOptions) error { dispatched++; return nil },
 		authList:     func() error { dispatched++; return nil },

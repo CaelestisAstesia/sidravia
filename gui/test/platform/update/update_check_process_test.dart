@@ -66,7 +66,7 @@ case "$*" in
   "download --candidate 2:22")
     printf '%s' '{"schemaVersion":1,"ok":true,"code":"ok"}'
     ;;
-  "update apply --candidate 2:22 --confirm")
+  "apply --candidate 2:22 --confirm")
     touch "$DIR/apply-started"
     while ! test -f "$DIR/finish"; do sleep 0.05; done
     printf '%s' '{"schemaVersion":1,"ok":true,"code":"handed_over"}'
@@ -78,7 +78,6 @@ esac
       expect((await Process.run('chmod', ['+x', fixture.path])).exitCode, 0);
       final result = process.install(
         executable: fixture.path,
-        downloader: fixture.path,
         candidateId: '2:22',
         environment: {'DIR': directory.path, 'PATH': '/usr/bin:/bin'},
       );
@@ -120,7 +119,6 @@ esac
     await expectLater(
       process.install(
         executable: fixture.path,
-        downloader: fixture.path,
         candidateId: '2:22',
         environment: {'DIR': directory.path, 'PATH': '/usr/bin:/bin'},
       ),
@@ -128,7 +126,7 @@ esac
         isA<IntegrationFailure>().having(
           (error) => error.message,
           'message',
-          '候选版本已变化，请重新检查更新。',
+          '可用版本已变化，请重新检查更新。',
         ),
       ),
     );
@@ -170,7 +168,6 @@ esac
       final result = expectLater(
         process.install(
           executable: fixture.path,
-          downloader: fixture.path,
           candidateId: '2:22',
           environment: {'DIR': directory.path, 'PATH': '/usr/bin:/bin'},
         ),

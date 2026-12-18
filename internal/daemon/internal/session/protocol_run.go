@@ -125,7 +125,7 @@ func (session *AuthenticationSession) handleProtocolRunFinished(event authentica
 			return
 		}
 		if !session.shuttingDown && session.currentSnapshot.Intent == MaintainAuthentication && session.hasDesiredBinding {
-			if !session.definition.AutoReconnect && cancellation.CleanupRequirement == protocol.TerminateWithoutLogout {
+			if !session.definition.automaticReconnectEnabled() && cancellation.CleanupRequirement == protocol.TerminateWithoutLogout {
 				session.blockForAutomaticReconnectDisabled(event.failure)
 				return
 			}
@@ -185,6 +185,7 @@ func (session *AuthenticationSession) createRun(allowRecoveryState bool) {
 		InstitutionProtocolConfiguration: append(profilevalue.ProtocolConfiguration(nil), session.definition.InstitutionProfile.InstitutionProtocolConfiguration...),
 		AuthenticationCredential:         session.definition.AuthenticationCredential,
 		SelectedSystemNetworkBinding:     session.desiredBinding,
+		RequireInterfaceBinding:          session.definition.Configuration.NetworkBindingPolicy.Mode == ExplicitInterfaceAndLocalIPv4,
 		SystemHostInformation:            session.definition.SystemHostInformation,
 		ProtocolContextOverride:          append(profilevalue.ProtocolOverride(nil), session.definition.Configuration.ProtocolContextOverride...),
 		Diagnostics:                      session.protocolDiagnostics,

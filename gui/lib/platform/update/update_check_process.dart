@@ -31,14 +31,13 @@ class UpdateCheckProcess {
 
   Future<void> install({
     required String executable,
-    required String downloader,
     required String candidateId,
     Map<String, String>? environment,
   }) => _exclusive((cancellation) async {
     // Closing the window can end this sequence without applying the package.
     // Let a running download finish or clean up its own cache.
     final downloaded = await _run(
-      downloader,
+      executable,
       ['download', '--candidate', candidateId],
       environment,
       cancellation,
@@ -59,7 +58,7 @@ class UpdateCheckProcess {
     _cancellation = null;
     final applied = await _run(
       executable,
-      ['update', 'apply', '--candidate', candidateId, '--confirm'],
+      ['apply', '--candidate', candidateId, '--confirm'],
       environment,
       null,
       const Duration(minutes: 12),
@@ -139,9 +138,7 @@ class UpdateCheckProcess {
       ]).timeout(
         timeout,
         onTimeout: () => throw IntegrationFailure(
-          cancellation == null
-              ? '更新结果尚未确认，请运行 sidraviactl update status 查看。'
-              : '$action超时，请重试。',
+          cancellation == null ? '更新结果尚未确认，请重新打开应用，核对已安装版本。' : '$action超时，请重试。',
         ),
       );
       return (
@@ -153,7 +150,7 @@ class UpdateCheckProcess {
     } on Object {
       throw IntegrationFailure(
         cancellation == null && child != null
-            ? '更新结果尚未确认，请运行 sidraviactl update status 查看。'
+            ? '更新结果尚未确认，请重新打开应用，核对已安装版本。'
             : '无法运行$action，请检查安装是否完整。',
       );
     } finally {
@@ -179,9 +176,7 @@ class UpdateCheckProcess {
       final chunk = stream.current;
       if (bytes.length + chunk.length > _outputLimit) {
         throw IntegrationFailure(
-          installing
-              ? '更新结果尚未确认，请运行 sidraviactl update status 查看。'
-              : '更新检查返回了过大的结果。',
+          installing ? '更新结果尚未确认，请重新打开应用，核对已安装版本。' : '更新检查返回的数据过大。',
         );
       }
       bytes.add(chunk);

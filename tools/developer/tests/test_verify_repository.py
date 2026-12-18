@@ -5,6 +5,7 @@ import importlib.util
 import io
 import os
 import shlex
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -162,7 +163,7 @@ class TestRunGoChecks(unittest.TestCase):
 
         # Set up mock results
         mock_results = []
-        for i in range(15):
+        for i in range(14):
             mock_results.append(verifier.CheckResult(
                 argv=[f"check{i}"], exit_code=0, stdout="", stderr=""
             ))
@@ -180,7 +181,6 @@ class TestRunGoChecks(unittest.TestCase):
         self.assertEqual(len(results), 15)
         expected_existing_checks = [
             (["git", "ls-files", "*.go"], None),
-            ([gofmt, "-l"], None),
             ([go_exec, "test", "-count=1", "./..."], None),
             ([go_exec, "vet", "./..."], None),
             (["git", "diff", "--check"], None),
@@ -214,7 +214,7 @@ class TestRunGoChecks(unittest.TestCase):
             ("darwin", "darwin-amd64-internal-connection-environment.test", "./internal/connection/environment"),
             ("darwin", "darwin-amd64-internal-daemon-internal-endpoint.test", "./internal/daemon/internal/endpoint"),
         ]
-        for index, (goos, binary_name, package) in enumerate(expected_platform_checks, start=9):
+        for index, (goos, binary_name, package) in enumerate(expected_platform_checks, start=8):
             check = mock_run_and_print.call_args_list[index][0][0]
             self.assertEqual(
                 check.argv,
@@ -224,6 +224,8 @@ class TestRunGoChecks(unittest.TestCase):
                 check.env,
                 {"GOOS": goos, "GOARCH": "amd64", "CGO_ENABLED": "0"},
             )
+        self.assertEqual(results[1].exit_code, 0)
+        self.assertIn("no tracked Go files present", results[1].stdout)
 
     @mock.patch.object(verifier, "run_and_print")
     def test_gofmt_with_files(self, mock_run_and_print: mock.Mock) -> None:
@@ -355,6 +357,49 @@ class TestRunGoChecks(unittest.TestCase):
             self.assertIn(present_rel, gofmt_argv)
             self.assertNotIn(absent_rel, gofmt_argv)
 
+    def test_long_gofmt_input_checks_every_batch_and_preserves_failures(self) -> None:
+        gofmt = "C:/Go SDK/bin/gofmt.exe"
+        files = [f"{i:03d} {'a' * 175}.go" for i in range(300)]
+        commands = []
+
+        def capture(check, *_args):
+            argv = check.argv
+            if argv[0] == "git" and argv[1] == "ls-files":
+                return verifier.CheckResult(argv, 0, "\n".join(files), "")
+            if argv[0] == gofmt:
+                commands.append(argv)
+                if files[0] in argv:
+                    return verifier.CheckResult(argv, 2, "", "formatter could not read input")
+                if files[-1] in argv:
+                    return verifier.CheckResult(argv, 0, files[-1], "")
+            return verifier.CheckResult(argv, 0, "", "")
+
+        with (
+            tempfile.TemporaryDirectory() as repo_dir,
+            mock.patch.object(verifier, "run_and_print", side_effect=capture),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            repo_root = Path(repo_dir)
+            for file in files:
+                (repo_root / file).touch()
+            results = verifier.run_go_checks(
+                repo_root, "go", gofmt, Path("/build"), {}, mode="native"
+            )
+
+        def command_units(argv):
+            return len(subprocess.list2cmdline(argv).encode("utf-16-le")) // 2 + 1
+
+        self.assertGreater(command_units([gofmt, "-l", *files]), 32_767)
+        self.assertGreaterEqual(len(commands), 3)
+        self.assertTrue(all(command_units(argv) <= verifier.GOFMT_COMMAND_LIMIT for argv in commands))
+        self.assertEqual([file for argv in commands for file in argv[2:]], files)
+        gofmt_results = [result for result in results if result.argv[0] == gofmt]
+        self.assertEqual([result.exit_code for result in gofmt_results], [2, 0, 1])
+        self.assertEqual(gofmt_results[0].stderr, "formatter could not read input")
+        self.assertIn("Formatting issues found", gofmt_results[-1].stderr)
+        self.assertEqual(results[-1].argv, ["git", "diff", "--check"])
+
     @mock.patch.object(verifier, "run_and_print")
     def test_git_ls_failed_skips_real_gofmt(self, mock_run_and_print: mock.Mock) -> None:
         repo_root = Path("/repo")
@@ -413,7 +458,7 @@ class TestRunGoChecks(unittest.TestCase):
                     verifier.run_go_checks(Path("/repo"), "go", "gofmt", Path("/build"), {}, mode=mode)
             commands[mode] = calls
         self.assertEqual(commands["full"], commands["native"] + commands["cross"])
-        self.assertEqual(len(commands["native"]), 5)
+        self.assertEqual(len(commands["native"]), 4)
         self.assertEqual(len(commands["cross"]), 10)
         self.assertIn((["go", "test", "-count=1", "./..."], None), commands["native"])
         self.assertTrue(all(env and env["CGO_ENABLED"] == "0" for _, env in commands["cross"]))

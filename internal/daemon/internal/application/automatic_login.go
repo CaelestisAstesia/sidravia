@@ -6,8 +6,9 @@ import (
 	"time"
 
 	connectionconfig "sidravia/internal/connection/config"
-	"sidravia/internal/daemon/internal/application/internal/configstore"
-	"sidravia/internal/daemon/internal/application/internal/configstore/credentialstore"
+	"sidravia/internal/connection/configstore"
+	"sidravia/internal/connection/configstore/credentialstore"
+	"sidravia/internal/ipc/contract"
 )
 
 // automaticLoginFailure keeps internal error identity without echoing its text.
@@ -17,8 +18,22 @@ func (*automaticLoginFailure) Error() string         { return "automatic_login_f
 func (failure *automaticLoginFailure) Unwrap() error { return failure.cause }
 
 type automaticLoginIntent struct {
-	id      connectionconfig.ID
-	version string
+	id             connectionconfig.ID
+	version        string
+	policyRevision uint64
+}
+
+// Capture the startup target before publishing the IPC endpoint.
+func (application *Application) captureAutomaticLogin(ctx context.Context) (*automaticLoginIntent, error) {
+	id, revision := application.catalog.AutomaticLoginTarget()
+	if id == "" {
+		return nil, nil
+	}
+	version, err := application.catalog.Version(ctx, id)
+	if err != nil {
+		return nil, &automaticLoginFailure{cause: err}
+	}
+	return &automaticLoginIntent{id: id, version: version, policyRevision: revision}, nil
 }
 
 // Recheck the same still-enabled configuration under the normal start gate
@@ -26,24 +41,21 @@ type automaticLoginIntent struct {
 func (application *Application) attemptAutomaticLogin(ctx context.Context, expected *automaticLoginIntent) (*automaticLoginIntent, string, error) {
 	application.operationMu.Lock()
 	defer application.operationMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, "", &automaticLoginFailure{cause: err}
+	}
 	if application.maintenanceActive.Load() {
 		return nil, "", nil
 	}
-	configurations, err := application.catalog.List(ctx)
-	if err != nil {
-		return nil, "", &automaticLoginFailure{cause: err}
-	}
-	var id connectionconfig.ID
-	for _, configuration := range configurations {
-		if configuration.AutoLogin {
-			id = configuration.ConfigurationID
-			break
-		}
-	}
-	if id == "" || expected != nil && expected.id != id {
+	id, revision := application.catalog.AutomaticLoginTarget()
+	if id == "" || expected != nil && (expected.id != id || expected.policyRevision != revision) {
 		return nil, "", nil
 	}
 	if expected != nil {
+		if application.issues.credential == (startupCredentialIssue{intent: *expected}) {
+			// A successful manual start consumed the waiting startup intent.
+			return nil, "", nil
+		}
 		version, err := application.catalog.Version(ctx, id)
 		if err != nil {
 			return nil, "", &automaticLoginFailure{cause: err}
@@ -53,6 +65,14 @@ func (application *Application) attemptAutomaticLogin(ctx context.Context, expec
 		}
 	}
 	result, err := application.startConfigurationAuthentication(ctx, id)
+	if expected != nil {
+		issue := startupCredentialIssue{}
+		if failure := credentialRequestError(err); failure != nil &&
+			contract.IsStartupCredentialIssueCode(failure.Code) && ctx.Err() == nil {
+			issue = startupCredentialIssue{intent: *expected, code: credentialstore.Code(failure.Code)}
+		}
+		application.setStartupCredentialIssue(issue)
+	}
 	if err != nil {
 		if !retryableCredentialRead(err) {
 			return nil, "", &automaticLoginFailure{cause: err}
@@ -64,7 +84,7 @@ func (application *Application) attemptAutomaticLogin(ctx context.Context, expec
 		if versionErr != nil {
 			return nil, "", &automaticLoginFailure{cause: errors.Join(err, versionErr)}
 		}
-		return &automaticLoginIntent{id: id, version: version}, "", &automaticLoginFailure{cause: err}
+		return &automaticLoginIntent{id: id, version: version, policyRevision: revision}, "", &automaticLoginFailure{cause: err}
 	}
 	return nil, result.Outcome, nil
 }
@@ -77,7 +97,10 @@ type AutomaticLoginCredentialEvent struct {
 }
 
 func (runtime *Runtime) PerformAutomaticLogin(ctx context.Context, observe func(AutomaticLoginCredentialEvent)) error {
-	intent, _, err := runtime.application.attemptAutomaticLogin(ctx, nil)
+	if runtime.startupLogin == nil {
+		return nil
+	}
+	intent, _, err := runtime.application.attemptAutomaticLogin(ctx, runtime.startupLogin)
 	if intent == nil {
 		return err
 	}

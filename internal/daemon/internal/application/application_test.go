@@ -13,11 +13,11 @@ import (
 
 	"sidravia/internal/connection/auth/protocol"
 	connectionconfig "sidravia/internal/connection/config"
+	config "sidravia/internal/connection/configstore"
+	"sidravia/internal/connection/configstore/credentialstore"
 	"sidravia/internal/connection/environment"
 	profilevalue "sidravia/internal/connection/profile"
 	profilecatalog "sidravia/internal/connection/profile/catalog"
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
-	"sidravia/internal/daemon/internal/application/internal/configstore/credentialstore"
 	"sidravia/internal/daemon/internal/session"
 	"sidravia/internal/daemon/internal/supervisor"
 	"sidravia/internal/document/securefile"
@@ -127,6 +127,12 @@ func newApplicationTestSetupWithWallet(t *testing.T, backend credentialstore.Bac
 	if err != nil {
 		t.Fatal(err)
 	}
+	return applicationTestSetupWithCatalog(t, catalog, store)
+}
+
+func applicationTestSetupWithCatalog(t *testing.T, catalog *config.Catalog, store *controlledAppStore) *applicationTestSetup {
+	t.Helper()
+	ctx := t.Context()
 	profiles, err := profilecatalog.NewProfileCatalog([]profilevalue.Profile{appTestProfile("profile-1")})
 	if err != nil {
 		t.Fatal(err)
@@ -545,7 +551,7 @@ func waitForApplicationOperationLock(t *testing.T, name string, done <-chan erro
 			}
 			prefix := stack[:methodAt]
 			lockAt := strings.LastIndex(prefix, "sync.(*Mutex).Lock(")
-			if lockAt >= 0 && strings.Count(prefix[lockAt:], "\n") == 2 {
+			if lockAt >= 0 && strings.Contains(prefix[lockAt:], "(*Application).lockTarget(") {
 				return
 			}
 		}

@@ -18,6 +18,15 @@ except ImportError:
     Image = None
 
 
+class VisualCapturePlatforms(unittest.TestCase):
+    def test_mobile_target_names_match_flutter(self):
+        with tempfile.TemporaryDirectory() as folder:
+            request = Path(folder) / 'request.json'
+            for request_name, flutter_name in (('android', 'android'), ('ios', 'iOS')):
+                runner.write_json(request, {'platform': request_name})
+                self.assertEqual(visual.capture_input(request)['platform'], flutter_name)
+
+
 @unittest.skipIf(Image is None, 'Pillow is not installed')
 class VisualContracts(unittest.TestCase):
     def fixture(self, root, names=('frame-a','frame-b')):

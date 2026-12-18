@@ -99,7 +99,7 @@ func (stream *applicationStateStream) Next(ctx context.Context) (contract.StateE
 	switch event.Kind {
 	case supervisor.StateSessionChanged:
 		stream.application.operationMu.Lock()
-		cleanup := stream.application.invalidSessions[event.SessionID]
+		cleanup := stream.application.cleanupRequired(event.SessionID)
 		stream.application.operationMu.Unlock()
 		value.SessionChanged = &contract.SessionChangedPayload{Session: toSessionResult(event.Snapshot), CleanupRequired: cleanup}
 	case supervisor.StateSessionRemoved:

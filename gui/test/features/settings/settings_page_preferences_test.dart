@@ -17,6 +17,65 @@ import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 import '../../support/offline_gui_controller.dart';
 
 void main() {
+  testWidgets(
+    'last palette is reachable in a short narrow window',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 480));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final prefs = GuiPreferences();
+      final client = OfflineDemoClient();
+      final controller = offlineGuiController(client);
+      await controller.start();
+      await tester.pumpWidget(
+        GuiPreferencesScope(
+          appearance: prefs,
+          child: ValueListenableBuilder<ThemeMode>(
+            valueListenable: prefs,
+            builder: (_, mode, _) => MaterialApp(
+              theme: AppTheme.light(prefs.palette),
+              home: SettingsPage(
+                controller: controller,
+                onNavigate: (_) {},
+                onBack: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final picker = find.byKey(const ValueKey('palette-selector'));
+      await tester.ensureVisible(picker);
+      await tester.pumpAndSettle();
+      expect(
+        find.bySemanticsLabel(RegExp(r"选择配色.*经典蓝", dotAll: true)),
+        findsOneWidget,
+      );
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      final last = find.text('天青');
+      await tester.ensureVisible(last);
+      await tester.pumpAndSettle();
+      await tester.tap(last);
+      await tester.pumpAndSettle();
+      expect(prefs.palette, GuiPalette.sky);
+      expect(
+        Theme.of(tester.element(picker)).colorScheme.primary,
+        AppTheme.accent(GuiPalette.sky, Brightness.light),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await prefs.settled;
+      prefs.dispose();
+      controller.dispose();
+      client.dispose();
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
   for (final enabled in [true, false]) {
     testWidgets(
       'desktop settings enabled=$enabled preserve backend and fit narrow text',
@@ -75,6 +134,7 @@ void main() {
         expect(find.text('托盘当前不可用'), enabled ? findsNothing : findsNWidgets(2));
         if (enabled) {
           await tester.ensureVisible(toggle);
+          await tester.pump();
           await tester.tap(toggle);
           await tester.pump();
           await appearance.settled;
@@ -118,30 +178,40 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('home-settings-button')));
+      await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
-      expect(find.text('启动Sidravia后自动开始认证'), findsOneWidget);
-      expect(find.textContaining('连接中断后自动尝试重新认证'), findsOneWidget);
+      expect(find.text('后台以普通模式启动时使用所选配置'), findsOneWidget);
+      expect(find.textContaining('普通连接意外中断后自动重试'), findsOneWidget);
       expect(find.textContaining('修改后从下次连接生效'), findsNothing);
-      expect(find.text('核心、会话与故障信息'), findsOneWidget);
+      expect(find.text('连接状态、会话和日志'), findsOneWidget);
       expect(find.text('技术诊断'), findsNothing);
       final toggle = find.byKey(const ValueKey('auto-reconnect-switch'));
-      final old = controller.capabilities.configuration!;
+      final old = controller.capabilities.ordinaryAutomation!;
+      final configuration = controller.capabilities.configuration!;
       expect(
-        await controller.setAutoReconnect(
-          configurationId: 'wrong',
-          autoReconnect: false,
+        await controller.setOrdinaryAutomation(
+          target: const ConfigurationSummary(
+            id: 'wrong',
+            displayName: '',
+            institutionProfileId: '',
+            institutionDisplayName: '',
+            authenticationProtocolId: '',
+            username: '',
+            credentialStored: false,
+            storageProtection: 'protected',
+          ),
         ),
         false,
       );
       expect(client.calls, 0);
       client.fail = true;
       await tester.ensureVisible(toggle);
+      await tester.pump();
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(controller.notice, isNotNull);
       expect(
-        controller.capabilities.configuration!.autoReconnect,
+        controller.capabilities.ordinaryAutomation!.autoReconnect,
         old.autoReconnect,
       );
       client.fail = false;
@@ -149,27 +219,26 @@ void main() {
         await tester.tap(toggle);
         await tester.pumpAndSettle();
         final c = controller.capabilities.configuration!;
-        expect(c.autoReconnect, value);
-        expect(c.id, old.id);
-        expect(c.username, old.username);
-        expect(c.autoLogin, old.autoLogin);
+        expect(
+          controller.capabilities.ordinaryAutomation!.autoReconnect,
+          value,
+        );
+        expect(c, same(configuration));
+        expect(
+          controller.capabilities.ordinaryAutomation!.autoLogin,
+          old.autoLogin,
+        );
         expect(controller.notice, isNull);
         expect(tester.widget<DesignSwitch>(toggle).value, value);
       }
       client.gate = Completer<void>();
-      final request = controller.setAutoReconnect(
-        configurationId: old.id,
-        autoReconnect: false,
-      );
+      final request = controller.setOrdinaryAutomation(autoReconnect: false);
       await tester.pump();
       expect(controller.busy, true);
       expect(tester.widget<DesignSwitch>(toggle).onChanged, isNull);
-      expect(find.text('正在处理操作，请稍后修改连接设置'), findsOneWidget);
+      expect(find.byTooltip('正在处理操作，请稍后修改连接设置'), findsNWidgets(2));
       expect(
-        await controller.setAutoReconnect(
-          configurationId: old.id,
-          autoReconnect: true,
-        ),
+        await controller.setOrdinaryAutomation(autoReconnect: true),
         false,
       );
       client.gate!.complete();
@@ -181,51 +250,45 @@ void main() {
       );
       final currentSession = (await client.sessionList()).single;
       expect(
-        await controller.setAutoReconnect(
-          configurationId: old.id,
-          autoReconnect: true,
-        ),
+        await controller.setOrdinaryAutomation(autoReconnect: true),
         isTrue,
       );
       expect((await client.sessionList()).single.id, currentSession.id);
-      final reconnected = await client.sessionRestart(currentSession.id);
-      expect(reconnected.id, isNot(currentSession.id));
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();
       client.dispose();
     },
   );
-  testWidgets(
-    'empty configuration reason remains separate from functional copy',
-    (tester) async {
-      final client = OfflineDemoClient()..selectScenario('empty');
-      final controller = offlineGuiController(client);
-      await controller.start();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: SettingsPage(
-            controller: controller,
-            onNavigate: (_) {},
-            onBack: () {},
-          ),
+  testWidgets('global switches are usable without a saved configuration', (
+    tester,
+  ) async {
+    final client = OfflineDemoClient()..selectScenario('empty');
+    final controller = offlineGuiController(client);
+    await controller.start();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SettingsPage(
+          controller: controller,
+          onNavigate: (_) {},
+          onBack: () {},
         ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('请先添加连接配置'), findsOneWidget);
-      expect(find.textContaining('连接中断后自动尝试重新认证'), findsOneWidget);
-      expect(
-        tester
-            .widget<DesignSwitch>(
-              find.byKey(const ValueKey('auto-reconnect-switch')),
-            )
-            .onChanged,
-        isNull,
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
-      controller.dispose();
-      client.dispose();
-    },
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('尚未选中配置'), findsOneWidget);
+    expect(find.textContaining('普通连接意外中断后自动重试'), findsOneWidget);
+    expect(
+      tester
+          .widget<DesignSwitch>(
+            find.byKey(const ValueKey('auto-reconnect-switch')),
+          )
+          .onChanged,
+      isNotNull,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+    client.dispose();
+  });
 }
 
 class ReconnectClient extends OfflineDemoClient {
@@ -233,16 +296,18 @@ class ReconnectClient extends OfflineDemoClient {
   int calls = 0;
   Completer<void>? gate;
   @override
-  Future<ConfigurationSummary> configurationSetAutoReconnect({
-    required String configurationId,
-    required bool autoReconnect,
+  Future<OrdinaryAutomation> updateOrdinaryAutomation({
+    ConfigurationSummary? target,
+    bool? autoLogin,
+    bool? autoReconnect,
     bool allowInsecureStorage = false,
   }) async {
     calls++;
     if (fail) throw const IpcRequestFailure('session_state_conflict');
     if (gate != null) await gate!.future;
-    return super.configurationSetAutoReconnect(
-      configurationId: configurationId,
+    return super.updateOrdinaryAutomation(
+      target: target,
+      autoLogin: autoLogin,
       autoReconnect: autoReconnect,
     );
   }

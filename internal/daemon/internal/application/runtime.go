@@ -5,15 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	launchcontract "sidravia/internal/background/launch"
 	"sidravia/internal/connection/auth"
 	"sidravia/internal/connection/auth/protocol"
+	"sidravia/internal/connection/configstore"
+	"sidravia/internal/connection/configstore/credentialstore"
 	"sidravia/internal/connection/environment"
 	profilecatalog "sidravia/internal/connection/profile/catalog"
-	"sidravia/internal/daemon/internal/application/internal/configstore"
-	"sidravia/internal/daemon/internal/application/internal/configstore/credentialstore"
 	"sidravia/internal/daemon/internal/supervisor"
 	"sidravia/internal/document/securefile"
 	productlayout "sidravia/internal/installation/layout"
@@ -29,8 +30,9 @@ type Paths struct {
 // Runtime is the application surface for the daemon composition. Configuration
 // storage, credential resolution and typed mutations stay inside application.
 type Runtime struct {
-	application *Application
-	ipc         *ipcDispatcher
+	application  *Application
+	ipc          *ipcDispatcher
+	startupLogin *automaticLoginIntent
 }
 
 func Open(
@@ -41,13 +43,23 @@ func Open(
 	host environment.SystemHostInformation,
 	dependencies supervisor.Dependencies,
 	version, buildID string,
-	options launchcontract.Options,
+	options launchcontract.Options, logger *slog.Logger,
 ) (*Runtime, error) {
 	// Secure configuration-root preparation must precede profile traversal.
 	var configurations *configstore.Catalog
 	var err error
-	if paths.CredentialLayout != nil {
-		configurations, err = configstore.OpenCatalogWithCredentials(ctx, store, paths.Configurations, credentialstore.New(*paths.CredentialLayout))
+	if options.OwnedByWindowsService() {
+		// The SCM host pins the private directory through shutdown. Never
+		// select the user catalog or its plaintext fallback in this mode.
+		service := paths.CredentialLayout
+		if options.Validate() != nil || service == nil || service.Mode != productlayout.ModeInstalled ||
+			!service.Namespace.IsProduction() || service.ConfigurationsPath != paths.Configurations ||
+			service.InstitutionProfilesDirectory != paths.Profiles {
+			return nil, fmt.Errorf("sidraviad: invalid Windows service data layout: %w", launchcontract.ErrInvalidOptions)
+		}
+		configurations, err = configstore.OpenActiveCatalog(ctx, store, paths.Configurations, service.PreviousCatalog(true), credentialstore.New(*service), true)
+	} else if paths.CredentialLayout != nil {
+		configurations, err = configstore.OpenActiveCatalog(ctx, store, paths.Configurations, paths.CredentialLayout.PreviousCatalog(false), credentialstore.New(*paths.CredentialLayout), false)
 	} else {
 		configurations, err = configstore.OpenCatalog(ctx, store, paths.Configurations)
 	}
@@ -59,6 +71,7 @@ func Open(
 		return nil, fmt.Errorf("sidraviad: load profiles: %w", err)
 	}
 
+	dependencies.MultiSession = options.SessionMode == contract.SessionMulti
 	sessions := supervisor.New(dependencies)
 	resolver, err := newAuthenticationResolver(configurations, profiles, protocols, host)
 	if err != nil {
@@ -68,7 +81,21 @@ func Open(
 	if err != nil {
 		return nil, closeOnOpenFailure(sessions, fmt.Errorf("sidraviad: create application: %w", err))
 	}
-	return &Runtime{application: application, ipc: newIPCDispatcher(application, version, buildID, options, openMaintenanceCoordinator)}, nil
+	application.multiSession = dependencies.MultiSession
+	application.issues.logger = logger
+	var startupLogin *automaticLoginIntent
+	if !application.multiSession {
+		if err := application.refreshLoginConflict(ctx); err != nil {
+			return nil, closeOnOpenFailure(sessions, err)
+		}
+		if !options.SkipAutoLogin {
+			startupLogin, err = application.captureAutomaticLogin(ctx)
+			if err != nil {
+				return nil, closeOnOpenFailure(sessions, err)
+			}
+		}
+	}
+	return &Runtime{application: application, startupLogin: startupLogin, ipc: newIPCDispatcher(application, version, buildID, options, openMaintenanceCoordinator)}, nil
 }
 
 func (runtime *Runtime) HandleIPC(ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
@@ -122,7 +149,10 @@ func (runtime *Runtime) RecoverCredentials(ctx context.Context) error {
 	}
 }
 
-func (runtime *Runtime) Close() error { return runtime.application.supervisor.Close() }
+func (runtime *Runtime) Close() error {
+	runtime.ipc.cancelMemberOperations()
+	return runtime.application.supervisor.Close()
+}
 func (runtime *Runtime) Wait() {
 	runtime.application.supervisor.Wait()
 	runtime.ipc.close()

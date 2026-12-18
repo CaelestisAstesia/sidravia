@@ -25,7 +25,7 @@ func compileLinuxCredentialHelper(repoRoot, output, arch string) ([]byte, error)
 	if compiler == "" {
 		compiler = "cc"
 	}
-	sourceDir := filepath.Join(repoRoot, "internal", "daemon", "internal", "application", "internal", "configstore", "credentialstore", "libsecret")
+	sourceDir := filepath.Join(repoRoot, "internal", "connection", "configstore", "credentialstore", "libsecret")
 	args := []string{"-O2", "-o", output}
 	for _, source := range []string{"main.c", "protocol.c", "wallet.c", "watch.c"} {
 		args = append(args, filepath.Join(sourceDir, source))

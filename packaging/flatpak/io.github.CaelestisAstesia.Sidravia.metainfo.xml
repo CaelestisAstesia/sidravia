@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.CaelestisAstesia.Sidravia</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <name>Sidravia</name>
+  <summary>Manage supported campus network connections</summary>
+  <description>
+    <p>Sidravia connects to supported campus networks and displays the current
+    connection status. Save a connection configuration, select a network
+    interface and connect or disconnect from the desktop.</p>
+  </description>
+  <launchable type="desktop-id">io.github.CaelestisAstesia.Sidravia.desktop</launchable>
+  <developer id="io.github.caelestisastesia">
+    <name>CaelestisAstesia</name>
+  </developer>
+  <url type="homepage">https://github.com/CaelestisAstesia/sidravia</url>
+  <url type="bugtracker">https://github.com/CaelestisAstesia/sidravia/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

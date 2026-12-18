@@ -33,7 +33,7 @@ func TestAuthListCallsExactMethodAndRendersAllSessions(t *testing.T) {
 			ProtocolSocket: contract.NetworkProtocolSocket{State: "not_observed"}, Revision: 1, Intent: "maintain_authentication", AuthenticationSessionID: "session-1",
 			InstitutionProfileID:     "jlu",
 			InstitutionDisplayName:   "吉林大学",
-			AuthenticationProtocolID: "drcom-5.2.0-d",
+			AuthenticationProtocolID: "drcom520d",
 			AccountName:              "alice2024",
 			State:                    "authenticated",
 			UpdatedAt:                "2026-07-27T02:25:38+08:00",
@@ -81,7 +81,7 @@ func TestAuthListGuidesBlockedAndRetryingSessionsToStatus(t *testing.T) {
 			ProtocolSocket: contract.NetworkProtocolSocket{State: "not_observed"}, Revision: 1, Intent: "maintain_authentication", AuthenticationSessionID: "session-blocked",
 			InstitutionProfileID:     "jlu",
 			InstitutionDisplayName:   "吉林大学",
-			AuthenticationProtocolID: "drcom-5.2.0-d",
+			AuthenticationProtocolID: "drcom520d",
 			AccountName:              "alice",
 			State:                    "blocked_by_error",
 			UpdatedAt:                "2026-08-03T10:00:00+08:00",
@@ -90,7 +90,7 @@ func TestAuthListGuidesBlockedAndRetryingSessionsToStatus(t *testing.T) {
 			ProtocolSocket: contract.NetworkProtocolSocket{State: "not_observed"}, Revision: 1, Intent: "maintain_authentication", AuthenticationSessionID: "session-retrying",
 			InstitutionProfileID:     "jlu",
 			InstitutionDisplayName:   "吉林大学",
-			AuthenticationProtocolID: "drcom-5.2.0-d",
+			AuthenticationProtocolID: "drcom520d",
 			AccountName:              "bob",
 			State:                    "waiting_before_retry",
 			UpdatedAt:                "2026-08-03T10:01:00+08:00",
@@ -99,7 +99,7 @@ func TestAuthListGuidesBlockedAndRetryingSessionsToStatus(t *testing.T) {
 			ProtocolSocket: contract.NetworkProtocolSocket{State: "not_observed"}, Revision: 1, Intent: "maintain_authentication", AuthenticationSessionID: "session-normal",
 			InstitutionProfileID:     "jlu",
 			InstitutionDisplayName:   "吉林大学",
-			AuthenticationProtocolID: "drcom-5.2.0-d",
+			AuthenticationProtocolID: "drcom520d",
 			AccountName:              "carol",
 			State:                    "authenticated",
 			UpdatedAt:                "2026-08-03T10:02:00+08:00",
@@ -144,7 +144,7 @@ func TestProfileListRendersProfilesAndEmptyLists(t *testing.T) {
 		data, _ := contract.MarshalProfileListResult(contract.ProfileListResult{Profiles: []contract.ProfileSummaryResult{{
 			InstitutionProfileID:     "jlu",
 			DisplayName:              "吉林大学",
-			AuthenticationProtocolID: "drcom-5.2.0-d",
+			AuthenticationProtocolID: "drcom520d",
 		}}})
 		connection := &clitest.FakeDaemonClient{CallFunc: func(method string, payload json.RawMessage) (contract.Response, error) {
 			if method != contract.MethodProfileList || string(payload) != `{}` {
@@ -156,7 +156,7 @@ func TestProfileListRendersProfilesAndEmptyLists(t *testing.T) {
 		if err := runProfileList(hotListDependencies(t, connection, &output)); err != nil {
 			t.Fatalf("runProfileList = %v", err)
 		}
-		want := "机构 Profile（1）：\n- jlu | 名称：吉林大学（JLU） | 协议：drcom-5.2.0-d\n"
+		want := "机构 Profile（1）：\n- jlu | 名称：吉林大学（JLU） | 协议：drcom520d\n"
 		if output.String() != want {
 			t.Errorf("output = %q, want %q", output.String(), want)
 		}

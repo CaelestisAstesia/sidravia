@@ -37,7 +37,7 @@ void main() {
       final child = Child();
       final directory = Directory('app with spaces').absolute;
       final gui = File.fromUri(directory.uri.resolve('Sidravia.exe'));
-      final cli = File.fromUri(directory.uri.resolve('sidraviactl.exe'));
+      final cli = File.fromUri(directory.uri.resolve('sidraviad.exe'));
       var launches = 0;
       final adapter = DesktopLogDirectory(
         isWindows: () => true,
@@ -45,7 +45,7 @@ void main() {
         launch: (exe, args) async {
           launches++;
           expect(exe, cli.path);
-          expect(args, ['gui', 'open-log-directory']);
+          expect(args, ['open-log-directory']);
           return child;
         },
       );
@@ -71,14 +71,14 @@ void main() {
         resolvedExecutable: () => root.uri.resolve('sidravia_gui').toFilePath(),
         launch: (exe, args) async {
           launched = exe;
-          expect(args, ['gui', 'open-log-directory']);
+          expect(args, ['open-log-directory']);
           return child;
         },
       );
       final pending = adapter.open();
       child.finish(0);
       expect(await pending, isTrue);
-      expect(launched, root.uri.resolve('sidraviactl').toFilePath());
+      expect(launched, root.uri.resolve('sidraviad').toFilePath());
       await adapter.close();
     },
   );

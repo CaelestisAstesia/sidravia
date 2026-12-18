@@ -46,3 +46,6 @@ class SystemDesktopProcess implements GuiBootstrapProcess {
 
 String desktopCtlPath(String executable, {required bool windows}) =>
     '${File(executable).parent.path}${Platform.pathSeparator}sidraviactl${windows ? '.exe' : ''}';
+
+String desktopDaemonPath(String executable, {required bool windows}) =>
+    '${File(executable).parent.path}${Platform.pathSeparator}sidraviad${windows ? '.exe' : ''}';

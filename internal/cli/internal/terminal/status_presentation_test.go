@@ -92,7 +92,7 @@ func TestDaemonStatusLineContract(t *testing.T) {
 	defer p.Close()
 	_ = p.Write(RenderDaemonStatus(p, &contract.StatusResult{ProductVersion: "1.0.0", BuildID: "build-1", PID: 42, Status: "running", Mode: "headless"}))
 	want := "守护进程：运行中（running） | 版本：1.0.0 | 构建：build-1 | PID：42 | 模式：headless\n" +
-		"日志：portable 模式为程序目录下 logs/sidraviad.log；安装版为当前用户缓存目录下 Sidravia/logs/sidraviad.log。\n"
+		"日志：使用 sidraviactl paths logs 查看日志目录。\n"
 	if buf.String() != want {
 		t.Errorf("daemon status = %q, want %q", buf.String(), want)
 	}
@@ -100,7 +100,8 @@ func TestDaemonStatusLineContract(t *testing.T) {
 
 func TestDaemonStatusIncludesLogLocationGuidance(t *testing.T) {
 	for _, tc := range []struct{ mode, wantLog string }{
-		{"desktop", "日志：portable 模式为程序目录下 logs/sidraviad.log；安装版为当前用户缓存目录下 Sidravia/logs/sidraviad.log。\n"},
+		{"desktop", "日志：使用 sidraviactl paths logs 查看日志目录。\n"},
+		{"windows_service", ""},
 		{"systemd", "日志：运行 journalctl --user -u sidravia.service 查看后台日志。\n"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {

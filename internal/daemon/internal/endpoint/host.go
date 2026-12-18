@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	productlayout "sidravia/internal/installation/layout"
+	"sidravia/internal/ipc/transport"
 )
 
 // ErrAlreadyRunning reports singleton contention, never typed readiness.
@@ -36,30 +36,21 @@ func FailureStage(err error) string {
 
 // Config holds the parameters needed to start the daemon host.
 type Config struct {
+	WindowsService                     bool
+	ServiceOperator                    string
 	ProductVersion                     string
 	BuildID                            string
 	Token                              string
 	Namespace                          productlayout.Namespace
 	RuntimeInfoPath                    string
 	Handler                            http.Handler
+	ServeLocal                         func(context.Context, transport.Connection)
 	AllowUnsupportedProtectionFallback bool
 	OnUnprotected                      func()
 	// OnPostCommitDiagnostic follows the synchronous SecureStore observer contract.
 	OnPostCommitDiagnostic func(error)
-	// OnReady signals owned singleton admission and successful runtime publication.
+	// OnReady signals that the selected endpoint is ready to accept clients.
 	OnReady func()
-}
-
-// daemonMutexName returns the Windows singleton name for one user and one
-// validated runtime namespace. The production namespace deliberately keeps
-// the historical byte-exact name; isolated namespaces use a case-folded,
-// deterministic suffix so Windows aliases share ownership.
-func daemonMutexName(sid string, namespace productlayout.Namespace) string {
-	name := "Local\\Sidravia-" + sid
-	if value := namespace.String(); value != "" {
-		name += "-ns-" + strings.ToLower(value)
-	}
-	return name
 }
 
 // GenerateToken creates a random 64-character lowercase hex token.

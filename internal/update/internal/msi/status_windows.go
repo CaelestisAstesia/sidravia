@@ -44,6 +44,17 @@ func ReadStatus(ctx context.Context, directory, version string) (any, string, er
 			result.State = "version_unconfirmed"
 			return result, "安装已完成，请重新打开 Sidravia 确认版本。", nil
 		}
+		if result.Recovery == recoverySessionsClaimed || result.Recovery == recoverySessionsUnconfirmed {
+			return result, "Windows Installer 更新完成，原连接恢复未确认。请查看会话状态。", nil
+		}
+		for _, member := range result.Sessions {
+			if member.Dispatch != "accepted" || member.Authentication != "authenticated" {
+				return result, "Windows Installer 更新完成。请查看逐项恢复结果。", nil
+			}
+		}
+		if result.InterruptedOneShot > 0 {
+			return result, "Windows Installer 更新完成。临时连接更新后未恢复。", nil
+		}
 		return result, "Windows Installer 更新完成。", nil
 	case msiCleanupPending:
 		return result, "新版已安装，旧版还需清理。可运行 sidraviactl update recover --confirm 重试。", nil

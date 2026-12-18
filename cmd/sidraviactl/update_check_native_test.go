@@ -81,7 +81,7 @@ func TestUpdateCheckProcessCancellation(t *testing.T) {
 		}
 	}
 
-	records, err := os.ReadFile(filepath.Join(product, "logs", "ctl.log"))
+	records, err := os.ReadFile(filepath.Join(product, "logs", "cli.log"))
 	if err != nil {
 		t.Fatal(err)
 	}

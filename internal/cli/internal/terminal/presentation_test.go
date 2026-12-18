@@ -48,7 +48,7 @@ func TestSanitizeDynamicTextPreservesOrdinaryText(t *testing.T) {
 		"session-1",
 		"2026-07-26T10:11:12.123456789+08:00",
 		"192.0.2.25",
-		"drcom-5.2.0-d",
+		"drcom520d",
 		"普通文本 with spaces, punctuation!",
 		"",
 	}

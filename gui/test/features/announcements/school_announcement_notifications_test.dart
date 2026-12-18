@@ -51,7 +51,7 @@ void main() {
         'token': announcementToken,
         'namespace': 'Test-1',
         'title': '校园网公告',
-        'body': '点击查看学校公告',
+        'body': '点击查看校园网公告',
       });
       expect(await adapter.dismiss(), isTrue);
       final failures = <String>[];

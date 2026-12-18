@@ -12,14 +12,14 @@ List<Widget> projectSettingsRows(
 }) => [
   DesignRow(title: '软件版本', value: version),
   DesignRow(
-    title: '许可信息',
+    title: '开源许可',
     onTap: () => showDialog<void>(
       context: context,
       builder: (_) => const LicenseBrowser(),
     ),
   ),
   DesignRow(
-    title: '项目地址',
+    title: '项目主页',
     trailing: Icon(
       Icons.open_in_new,
       size: 18,

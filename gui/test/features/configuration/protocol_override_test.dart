@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
@@ -13,8 +16,11 @@ import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 import 'package:sidravia_gui/ipc/state_models.dart';
 import 'package:sidravia_gui/ipc/state_subscription.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
+import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
 import '../../support/offline_gui_controller.dart';
+import '../../support/capture_fonts.dart';
+import '../../support/connection_state_fixture.dart' as fixture;
 
 const original = '{"schemaVersion":1,"hostName":"sample"}';
 const changed = '{"schemaVersion":1,"hostName":"new"}';
@@ -22,6 +28,9 @@ const changed = '{"schemaVersion":1,"hostName":"new"}';
 class _OverrideClient extends OfflineDemoClient
     implements SidraviaOverrideClient {
   String? document = original;
+  bool includeOther = false;
+  String? sessionOwner;
+  SessionState sessionState = SessionState.suspended;
   bool unreadable = false, exists = true, failRefreshAfterCreate = false;
   bool legacy = false, _failNextList = false;
   bool fallbackToPlaintext = false;
@@ -31,13 +40,16 @@ class _OverrideClient extends OfflineDemoClient
   String? startVersion, unversionedStartId;
   String _id = 'demo-config', _version = 'initial';
   @override
-  Future<List<SessionSummary>> sessionList() async => [];
+  Future<List<SessionSummary>> sessionList() async => [
+    if (sessionOwner != null)
+      fixture.session(sessionState, configurationId: sessionOwner),
+  ];
   @override
   Future<List<InstitutionProfile>> profileList() async => [
     InstitutionProfile(
       id: 'jlu',
       displayName: '吉林大学',
-      protocolId: 'd520',
+      protocolId: 'drcom520d',
       overrideSchemaVersion: legacy ? 0 : 1,
     ),
   ];
@@ -46,7 +58,7 @@ class _OverrideClient extends OfflineDemoClient
     displayName: '',
     institutionProfileId: 'jlu',
     institutionDisplayName: '吉林大学',
-    authenticationProtocolId: 'd520',
+    authenticationProtocolId: 'drcom520d',
     username: 'student01',
     credentialStored: true,
     storageProtection: 'protected',
@@ -67,7 +79,10 @@ class _OverrideClient extends OfflineDemoClient
       _failNextList = false;
       throw const IpcTransportException('ipc_disconnected');
     }
-    return [if (exists) _summary()];
+    return [
+      if (includeOther) fixture.otherConfiguration,
+      if (exists) _summary(),
+    ];
   }
 
   @override
@@ -98,9 +113,11 @@ class _OverrideClient extends OfflineDemoClient
     required bool allowInsecureStorage,
   }) async {
     submission = fields;
-    if (fields.containsKey('password') &&
-        (fields['passwordStorage'] == 'plaintext' || fallbackToPlaintext)) {
-      passwordStorage = ConfigurationPasswordStorage.plaintext;
+    if (fields.containsKey('password')) {
+      passwordStorage =
+          fields['passwordStorage'] == 'plaintext' || fallbackToPlaintext
+          ? ConfigurationPasswordStorage.plaintext
+          : ConfigurationPasswordStorage.keyring;
     }
     document = fields['overrideDocument'] as String?;
     unreadable = false;
@@ -151,6 +168,7 @@ class _QuietSubscription implements StateSubscription {
 
 Future<void> _tap(WidgetTester tester, Finder target) async {
   await tester.ensureVisible(target);
+  await tester.pump();
   await tester.tap(target);
   await tester.pumpAndSettle();
 }
@@ -168,6 +186,229 @@ Future<void> _finishAndSave(WidgetTester tester) async {
 }
 
 void main() {
+  for (final (size, dark) in [
+    (const Size(320, 560), false),
+    (const Size(320, 560), true),
+    (const Size(960, 700), false),
+    (const Size(960, 700), true),
+  ]) {
+    testWidgets('choose a versioned configuration at ${size.width} dark=$dark', (
+      tester,
+    ) async {
+      const captureDirectory = String.fromEnvironment(
+        'CONFIGURATION_CAPTURE_OUTPUT',
+      );
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      if (captureDirectory.isNotEmpty) {
+        await tester.runAsync(() => loadCaptureFonts(forCapture: true));
+      }
+      final client = _OverrideClient()..includeOther = true;
+      final controller = offlineGuiController(client);
+      await controller.start();
+      const captureKey = ValueKey('configuration-capture');
+      try {
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: captureKey,
+            child: MaterialApp(
+              theme: dark ? AppTheme.dark() : AppTheme.light(),
+              debugShowCheckedModeBanner: false,
+              home: SidraviaShell(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _tap(tester, find.text('选择配置'));
+        final connect = find.widgetWithText(FilledButton, '连接');
+        expect(tester.widget<FilledButton>(connect).onPressed, isNull);
+        await _tap(tester, find.text('student01'));
+        expect(client.startVersion, isNull);
+        expect(connect.hitTestable(), findsOneWidget);
+        if (captureDirectory.isNotEmpty) {
+          final boundary = tester.renderObject<RenderRepaintBoundary>(
+            find.byKey(captureKey),
+          );
+          await tester.runAsync(() async {
+            final image = await boundary.toImage();
+            final png = (await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            ))!;
+            await File(
+              '$captureDirectory/${size.width.toInt()}-${dark ? 'dark' : 'light'}.png',
+            ).writeAsBytes(png.buffer.asUint8List());
+            image.dispose();
+          });
+        }
+        await _tap(tester, connect);
+        expect(client.startVersion, 'initial');
+        expect(client.unversionedStartId, isNull);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await controller.close();
+        controller.dispose();
+        client.dispose();
+      }
+    });
+  }
+
+  for (final deleted in [false, true]) {
+    testWidgets(
+      'selected target cannot start after catalog refresh deleted=$deleted',
+      (tester) async {
+        final client = _OverrideClient()..includeOther = true;
+        final controller = offlineGuiController(client);
+        await controller.start();
+        try {
+          await tester.pumpWidget(
+            MaterialApp(home: SidraviaShell(controller: controller)),
+          );
+          await tester.pumpAndSettle();
+          await _tap(tester, find.text('选择配置'));
+          await _tap(tester, find.text('student01'));
+          final confirm = find.widgetWithText(FilledButton, '连接');
+          final oldConfirm = tester.widget<FilledButton>(confirm).onPressed!;
+          final generation = controller.connectionGeneration;
+          if (deleted) {
+            client.exists = false;
+          } else {
+            client._version = 'updated';
+          }
+          await tester.pump(controller.pollDelay);
+          await tester.pumpAndSettle();
+          expect(controller.connectionGeneration, generation);
+          expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+          oldConfirm();
+          await tester.pumpAndSettle();
+          expect(client.startVersion, isNull);
+          expect(client.unversionedStartId, isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await controller.close();
+          controller.dispose();
+          client.dispose();
+        }
+      },
+    );
+  }
+
+  for (final otherActive in [false, true]) {
+    testWidgets(
+      'save and connect respects the active account otherActive=$otherActive',
+      (tester) async {
+        final client = _OverrideClient()..includeOther = true;
+        if (otherActive) {
+          client.sessionOwner = 'other';
+          client.sessionState = SessionState.authenticated;
+        }
+        final controller = offlineGuiController(client);
+        await controller.start();
+        try {
+          await tester.pumpWidget(
+            MaterialApp(home: SidraviaShell(controller: controller)),
+          );
+          await tester.pumpAndSettle();
+          await _openConfiguration(tester);
+          await _tap(tester, find.byTooltip('编辑 student01'));
+          await tester.enterText(find.byType(TextField).first, 'student02');
+          await tester.pumpAndSettle();
+          await _tap(tester, find.text('保存修改'));
+          final connect = find.widgetWithText(FilledButton, '保存并连接');
+          if (otherActive) {
+            expect(tester.widget<FilledButton>(connect).onPressed, isNull);
+            await _tap(tester, find.text('保存'));
+            expect(
+              controller.capabilities.activeSessions.single.configurationId,
+              'other',
+            );
+            expect(client.startVersion, isNull);
+          } else {
+            await _tap(tester, connect);
+            expect(client.startVersion, 'saved');
+          }
+          expect(client.submission?['configurationId'], 'demo-config');
+          expect(client.unversionedStartId, isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await controller.close();
+          controller.dispose();
+          client.dispose();
+        }
+      },
+    );
+  }
+  testWidgets(
+    'global automatic login leaves both configuration records intact',
+    (tester) async {
+      final client = _OverrideClient()..includeOther = true;
+      final controller = offlineGuiController(client);
+      await controller.start();
+      try {
+        await tester.pumpWidget(
+          MaterialApp(home: SidraviaShell(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+        await _tap(tester, find.byTooltip('设置'));
+        final policy = find.byKey(const ValueKey('auto-login-switch'));
+        expect(tester.widget<DesignSwitch>(policy).onChanged, isNotNull);
+        await _tap(tester, policy);
+        expect(controller.capabilities.ordinaryAutomation?.autoLogin, isTrue);
+        expect(client.submission, isNull);
+        expect(client.startVersion, isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await controller.close();
+        controller.dispose();
+        client.dispose();
+      }
+    },
+  );
+
+  for (final stale in [false, true]) {
+    testWidgets(
+      'edit selected configuration after catalog changes stale=$stale',
+      (tester) async {
+        final client = _OverrideClient()
+          ..includeOther = true
+          ..sessionOwner = 'other';
+        final controller = offlineGuiController(client);
+        await controller.start();
+        try {
+          await tester.pumpWidget(
+            MaterialApp(home: SidraviaShell(controller: controller)),
+          );
+          await tester.pumpAndSettle();
+          await _tap(tester, find.byTooltip('设置'));
+          await _tap(tester, find.text('连接配置'));
+          await _tap(tester, find.byTooltip('编辑 student01'));
+          await tester.enterText(find.byType(TextField).first, 'edited');
+          client.includeOther = false;
+          if (stale) client._version = 'changed-by-ctl';
+          await controller.retry();
+          await tester.pumpAndSettle();
+          if (stale) {
+            expect(find.textContaining('已被其他客户端更改'), findsOneWidget);
+            expect(client.submission, isNull);
+          } else {
+            await _tap(tester, find.text('保存修改'));
+            await _tap(tester, find.text('保存'));
+            expect(client.submission, {
+              'configurationId': 'demo-config',
+              'expectedVersion': 'initial',
+              'username': 'edited',
+            });
+            expect(client.startVersion, isNull);
+          }
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await controller.close();
+          controller.dispose();
+          client.dispose();
+        }
+      },
+    );
+  }
   testWidgets('password storage choice only accompanies a new password', (
     tester,
   ) async {
@@ -183,15 +424,17 @@ void main() {
       expect(find.text('密码保存方式'), findsNothing);
       await _tap(tester, find.text('更改'));
       expect(find.text('系统密钥环'), findsOneWidget);
-      await _tap(tester, find.text('密码保存方式'));
-      await _tap(tester, find.text('权限保护的明文'));
+      await _tap(tester, find.byKey(const ValueKey('password-storage-switch')));
+      expect(find.text('本地明文存储'), findsOneWidget);
+      expect(client.submission, isNull);
       await _tap(tester, find.text('取消更改'));
       expect(find.text('密码保存方式'), findsNothing);
 
       await _tap(tester, find.text('更改'));
       expect(find.text('系统密钥环'), findsOneWidget);
-      await _tap(tester, find.text('密码保存方式'));
-      await _tap(tester, find.text('权限保护的明文'));
+      await _tap(tester, find.byKey(const ValueKey('password-storage-switch')));
+      expect(find.text('本地明文存储'), findsOneWidget);
+      expect(client.submission, isNull);
       await tester.enterText(find.byType(TextField).last, 'synthetic-password');
       await tester.pumpAndSettle();
       await _tap(tester, find.text('保存修改'));
@@ -206,11 +449,31 @@ void main() {
       await _openConfiguration(tester);
       expect(find.text('已保存密码（明文）'), findsOneWidget);
       expect(find.text('密码保存方式'), findsNothing);
-      await tester.enterText(find.byType(TextField), 'student02');
+      await _tap(tester, find.text('更改'));
+      await _tap(tester, find.byKey(const ValueKey('password-storage-switch')));
+      expect(find.text('本地明文存储'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, 'student02');
       await tester.pumpAndSettle();
       await _tap(tester, find.text('保存修改'));
       await _tap(tester, find.text('保存'));
       expect(client.submission!.containsKey('passwordStorage'), isFalse);
+      expect(client.submission!.containsKey('password'), isFalse);
+      expect(client.passwordStorage, ConfigurationPasswordStorage.plaintext);
+      await _openConfiguration(tester);
+      expect(find.text('已保存密码（明文）'), findsOneWidget);
+      await _tap(tester, find.text('更改'));
+      final toggle = find.byKey(const ValueKey('password-storage-switch'));
+      await _tap(tester, toggle);
+      await _tap(tester, toggle);
+      expect(find.text('系统密钥环'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, 'synthetic-keyring');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('保存修改'));
+      await _tap(tester, find.text('保存'));
+      expect(client.submission!.containsKey('passwordStorage'), isFalse);
+      expect(client.passwordStorage, ConfigurationPasswordStorage.keyring);
+      await _openConfiguration(tester);
+      expect(find.text('已保存密码（系统密钥环）'), findsOneWidget);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       await controller.close();
@@ -317,6 +580,7 @@ void main() {
       await _openConfiguration(tester);
       await _openOverride(tester);
       await tester.ensureVisible(find.text('格式化'));
+      await tester.pump();
       await tester.tap(find.text('格式化'));
       await tester.pumpAndSettle();
       final field = tester.widget<TextField>(find.byType(TextField));
@@ -371,7 +635,7 @@ void main() {
     );
     expect(
       projectOverrideStatus(config, [session], fresh: true),
-      contains('清理未完成'),
+      contains('旧会话尚未清理'),
     );
     expect(
       projectOverrideStatus(config, [session], fresh: false),
@@ -422,6 +686,7 @@ void main() {
         await tester.enterText(find.byType(TextField), changed);
         await _tap(tester, find.text('保存修改'));
         await tester.ensureVisible(find.text('保存修改'));
+        await tester.pump();
         await tester.tap(find.text('保存修改'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('保存并连接'));
@@ -579,7 +844,7 @@ void main() {
           expect(client.readBackId, 'created-config');
           if (changedAfterCommit) {
             expect(find.textContaining('无法核对已提交的密码'), findsOneWidget);
-            expect(find.textContaining('当前保存内容已核对'), findsNothing);
+            expect(find.textContaining('已核对保存内容'), findsNothing);
             expect(
               tester
                   .widget<TextField>(find.byType(TextField).last)
@@ -588,7 +853,7 @@ void main() {
               'synthetic-password',
             );
           } else {
-            expect(find.textContaining('当前保存内容已核对'), findsOneWidget);
+            expect(find.textContaining('已核对保存内容'), findsOneWidget);
           }
           expect(client.startVersion, isNull);
         } finally {

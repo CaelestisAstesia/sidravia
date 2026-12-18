@@ -9,10 +9,14 @@ import 'windows_installation_manager.dart';
 InstallationManager createManager({UpdateCheckProcess? updateCheck}) =>
     Platform.isWindows
     ? WindowsInstallationManager(updateCheck ?? UpdateCheckProcess())
-    : Platform.isLinux
+    : Platform.isLinux && !_isFlatpak
     ? LinuxInstallationManager(
         executable: Platform.resolvedExecutable,
         environment: Platform.environment,
         updateCheck: updateCheck,
       )
     : stub.createManager();
+
+bool get _isFlatpak =>
+    Platform.resolvedExecutable == '/app/lib/sidravia/sidravia_gui' &&
+    File('/.flatpak-info').existsSync();

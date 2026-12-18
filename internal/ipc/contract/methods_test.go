@@ -333,7 +333,7 @@ func TestMarshalProfileListResultContainsOnlySafeSummaryFields(t *testing.T) {
 		Profiles: []ProfileSummaryResult{{
 			InstitutionProfileID:     "jlu",
 			DisplayName:              "吉林大学",
-			AuthenticationProtocolID: "drcom-5.2.0-d",
+			AuthenticationProtocolID: "drcom520d",
 		}},
 	})
 	if err != nil {
@@ -347,7 +347,7 @@ func TestMarshalProfileListResultContainsOnlySafeSummaryFields(t *testing.T) {
 	if len(profile) != 3 ||
 		profile["institutionProfileId"] != "jlu" ||
 		profile["displayName"] != "吉林大学" ||
-		profile["authenticationProtocolId"] != "drcom-5.2.0-d" {
+		profile["authenticationProtocolId"] != "drcom520d" {
 		t.Errorf("Profile summary = %#v", profile)
 	}
 	for _, secret := range []string{"password", "credentialId", "institutionProtocolConfiguration"} {
@@ -525,14 +525,14 @@ func TestConfigurationResultEncodersAreExactAndSecretFree(t *testing.T) {
 		RuntimeAvailability:  "available",
 		NetworkBindingPolicy: NetworkBindingPolicy{Mode: "automatically_select_latest_available"},
 		ConfigurationID:      "campus", DisplayName: "校园网", InstitutionProfileID: "jlu",
-		InstitutionDisplayName: "吉林大学", AuthenticationProtocolID: "drcom-5.2.0-d",
+		InstitutionDisplayName: "吉林大学", AuthenticationProtocolID: "drcom520d",
 		Username: "user", CredentialStored: true, StorageProtection: "protected",
 	}
 	data, err := MarshalConfigurationResult(value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const expected = `{"runtimeAvailability":"available","configurationId":"campus","displayName":"校园网","institutionProfileId":"jlu","institutionDisplayName":"吉林大学","authenticationProtocolId":"drcom-5.2.0-d","username":"user","credentialStored":true,"storageProtection":"protected","autoLogin":false,"autoReconnect":false,"networkBindingPolicy":{"mode":"automatically_select_latest_available"}}`
+	const expected = `{"runtimeAvailability":"available","configurationId":"campus","displayName":"校园网","institutionProfileId":"jlu","institutionDisplayName":"吉林大学","authenticationProtocolId":"drcom520d","username":"user","credentialStored":true,"storageProtection":"protected","autoLogin":false,"autoReconnect":false,"networkBindingPolicy":{"mode":"automatically_select_latest_available"}}`
 	if string(data) != expected {
 		t.Fatalf("configuration result = %s", data)
 	}
@@ -686,11 +686,11 @@ func TestConfigurationOverridePresenceReplacementAndClear(t *testing.T) {
 }
 
 func TestMarshalProfileAnnouncementOptionalSafeFields(t *testing.T) {
-	data, err := MarshalProfileListResult(ProfileListResult{Profiles: []ProfileSummaryResult{{InstitutionProfileID: "jlu", DisplayName: "吉林大学", AuthenticationProtocolID: "drcom-5.2.0-d", Announcement: &ProfileAnnouncementResult{URL: "http://login.jlu.edu.cn/notice_win.php", ClientWidth: 600, ClientHeight: 460}}}})
+	data, err := MarshalProfileListResult(ProfileListResult{Profiles: []ProfileSummaryResult{{InstitutionProfileID: "jlu", DisplayName: "吉林大学", AuthenticationProtocolID: "drcom520d", Announcement: &ProfileAnnouncementResult{URL: "http://login.jlu.edu.cn/notice_win.php", ClientWidth: 600, ClientHeight: 460}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	const expected = `{"profiles":[{"announcement":{"url":"http://login.jlu.edu.cn/notice_win.php","clientWidth":600,"clientHeight":460},"institutionProfileId":"jlu","displayName":"吉林大学","authenticationProtocolId":"drcom-5.2.0-d"}]}`
+	const expected = `{"profiles":[{"announcement":{"url":"http://login.jlu.edu.cn/notice_win.php","clientWidth":600,"clientHeight":460},"institutionProfileId":"jlu","displayName":"吉林大学","authenticationProtocolId":"drcom520d"}]}`
 	if string(data) != expected {
 		t.Fatalf("profile metadata = %s", data)
 	}

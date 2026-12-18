@@ -32,6 +32,11 @@ func (tx msiTransaction) verify() (release.VerifiedRelease, error) {
 	if err != nil || ns.String() != tx.Namespace || (tx.RestartMode != "" && tx.RestartMode != "desktop" && tx.RestartMode != "headless") {
 		return release.VerifiedRelease{}, release.ErrMetadata
 	}
+	if tx.RecoveryIntent != nil {
+		if _, ok := tx.RecoveryIntent.Configurations(); !ok || tx.RecoveryIntent.Mode != tx.RestartMode || tx.RestartMode == "" {
+			return release.VerifiedRelease{}, release.ErrMetadata
+		}
+	}
 	if tx.OwnerSID != user.User.Sid.String() || !tx.Old.Valid() || !tx.Target.Valid() ||
 		tx.Old.Code == tx.Target.Code || !tx.Old.OlderThan(tx.Target) || tx.Outcome.TargetVersion != tx.Candidate.Version {
 		return release.VerifiedRelease{}, release.ErrMetadata

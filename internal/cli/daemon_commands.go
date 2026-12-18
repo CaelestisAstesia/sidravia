@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -22,9 +23,7 @@ func newDaemonCommand(deps commandDependencies) *cobra.Command {
 				return wrapCommandOperation(daemonCommandError("status", deps.daemonStatus()))
 			},
 		},
-		newDaemonLogLevelCommand("start", "启动本地 daemon", func(level string) error {
-			return daemonCommandError("start", deps.daemonStart(level))
-		}),
+		newDaemonStartCommand(deps),
 		newNoArgsCommand("stop", "停止本地 daemon", func() error {
 			return daemonCommandError("stop", deps.daemonStop())
 		}),
@@ -33,6 +32,26 @@ func newDaemonCommand(deps commandDependencies) *cobra.Command {
 		}),
 	)
 	return daemon
+}
+
+func newDaemonStartCommand(deps commandDependencies) *cobra.Command {
+	cmd := &cobra.Command{Use: "start", Short: "启动本地 daemon", DisableFlagParsing: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if isHelpRequest(args) {
+				return wrapCommandOperation(renderHelpCompletion(cmd))
+			}
+			pos := slices.Index(args, "--multi-session")
+			if pos >= 0 {
+				args = slices.Delete(slices.Clone(args), pos, pos+1)
+			}
+			level, err := parseDaemonLogLevel(args)
+			if err != nil {
+				return errCommandUsage
+			}
+			return wrapCommandOperation(daemonCommandError("start", deps.daemonStart(level, pos >= 0)))
+		}}
+	cmd.Flags().Bool("multi-session", false, "允许多份配置同时认证")
+	return cmd
 }
 
 func newRetiredStatusCommand() *cobra.Command {

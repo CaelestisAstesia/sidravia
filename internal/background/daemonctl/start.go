@@ -4,13 +4,14 @@ package daemonctl
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
 
+	"sidravia/internal/background/instancelock"
 	launchcontract "sidravia/internal/background/launch"
 	productlayout "sidravia/internal/installation/layout"
-	"sidravia/internal/ipc/client"
 	"sidravia/internal/ipc/contract"
 )
 
@@ -48,30 +49,26 @@ const (
 )
 
 type dependencies struct {
-	runtimeInfoPath func(productlayout.Namespace) (string, error)
-	readRuntimeInfo func(string) (contract.RuntimeInfo, error)
-	connect         func(context.Context, contract.RuntimeInfo, Identity) (Client, error)
-	launch          func(launchcontract.Options, string) (daemonLaunch, error)
-	namespace       func() (productlayout.Namespace, error)
-	callTimeout     time.Duration
-	totalWait       time.Duration
-	pollInterval    time.Duration
+	verifyInstallation func(int) error
+	singletonBusy      func(productlayout.Namespace, string) (bool, error)
+	runtimeInfoPath    func(productlayout.Namespace) (string, error)
+	readRuntimeInfo    func(string) (contract.RuntimeInfo, error)
+	connect            func(context.Context, contract.RuntimeInfo, Identity) (Client, error)
+	launch             func(launchcontract.Options, string) (daemonLaunch, error)
+	namespace          func() (productlayout.Namespace, error)
+	callTimeout        time.Duration
+	totalWait          time.Duration
+	pollInterval       time.Duration
 }
 
 func defaultDependencies() dependencies {
 	return dependencies{
-		runtimeInfoPath: func(ns productlayout.Namespace) (string, error) {
-			layout, err := productlayout.ResolveNamespace(ns)
-			if err != nil {
-				return "", err
-			}
-			return layout.RuntimeInfoPath, nil
-		},
-		readRuntimeInfo: ReadRuntimeInfo,
-		connect: func(ctx context.Context, info contract.RuntimeInfo, identity Identity) (Client, error) {
-			return client.Connect(ctx, info.Endpoint, info.Token, identity.BuildID)
-		},
-		launch: launchDaemonProcess,
+		verifyInstallation: verifyApplicationInstallation,
+		singletonBusy:      instancelock.Busy,
+		runtimeInfoPath:    applicationRuntimePath,
+		readRuntimeInfo:    ReadRuntimeInfo,
+		connect:            connectIPC,
+		launch:             launchDaemonProcess,
 		namespace: func() (productlayout.Namespace, error) {
 			return productlayout.NewNamespace(os.Getenv(launchcontract.EnvNamespace))
 		},
@@ -84,12 +81,17 @@ func defaultDependencies() dependencies {
 // EnsureHeadless performs one hot probe, then at most one cold or stale
 // headless launch and fixed readiness polling. It does not remove runtime info.
 func EnsureHeadless(identity Identity, logLevel string) (StartOutcome, error) {
+	return EnsureHeadlessMode(identity, logLevel, "")
+}
+
+func EnsureHeadlessMode(identity Identity, logLevel string, mode contract.SessionMode) (StartOutcome, error) {
 	deps := defaultDependencies()
 	ns, err := deps.namespace()
 	if err != nil {
 		return "", wrapSafeOperation("运行命名空间", err)
 	}
 	options := headlessOptions(ns)
+	options.SessionMode = mode
 	return ensureWithNamespace(identity, options, logLevel, ns, deps)
 }
 
@@ -125,9 +127,27 @@ func ensureInContext(ctx context.Context, identity Identity, options launchcontr
 	if err != nil {
 		return "", err
 	}
+	readinessWait := deps.totalWait
+	if result.leaseBusy {
+		// A stopped IPC endpoint can precede release of the daemon's lease.
+		// Explicit startup waits for that lease or for a reachable winner.
+		deadline := time.Now().Add(readinessWait)
+		err := waitForReadinessInContext(ctx, readinessWait, deps.pollInterval, nil, func() (bool, error) {
+			current, err := probeInContext(ctx, identity, ns, deps)
+			result = current
+			return !current.leaseBusy, err
+		}, nil)
+		if err != nil {
+			return "", err
+		}
+		readinessWait = time.Until(deadline)
+	}
 	if result.State == ProbeReachable {
 		if !matchesOptions(result.Status, options) {
 			return "", ErrModeConflict
+		}
+		if err := deps.verifyInstallation(result.Info.PID); err != nil {
+			return "", err
 		}
 		return AlreadyRunning, nil
 	}
@@ -140,41 +160,56 @@ func ensureInContext(ctx context.Context, identity Identity, options launchcontr
 		}
 		return "", ErrModeConflict
 	}
+	if (options.Mode == launchcontract.ModeDesktop || options.SessionMode == contract.SessionMulti) && result.State != ProbeStopped {
+		return "", ErrConnectionUnavailable
+	}
+	if readinessWait <= 0 {
+		return "", &daemonReadinessTimeoutError{}
+	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	before := result
 	launched, err := deps.launch(options, logLevel)
 	if err != nil {
 		return "", wrapSafeOperation("启动 sidraviad", err)
 	}
-	// A GUI restart can see the old IPC endpoint disappear before its host
-	// releases the singleton. Only that policy may relaunch an observed
-	// contended child, at most twice inside the original readiness deadline.
-	var relaunch func() (daemonLaunch, error)
-	if options.Mode == launchcontract.ModeDesktop && options.SkipAutoLogin {
-		relaunch = func() (daemonLaunch, error) { return deps.launch(options, logLevel) }
+	// A contender, a stopping generation, or a brief lease observation
+	// can race the first child. Retry only when discovery confirms absence.
+	relaunch := func() (daemonLaunch, error) {
+		current, err := probeInContext(ctx, identity, ns, deps)
+		if err != nil || current.State != ProbeStopped {
+			return daemonLaunch{}, err
+		}
+		return deps.launch(options, logLevel)
 	}
-	if err := waitForReadinessInContext(ctx, deps.totalWait, deps.pollInterval, launched.exited, func() (bool, error) {
+	if err := waitForReadinessInContext(ctx, readinessWait, deps.pollInterval, launched.exited, func() (bool, error) {
 		result, err := probeInContext(ctx, identity, ns, deps)
 		if err != nil {
 			return false, err
 		}
-		if result.State == ProbeIncompatible {
+		if result.IncompatibleAfterLaunch(before) {
 			return false, ErrIncompatibleGeneration
 		}
 		if result.State == ProbeReachable && !matchesOptions(result.Status, options) {
 			return false, ErrModeConflict
 		}
-		return result.State == ProbeReachable && matchesOptions(result.Status, options), nil
+		if result.State != ProbeReachable {
+			return false, nil
+		}
+		if err := deps.verifyInstallation(result.Info.PID); err != nil {
+			return false, err
+		}
+		return true, nil
 	}, relaunch); err != nil {
 		return "", err
 	}
 	return Started, nil
 }
 
-// AcquireHeadless ensures a matching headless daemon and opens one direct IPC client.
+// AcquireForOperation connects business commands to the selected backend, launching headless when needed.
 // Cancellation stops discovery/readiness waiting; it does not stop a launched daemon.
-func AcquireHeadless(ctx context.Context, identity Identity, logLevel string) (Client, error) {
+func AcquireForOperation(ctx context.Context, identity Identity) (Client, error) {
 	deps := defaultDependencies()
 	ns, err := deps.namespace()
 	if err != nil {
@@ -187,7 +222,12 @@ func AcquireHeadless(ctx context.Context, identity Identity, logLevel string) (C
 		return connectService(ctx, identity, layout)
 	}
 	options := headlessOptions(ns)
-	return acquireWithNamespace(ctx, identity, options, logLevel, ns, deps)
+	conn, err := acquireWithNamespace(ctx, identity, options, "", ns, deps)
+	if errors.Is(err, errMachineService) {
+		machine, _, err := openMachine(ctx, identity)
+		return machine.Client, err
+	}
+	return conn, err
 }
 
 func acquire(ctx context.Context, identity Identity, options launchcontract.Options, logLevel string, deps dependencies) (Client, error) {
@@ -199,17 +239,72 @@ func acquire(ctx context.Context, identity Identity, options launchcontract.Opti
 }
 
 func acquireWithNamespace(ctx context.Context, identity Identity, options launchcontract.Options, logLevel string, ns productlayout.Namespace, deps dependencies) (Client, error) {
-	if _, err := ensureInContext(ctx, identity, options, logLevel, ns, deps); err != nil {
+	if _, err := ensureInContext(ctx, identity, options, logLevel, ns, deps); err != nil && !errors.Is(err, ErrModeConflict) {
 		return nil, err
 	}
 	result, err := probeInContext(ctx, identity, ns, deps)
 	if err != nil {
 		return nil, err
 	}
-	if result.State != ProbeReachable || !matchesOptions(result.Status, options) {
+	if result.State == ProbeIncompatible {
+		return nil, ErrIncompatibleGeneration
+	}
+	if result.State != ProbeReachable {
 		return nil, fmt.Errorf("无法连接 daemon（未找到运行中的 daemon）")
+	}
+	if !matchesOptions(result.Status, options) && !(options.Mode == launchcontract.ModeHeadless && (result.Status.Mode == string(launchcontract.ModeDesktop) || result.Status.Mode == string(launchcontract.ModeHeadless) && result.Status.SessionMode == contract.SessionMulti)) {
+		return nil, ErrModeConflict
+	}
+	if err := deps.verifyInstallation(result.Info.PID); err != nil {
+		return nil, err
 	}
 	connectCtx, cancel := context.WithTimeout(ctx, deps.callTimeout)
 	defer cancel()
 	return deps.connect(connectCtx, result.Info, identity)
+}
+
+// AdvancedConnections selects one verified headless generation for the whole batch.
+// A down operation only observes a stopped namespace; it must never launch it.
+func AdvancedConnections(ctx context.Context, identity Identity, start bool) (func(context.Context) (Client, error), error) {
+	deps := defaultDependencies()
+	ns, err := deps.namespace()
+	if err != nil {
+		return nil, err
+	}
+	if _, registered, err := serviceLayout(ns); err != nil {
+		return nil, err
+	} else if registered {
+		return nil, ErrModeConflict
+	}
+	options := headlessOptions(ns)
+	options.SessionMode = contract.SessionMulti
+	if start {
+		if _, err := ensureInContext(ctx, identity, options, "", ns, deps); err != nil {
+			return nil, err
+		}
+	}
+	result, err := probeInContext(ctx, identity, ns, deps)
+	if err != nil {
+		return nil, err
+	}
+	switch result.State {
+	case ProbeStopped:
+		return nil, ErrDaemonStopped
+	case ProbeIncompatible:
+		return nil, ErrIncompatibleGeneration
+	case ProbeReachable:
+	default:
+		return nil, ErrConnectionUnavailable
+	}
+	if !matchesOptions(result.Status, options) {
+		return nil, ErrModeConflict
+	}
+	if err := deps.verifyInstallation(result.Info.PID); err != nil {
+		return nil, err
+	}
+	return func(member context.Context) (Client, error) {
+		dial, cancel := context.WithTimeout(member, deps.callTimeout)
+		defer cancel()
+		return deps.connect(dial, result.Info, identity)
+	}, nil
 }

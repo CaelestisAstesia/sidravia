@@ -54,6 +54,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('查看后台日志'));
+    await tester.pump();
     await tester.tap(find.text('查看后台日志'));
     await tester.pumpAndSettle();
     expect(find.text('journalctl --user -u sidravia.service'), findsOneWidget);
@@ -135,6 +136,7 @@ void main() {
     });
     try {
       await tester.ensureVisible(find.text('打开日志目录'));
+      await tester.pump();
       await tester.tap(find.text('打开日志目录'));
       await tester.pump();
       expect(calls, 1);
@@ -146,7 +148,7 @@ void main() {
       );
       result.complete(false);
       await tester.pumpAndSettle();
-      expect(find.text('打开日志目录失败，请确认日志目录存在后重试'), findsOneWidget);
+      expect(find.text('无法打开日志目录，请确认目录存在后重试'), findsOneWidget);
       expect(
         tester
             .widget<DesignRow>(find.widgetWithText(DesignRow, '打开日志目录'))
@@ -170,10 +172,11 @@ void main() {
         });
         try {
           await tester.ensureVisible(find.text('打开日志目录'));
+          await tester.pump();
           await tester.tap(find.text('打开日志目录'));
           await tester.pumpAndSettle();
           expect(
-            find.text('打开日志目录失败，请确认日志目录存在后重试'),
+            find.text('无法打开日志目录，请确认目录存在后重试'),
             throws ? findsOneWidget : findsNothing,
           );
           expect(find.textContaining('secret path'), findsNothing);
@@ -193,6 +196,7 @@ void main() {
     final controller = await setup(tester, () => result.future);
     try {
       await tester.ensureVisible(find.text('打开日志目录'));
+      await tester.pump();
       await tester.tap(find.text('打开日志目录'));
       await tester.pump();
       await tester.pumpWidget(const SizedBox.shrink());

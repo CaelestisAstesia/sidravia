@@ -22,6 +22,7 @@ func TestParseValidatesModesAndOwner(t *testing.T) {
 		{"desktop", "-1", "", Options{}, true},
 		{"desktop", "bad", "", Options{}, true},
 		{"other", "", "", Options{}, true},
+		{"windows_service", "", "", Options{}, true},
 		{"headless", "", "isolated-1", Options{Mode: ModeHeadless, Namespace: "isolated-1"}, false},
 		{"headless", "", "bad/name", Options{}, true},
 		{"desktop", "42", "isolated-1", Options{Mode: ModeDesktop, DesktopOwnerPID: 42, Namespace: "isolated-1"}, false},
@@ -136,15 +137,29 @@ func TestOmittedLogLevelDefaultsToDebugWithoutInheritingTrace(t *testing.T) {
 }
 
 func TestChildEnvironmentDiscardsRetiredUpdateState(t *testing.T) {
-	parent := []string{EnvRecoveryOperation + "=" + strings.Repeat("a", 32), EnvRecoveryToken + "=" + strings.Repeat("b", 32), EnvRecoveryConfiguration + "=old-config"}
+	parent := []string{EnvMSIRecoveryOperation + "=" + strings.Repeat("a", 32), EnvRecoveryOperation + "=" + strings.Repeat("a", 32), EnvRecoveryToken + "=" + strings.Repeat("b", 32), EnvRecoveryConfiguration + "=old-config"}
 	normal := Options{Mode: ModeDesktop, DesktopOwnerPID: 123, SkipAutoLogin: true}
 	env, err := ChildEnvironment(parent, normal, "info")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, entry := range env {
-		if strings.HasPrefix(entry, "SIDRAVIA_UPDATE_") {
+		if strings.HasPrefix(entry, "SIDRAVIA_UPDATE_") || strings.HasPrefix(entry, EnvMSIRecoveryOperation+"=") {
 			t.Fatal("restart revived stale recovery", entry)
 		}
+	}
+}
+
+func TestWindowsServiceOwnershipIsNotInChildEnvironment(t *testing.T) {
+	options := WindowsService()
+	if !options.OwnedByWindowsService() || options.SkipAutoLogin || options.Validate() != nil {
+		t.Fatal("SCM startup must honor the operator policy")
+	}
+	if _, err := ChildEnvironment(nil, options, ""); !errors.Is(err, ErrInvalidOptions) {
+		t.Fatalf("unexpected error exporting SCM launch: %v", err)
+	}
+	options.Mode = ModeDesktop
+	if err := options.Validate(); !errors.Is(err, ErrInvalidOptions) {
+		t.Fatalf("SCM launch accepted desktop mode: %v", err)
 	}
 }

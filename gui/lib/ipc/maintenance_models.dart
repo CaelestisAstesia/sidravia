@@ -1,10 +1,16 @@
 part of 'ipc_models.dart';
 
 class MaintenanceStatus {
-  const MaintenanceStatus(this.operationId, this.phase, this.interactive);
+  const MaintenanceStatus(
+    this.operationId,
+    this.phase,
+    this.interactive, {
+    this.interruptedOneShot = 0,
+  });
   final String? operationId;
   final String phase;
   final bool interactive;
+  final int interruptedOneShot;
 }
 
 MaintenanceStatus decodeMaintenanceStatus(String source) {
@@ -35,5 +41,15 @@ MaintenanceStatus decodeMaintenanceStatus(String source) {
       (id is! String || !RegExp(r'^[0-9a-f]{32}$').hasMatch(id))) {
     throw const IpcProtocolException();
   }
-  return MaintenanceStatus(id as String?, phase, value['interactive'] as bool);
+  final intent = value['intent'] as Map<String, dynamic>;
+  final interruptedOneShot = intent['interruptedOneShot'] ?? 0;
+  if (interruptedOneShot is! int || interruptedOneShot < 0) {
+    throw const IpcProtocolException();
+  }
+  return MaintenanceStatus(
+    id as String?,
+    phase,
+    value['interactive'] as bool,
+    interruptedOneShot: interruptedOneShot,
+  );
 }

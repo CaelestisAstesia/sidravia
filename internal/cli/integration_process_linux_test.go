@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -9,6 +10,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"sidravia/internal/background/management/servicecommand"
+	"sidravia/internal/installation/shellintegration"
 )
 
 func TestInstallationManagerCommandExitsNormally(t *testing.T) {
@@ -80,5 +84,23 @@ func TestInstallationManagerCommandKillsProcessIgnoringTermination(t *testing.T)
 	}
 	if elapsed := time.Since(start); elapsed < cmd.WaitDelay || elapsed > 5*time.Second {
 		t.Fatalf("waited %s after cancellation, want a bounded recovery window", elapsed)
+	}
+}
+
+func TestFlatpakUnsupportedResponseMatchesBothManagerContracts(t *testing.T) {
+	body, err := flatpakIntegrationUnavailable()
+	if !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("error = %v", err)
+	}
+	var integration shellintegration.Result
+	if err := json.Unmarshal(body, &integration); err != nil || integration.Version != 1 ||
+		integration.OK || integration.Code != "unsupported" || len(integration.Capabilities) != 0 {
+		t.Fatalf("unexpected integration response: %+v, %v", integration, err)
+	}
+	response, err := requestManagerService(t.Context(), func(context.Context, []string) ([]byte, error) {
+		return flatpakIntegrationUnavailable()
+	}, servicecommand.Request{Action: "status"}, false)
+	if !errors.Is(err, errors.ErrUnsupported) || response.State.Supported || response.Code != "unsupported" {
+		t.Fatalf("unexpected service response: %+v, %v", response, err)
 	}
 }

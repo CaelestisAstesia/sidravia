@@ -33,9 +33,13 @@ func TestProductionLoggerKeepsDirectStderrAndRejectsInvalidManagedNamespace(t *t
 // the full production object graph.
 type fakeRuntime struct {
 	runErr error
+	runCtx context.Context
 }
 
-func (f *fakeRuntime) run(_ context.Context) error { return f.runErr }
+func (f *fakeRuntime) run(ctx context.Context) error {
+	f.runCtx = ctx
+	return f.runErr
+}
 
 // TestNewDaemonLoggerIsTextInfo proves the production handler is a TextHandler
 // at Info level that records the fixed Simplified Chinese message, the stable
@@ -90,7 +94,7 @@ func TestRunMainConstructionFailureEmitsStartFailed(t *testing.T) {
 		return nil, fmt.Errorf("construction failed: password=%s token=%s", secretMarker, secretMarker)
 	})
 
-	code := runMainWith(logger, construct)
+	code := runMainWith(context.Background(), logger, construct)
 	if code != 1 {
 		t.Fatalf("runMain exit = %d, want 1 on construction failure", code)
 	}
@@ -129,7 +133,7 @@ func TestRunMainRuntimeFailureEmitsRuntimeFailed(t *testing.T) {
 		return &fakeRuntime{runErr: fmt.Errorf("runtime failed: token=%s", secretMarker)}, nil
 	})
 
-	code := runMainWith(logger, construct)
+	code := runMainWith(context.Background(), logger, construct)
 	if code != 1 {
 		t.Fatalf("runMain exit = %d, want 1 on runtime failure", code)
 	}
@@ -152,11 +156,20 @@ func TestRunMainNormalReturnsZero(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	construct := systemConstructor(func(_ context.Context, _ *slog.Logger) (runtimeLike, error) {
-		return &fakeRuntime{runErr: nil}, nil
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runtime := &fakeRuntime{}
+	construct := systemConstructor(func(received context.Context, _ *slog.Logger) (runtimeLike, error) {
+		if received != ctx {
+			t.Fatalf("constructor received %v, want caller context", received)
+		}
+		return runtime, nil
 	})
 
-	code := runMainWith(logger, construct)
+	code := runMainWith(ctx, logger, construct)
+	if runtime.runCtx != ctx {
+		t.Fatalf("runtime received %v, want caller context", runtime.runCtx)
+	}
 	if code != 0 {
 		t.Fatalf("runMain exit = %d, want 0 on normal completion", code)
 	}
@@ -171,7 +184,7 @@ func TestRunMainNormalReturnsZero(t *testing.T) {
 
 func TestSingletonProcessExitContract(t *testing.T) {
 	var out bytes.Buffer
-	code := runMainWith(newDaemonLogger(&out, slog.LevelInfo), func(context.Context, *slog.Logger) (runtimeLike, error) {
+	code := runMainWith(context.Background(), newDaemonLogger(&out, slog.LevelInfo), func(context.Context, *slog.Logger) (runtimeLike, error) {
 		return &fakeRuntime{runErr: fmt.Errorf("private-marker: %w", host.ErrAlreadyRunning)}, nil
 	})
 	if code != launchcontract.ExitSingletonContention {
@@ -187,7 +200,7 @@ func TestProcessFailureUsesReasonFromTheOwningPhase(t *testing.T) {
 	logger := newDaemonLogger(&logs, slog.LevelInfo)
 	primary := &runtimeFailure{"parse_launch", fmt.Errorf("private-launch-value: %w", os.ErrPermission)}
 	secondary := &runtimeFailure{"close_supervisor", fmt.Errorf("private-cleanup-value: %w", context.DeadlineExceeded)}
-	exit := runMainWith(logger, func(context.Context, *slog.Logger) (runtimeLike, error) {
+	exit := runMainWith(context.Background(), logger, func(context.Context, *slog.Logger) (runtimeLike, error) {
 		return nil, errors.Join(primary, secondary)
 	})
 	out := logs.String()

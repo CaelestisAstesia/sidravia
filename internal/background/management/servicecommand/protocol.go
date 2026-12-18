@@ -4,6 +4,7 @@ package servicecommand
 
 import (
 	"errors"
+	"runtime"
 
 	"sidravia/internal/installation/userservice"
 )
@@ -27,4 +28,17 @@ type Response struct {
 	Code      string                   `json:"code"`
 	State     userservice.ServiceState `json:"userService"`
 	DaemonPID int                      `json:"daemonPid,omitempty"`
+}
+
+// Actions is the command surface shared by CTL and the manager. Installation
+// ownership and caller authorization are checked at execution time.
+func Actions() []string {
+	switch runtime.GOOS {
+	case "linux":
+		return []string{"status", "register", "replace", "unregister", "start", "stop", "restart", "enable", "disable", "linger-on", "linger-off", "takeover", "release", "recover", "discard", "discard-damaged"}
+	case "windows":
+		return []string{"status", "start", "stop"}
+	default:
+		return nil
+	}
 }

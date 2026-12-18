@@ -203,7 +203,7 @@ func TestServiceSwitchReadsAlphaCatalogAddressWithoutWritingIt(t *testing.T) {
 	unit := filepath.Join(root, registration.UnitName)
 	record := switchRecordForLease(root)
 	current := record.Layout
-	record.Layout.ConfigurationsPath = filepath.Join(root, "configurations.json")
+	record.Layout.ConfigurationsPath = filepath.Join(root, "configurations-v5.json")
 	if err := saveServiceSwitchAt(unit, &record); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestServiceSwitchReadsAlphaCatalogAddressWithoutWritingIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(before, []byte("configurations.json")) {
+	if !bytes.Contains(before, []byte("configurations-v5.json")) {
 		t.Fatal("fixture did not serialize the previous catalog path")
 	}
 	got, exists, err := loadServiceSwitch(path)

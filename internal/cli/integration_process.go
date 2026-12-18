@@ -5,6 +5,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,10 @@ import (
 	"runtime"
 	"syscall"
 	"time"
+
+	productlayout "sidravia/internal/installation/layout"
+	"sidravia/internal/installation/shellintegration"
+	"sidravia/internal/installation/userservice"
 )
 
 type managerOutput struct{ bytes.Buffer }
@@ -26,6 +31,9 @@ func (b *managerOutput) Write(p []byte) (int, error) {
 }
 
 func invokeInstallationManager(ctx context.Context, args []string) ([]byte, error) {
+	if productlayout.RunningInSidraviaFlatpak() {
+		return flatpakIntegrationUnavailable()
+	}
 	path, err := siblingExecutable("sidraviamanager")
 	if err != nil {
 		return nil, integrationFailure("无法确定维护工具的位置。", err)
@@ -51,6 +59,14 @@ func invokeInstallationManager(ctx context.Context, args []string) ([]byte, erro
 		return nil, integrationFailure("维护工具无法运行，请检查安装是否完整。", err)
 	}
 	return output.Bytes(), err
+}
+
+func flatpakIntegrationUnavailable() ([]byte, error) {
+	response, err := json.Marshal(shellintegration.Result{
+		Version: 1, Code: "unsupported", Capabilities: []string{},
+		UserService: &userservice.ServiceState{},
+	})
+	return response, errors.Join(errors.ErrUnsupported, err)
 }
 
 func installationManagerCommand(ctx context.Context, path string, args []string) *exec.Cmd {

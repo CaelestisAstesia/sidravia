@@ -124,6 +124,60 @@ def source_manifest(env, require_clean=False):
     return {"schema": 1, "source_commit": commit, "dirty": bool(status), "files": files}
 
 
+def author_msi(args, env):
+    """Author the supported scopes from one verified Windows distribution."""
+    def check_source():
+        if (capture(["git", "rev-parse", "HEAD"], env) != args.build_id
+                or capture(["git", "status", "--porcelain", "--untracked-files=all"], env)):
+            raise ValueError("MSI authoring requires a clean checkout of the native build commit")
+
+    check_source()
+    source = args.input.resolve(strict=True)
+    output = args.output.absolute()
+    if output.resolve().is_relative_to(source):
+        raise ValueError("MSI output must be outside msi-input")
+    inputs = json.loads((source / "installer.json").read_bytes())
+    version = inputs.get("version") if isinstance(inputs, dict) else None
+    if not isinstance(version, str) or not version or "/" in version or "\\" in version or inputs.get("target") != args.target:
+        raise ValueError(f"expected a {args.target} installer input")
+    if args.version is not None and args.version != version:
+        raise ValueError("unexpected MSI version")
+    manifest = hashlib.sha256((source / "payload/sidravia-files.json").read_bytes()).hexdigest()
+    toolchain = args.toolchain.resolve(strict=True)
+    tools = toolchain / "build/tools"
+    author = [sys.executable, str(ROOT / "packaging/windows/msi/build.py"),
+              "--wixl", str(tools / "wixl/wixl"), "--wixl-extensions", str(toolchain / "source/data/ext"),
+              "--msiinfo", str(tools / "msiinfo"), "--msibuild", str(tools / "msibuild"),
+              "--msiextract", str(tools / "msiextract"), "--input", str(source), "--build-id", args.build_id]
+    output.mkdir(parents=True)
+    with tempfile.TemporaryDirectory(dir=output) as staging:
+        packages = []
+        scopes = [("setup", []), ("system-setup", ["--machine"])]
+        for suffix, flags in scopes:
+            package = Path(staging) / f"sidravia-v{version}-{args.target}-{suffix}.msi"
+            receipt = package.with_suffix(".msi.json")
+            subprocess.run([*author, *flags, "--output", str(package), "--receipt", str(receipt)],
+                           cwd=ROOT, env=env, check=True, timeout=900)
+            report = json.loads(receipt.read_bytes())
+            expected = {"name": package.name, "buildId": args.build_id, "version": version,
+                        "productVersion": inputs.get("productVersion"), "target": args.target,
+                        "filesSha256": manifest, "schemaVersion": 1, "size": package.stat().st_size}
+            with package.open("rb") as stream:
+                expected["sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+            if not isinstance(report, dict) or any(report.get(k) != v for k, v in expected.items()):
+                raise ValueError(f"inconsistent MSI input receipt: {package.name}")
+            packages.extend((package, receipt))
+        check_source()
+        with contextlib.ExitStack() as rollback:
+            for path in packages:
+                target = output / path.name
+                target.hardlink_to(path)
+                rollback.callback(target.unlink)
+            rollback.pop_all()
+    print(f"Unsigned MSI packages and receipts: {output}")
+    return 0
+
+
 def windows_command(args, env):
     manifest = source_manifest(env, args.package)
     directory = Path(args.reports).resolve()
@@ -220,11 +274,23 @@ def preview_command(args, env):
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="command", required=True)
-    for command in ("verify", "benchmark", "package", "manifest", "windows", "linux", "preview", "vm", "check", "release", "visual", "report"):
+    for command in ("verify", "benchmark", "package", "manifest", "msi", "windows", "linux", "preview", "vm", "check", "release", "visual", "report"):
         sub = subs.add_parser(command)
+        if command == "msi":
+            sub.add_argument("--input", type=Path, required=True, help="native Windows msi-input directory")
+            sub.add_argument("--target", choices=("windows-amd64", "windows-arm64"), default="windows-amd64")
+            sub.add_argument("--version", help="expected native product version")
+            sub.add_argument("--toolchain", type=Path, required=True, help="pinned build-toolchain.sh output")
+            sub.add_argument("--output", type=Path, required=True, help="new directory for packages and receipts")
+            sub.add_argument("--build-id", required=True, help="expected native source commit")
+            continue
         if command == "report":
-            sub.add_argument("path", help="existing stage report JSON or its directory")
-            sub.add_argument("--kind", choices=('stage', 'linux-desktop', 'linux-announcement', 'linux-rpm', 'windows-field'), default='stage', help="explicit existing receipt format")
+            import windows_go_receipt
+            sub.add_argument("path", help="existing report JSON, receipt directory or Windows native artifact ZIP")
+            sub.add_argument("--kind", choices=('stage', 'linux-desktop', 'linux-announcement', 'linux-rpm', 'windows-field', 'windows-msi-scope', 'windows-service', 'windows-service-setup', *windows_go_receipt.PROFILES), default='stage', help="explicit existing receipt format")
+            sub.add_argument('--artifact-digest', help='trusted Actions sha256:... digest required for Windows native ZIPs')
+            sub.add_argument('--expected-machine-sha256', help='independent author job machine MSI SHA-256 for Windows service receipts')
+            sub.add_argument('--expected-sha', help='required full candidate commit for Windows native receipts')
             sub.add_argument("--native", action='append', default=[], metavar='KIND=PATH', help="attach an explicitly selected native receipt; repeatable")
             sub.add_argument("--stage", help="show one exact stage, including successful-stage logs")
             sub.add_argument("--tail-bytes", type=int, choices=range(0, 16385), default=2000, metavar="BYTES")
@@ -292,6 +358,7 @@ def parse_args(argv=None):
             sub.add_argument("--require-clean", action="store_true")
         if command == "linux":
             mode = sub.add_mutually_exclusive_group()
+            sub.add_argument("--desktop-only", action="store_true", help="produce Linux desktop portable without CTL")
             mode.add_argument("--package", action="store_true")
             mode.add_argument("--verify-package", help="owned native acceptance of a verified portable tar.gz")
             mode.add_argument("--deb", metavar="PORTABLE", help="build a Debian GUI package from a verified portable archive")
@@ -331,6 +398,8 @@ def main(argv=None):
     args = parse_args(argv)
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
+        if args.command == "msi":
+            return author_msi(args, env)
         if args.command == "report":
             import report_inspection
             return report_inspection.run(args)
@@ -459,7 +528,7 @@ def main(argv=None):
         (directory / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(f"Report: {directory / 'report.json'}")
         return 0 if report["passed"] else 1
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
         if getattr(args, "format", "text") == "json":
             print(json.dumps({"schema": 1, "status": "failed", "error": str(error)}, ensure_ascii=False))
         else:

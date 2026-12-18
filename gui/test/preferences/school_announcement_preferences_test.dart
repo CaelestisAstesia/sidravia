@@ -23,7 +23,7 @@ void main() {
   late String path;
   setUp(() {
     root = Directory.systemTemp.createTempSync('sidravia-announcement-prefs-');
-    path = '${root.path}/gui-settings.json';
+    path = '${root.path}/preferences.json';
   });
   tearDown(() => root.deleteSync(recursive: true));
 
@@ -421,7 +421,7 @@ void main() {
         GuiHiddenAnnouncementBehavior.onRestore,
       );
       expect(owner.lastAutomaticAnnouncementDate, '2026-10-10');
-      expect(owner.feedback, contains('原文件保留'));
+      expect(owner.feedback, contains('原文件已保留'));
       expect(File(path).readAsStringSync(), damaged);
       owner.dispose();
     },

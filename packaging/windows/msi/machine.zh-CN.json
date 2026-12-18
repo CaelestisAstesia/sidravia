@@ -1,0 +1,8 @@
+{
+  "[ProductName] System Setup": "[ProductName] 系统级安装",
+  "System service (administrator required)": "系统服务（需要管理员权限）",
+  "Shortcuts for all users": "所有用户的快捷方式",
+  "Install for all users. Stop the service before upgrading. Before uninstalling, also revoke service authorization.": "为所有用户安装。升级前请先停止服务，卸载前还需撤销服务管理授权。",
+  "To manage the service, authorize your local administrator account in Settings or run .\\sidraviamanager.exe service operator grant --interactive in the installation folder.": "要管理系统服务，请在设置中为本机管理员本人授权，或在安装目录运行 .\\sidraviamanager.exe service operator grant --interactive。",
+  "Remove Sidravia for all users. Stop the service and revoke its authorization before removal. Local data is kept.": "为所有用户卸载 Sidravia。请先停止服务并撤销管理授权。卸载后保留本地数据。"
+}

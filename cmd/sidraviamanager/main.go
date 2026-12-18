@@ -15,13 +15,16 @@ import (
 
 	"sidravia/internal/background/logging"
 	"sidravia/internal/background/management"
+	"sidravia/internal/installation/layout"
 	"sidravia/internal/installation/shellintegration"
+	"sidravia/internal/installation/startgate"
+	"sidravia/internal/update/query"
 )
 
 var ProductVersion = "0.5.0-alpha.1"
 var BuildID = "dev"
 
-const usage = "sidraviamanager: status [--directory absolute-path | --layout] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported user services. Installation, upgrade, uninstall and data cleanup belong to the installer.\n"
+const usage = "sidraviamanager: status [--directory absolute-path | --layout] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nOn Windows, the machine MSI supports service status, start and stop for the designated operator.\nFrom the installed manager as an elevated administrator, preview service operator grant|revoke|automatic|manual for your own account with the service stopped. Only the designated operator may change startup. Grant and revoke require manual startup. Verify operatorSID, productCode, productVersion and executable before repeating with --confirm TOKEN. Alternatively, service operator grant|revoke|automatic|manual --interactive asks for confirmation in Windows and returns only an exit code (3 if declined).\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported background services. Installation, upgrade and uninstall belong to the installer. Use cleanup status or cleanup apply --confirm TOKEN for installed user data.\n"
 
 func main() {
 	ctx := context.Background()
@@ -35,6 +38,41 @@ func main() {
 }
 
 func runCommand(ctx context.Context, args []string) int {
+	if len(args) == 2 && args[0] == "update" && args[1] == "check" {
+		release, err := startgate.AcquireRun()
+		if err != nil {
+			code, message := layout.Diagnostic(err), "无法确认当前程序布局。请检查安装是否完整。"
+			if code == "" {
+				code, message = "maintenance_active", "安装或更新正在进行，请稍后重试。"
+			}
+			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
+				"schemaVersion": 1, "ok": false, "code": code,
+				"message": message,
+			})
+			return 1
+		}
+		defer release()
+		return query.Run(ctx, nil, ProductVersion, os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "cleanup" {
+		return runCleanup(ctx, args[1:], os.Stdout)
+	}
+	if len(args) == 6 && args[0] == "msi" {
+		return checkMachinePackage(args[1], args[2], args[3], args[4], args[5])
+	}
+	if len(args) == 4 && args[0] == "msi" {
+		switch args[1] {
+		case "check-trial-install", "check-trial-remove", "check-trial-replace":
+			return checkMSIService(args[1], args[2], args[3])
+		case "authorize-cleanup":
+			return writeCleanup(os.Stdout, management.AuthorizeMSICleanup(ctx, args[2], args[3]), 1)
+		case "cleanup-data":
+			return writeCleanup(os.Stdout, management.CleanupRemovedMSI(ctx, args[2], args[3]), 1)
+		}
+	}
+	if len(args) >= 2 && args[0] == "service" && args[1] == "operator" {
+		return runOperator(args[2:], os.Stdout)
+	}
 	if len(args) > 0 && args[0] != "status" && !(args[0] == "service" && len(args) > 1 && args[1] == "status") {
 		ctx = logging.OpenCommand(ctx, os.Stderr, "manager")
 	}

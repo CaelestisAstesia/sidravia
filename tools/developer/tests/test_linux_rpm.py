@@ -43,6 +43,7 @@ class RPMContracts(unittest.TestCase):
                 linux_rpm.publish_rpm(package, receipt, output, check_source)
             self.assertEqual((output / package.name).read_bytes(), package.read_bytes())
 
+    @unittest.skipUnless(sys.platform == 'linux', 'requires Linux /tmp and Unix socket paths')
     def test_acceptance_uses_explicit_tools_and_only_gui_probes_flutter(self):
         architectures = (('amd64', 'x86_64'), ('arm64', 'aarch64'))
         for kind, (host_arch, rpm_arch) in product(('gui', 'core'), architectures):
@@ -94,6 +95,10 @@ class RPMContracts(unittest.TestCase):
                     probe.assert_not_called()
                     self.assertNotIn('WAYLAND_DISPLAY', run.call_args.kwargs['env'])
                 self.assertEqual(argv[index + 1:-2], [*expected, str(root)])
+                runtime = pathlib.Path(run.call_args.kwargs['env']['XDG_RUNTIME_DIR'])
+                self.assertEqual(runtime.parent, pathlib.Path('/tmp'))
+                self.assertLess(len(bytes(runtime / 'sidravia' / ('0' * 24 + '.sock'))), 108)
+                self.assertFalse(runtime.exists())
                 staged = list(map(pathlib.Path, argv[-2:]))
                 self.assertEqual([p.name for p in staged], [p.name for p in packages])
                 self.assertEqual([call.args[0] for call in verify.call_args_list], staged)

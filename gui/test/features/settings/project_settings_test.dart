@@ -33,10 +33,10 @@ void main() {
       );
       expect(find.text('软件版本'), findsOneWidget);
       expect(find.text('1.2.3'), findsOneWidget);
-      expect(find.text('许可信息'), findsOneWidget);
+      expect(find.text('开源许可'), findsOneWidget);
       expect(find.byType(Dialog), findsNothing);
       expect(calls, isEmpty);
-      await tester.tap(find.text('项目地址'));
+      await tester.tap(find.text('项目主页'));
       await tester.pumpAndSettle();
       expect(calls.single.method, 'openProjectPage');
       expect(calls.single.arguments, isNull);

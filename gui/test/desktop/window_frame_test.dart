@@ -35,12 +35,62 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SidraviaWindowCommands.channel, null);
   });
+  testWidgets(
+    'inactive caption keeps native geometry at fractional DPI',
+    (tester) async {
+      tester.view.devicePixelRatio = 1.5;
+      tester.view.physicalSize = const Size(1440, 1080);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(),
+          home: const SidraviaWindowFrame(child: SizedBox.expand()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final title = find.text('Sidravia');
+      final rect = tester.getRect(title);
+      final close = tester.getRect(find.byTooltip('关闭'));
+      expect(rect.right, lessThan(164));
+      for (final ratio in [1.0, 1.25, 1.5, 1.75, 2.0, 1.0]) {
+        tester.view.devicePixelRatio = ratio;
+        tester.view.physicalSize = const Size(960, 720) * ratio;
+        await tester.pumpAndSettle();
+        expect(tester.getRect(title), rect);
+        expect(tester.getRect(find.byTooltip('关闭')), close);
+        expect(
+          tester.getSize(find.byKey(const ValueKey('window-top'))),
+          Size(960, captionHeight),
+        );
+      }
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(tester.getRect(title), rect);
+      expect(tester.getRect(find.byTooltip('关闭')), close);
+      final opacity = find
+          .ancestor(of: title, matching: find.byType(Opacity))
+          .first;
+      expect(tester.widget<Opacity>(opacity).opacity, lessThan(1));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(tester.widget<Opacity>(opacity).opacity, 1);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    }),
+  );
   for (final platform in [
     TargetPlatform.windows,
     TargetPlatform.linux,
     TargetPlatform.macOS,
   ]) {
-    for (final size in [const Size(360, 640), const Size(400, 690)]) {
+    for (final size in [
+      const Size(360, 640),
+      const Size(400, 690),
+      const Size(960, 720),
+    ]) {
       for (final dark in [false, true]) {
         testWidgets('frame constraints $platform dark=$dark size=$size', (
           tester,
@@ -93,7 +143,14 @@ void main() {
               findsWidgets,
             );
             final titleRect = tester.getRect(title);
-            expect(titleRect.left, 24);
+            if (size.width >= 760) {
+              final logo = tester.getRect(find.byType(Image));
+              expect(logo.left, 24);
+              expect(logo.center.dy, titleRect.center.dy);
+              expect(titleRect.left, logo.right + 8);
+            } else {
+              expect(titleRect.left, 24);
+            }
             expect(
               titleRect.right,
               lessThan(tester.getRect(find.byTooltip('最小化')).left),

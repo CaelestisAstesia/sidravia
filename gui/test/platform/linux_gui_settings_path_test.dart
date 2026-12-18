@@ -12,7 +12,7 @@ void main() {
         namespace: 'fixture',
         description: 'sidravia-layout-v1 portable gui\n',
       );
-      expect(location.path, '/tmp/app/namespaces/fixture/gui-settings.json');
+      expect(location.path, '/tmp/app/namespaces/fixture/preferences.json');
     });
   }, skip: !Platform.isLinux);
 }

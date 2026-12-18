@@ -12,8 +12,10 @@ import (
 	"sidravia/internal/background/instancelock"
 	launchcontract "sidravia/internal/background/launch"
 	host "sidravia/internal/daemon/internal/endpoint"
+	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/installation/userservice"
 	"sidravia/internal/installation/userservice/registration"
+	"sidravia/internal/ipc/contract"
 	"sidravia/internal/process/linuxproc"
 )
 
@@ -27,7 +29,7 @@ func acquireUserInstance() (func() error, error) {
 		return nil, err
 	}
 	noop := func() error { return nil }
-	if options.Namespace != "" {
+	if options.Namespace != "" || productlayout.RunningInSidraviaFlatpak() {
 		return noop, nil
 	}
 	release, err := instancelock.Acquire()
@@ -62,12 +64,15 @@ func acquireUserInstance() (func() error, error) {
 }
 
 func configureServiceSwitch(options *launchcontract.Options, paths defaultPaths) error {
-	if options.Namespace != "" {
+	if options.Namespace != "" || productlayout.RunningInSidraviaFlatpak() {
 		return nil
 	}
 	state, pending, err := userservice.PendingServiceSwitch()
 	if err != nil || !pending {
 		return err
+	}
+	if options.SessionMode == contract.SessionMulti {
+		return userservice.ErrServiceRecovery
 	}
 	if state.Mode == "replacement" {
 		return nil

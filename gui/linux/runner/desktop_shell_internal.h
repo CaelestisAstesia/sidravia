@@ -35,6 +35,7 @@ struct DesktopShell {
   std::map<std::string, Notice> notices;
   GCancellable* cancel = g_cancellable_new();
   unsigned pending = 0;
+  bool destroying = false;  // Final window exit, after cancellable exit preparation.
   bool closing = false;
 };
 

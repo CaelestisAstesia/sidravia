@@ -8,8 +8,8 @@ import (
 
 	"sidravia/internal/connection/binding"
 	connectionconfig "sidravia/internal/connection/config"
+	config "sidravia/internal/connection/configstore"
 	profilevalue "sidravia/internal/connection/profile"
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
 	"sidravia/internal/document"
 	"sidravia/internal/document/securefile"
 	"sidravia/internal/ipc/contract"
@@ -18,10 +18,10 @@ import (
 type configurationApplication interface {
 	ListConfigurations(context.Context) ([]ConfigurationResult, securefile.ProtectionStatus, error)
 	GetConfiguration(context.Context, connectionconfig.ID) (ConfigurationResult, error)
-	CreateConfigurationWithStorage(context.Context, connectionconfig.Configuration, string, bool, config.StorageMode) (ConfigurationResult, error)
+	CreateConfigurationWithStorage(context.Context, connectionconfig.Configuration, string, config.CreateOptions) (ConfigurationResult, error)
 	UpdateConfiguration(context.Context, connectionconfig.ID, config.Update) (ConfigurationResult, error)
 	SetConfigurationPasswordWithStorage(context.Context, connectionconfig.ID, string, bool, config.StorageMode) (ConfigurationResult, error)
-	RemoveConfiguration(context.Context, connectionconfig.ID, string, ...bool) error
+	RemoveConfiguration(context.Context, connectionconfig.ID, string, ...config.RemoveOptions) error
 }
 
 func dispatchConfiguration(application configurationApplication, ctx context.Context, method string, payload json.RawMessage) (json.RawMessage, *contract.Error) {
@@ -62,7 +62,10 @@ func dispatchConfiguration(application configurationApplication, ctx context.Con
 			ConfigurationID:         connectionconfig.ID(request.ConfigurationID),
 			DisplayName:             request.DisplayName, InstitutionProfileID: profilevalue.ID(request.InstitutionProfileID),
 			Username: request.Username, NetworkBindingPolicy: policy, AutoLogin: request.AutoLogin, AutoReconnect: request.AutoReconnect,
-		}, request.Password, request.AllowInsecureStorage, config.StorageMode(request.PasswordStorage))
+		}, request.Password, config.CreateOptions{
+			AllowInsecureStorage: request.AllowInsecureStorage, StorageMode: config.StorageMode(request.PasswordStorage),
+			KeepOrdinarySelection: request.KeepOrdinarySelection,
+		})
 		return encodeConfiguration(value, err)
 	case contract.MethodConfigurationUpdate:
 		request, err := contract.DecodeConfigurationUpdatePayload(payload)
@@ -87,21 +90,33 @@ func dispatchConfiguration(application configurationApplication, ctx context.Con
 			}
 			override = &converted
 		}
-		value, err := application.UpdateConfiguration(ctx, connectionconfig.ID(request.ConfigurationID), config.Update{Patch: connectionconfig.Patch{ProtocolContextOverride: override, NetworkBindingPolicy: policy, DisplayName: request.DisplayName, InstitutionProfileID: profile, Username: request.Username, AutoLogin: request.AutoLogin, AutoReconnect: request.AutoReconnect}, ExpectedVersion: request.ExpectedVersion, Password: request.Password, AllowInsecureStorage: request.AllowInsecureStorage, StorageMode: config.StorageMode(request.PasswordStorage)})
+		id := connectionconfig.ID(request.ConfigurationID)
+		if !id.Valid() {
+			return nil, configurationInvalid()
+		}
+		value, err := application.UpdateConfiguration(ctx, id, config.Update{Patch: connectionconfig.Patch{ProtocolContextOverride: override, NetworkBindingPolicy: policy, DisplayName: request.DisplayName, InstitutionProfileID: profile, Username: request.Username, AutoLogin: request.AutoLogin, AutoReconnect: request.AutoReconnect}, ExpectedVersion: request.ExpectedVersion, Password: request.Password, AllowInsecureStorage: request.AllowInsecureStorage, StorageMode: config.StorageMode(request.PasswordStorage)})
 		return encodeConfiguration(value, err)
 	case contract.MethodConfigurationSetPassword:
 		request, err := contract.DecodeConfigurationSetPasswordPayload(payload)
 		if err != nil {
 			return nil, configurationInvalid()
 		}
-		value, err := application.SetConfigurationPasswordWithStorage(ctx, connectionconfig.ID(request.ConfigurationID), request.Password, request.AllowInsecureStorage, config.StorageMode(request.PasswordStorage))
+		id := connectionconfig.ID(request.ConfigurationID)
+		if !id.Valid() {
+			return nil, configurationInvalid()
+		}
+		value, err := application.SetConfigurationPasswordWithStorage(ctx, id, request.Password, request.AllowInsecureStorage, config.StorageMode(request.PasswordStorage))
 		return encodeConfiguration(value, err)
 	case contract.MethodConfigurationRemove:
 		request, err := contract.DecodeConfigurationRemovePayload(payload)
 		if err != nil {
 			return nil, configurationInvalid()
 		}
-		if err := application.RemoveConfiguration(ctx, connectionconfig.ID(request.ConfigurationID), request.ExpectedVersion, request.AllowInsecureStorage); err != nil {
+		id := connectionconfig.ID(request.ConfigurationID)
+		if !id.Valid() {
+			return nil, configurationInvalid()
+		}
+		if err := application.RemoveConfiguration(ctx, id, request.ExpectedVersion, config.RemoveOptions{AllowInsecureStorage: request.AllowInsecureStorage, KeepOrdinarySelection: request.KeepOrdinarySelection}); err != nil {
 			return nil, configurationError(err)
 		}
 		result, err := contract.MarshalConfigurationRemoveResult(contract.ConfigurationRemoveResult{ConfigurationID: request.ConfigurationID, Status: "removed"})
@@ -138,7 +153,13 @@ func encodeConfiguration(value ConfigurationResult, err error) (json.RawMessage,
 func configurationInvalid() *contract.Error {
 	return &contract.Error{Code: contract.ErrorCodeInvalidArgument, Message: "malformed configuration payload"}
 }
+
+var errStopBeforeBindingChange = errors.New("stop session before changing its binding")
+
 func configurationError(err error) *contract.Error {
+	if errors.Is(err, errStopBeforeBindingChange) {
+		return &contract.Error{Code: contract.ErrorCodeStopBeforeBindingChange, Message: "stop the target session before changing its binding"}
+	}
 	if result := credentialRequestError(err); result != nil {
 		return result
 	}

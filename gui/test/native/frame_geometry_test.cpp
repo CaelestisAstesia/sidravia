@@ -6,6 +6,7 @@
 #endif
 int main() {
   using namespace sidravia_frame;
+  static_assert(kInitialWindowWidth == 900 && kInitialWindowHeight == 720);
   static_assert(kMinimumWindowWidth == 400 && kMinimumWindowHeight == 690);
   for (double dpi : {96., 120., 144., 192.}) {
     double s = dpi / 96.;

@@ -86,13 +86,14 @@ void main() {
               frequency == GuiAnnouncementFrequency.everyConnection ? 2 : 1,
             ),
           );
-          final payload = effects.first.arguments as Map;
-          expect(payload, {
-            'url': 'http://login.jlu.edu.cn/notice_win.php',
-            'clientWidth': 600,
-            'clientHeight': 460,
-            'namespace': '',
-          });
+          for (final opening in effects.where((c) => c.method == 'open')) {
+            expect(opening.arguments, {
+              'url': 'http://login.jlu.edu.cn/notice.php?id=student01',
+              'clientWidth': 600,
+              'clientHeight': 460,
+              'namespace': '',
+            });
+          }
         } finally {
           await tester.pump();
           await school_dispatch.pumpCleanup(tester, () async {

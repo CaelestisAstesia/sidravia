@@ -21,6 +21,15 @@ var (
 
 // ReadPackage reads the product identity from a per-user Sidravia MSI.
 func ReadPackage(path string) (Product, error) {
+	return PerUser.ReadPackage(path)
+}
+
+// ReadPackage accepts only an MSI authored for this installation scope.
+func (s Scope) ReadPackage(path string) (Product, error) {
+	f, err := s.family()
+	if err != nil {
+		return Product{}, err
+	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	var database, view, record uint32
@@ -28,7 +37,7 @@ func ReadPackage(path string) (Product, error) {
 		return Product{}, err
 	}
 	defer msiCloseHandle.Call(uintptr(database))
-	query := "SELECT `Property`, `Value` FROM `Property` WHERE `Property` = 'ProductCode' OR `Property` = 'ProductVersion' OR `Property` = 'UpgradeCode' OR `Property` = 'ALLUSERS'"
+	query := "SELECT `Property`, `Value` FROM `Property` WHERE `Property` = 'ProductCode' OR `Property` = 'ProductVersion' OR `Property` = 'UpgradeCode' OR `Property` = 'ALLUSERS' OR `Property` = 'MSIINSTALLPERUSER'"
 	if err := msiCall(msiDatabaseOpenView, uintptr(database), uintptr(unsafe.Pointer(msiString(query))), uintptr(unsafe.Pointer(&view))); err != nil {
 		return Product{}, err
 	}
@@ -53,8 +62,13 @@ func ReadPackage(path string) (Product, error) {
 		}
 		fields[name] = value
 	}
+	return f.packageProduct(fields)
+}
+
+func (f family) packageProduct(fields map[string]string) (Product, error) {
+	_, hasPerUser := fields["MSIINSTALLPERUSER"]
 	product := Product{Code: fields["ProductCode"], Version: fields["ProductVersion"]}
-	if !product.Valid() || fields["UpgradeCode"] != msiUpgradeCode || fields["ALLUSERS"] != "" {
+	if !product.Valid() || fields["UpgradeCode"] != f.upgradeCode || fields["ALLUSERS"] != f.allUsers || hasPerUser {
 		return Product{}, errors.New("unexpected MSI identity or installation scope")
 	}
 	return product, nil

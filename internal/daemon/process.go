@@ -18,20 +18,39 @@ import (
 
 // Run checks installation admission before attempting the user instance lock.
 // An acquired lock stays owned through runtime shutdown and log-sink close.
-func Run(productVersion, buildID string) (code int) {
-	releaseStart, startErr := startgate.AcquireRun()
+func Run(productVersion, buildID string) int {
+	return runProcess(context.Background(), productVersion, buildID, nil)
+}
+
+func runProcess(ctx context.Context, productVersion, buildID string, runService func() int) (code int) {
+	acquire := startgate.AcquireDaemonRun
+	if runService != nil {
+		// The service never consumes a user's MSI recovery permit.
+		acquire = startgate.AcquireRun
+	}
+	releaseStart, startErr := acquire()
 	if startErr != nil {
 		if code := productlayout.Diagnostic(startErr); code != "" {
 			fmt.Fprintf(os.Stderr, "无法确认程序布局（%s）。请检查安装是否完整。\n", code)
+		} else if errors.Is(startErr, startgate.ErrSessionRecoverySuperseded) {
+			fmt.Fprintln(os.Stderr, "更新会话恢复已失效，后台未启动。")
 		} else {
 			fmt.Fprintln(os.Stderr, "安装或更新正在进行，后台未启动。")
 		}
 		return 1
 	}
 	defer releaseStart()
-	if _, err := productlayout.CurrentInstallation(); err != nil {
+	installation, err := productlayout.CurrentInstallation()
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "无法确认程序布局（%s）。请检查安装是否完整。\n", productlayout.ErrorCode(err))
 		return 1
+	}
+	if runService != nil {
+		if installation.DataMode != productlayout.ModeInstalled || installation.Package != "msi" || installation.CommandOwner != "system" {
+			fmt.Fprintln(os.Stderr, "Windows 服务需要系统级 MSI 安装。")
+			return 1
+		}
+		return runService()
 	}
 	releaseInstance, err := acquireUserInstance()
 	if errors.Is(err, host.ErrAlreadyRunning) {
@@ -63,7 +82,9 @@ func Run(productVersion, buildID string) (code int) {
 	if traceLoggingEnabled(level) {
 		logger.Warn(msgTraceLoggingSensitive, slog.String("event", eventTraceLoggingSensitive))
 	}
-	code = runMain(logger, productVersion, buildID)
+	code = runMainWith(ctx, logger, func(ctx context.Context, logger *slog.Logger) (runtimeLike, error) {
+		return constructProductionSystem(ctx, logger, productVersion, buildID, nil)
+	})
 	if output != nil {
 		if err := output.Close(); err != nil {
 			fmt.Fprintln(os.Stderr, "诊断日志关闭失败")
@@ -75,7 +96,7 @@ func Run(productVersion, buildID string) (code int) {
 // runtimeLike is the subset of *composedRuntime that the process boundary
 // needs. It is a private seam so tests can inject a runtime that fails without
 // constructing the full production object graph. It does not enlarge any public
-// surface: main calls runMain, which calls constructProductionSystem.
+// surface: runProcess calls runMainWith to construct the production runtime.
 type runtimeLike interface {
 	run(context.Context) error
 }
@@ -84,27 +105,17 @@ type runtimeLike interface {
 // same reason as runtimeLike.
 type systemConstructor func(context.Context, *slog.Logger) (runtimeLike, error)
 
-// runMain is the testable process entry point. It constructs the production
-// system, runs it, and returns the exit code. Fatal reporting is split from
-// os.Exit so tests can assert events without terminating the process.
-func runMain(logger *slog.Logger, productVersion, buildID string) int {
-	construct := systemConstructor(func(ctx context.Context, l *slog.Logger) (runtimeLike, error) {
-		return constructProductionSystem(ctx, l, productVersion, buildID)
-	})
-	return runMainWith(logger, construct)
-}
-
 // runMainWith is the process boundary shared by production and tests. Each
 // failure path emits exactly one event and never includes the returned error or
 // cause; logging does not replace error propagation, so the original error
 // stays with the caller for ownership and tests.
-func runMainWith(logger *slog.Logger, construct systemConstructor) int {
-	rt, err := construct(context.Background(), logger)
+func runMainWith(ctx context.Context, logger *slog.Logger, construct systemConstructor) int {
+	rt, err := construct(ctx, logger)
 	if err != nil {
 		reportFatal(logger, eventDaemonStartFailed, msgDaemonStartFailed, "compose_runtime", err)
 		return 1
 	}
-	if err := rt.run(context.Background()); err != nil {
+	if err := rt.run(ctx); err != nil {
 		if errors.Is(err, host.ErrAlreadyRunning) {
 			return launchcontract.ExitSingletonContention
 		}

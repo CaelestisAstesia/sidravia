@@ -15,14 +15,14 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"sidravia/internal/background/instancelock"
 	"sidravia/internal/document/securefile"
 )
 
 // Run starts the daemon host on Linux. It validates its inputs, acquires a
 // same-user single-instance flock for the whole host lifetime, listens only on
-// 127.0.0.1, publishes the runtime record through the secure store, serves the
-// supplied handler, and on stop performs the bounded graceful HTTP shutdown and
-// removes runtime info only when the stored PID and token still match.
+// 127.0.0.1 and optionally an owner-only Unix socket, publishes the runtime
+// record through the secure store, and shuts down before releasing the lease.
 func Run(ctx context.Context, cfg Config) error {
 	return runLinuxHost(ctx, cfg, defaultLinuxHostDeps())
 }
@@ -50,7 +50,7 @@ func defaultLinuxHostDeps() linuxHostDeps {
 	}
 }
 
-func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) error {
+func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) (result error) {
 	if err := validateLinuxConfig(ctx, cfg); err != nil {
 		return err
 	}
@@ -76,6 +76,18 @@ func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) error {
 		return &startupFailure{"ipc_listen", fmt.Errorf("host: listen: %w", err)}
 	}
 	defer listener.Close()
+
+	hostCtx, cancelHost := context.WithCancel(ctx)
+	defer cancelHost()
+	local, err := listenLinuxCandidate(hostCtx, cfg)
+	if err != nil {
+		return &startupFailure{"ipc_listen", err}
+	}
+	var nativeDone <-chan struct{}
+	if local != nil {
+		nativeDone = local.done
+		defer func() { result = errors.Join(result, local.closeAndWait()) }()
+	}
 
 	info, err := publishRuntimeInfo(ctx, cfg, listener, store)
 	if err != nil {
@@ -103,7 +115,10 @@ func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) error {
 		if err != nil && err != http.ErrServerClosed {
 			return fmt.Errorf("host: server: %w", err)
 		}
+	case <-nativeDone:
+		// Deferred closeAndWait collects the listener failure after HTTP shutdown.
 	}
+	cancelHost()
 
 	if err := deps.shutdown(server); err != nil {
 		return err
@@ -142,7 +157,7 @@ func validateLinuxConfig(ctx context.Context, cfg Config) error {
 // owner-only coordination inode after exit; it is never unlinked, so no inode
 // replacement race is introduced.
 func acquireLinuxLock(runtimeInfoPath string) (int, error) {
-	lockPath := runtimeInfoPath + ".lock"
+	lockPath := instancelock.RuntimeLockPath(runtimeInfoPath)
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
 		return -1, fmt.Errorf("host: create runtime directory: %w", err)
 	}
@@ -157,7 +172,7 @@ func acquireLinuxLock(runtimeInfoPath string) (int, error) {
 	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		_ = unix.Close(fd)
 		if errors.Is(err, unix.EWOULDBLOCK) || errors.Is(err, unix.EAGAIN) {
-			return -1, errors.New("sidraviad is already running in this user session")
+			return -1, ErrAlreadyRunning
 		}
 		return -1, fmt.Errorf("host: acquire lock: %w", err)
 	}

@@ -32,6 +32,7 @@ class IntegrationStatus {
     this.pathNotice,
     this.autostartNotice,
     this.userService,
+    this.serviceChecked = false,
     this.autostartNeedsRepair = false,
   });
   final bool pathEnabled;
@@ -40,10 +41,16 @@ class IntegrationStatus {
   final bool userPathSupported, daemonAutostartSupported;
   final String? pathNotice, autostartNotice;
   final UserServiceStatus? userService;
+  final bool serviceChecked;
   final bool autostartNeedsRepair;
 
-  factory IntegrationStatus.decode(String text) {
-    final result = decodeManagerResponse(text);
+  factory IntegrationStatus.decode(String text) =>
+      IntegrationStatus.fromResponse(decodeManagerEnvelope(text));
+  factory IntegrationStatus.fromResponse(
+    Map<String, dynamic> response, {
+    bool serviceChecked = false,
+  }) {
+    final result = requireIntegrationResponse(response);
     if (result['pathEnabled'] is! bool ||
         result['guiAvailable'] is! bool ||
         !const [
@@ -55,6 +62,7 @@ class IntegrationStatus {
       throw const IntegrationFailure('维护工具返回了无效状态。');
     }
     return IntegrationStatus(
+      serviceChecked: serviceChecked,
       pathEnabled: result['pathEnabled'] as bool,
       autostart: result['autostart'] as String,
       guiAvailable: result['guiAvailable'] as bool,
@@ -89,12 +97,12 @@ Map<String, dynamic> requireIntegrationResponse(
     final message = switch (raw['code']) {
       'scheduled_task_conflict' => '开机自启任务属于其他安装或定义不匹配，请先处理冲突。',
       'autostart_target_missing' => '所选启动程序不存在，请检查安装是否完整。',
-      'autostart_conflict' => '自启项或后台登记存在冲突，请确认实际状态。',
+      'autostart_conflict' => '自动启动项或后台登记存在冲突，请核对当前状态。',
       'path_link_conflict' => '用户命令路径存在冲突或必要程序缺失，请检查后重试。',
       'unsupported' => '当前平台尚不支持系统集成管理。',
       'layout_missing' ||
       'layout_invalid' ||
-      'layout_read_failed' => '无法读取完整的安装布局，请用原软件包修复安装或重新解压便携版。',
+      'layout_read_failed' => '无法读取完整的安装信息，请使用原软件包修复安装，或重新解压便携版。',
       'layout_legacy_portable' ||
       'layout_conflict' => '当前目录包含旧版文件或相互冲突的安装记录，请修复安装或将便携版解压到新目录。',
       _ => '系统集成操作失败，请刷新状态后重试。',
@@ -119,6 +127,12 @@ abstract interface class InstallationManager {
 InstallationManager createInstallationManager({
   UpdateCheckProcess? updateCheck,
 }) => platform.createManager(updateCheck: updateCheck);
+
+// An installation-managed service that cannot be verified must not expose
+// application startup controls as a fallback.
+class ServiceStatusFailure extends IntegrationFailure {
+  const ServiceStatusFailure(super.message);
+}
 
 class UserServiceStatus {
   static const unknown = UserServiceStatus(
@@ -147,6 +161,9 @@ class UserServiceStatus {
     required this.recoveryBlocked,
     required this.canDiscardDamaged,
     this.registrationKnown = true,
+    this.controlOnly = false,
+    this.operatorAction,
+    this.startupAction,
   });
   final String? directory;
   final bool available,
@@ -159,9 +176,17 @@ class UserServiceStatus {
       recoveryBlocked,
       canDiscardDamaged;
   final bool registrationKnown;
+  // The installation owns the service. Its operator is managed separately.
+  final bool controlOnly;
+  final String? operatorAction;
+  final String? startupAction;
 
   bool get canControl =>
-      available && matchesInstallation && !recoveryPending && !recoveryBlocked;
+      available &&
+      matchesInstallation &&
+      operatorAction != 'grant' &&
+      !recoveryPending &&
+      !recoveryBlocked;
 }
 
 abstract interface class UserServiceManager {

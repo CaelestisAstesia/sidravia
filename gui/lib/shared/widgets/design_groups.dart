@@ -1,3 +1,4 @@
+import 'package:sidravia_gui/shared/widgets/design_ink.dart';
 import 'package:sidravia_gui/shared/theme/design_effects.dart';
 import 'package:flutter/material.dart';
 import 'package:sidravia_gui/shared/theme/design_metrics.dart';
@@ -27,41 +28,65 @@ class DesignSectionTitle extends StatelessWidget {
 }
 
 class DesignGroup extends StatelessWidget {
-  const DesignGroup({super.key, required this.children});
+  const DesignGroup({super.key, required this.children})
+    : _verticalInset = DesignMetrics.formInset - DesignMetrics.rowPadding;
+  const DesignGroup.form({super.key, required this.children})
+    : _verticalInset = DesignMetrics.formRowVerticalPadding;
+
   final List<Widget> children;
+  final double _verticalInset;
+
   @override
-  Widget build(BuildContext context) => Container(
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surface,
-      borderRadius: BorderRadius.circular(DesignMetrics.groupRadius),
-      border: Border.all(color: Theme.of(context).colorScheme.outline),
-      boxShadow: DesignEffects.subtleShadow(Theme.of(context).colorScheme),
-    ),
-    child: Column(
-      children: [
-        for (var i = 0; i < children.length; i++) ...[
-          if (i > 0 && !children.every((w) => w is DesignRow && w.diagnostic))
-            Divider(
-              height: 1,
-              thickness: 1,
-              color: Theme.of(context).dividerColor,
-            ),
-          if (i > 0 && children.every((w) => w is DesignRow && w.diagnostic))
-            DecoratedBox(
-              position: DecorationPosition.foreground,
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: Theme.of(context).dividerColor),
-                ),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final decoration = DesignEffects.groupDecoration(colors);
+    return DecoratedBox(
+      decoration: decoration,
+      child: Theme(
+        data: theme.copyWith(
+          colorScheme: colors.copyWith(
+            surfaceContainerLow: Color.alphaBlend(
+              colors.onSurface.withValues(
+                alpha: colors.brightness == Brightness.dark ? .055 : .035,
               ),
-              child: children[i],
-            )
-          else
-            children[i],
-        ],
-      ],
-    ),
+              colors.surface,
+            ),
+            outline: colors.outlineVariant,
+          ),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: DesignEffects.groupCorners,
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: _verticalInset),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < children.length; i++) ...[
+                  if (i > 0) const DesignDivider(),
+                  children[i],
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class DesignDivider extends StatelessWidget {
+  const DesignDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) => Divider(
+    height: 0,
+    thickness: 0,
+    indent: DesignMetrics.formInset,
+    endIndent: DesignMetrics.formInset,
+    color: Theme.of(context).colorScheme.outlineVariant,
   );
 }
 
@@ -71,15 +96,18 @@ class DesignRow extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.value,
+    this.leading,
     this.trailing,
     this.onTap,
+    this.valueActionIcon = Icons.chevron_right,
     this.danger = false,
     this.diagnostic = false,
   });
   final String title;
   final String? subtitle, value;
-  final Widget? trailing;
+  final Widget? leading, trailing;
   final VoidCallback? onTap;
+  final IconData valueActionIcon;
   final bool danger, diagnostic;
   @override
   Widget build(BuildContext context) {
@@ -88,11 +116,12 @@ class DesignRow extends StatelessWidget {
       constraints: BoxConstraints(minHeight: DesignMetrics.rowMinHeight),
       child: Padding(
         padding: const EdgeInsets.symmetric(
-          horizontal: DesignMetrics.rowPadding,
+          horizontal: DesignMetrics.formInset,
           vertical: DesignMetrics.rowPadding,
         ),
         child: Row(
           children: [
+            if (leading != null) ...[leading!, const SizedBox(width: 12)],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -141,11 +170,7 @@ class DesignRow extends StatelessWidget {
                   ),
                 ),
               if (value != null && onTap != null)
-                Icon(
-                  Icons.chevron_right,
-                  size: 18,
-                  color: scheme.onSurfaceVariant,
-                ),
+                Icon(valueActionIcon, size: 18, color: scheme.onSurfaceVariant),
               if (value == null)
                 trailing ??
                     Icon(
@@ -164,7 +189,7 @@ class DesignRow extends StatelessWidget {
         color: Colors.transparent,
         child: onTap == null
             ? content
-            : InkWell(
+            : DesignInk(
                 onTap: onTap,
                 hoverColor: scheme.surfaceContainerHighest,
                 child: content,

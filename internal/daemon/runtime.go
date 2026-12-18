@@ -12,7 +12,8 @@ import (
 
 	launchcontract "sidravia/internal/background/launch"
 	"sidravia/internal/connection/auth"
-	d520 "sidravia/internal/connection/auth/d520/driver"
+	drcom520d "sidravia/internal/connection/auth/drcom520d/driver"
+	experimental "sidravia/internal/connection/auth/drcom520dexperimental/driver"
 	"sidravia/internal/connection/auth/protocol"
 	"sidravia/internal/connection/environment"
 	app "sidravia/internal/daemon/internal/application"
@@ -54,7 +55,6 @@ type defaultPaths struct {
 	runtimeInfo      string
 	portable         bool
 	credentialLayout *productlayout.Layout
-	credentialFiles  securefile.SensitiveStore
 }
 
 type networkSnapshotSink interface {
@@ -117,7 +117,7 @@ func deriveLaunchPaths(namespace, packageMode string) (defaultPaths, error) {
 	}, nil
 }
 
-func constructProductionSystem(ctx context.Context, logger *slog.Logger, productVersion, buildID string) (*composedRuntime, error) {
+func constructProductionSystem(ctx context.Context, logger *slog.Logger, productVersion, buildID string, service *productlayout.Layout) (*composedRuntime, error) {
 	if logger == nil {
 		return nil, errors.New("sidraviad: logger is required")
 	}
@@ -134,6 +134,23 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 		return nil, errors.New("sidraviad: BuildID is required")
 	}
 
+	if service != nil {
+		options := launchcontract.WindowsService()
+		options.LogLevel = "info"
+		if err := options.Validate(); err != nil {
+			return nil, &runtimeFailure{"parse_launch", err}
+		}
+		dir := service.InstitutionProfilesDirectory
+		if service.Mode != productlayout.ModeInstalled || !service.Namespace.IsProduction() || !filepath.IsAbs(dir) || dir != filepath.Join(service.ExecutableDirectory, "institution-profiles") {
+			return nil, errors.New("sidraviad: invalid service profile layout")
+		}
+		info, err := os.Lstat(dir)
+		if err != nil || !info.IsDir() {
+			return nil, errors.Join(errors.New("sidraviad: missing service profiles directory"), err)
+		}
+		paths := defaultPaths{profiles: dir, configurations: service.ConfigurationsPath, credentialLayout: service}
+		return composeProductionRuntime(ctx, logger, productVersion, buildID, options, paths, nil)
+	}
 	launchOptions, err := launchcontract.Parse(
 		os.Getenv(launchcontract.EnvMode),
 		os.Getenv(launchcontract.EnvDesktopOwnerPID),
@@ -142,7 +159,9 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 	if err != nil {
 		return nil, &runtimeFailure{"parse_launch", fmt.Errorf("sidraviad: parse launch options: %w", err)}
 	}
+	launchOptions.SessionMode = contract.SessionMode(os.Getenv(launchcontract.EnvSessionMode))
 	launchOptions.SkipAutoLogin = os.Getenv(launchcontract.EnvSkipAutoLogin) == "1"
+	launchOptions.MSIRecoveryOperation = os.Getenv(launchcontract.EnvMSIRecoveryOperation)
 	if launchOptions.Mode == launchcontract.ModeDesktop {
 		launchOptions.DesktopOwnerStart = os.Getenv(launchcontract.EnvDesktopOwnerStart)
 	}
@@ -182,35 +201,26 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 		return nil, err
 	}
 
-	onUnprotected := newStorageProtectionWarning(logger)
-	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{
-		IntendedOwnerSID:                   "",
-		AllowUnsupportedProtectionFallback: paths.portable,
-		OnUnprotected:                      onUnprotected,
-		OnPostCommitDiagnostic:             newPostCommitDiagnosticWarning(logger),
-	})
-	if err != nil {
-		if owner != nil {
-			_ = owner.Close()
-		}
-		return nil, fmt.Errorf("sidraviad: create secure store: %w", err)
+	rt, err := composeProductionRuntime(ctx, logger, productVersion, buildID, launchOptions, paths, owner)
+	if err != nil && owner != nil {
+		err = errors.Join(err, owner.Close())
 	}
+	return rt, err
+}
 
-	paths.credentialFiles, err = securefile.NewSecureStore(securefile.SecureStoreOptions{
+func composeProductionRuntime(ctx context.Context, logger *slog.Logger, productVersion, buildID string, launchOptions launchcontract.Options, paths defaultPaths, owner desktopowner.Watcher) (*composedRuntime, error) {
+	onUnprotected := newStorageProtectionWarning(logger)
+	// The endpoint owns any portable runtime-record fallback. Credentials
+	// always use a protected store, including in portable installations.
+	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{
 		OnPostCommitDiagnostic: newPostCommitDiagnosticWarning(logger),
 	})
 	if err != nil {
-		if owner != nil {
-			_ = owner.Close()
-		}
 		return nil, fmt.Errorf("sidraviad: create protected credential file store: %w", err)
 	}
 
 	hostInfo, err := environment.ReadSystemHostInformation()
 	if err != nil {
-		if owner != nil {
-			_ = owner.Close()
-		}
 		return nil, fmt.Errorf("sidraviad: read host information: %w", err)
 	}
 
@@ -218,17 +228,10 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 
 	token, err := host.GenerateToken()
 	if err != nil {
-		if owner != nil {
-			_ = owner.Close()
-		}
 		return nil, fmt.Errorf("sidraviad: generate token: %w", err)
 	}
 
-	rt, err := composeObjectGraphWithLaunchOptions(ctx, store, paths, hostInfo, observer, host.Run, token, productVersion, buildID, logger, launchOptions, owner, onUnprotected)
-	if err != nil && owner != nil {
-		_ = owner.Close()
-	}
-	return rt, err
+	return composeObjectGraphWithLaunchOptions(ctx, store, paths, hostInfo, observer, host.Run, token, productVersion, buildID, logger, launchOptions, owner, onUnprotected)
 }
 
 func composeObjectGraph(
@@ -267,6 +270,10 @@ func composeObjectGraphWithLaunchOptions(
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("sidraviad: context cancelled: %w", err)
+	}
+	service := launchOptions.OwnedByWindowsService()
+	if service && (paths.portable || paths.runtimeInfo != "" || paths.credentialLayout == nil) {
+		return nil, errors.New("sidraviad: service cannot open a user runtime")
 	}
 	if store == nil {
 		return nil, errors.New("sidraviad: store is required")
@@ -309,28 +316,21 @@ func composeObjectGraphWithLaunchOptions(
 	for _, entry := range []struct{ name, path string }{
 		{"profiles", paths.profiles},
 		{"configurations", paths.configurations},
-		{"runtime info", paths.runtimeInfo},
 	} {
 		if entry.path == "" || !filepath.IsAbs(entry.path) || filepath.Clean(entry.path) != entry.path {
 			return nil, fmt.Errorf("sidraviad: %s path must be absolute and clean", entry.name)
 		}
 	}
 
-	factory := d520.NewFactory()
-	if err := auth.CheckDrivers(factory.ProtocolID()); err != nil {
-		return nil, fmt.Errorf("sidraviad: match protocol descriptions and drivers: %w", err)
+	if !service && (!filepath.IsAbs(paths.runtimeInfo) || filepath.Clean(paths.runtimeInfo) != paths.runtimeInfo) {
+		return nil, errors.New("sidraviad: runtime info path must be absolute and clean")
 	}
-	registry, err := protocol.NewAuthenticationProtocolRegistry(factory)
+	registry, err := newProtocolRegistry()
 	if err != nil {
-		return nil, fmt.Errorf("sidraviad: create protocol registry: %w", err)
+		return nil, err
 	}
-
 	networkTrace := newNetworkTraceRecorder(logger)
-	configurationFiles := store
-	if paths.credentialFiles != nil {
-		configurationFiles = paths.credentialFiles
-	}
-	application, err := app.Open(ctx, configurationFiles, app.Paths{
+	application, err := app.Open(ctx, store, app.Paths{
 		Configurations:   paths.configurations,
 		Profiles:         paths.profiles,
 		CredentialLayout: paths.credentialLayout,
@@ -339,39 +339,39 @@ func composeObjectGraphWithLaunchOptions(
 		RetryScheduler:             session.NewTimerRetryScheduler(),
 		Diagnostics:                newSessionDiagnostics(logger),
 		ProtocolDiagnosticsFactory: protocolDiagnosticsFactoryWithTrace(logger, networkTrace),
-	}, productVersion, buildID, launchOptions)
+	}, productVersion, buildID, launchOptions, logger)
 	if err != nil {
 		return nil, err
 	}
 
-	stopCh := make(chan struct{}, 1)
-	var stopOnce sync.Once
-	srv, err := server.NewServer(token, buildID, application.HandleIPC, logger, func(method string) {
-		// A committed daemon.stop success response has been written to the
-		// client. Signal the runtime-owned stop channel once and
-		// non-blockingly; the runtime then cancels its child context and runs
-		// the existing graceful shutdown path. The server knows nothing about
-		// daemon lifecycle semantics.
-		if method == contract.MethodDaemonStop || (method == contract.MethodUpdateCommit && launchOptions.Mode == launchcontract.ModeHeadless) {
-			stopOnce.Do(func() { stopCh <- struct{}{} })
+	var stopCh chan struct{}
+	var responseCommitted func(string)
+	if !service {
+		stopCh = make(chan struct{}, 1)
+		var stopOnce sync.Once
+		responseCommitted = func(method string) {
+			// Stop only after the IPC response commits. SCM is the sole
+			// lifetime owner for a Windows service.
+			if method == contract.MethodDaemonStop || (method == contract.MethodUpdateCommit && launchOptions.Mode == launchcontract.ModeHeadless) {
+				stopOnce.Do(func() { stopCh <- struct{}{} })
+			}
 		}
-	}, application)
+	}
+	srv, err := server.NewServer(token, buildID, application.HandleIPC, logger, responseCommitted, application)
 	if err != nil {
 		return nil, closeAfterCompositionFailure(application, fmt.Errorf("sidraviad: create ipc server: %w", err))
 	}
 
-	hostCfg := host.Config{
-		ProductVersion:                     productVersion,
-		BuildID:                            buildID,
-		Token:                              token,
-		Namespace:                          namespace,
-		RuntimeInfoPath:                    paths.runtimeInfo,
-		Handler:                            http.HandlerFunc(srv.ServeHTTP),
-		AllowUnsupportedProtectionFallback: paths.portable,
-		OnUnprotected:                      onUnprotected,
-		OnPostCommitDiagnostic:             newPostCommitDiagnosticWarning(logger),
+	hostCfg := host.Config{WindowsService: service, ProductVersion: productVersion, BuildID: buildID, ServeLocal: srv.ServeLocal}
+	if !service {
+		hostCfg.Token = token
+		hostCfg.Namespace = namespace
+		hostCfg.RuntimeInfoPath = paths.runtimeInfo
+		hostCfg.Handler = http.HandlerFunc(srv.ServeHTTP)
+		hostCfg.AllowUnsupportedProtectionFallback = paths.portable
+		hostCfg.OnUnprotected = onUnprotected
+		hostCfg.OnPostCommitDiagnostic = newPostCommitDiagnosticWarning(logger)
 	}
-
 	return &composedRuntime{
 		observer:       observer,
 		snapshotSink:   application,
@@ -397,4 +397,18 @@ func closeAfterCompositionFailure(shutdown shutdownBoundary, cause error) error 
 		return errors.Join(cause, fmt.Errorf("sidraviad: supervisor close after composition failure: %w", closeErr))
 	}
 	return cause
+}
+
+func newProtocolRegistry() (*protocol.AuthenticationProtocolRegistry, error) {
+	factory := drcom520d.NewFactory()
+	experiment := experimental.NewFactory()
+	if err := auth.CheckDrivers(factory.ProtocolID(), experiment.ProtocolID()); err != nil {
+		return nil, fmt.Errorf("sidraviad: match protocol descriptions and drivers: %w", err)
+	}
+	registry, err := protocol.NewAuthenticationProtocolRegistry(factory, experiment)
+	if err != nil {
+		return nil, fmt.Errorf("sidraviad: create protocol registry: %w", err)
+	}
+
+	return registry, nil
 }

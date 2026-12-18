@@ -25,7 +25,7 @@ const testProfileJSON = `{
   "schemaVersion": 1,
   "institutionProfileId": "jlu",
   "displayName": "吉林大学",
-  "authenticationProtocolId": "drcom-5.2.0-d",
+  "authenticationProtocolId": "drcom520d",
   "institutionProtocolConfiguration": {
     "serverAddress": "10.100.61.3",
     "serverPort": 61440,

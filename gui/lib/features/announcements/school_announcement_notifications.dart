@@ -31,7 +31,7 @@ class SchoolAnnouncementNotifications {
     token: token,
     namespace: namespace,
     title: '校园网公告',
-    body: '点击查看学校公告',
+    body: '点击查看校园网公告',
   )) {
     SystemNotificationResult.submitted =>
       SchoolAnnouncementNotificationResult.submitted,

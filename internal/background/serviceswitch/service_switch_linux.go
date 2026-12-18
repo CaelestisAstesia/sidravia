@@ -146,10 +146,17 @@ func switchService(ctx context.Context, lease *userservice.SwitchLease, identity
 		return lease.Clear(ctx)
 	}
 	probeCurrent := func(ctx context.Context, inSystemd bool) (daemonctl.ProbeResult, error) {
+		var result daemonctl.ProbeResult
+		var err error
 		if inSystemd {
-			return daemonctl.ProbeRegisteredService(ctx, identity, layout)
+			result, err = daemonctl.ProbeRegisteredService(ctx, identity, layout)
+		} else {
+			result, err = daemonctl.ProbeApplication(ctx, identity, ns)
 		}
-		return daemonctl.ProbeApplication(ctx, identity, ns)
+		if err == nil && result.Status != nil && result.Status.SessionMode == contract.SessionMulti {
+			return result, daemonctl.ErrModeConflict
+		}
+		return result, err
 	}
 	stop := func(ctx context.Context, inSystemd bool, running daemonctl.ProbeResult) error {
 		if running.State == daemonctl.ProbeIncompatible {

@@ -2,9 +2,10 @@ enum GuiOperation {
   createConfiguration('创建连接配置'),
   updateConfiguration('保存配置更改'),
   updatePassword('保存新密码'),
+  selectConfiguration('选择连接配置'),
   autoLogin('修改自动登录'),
   autoReconnect('修改自动重连'),
-  deleteConfiguration('删除登录配置'),
+  deleteConfiguration('删除连接配置'),
   connection('连接操作');
 
   const GuiOperation(this.label);

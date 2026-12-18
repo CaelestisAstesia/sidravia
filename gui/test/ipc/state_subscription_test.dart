@@ -7,6 +7,7 @@ import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/ipc/state_models.dart';
 import 'package:sidravia_gui/ipc/state_subscription.dart';
+import 'package:sidravia_gui/ipc/message_ipc_client.dart';
 import 'package:sidravia_gui/ipc/web_socket_ipc_client.dart';
 
 void main() {
@@ -486,7 +487,7 @@ class _Peer {
       );
   final HttpServer server;
   final WebSocket socket;
-  final WebSocketIpcClient client;
+  final MessageIpcClient client;
   final StreamIterator<Map<String, dynamic>> requests;
   static Future<_Peer> open({
     Duration timeout = const Duration(seconds: 5),
@@ -496,7 +497,7 @@ class _Peer {
     server.listen((request) async {
       connected.complete(await WebSocketTransformer.upgrade(request));
     });
-    final client = await WebSocketIpcClient.connect(
+    final client = await connectWebSocketIpc(
       GuiBootstrap(
         endpoint: Uri.parse('ws://127.0.0.1:${server.port}/ipc'),
         token: 'fixture-token',

@@ -10,6 +10,57 @@ import 'package:sidravia_gui/platform/installation/installation_manager.dart';
 
 void main() {
   test(
+    'status refresh detaches from advanced daemon before reading business data',
+    () async {
+      final client = _Client()
+        ..daemon = const DaemonStatus(
+          productVersion: 'fixture',
+          buildId: 'fixture',
+          pid: 1,
+          status: 'running',
+          mode: 'headless',
+          sessionMode: DaemonSessionMode.multi,
+        );
+      final controller = GuiController(
+        bootstrapper: _Bootstrapper(),
+        connector: (_) async => client,
+        reconnectDelay: const Duration(days: 1),
+      );
+      try {
+        await controller.start();
+        expect(controller.failure?.code, 'multi_session');
+        expect(controller.ownsDesktopBackend, isFalse);
+        expect(client.calls, ['daemon']);
+        expect(client.closed, isTrue);
+        final issue = controller.connectionPresentation.actionError!;
+        expect(issue, '多会话模式正在运行，请使用命令行（sidraviactl）管理');
+        controller.dismissNotice(issue);
+        final duringRetry = <String?>[];
+        void record() =>
+            duringRetry.add(controller.connectionPresentation.actionError);
+        controller.addListener(record);
+        await controller.retry();
+        controller.removeListener(record);
+        expect(duringRetry, isNotEmpty);
+        expect(duringRetry, everyElement(isNull));
+        expect(controller.connectionPresentation.actionError, isNull);
+        expect(controller.failure?.code, 'multi_session');
+        expect(controller.capabilities.canConnect, isFalse);
+        final multi = client.daemon;
+        client.daemon = _daemon;
+        await controller.retry();
+        expect(controller.state, GuiConnectionState.ready);
+        client.daemon = multi;
+        await controller.retry();
+        expect(controller.connectionPresentation.actionError, issue);
+      } finally {
+        await controller.close();
+        controller.dispose();
+      }
+    },
+  );
+
+  test(
     'homepage starts only a confirmed stopped service from this installation',
     () async {
       final service = _ManagedService();
@@ -258,7 +309,7 @@ void main() {
         isFalse,
       );
       expect(controller.state, GuiConnectionState.ready);
-      expect(controller.notice, '学校配置已不存在，请刷新。');
+      expect(controller.notice, '找不到该机构的配置，请刷新。');
       expect(client.closed, isFalse);
       controller.dispose();
     },
@@ -570,7 +621,7 @@ void main() {
           const IpcRequestFailure('session_not_found'),
           (GuiController c) =>
               c.resetSession('s-a', generation: c.connectionGeneration),
-          '会话已不存在，请刷新。',
+          '找不到该会话，请刷新。',
         ),
         (
           'delete',
@@ -580,14 +631,14 @@ void main() {
             expectedVersion:
                 c.capabilities.configuration?.version ?? 'fixture-version',
           ),
-          '登录配置已不存在，请刷新。',
+          '找不到该连接配置，请刷新。',
         ),
         (
           'auto-login',
           const IpcRequestFailure('configuration_auto_login_conflict'),
           (GuiController c) =>
               c.setAutoLogin(configurationId: 'cfg-a', autoLogin: true),
-          '其他配置已启用自动登录，请先处理。',
+          '其他配置已开启自动登录，请先检查自动登录设置。',
         ),
         (
           'reset fallback',
@@ -699,26 +750,38 @@ void main() {
       final client = _MaintenanceClient();
       final controller = _controller(client);
       addTearDown(controller.dispose);
-      var prepared = 0, committed = 0;
-      controller.onMaintenancePrepare = (interactive) async {
-        prepared++;
+      var committed = 0;
+      final prepared = <MaintenanceStatus>[];
+      controller.onMaintenancePrepare = (status) async {
+        prepared.add(status);
         return (accepted: true, visible: false);
       };
       controller.onMaintenanceCommit = () async {
         committed++;
       };
       await controller.start();
+      final maintenanceNotifications = <bool>[];
+      controller.addListener(() {
+        maintenanceNotifications.add(controller.maintenanceFrozen);
+      });
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(client.updates, ['status idle', 'status idle']);
+      expect(maintenanceNotifications, isEmpty);
       client.phase = 'requested';
-      await tester.pump(const Duration(seconds: 2));
-      await tester.pumpAndSettle();
-      expect(prepared, 1);
+      await tester.pump(const Duration(seconds: 1));
+      expect(prepared, hasLength(1), reason: client.updates.toString());
+      expect(prepared.single.interruptedOneShot, 2);
       expect(controller.maintenanceFrozen, isTrue);
+      expect(maintenanceNotifications, [true]);
+      await tester.pump(const Duration(seconds: 1));
+      expect(maintenanceNotifications, [true, true]);
       final calls = client.calls.length;
       expect(await controller.startConfiguration('cfg-a'), isFalse);
       expect(client.calls.length, calls);
+      maintenanceNotifications.clear();
       client.phase = 'idle';
-      await tester.pump(const Duration(seconds: 2));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
       expect(
         controller.maintenanceFrozen,
         isFalse,
@@ -726,6 +789,11 @@ void main() {
       );
       expect(client.autoLoginCalls, 0);
       expect(client.daemonStopCalls, 0);
+      expect(maintenanceNotifications, [false]);
+      final polls = client.updates.length;
+      await tester.pump(const Duration(seconds: 1));
+      expect(client.updates.length, polls + 1);
+      expect(maintenanceNotifications, [false]);
       client.phase = 'requested';
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
@@ -733,12 +801,56 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
       expect(committed, 1);
+      await tester.pump(const Duration(seconds: 1));
+      expect(committed, 1);
       final closing = controller.close();
       await tester.pumpAndSettle();
       await closing;
       controller.dispose();
     },
   );
+  testWidgets(
+    'attached headless GUI acknowledges temporary consent without exiting',
+    (tester) async {
+      final client = _MaintenanceClient();
+      client.daemon = const DaemonStatus(
+        productVersion: 'fixture',
+        buildId: 'fixture',
+        pid: 1,
+        status: 'running',
+        mode: 'headless',
+      );
+      final controller = GuiController(
+        bootstrapper: _Bootstrapper(mode: 'headless'),
+        connector: (_) async => client,
+        pollDelay: const Duration(days: 1),
+      );
+      addTearDown(controller.dispose);
+      final prompts = <MaintenanceStatus>[];
+      controller.onMaintenancePrepare = (status) async {
+        prompts.add(status);
+        return (accepted: true, visible: true);
+      };
+      controller.onMaintenanceCommit = () async {
+        fail('attached GUI used the desktop owner exit path');
+      };
+      await controller.start();
+      expect(controller.attachedToHeadless, isTrue);
+      client.phase = 'requested';
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(prompts.single.interruptedOneShot, 2);
+      expect(client.phase, 'prepared');
+      client.phase = 'committed';
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(client.daemonStopCalls, 0);
+      final closing = controller.close();
+      await tester.pumpAndSettle();
+      await closing;
+    },
+  );
+
   testWidgets('rejected maintenance consent never dispatches exit', (
     tester,
   ) async {
@@ -778,6 +890,9 @@ GuiController _controller(_Client client) => GuiController(
 );
 
 class _Bootstrapper implements GuiBootstrapper {
+  _Bootstrapper({this.mode = 'desktop'});
+
+  final String mode;
   @override
   Future<GuiBootstrapResult> bootstrap() async => GuiBootstrapResult.success(
     GuiBootstrap(
@@ -786,7 +901,7 @@ class _Bootstrapper implements GuiBootstrapper {
       productVersion: 'fixture',
       buildId: 'fixture',
       daemonPid: 1,
-      mode: 'desktop',
+      mode: mode,
     ),
   );
 }
@@ -1073,7 +1188,7 @@ const _daemon = DaemonStatus(
 const _profile = InstitutionProfile(
   id: 'jlu',
   displayName: '吉林大学',
-  protocolId: 'drcom-5.2.0-d',
+  protocolId: 'drcom520d',
 );
 const _configuration = ConfigurationSummary(
   version: 'fixture-version',
@@ -1081,7 +1196,7 @@ const _configuration = ConfigurationSummary(
   displayName: '',
   institutionProfileId: 'jlu',
   institutionDisplayName: '吉林大学',
-  authenticationProtocolId: 'drcom-5.2.0-d',
+  authenticationProtocolId: 'drcom520d',
   username: 'fixture-user',
   credentialStored: true,
   storageProtection: 'protected',
@@ -1092,7 +1207,7 @@ const _otherConfiguration = ConfigurationSummary(
   displayName: '',
   institutionProfileId: 'jlu',
   institutionDisplayName: '吉林大学',
-  authenticationProtocolId: 'drcom-5.2.0-d',
+  authenticationProtocolId: 'drcom520d',
   username: 'other-user',
   credentialStored: true,
   storageProtection: 'protected',
@@ -1124,7 +1239,12 @@ class _MaintenanceClient extends _Client implements SidraviaMaintenanceClient {
   @override
   Future<MaintenanceStatus> updateStatus() async {
     updates.add('status $phase');
-    return MaintenanceStatus(phase == 'idle' ? null : operation, phase, false);
+    return MaintenanceStatus(
+      phase == 'idle' ? null : operation,
+      phase,
+      false,
+      interruptedOneShot: phase == 'requested' ? 2 : 0,
+    );
   }
 
   @override

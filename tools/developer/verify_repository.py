@@ -16,6 +16,10 @@ from pathlib import Path
 from typing import Iterator, Sequence
 
 
+# Leave headroom below the Windows CreateProcess limit of 32,767 UTF-16 units.
+GOFMT_COMMAND_LIMIT = 24_000
+
+
 def main() -> int:
     args = parse_args()
     repo_root = Path(__file__).resolve().parents[2]
@@ -192,6 +196,24 @@ def run_and_print(check: Check, repo_root: Path, base_env: dict[str, str]) -> Ch
     return result
 
 
+def gofmt_batches(argv: list[str], files: list[str]) -> Iterator[list[str]]:
+    """Keep each gofmt invocation below the Windows command-line limit."""
+    # subprocess.run uses this quoting on Windows, including for paths with spaces.
+    prefix_size = len(subprocess.list2cmdline(argv).encode("utf-16-le")) // 2 + 1
+    batch = argv.copy()
+    size = prefix_size
+    for path in files:
+        path_size = len(subprocess.list2cmdline([path]).encode("utf-16-le")) // 2 + 1
+        if size + path_size > GOFMT_COMMAND_LIMIT and len(batch) > len(argv):
+            yield batch
+            batch = argv.copy()
+            size = prefix_size
+        batch.append(path)
+        size += path_size
+    if len(batch) > len(argv):
+        yield batch
+
+
 def run_go_checks(
     repo_root: Path,
     go_executable: str,
@@ -224,6 +246,7 @@ def run_go_checks(
         if gofmt_result.stderr:
             print(gofmt_result.stderr.rstrip(), file=sys.stderr)
         print()
+        results.append(gofmt_result)
     else:
         tracked_go_files = git_ls_result.stdout.strip().split("\n")
         tracked_go_files = [f for f in tracked_go_files if f]
@@ -233,27 +256,21 @@ def run_go_checks(
         tracked_go_files = [
             f for f in tracked_go_files if (repo_root / f).is_file()
         ]
-        if tracked_go_files:
-            gofmt_argv.extend(tracked_go_files)
-        gofmt_check = Check(argv=gofmt_argv)
-        gofmt_result = run_and_print(gofmt_check, repo_root, base_env)
-
-        # If gofmt exited 0 but has stdout, treat as failure
-        if gofmt_result.exit_code == 0 and gofmt_result.stdout.strip() != "":
-            gofmt_result = CheckResult(
-                argv=gofmt_result.argv,
-                exit_code=1,
-                stdout=gofmt_result.stdout,
-                stderr=gofmt_result.stderr + "\nFormatting issues found",
-                duration_seconds=gofmt_result.duration_seconds,
-            )
-            # Reprint with corrected status
-            print(f"Exit code: {gofmt_result.exit_code} (corrected)")
-            if gofmt_result.stderr:
+        if not tracked_go_files:
+            # With no paths, gofmt would read stdin instead of checking files.
+            message = "Skipped: no tracked Go files present"
+            print(message)
+            results.append(CheckResult(gofmt_argv, 0, message, ""))
+        for batch in gofmt_batches(gofmt_argv, tracked_go_files):
+            gofmt_result = run_and_print(Check(argv=batch), repo_root, base_env)
+            # gofmt -l exits 0 even when it lists unformatted files.
+            if gofmt_result.exit_code == 0 and gofmt_result.stdout.strip():
+                gofmt_result.exit_code = 1
+                gofmt_result.stderr += "\nFormatting issues found"
+                print(f"Exit code: {gofmt_result.exit_code} (corrected)")
                 print(gofmt_result.stderr.rstrip(), file=sys.stderr)
-            print()
-
-    results.append(gofmt_result)
+                print()
+            results.append(gofmt_result)
 
     # 3. go test -count=1 ./...
     test_check = Check(argv=[go_executable, "test", "-count=1", "./..."])

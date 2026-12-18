@@ -10,20 +10,25 @@ import (
 	"testing"
 	"time"
 
+	launchcontract "sidravia/internal/background/launch"
 	"sidravia/internal/connection/environment"
 	app "sidravia/internal/daemon/internal/application"
 	host "sidravia/internal/daemon/internal/endpoint"
 )
 
 type countingAutomaticLoginPerformer struct {
-	mu    sync.Mutex
-	count int
-	err   error
+	mu     sync.Mutex
+	count  int
+	called chan struct{}
+	err    error
 }
 
 func (p *countingAutomaticLoginPerformer) PerformAutomaticLogin(context.Context, func(app.AutomaticLoginCredentialEvent)) error {
 	p.mu.Lock()
 	p.count++
+	if p.count == 1 && p.called != nil {
+		close(p.called)
+	}
 	err := p.err
 	p.mu.Unlock()
 	return err
@@ -48,7 +53,7 @@ func waitForSinkSnapshots(t *testing.T, sink *fakeSnapshotSink, want int) {
 		}
 		select {
 		case <-ctx.Done():
-			t.Fatalf("timed out waiting for %d snapshots, got %d", want, want)
+			t.Fatalf("timed out waiting for %d snapshots, got %d", want, got)
 		default:
 			time.Sleep(time.Millisecond)
 		}
@@ -59,7 +64,7 @@ func TestDeliverSnapshotsInvokesAutomaticLoginOnceAfterFirstSnapshot(t *testing.
 	observer := newFakeObserver()
 	hostRunner := newFakeHostRunner()
 	sink := newFakeSnapshotSink()
-	performer := &countingAutomaticLoginPerformer{}
+	performer := &countingAutomaticLoginPerformer{called: make(chan struct{})}
 	shutdown := &fakeShutdown{activityDone: []<-chan struct{}{hostRunner.finished, observer.done, sink.done}}
 	rt := newLifecycleRuntimeWithAutomaticLogin(observer, hostRunner, sink, shutdown, discardLogger(), performer)
 
@@ -67,9 +72,11 @@ func TestDeliverSnapshotsInvokesAutomaticLoginOnceAfterFirstSnapshot(t *testing.
 	observer.addSnapshot(environment.NewSnapshot(2, time.Unix(101, 0), nil))
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	result := runRuntime(rt, ctx)
 
 	waitForSinkSnapshots(t, sink, 2)
+	waitForSignal(t, performer.called, "automatic login callback")
 	if got := performer.Count(); got != 1 {
 		t.Fatalf("automatic login count = %d, want 1", got)
 	}
@@ -83,7 +90,7 @@ func TestDeliverSnapshotsAutomaticLoginFailureDoesNotTerminateDaemon(t *testing.
 	observer := newFakeObserver()
 	hostRunner := newFakeHostRunner()
 	sink := newFakeSnapshotSink()
-	performer := &countingAutomaticLoginPerformer{err: errors.New("account-marker password-marker /private/path cause-marker")}
+	performer := &countingAutomaticLoginPerformer{called: make(chan struct{}), err: errors.New("account-marker password-marker /private/path cause-marker")}
 	shutdown := &fakeShutdown{activityDone: []<-chan struct{}{hostRunner.finished, observer.done, sink.done}}
 	var logs bytes.Buffer
 	rt := newLifecycleRuntimeWithAutomaticLogin(observer, hostRunner, sink, shutdown, bufferLogger(&logs), performer)
@@ -95,9 +102,11 @@ func TestDeliverSnapshotsAutomaticLoginFailureDoesNotTerminateDaemon(t *testing.
 	observer.addSnapshot(environment.NewSnapshot(2, time.Unix(101, 0), nil))
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	result := runRuntime(rt, ctx)
 
 	waitForSinkSnapshots(t, sink, 2)
+	waitForSignal(t, performer.called, "automatic login callback")
 
 	// Verify the runtime is still running (not terminated by the failure).
 	select {
@@ -137,8 +146,13 @@ func TestDeliverSnapshotsAutomaticLoginFailureDoesNotTerminateDaemon(t *testing.
 }
 
 func TestAutomaticLoginRequiresHostAdmission(t *testing.T) {
+	checkHostAdmission(t, launchcontract.Options{Mode: launchcontract.ModeHeadless})
+	checkHostAdmission(t, launchcontract.WindowsService())
+}
+
+func checkHostAdmission(t *testing.T, options launchcontract.Options) {
 	for _, success := range []bool{false, true} {
-		t.Run(fmt.Sprintf("admitted-%v", success), func(t *testing.T) {
+		t.Run(fmt.Sprintf("service-%v/admitted-%v", options.OwnedByWindowsService(), success), func(t *testing.T) {
 			observer := newFakeObserver()
 			observer.addSnapshot(environment.NewSnapshot(1, time.Now(), nil))
 			hostRunner := newFakeHostRunner()
@@ -146,6 +160,7 @@ func TestAutomaticLoginRequiresHostAdmission(t *testing.T) {
 			performer := &countingAutomaticLoginPerformer{}
 			shutdown := &fakeShutdown{activityDone: []<-chan struct{}{observer.done, hostRunner.finished}}
 			rt := newLifecycleRuntimeWithAutomaticLogin(observer, hostRunner, sink, shutdown, discardLogger(), performer)
+			rt.launchOptions = options
 			release := make(chan struct{})
 			rt.hostRunner = func(ctx context.Context, cfg host.Config) error {
 				defer close(hostRunner.finished)

@@ -7,6 +7,7 @@ import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_controller.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_notifications.dart';
 import 'package:sidravia_gui/features/announcements/school_announcement_window.dart';
+import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/preferences/gui_preferences.dart';
 import 'package:sidravia_gui/preferences/gui_settings.dart';
 
@@ -15,6 +16,16 @@ import '../../support/announcement_state.dart' as data;
 const windowChannel = MethodChannel(schoolAnnouncementChannelName);
 const notificationChannel = MethodChannel(systemNotificationsChannelName);
 const desktopChannel = MethodChannel(desktopPresenceChannelName);
+const jluPersonalized = InstitutionProfile(
+  id: 'jlu',
+  displayName: '吉林大学',
+  protocolId: 'drcom',
+  announcement: AnnouncementMetadata(
+    url: 'http://login.jlu.edu.cn/notice.php?id=',
+    clientWidth: 600,
+    clientHeight: 460,
+  ),
+);
 Future<void> callback(
   MethodChannel channel,
   String method,
@@ -49,12 +60,14 @@ void main() {
   late SchoolAnnouncementController owner;
   final opens = <MethodCall>[];
   final notices = <MethodCall>[];
+  int windowCloses = 0;
   bool? visible;
   Object? windowReply;
   Object? notificationReply;
   setUp(() async {
     opens.clear();
     notices.clear();
+    windowCloses = 0;
     visible = true;
     windowReply = 'opened';
     notificationReply = 'submitted';
@@ -65,6 +78,7 @@ void main() {
         opens.add(call);
         return windowReply;
       }
+      if (call.method == 'close') windowCloses++;
       return null;
     });
     messenger.setMockMethodCallHandler(notificationChannel, (call) async {
@@ -149,6 +163,145 @@ void main() {
   }
 
   test(
+    'JLU sends one encoded ID for manual and matching automatic announcements',
+    () async {
+      const account = 'student+test&x=#';
+      final configurations = [data.configuration(username: account)];
+      await owner.start();
+      owner.updateCapabilities(
+        data.capabilities(
+          profiles: [jluPersonalized],
+          configurations: configurations,
+          sessions: [data.session(data.success, accountName: account)],
+        ),
+      );
+      await settleWork();
+      expect(
+        opens.single.arguments['url'],
+        'http://login.jlu.edu.cn/notice.php?id=student%2Btest%26x%3D%23',
+      );
+
+      expect(await owner.openManually(), SchoolAnnouncementOpenResult.opened);
+      final url = Uri.parse(opens.last.arguments['url'] as String);
+      expect(url.host, 'login.jlu.edu.cn');
+      expect(url.path, '/notice.php');
+      expect(url.queryParameters, {'id': account});
+      expect(url.hasFragment, isFalse);
+
+      final pending = owner.openManually();
+      owner.updateCapabilities(
+        data.capabilities(
+          profiles: [jluPersonalized],
+          configurations: [data.configuration(username: 'another-student')],
+          sessions: [data.session(data.success)],
+        ),
+      );
+      expect(await pending, SchoolAnnouncementOpenResult.failed);
+      expect(opens, hasLength(2));
+      expect(windowCloses, 1);
+      expect(await owner.openManually(), SchoolAnnouncementOpenResult.opened);
+      expect(opens.last.arguments['url'], endsWith('?id=another-student'));
+      expect(windowCloses, 1);
+    },
+  );
+
+  test(
+    'JLU uses the same entry with an empty ID when no account matches',
+    () async {
+      final configurations = [data.configuration(username: '')];
+      await owner.start();
+      owner.updateCapabilities(
+        data.capabilities(
+          profiles: [jluPersonalized],
+          configurations: configurations,
+        ),
+      );
+      expect(await owner.openManually(), SchoolAnnouncementOpenResult.opened);
+      owner.updateCapabilities(
+        data.capabilities(
+          profiles: [jluPersonalized],
+          configurations: configurations,
+          sessions: [data.session(data.success)],
+        ),
+      );
+      await settleWork();
+      expect(
+        opens.map((call) => call.arguments['url']),
+        List.filled(2, 'http://login.jlu.edu.cn/notice.php?id='),
+      );
+    },
+  );
+
+  test(
+    'manual announcement uses idle selection and then the active account',
+    () async {
+      preferences.announcementFrequency = GuiAnnouncementFrequency.manualOnly;
+      await owner.start();
+      final configurations = [
+        data.configuration(),
+        data.configuration(id: 'other', username: 'selected'),
+      ];
+      owner.updateCapabilities(
+        data.capabilities(
+          profiles: [jluPersonalized],
+          configurations: configurations,
+          selectedConfigurationId: 'other',
+        ),
+      );
+      expect(owner.available, isTrue);
+      expect(await owner.openManually(), SchoolAnnouncementOpenResult.opened);
+      expect(opens.last.arguments['url'], endsWith('?id=selected'));
+
+      owner.updateCapabilities(
+        data.capabilities(
+          profiles: [jluPersonalized],
+          configurations: configurations,
+          selectedConfigurationId: 'other',
+          sessions: [data.session(data.success)],
+        ),
+      );
+      expect(windowCloses, 1);
+      expect(await owner.openManually(), SchoolAnnouncementOpenResult.opened);
+      expect(opens.last.arguments['url'], endsWith('?id=account'));
+    },
+  );
+
+  for (final (reason, accountName) in [
+    ('logout', 'account'),
+    ('logout without a matching account', 'other-account'),
+    ('manual-only preference', 'account'),
+    ('manual-only preference without a matching account', 'other-account'),
+  ]) {
+    test('JLU dismisses an automatic notification after $reason', () async {
+      preferences.hiddenAnnouncementBehavior =
+          GuiHiddenAnnouncementBehavior.notify;
+      queryReply(false);
+      await owner.start();
+      owner.updateCapabilities(
+        data.capabilities(
+          profiles: [jluPersonalized],
+          sessions: [data.session(data.success, accountName: accountName)],
+        ),
+      );
+      await settleWork();
+      final token = notices
+          .singleWhere((call) => call.method == 'show')
+          .arguments['token'];
+      if (reason.startsWith('logout')) {
+        owner.updateCapabilities(
+          data.capabilities(profiles: [jluPersonalized]),
+        );
+      } else {
+        preferences.announcementFrequency = GuiAnnouncementFrequency.manualOnly;
+      }
+      expect(notices.last.method, 'dismiss');
+      await callback(notificationChannel, 'clicked', token);
+      await settleWork();
+      expect(opens, isEmpty);
+    });
+  }
+
+  test(
     'stale hidden cache queries visible and opens once without toast',
     () async {
       await visibility(false);
@@ -225,7 +378,7 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 2100));
         }
         await settleWork();
-        expect(owner.feedback, '公告暂未显示，无法确认窗口状态，可在首页查看');
+        expect(owner.feedback, '无法确认窗口状态，公告暂未显示。可在首页查看');
         expect(opens, isEmpty);
         expect(notices.where((c) => c.method == 'show'), isEmpty);
         expect(preferences.lastAutomaticAnnouncementDate, '2026-10-10');
@@ -506,7 +659,7 @@ void main() {
       await callback(notificationChannel, 'clicked', token);
       await settleWork();
       expect(opens, isEmpty);
-      expect(owner.feedback, '当前学校公告暂不可用');
+      expect(owner.feedback, '暂时无法查看该校公告');
       await success(revision: 2);
       expect(notices.where((c) => c.method == 'show'), hasLength(1));
       await success(revision: 3, minutes: 1);

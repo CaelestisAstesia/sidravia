@@ -2,6 +2,7 @@ package daemonctl
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -10,8 +11,37 @@ import (
 	"sidravia/internal/installation/userservice/registration"
 )
 
+var errMachineService = errors.New("Windows 系统服务不使用应用后台记录")
+
+// A machine installation has no application runtime. Never read a stale
+// runtime record or start an application daemon in its place.
+func applicationRuntimePath(ns productlayout.Namespace) (string, error) {
+	if !ns.IsProduction() {
+		layout, err := productlayout.ResolveNamespace(ns)
+		return layout.RuntimeInfoPath, err
+	}
+	layout, facts, err := productlayout.ResolveInstallation()
+	if err != nil {
+		return "", err
+	}
+	return installedRuntimePath(layout, facts)
+}
+
+func installedRuntimePath(layout productlayout.Layout, facts productlayout.Installation) (string, error) {
+	if facts.Package == "msi" && !facts.IsPerUserMSI() {
+		if facts.DataMode != productlayout.ModeInstalled || facts.CommandOwner != "system" {
+			return "", ErrInstallationMismatch
+		}
+		return "", errMachineService
+	}
+	return layout.RuntimeInfoPath, nil
+}
+
 func serviceLayout(ns productlayout.Namespace) (productlayout.Layout, bool, error) {
 	if !ns.IsProduction() {
+		return productlayout.Layout{}, false, nil
+	}
+	if productlayout.RunningInSidraviaFlatpak() {
 		return productlayout.Layout{}, false, nil
 	}
 	layout, registered, err := registration.Lookup()
@@ -48,17 +78,26 @@ func ProbeRegisteredService(ctx context.Context, identity Identity, layout produ
 }
 
 func connectService(ctx context.Context, identity Identity, layout productlayout.Layout) (Client, error) {
+	conn, err := connectServiceGeneration(ctx, identity, layout)
+	return conn.Client, err
+}
+
+func connectServiceGeneration(ctx context.Context, identity Identity, layout productlayout.Layout) (GenerationConnection, error) {
 	result, err := ProbeRegisteredService(ctx, identity, layout)
 	if err != nil {
-		return nil, err
+		return GenerationConnection{}, err
 	}
 	if result.State == ProbeIncompatible {
-		return nil, ErrIncompatibleGeneration
+		return GenerationConnection{}, ErrIncompatibleGeneration
 	}
 	if result.State != ProbeReachable {
-		return nil, ErrDaemonStopped
+		return GenerationConnection{}, ErrDaemonStopped
 	}
-	return Connect(ctx, identity, result.Info)
+	conn, err := Connect(ctx, identity, result.Info)
+	if err != nil {
+		return GenerationConnection{}, err
+	}
+	return connectionForGeneration(conn, result.Info), nil
 }
 
 // WaitForService confirms the registered unit's IPC, not merely systemd ActiveState.
@@ -89,10 +128,16 @@ func bootstrapService(identity Identity, layout productlayout.Layout) (DesktopBo
 	if err != nil {
 		return DesktopBootstrapResult{}, err
 	}
-	if result.State != ProbeReachable {
+	switch result.State {
+	case ProbeStopped:
 		return DesktopBootstrapResult{}, ErrDaemonStopped
+	case ProbeIncompatible:
+		return DesktopBootstrapResult{}, ErrIncompatibleGeneration
+	case ProbeReachable:
+		return DesktopBootstrapResult{Info: result.Info, Status: *result.Status}, nil
+	default:
+		return DesktopBootstrapResult{}, ErrConnectionUnavailable
 	}
-	return DesktopBootstrapResult{Info: result.Info, Status: *result.Status}, nil
 }
 
 func probeDefault(identity Identity) (ProbeResult, error) {
@@ -108,7 +153,13 @@ func probeDefault(identity Identity) (ProbeResult, error) {
 	if registered {
 		return ProbeRegisteredService(context.Background(), identity, layout)
 	}
-	return probe(identity, deps)
+	result, err := probeWithNamespace(identity, ns, deps)
+	if errors.Is(err, errMachineService) {
+		ctx, cancel := context.WithTimeout(context.Background(), deps.callTimeout)
+		defer cancel()
+		return probeMachineStatus(ctx, identity)
+	}
+	return result, err
 }
 
 // HasService reports a matching registration, without starting the daemon.
@@ -119,4 +170,15 @@ func HasService() (bool, error) {
 	}
 	_, registered, err := serviceLayout(ns)
 	return registered, err
+}
+
+func probeMachineStatus(ctx context.Context, identity Identity) (ProbeResult, error) {
+	conn, result, err := openMachine(ctx, identity)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	if err := conn.Client.Close(); err != nil {
+		return ProbeResult{}, wrapSafeOperation("关闭 Windows 系统服务连接", err)
+	}
+	return result, nil
 }

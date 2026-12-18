@@ -25,8 +25,8 @@ JSONL 文件：`tools/drcom520d_mock_server/traces/时间戳.jsonl`。
 
 ## 客户端向量 fixture（仅虚构凭据）
 
-`tools/drcom520d_mock_server/tests/fixtures/d520_client_vectors_v1.json` 是一份版本化的
-D520 客户端向量，覆盖 Challenge、Login（成功与拒绝）、KA1、KA2 Type 1/3 与 Logout 的
+`tools/drcom520d_mock_server/tests/fixtures/drcom520d_client_vectors_v1.json` 是一份版本化的
+DrCOM520D 客户端向量，覆盖 Challenge、Login（成功与拒绝）、KA1、KA2 Type 1/3 与 Logout 的
 完整 lowercase hex 报文，以及命名的 crypto 中间值（MD5-A/B/C、MAC XOR、CRC-1968、Auth
 Info、KA2 Tail）。它只使用固定虚构凭据（`student-test` / `local-test-password`），
 不含真实账号、密码、MAC、服务器地址、Auth Info、Tail 或抓包。
@@ -37,7 +37,7 @@ fixture 是数据，不是可执行源码，也不依赖 `参考/` 快照。配�
 mock `ServerCore`、把每个 crypto 中间值喂给 mock `codec`，证明 fixture 与当前 mock
 行为一致。该测试纯内存运行，不启动 UDP 监听，也不导入 `参考/`。
 
-真实的 Go D520 客户端对 mock 的活线验证（loopback UDP 六阶段）待 Go D520 任务提供；
+真实的 Go DrCOM520D 客户端对 mock 的活线验证（loopback UDP 六阶段）待 Go DrCOM520D 任务提供；
 fixture 测试只保证静态报文与 mock 行为一致，不等同于活线客户端验收。
 
 ## 固定示例账户与客户端设置
@@ -91,7 +91,7 @@ python -B -m drcom520d_mock_server --example --port 0 `
 ```
 
 另一个终端读取 ready 文件，把 `host`/`port` 注入待测客户端而不是写死 `61440`
-（Go D520 任务提供活线客户端）：
+（Go DrCOM520D 任务提供活线客户端）：
 
 ```powershell
 $ready = Get-Content -Raw -Encoding utf8 .\.tmp\drcom-ready.json |
@@ -426,7 +426,7 @@ Ethernet linktype 1、IPv4、UDP，并严格校验长度和方向；不支持 pc
 | 配置启动失败 | JSON 必须为 UTF-8 严格 schema；检查未知/缺失字段、类型、hex 长度、重复用户名以及 `credentials_are_fictional=true` |
 | 场景不符合预期 | `--scenario-file` 会覆盖 `--scenario`；检查每个 operation 的独立计数与 `repeat_last` |
 | trace 创建/写入失败 | 路径父目录须可创建且目标文件不能已存在；检查磁盘、权限和编码。trace 是必需证据，失败会在绑定前拒绝或在运行中安全停止 |
-| 客户端某阶段与 mock 不一致 | 确认服务端使用 `normal`、示例账户和相同 port；核对 `tests/fixtures/d520_client_vectors_v1.json` 的请求/响应与 crypto 中间值；从失败阶段前一条 `validation_decision`、`crypto_check` 与 `datagram_dropped` 定位 |
+| 客户端某阶段与 mock 不一致 | 确认服务端使用 `normal`、示例账户和相同 port；核对 `tests/fixtures/drcom520d_client_vectors_v1.json` 的请求/响应与 crypto 中间值；从失败阶段前一条 `validation_decision`、`crypto_check` 与 `datagram_dropped` 定位 |
 | ready 一直不是 ready | 检查进程退出码与 stderr；配置、scenario 或 trace 在绑定前失败时不会发布 ready |
 | transcript compare 返回 1/2 | 1 看首个 `field_path` 语义差异；2 先修复 schema、自完整性、hex、endpoint 或输入文件格式 |
 

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+	"time"
 
 	launchcontract "sidravia/internal/background/launch"
+	connectionconfig "sidravia/internal/connection/config"
 	"sidravia/internal/ipc/contract"
 )
 
@@ -17,22 +19,45 @@ type ipcDispatcher struct {
 	open           openCoordinator
 	productVersion string
 	buildID        string
+	memberContext  context.Context
+	cancelMembers  context.CancelFunc
 
-	mu               sync.Mutex // held through admission and execution; precedes application.operationMu
+	mu               sync.RWMutex // held through admission and execution; precedes application.operationMu
 	state            maintenanceState
 	restoreAvailable bool
+	advancedRecovery advancedRecoveryChoices
 	alive            func() bool
 	closeOwner       func()
 	closed           bool
 }
 
 func newIPCDispatcher(application *Application, productVersion, buildID string, options launchcontract.Options, open openCoordinator) *ipcDispatcher {
-	return &ipcDispatcher{
+	dispatcher := &ipcDispatcher{
 		application:      application,
 		options:          options,
 		open:             open,
-		restoreAvailable: options.SkipAutoLogin,
+		restoreAvailable: options.SkipAutoLogin && !options.OwnedByWindowsService(),
 		productVersion:   productVersion, buildID: buildID,
+	}
+	if options.SessionMode == contract.SessionMulti {
+		dispatcher.memberContext, dispatcher.cancelMembers = context.WithCancel(context.Background())
+		if options.SkipAutoLogin {
+			dispatcher.advancedRecovery.excluded = make(map[connectionconfig.ID]bool)
+		}
+	}
+	return dispatcher
+}
+
+// memberOperation transfers an advanced configuration request to the daemon
+// after dispatch. Disconnect can lose its receipt, but explicit down and daemon
+// shutdown still cancel work through their existing ownership boundaries.
+func (dispatcher *ipcDispatcher) memberOperation() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(dispatcher.memberContext, 30*time.Second)
+}
+
+func (dispatcher *ipcDispatcher) cancelMemberOperations() {
+	if dispatcher.cancelMembers != nil {
+		dispatcher.cancelMembers()
 	}
 }
 
@@ -42,10 +67,44 @@ func (dispatcher *ipcDispatcher) dispatch(ctx context.Context, method string, pa
 		return dispatchBusiness(dispatcher.application, ctx, method, payload)
 	case contract.MethodDiagnosticsExport:
 		return dispatchDiagnosticsExport(dispatcher.application, dispatcher.productVersion, dispatcher.buildID, ctx, method, payload)
+	case contract.MethodOrdinaryAutomationGet, contract.MethodOrdinaryAutomationUpdate:
+		return dispatcher.application.handleOrdinaryAutomation(ctx, method, payload)
+	case contract.MethodDaemonIssues:
+		return dispatcher.application.readIssues(ctx, payload)
 	case contract.MethodDaemonStatus:
 		return dispatchStatus(dispatcher.productVersion, dispatcher.buildID, dispatcher.options, ctx, method, payload)
 	case contract.MethodDaemonStop:
-		return dispatchDaemon(ctx, method, payload)
+		data, err := dispatchDaemon(ctx, method, payload)
+		if err == nil {
+			noteRecoveryChoice(ctx, "")
+		}
+		return data, err
+	case contract.MethodSessionForConfiguration:
+		req, err := contract.DecodeConfigurationIDPayload(payload)
+		id := connectionconfig.ID(req.ConfigurationID)
+		if err != nil || !id.Valid() {
+			return nil, invalidArgumentError()
+		}
+		snapshot, err := dispatcher.application.configurationSession(ctx, id)
+		if err != nil {
+			return nil, sessionError(err)
+		}
+		return encodeSessionResult(snapshot)
+	case contract.MethodSessionStopConfiguration:
+		request, err := contract.DecodeConfigurationIDPayload(payload)
+		if err != nil || !connectionconfig.ID(request.ConfigurationID).Valid() {
+			return nil, invalidArgumentError()
+		}
+		id := connectionconfig.ID(request.ConfigurationID)
+		result, err := dispatcher.application.stopConfiguration(ctx, id)
+		if err != nil {
+			return nil, sessionError(err)
+		}
+		data, err := json.Marshal(result)
+		if err != nil {
+			return nil, sessionError(err)
+		}
+		return data, nil
 	case contract.MethodSessionStartOneShot,
 		contract.MethodSessionStartConfiguration,
 		contract.MethodSessionStop,

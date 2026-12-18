@@ -129,7 +129,7 @@ func TestWindowsSecureTempHasFinalDACLBeforeAnyPayloadWrite(t *testing.T) {
 	if err := operations.ensureDirectory(directory, owner); err != nil {
 		t.Fatal(err)
 	}
-	temp, err := operations.createTemp(directory, owner)
+	temp, err := operations.createTemp(directory, "runtime", owner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,17 +154,17 @@ func TestWindowsSecureTempRetriesNameCollisions(t *testing.T) {
 	first := bytes.Repeat([]byte{0x11}, secureTempRandomBytes)
 	second := bytes.Repeat([]byte{0x22}, secureTempRandomBytes)
 	secureTempRandom = &sequenceReader{data: append(first, second...)}
-	collision := filepath.Join(directory, secureTempBasename(first))
+	collision := filepath.Join(directory, secureTempBasename("runtime", first))
 	if err := os.WriteFile(collision, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	temp, err := operations.createTemp(directory, owner)
+	temp, err := operations.createTemp(directory, "runtime", owner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer operations.removeTemp(temp.Name())
 	defer temp.Close()
-	if got, want := filepath.Base(temp.Name()), secureTempBasename(second); got != want {
+	if got, want := filepath.Base(temp.Name()), secureTempBasename("runtime", second); got != want {
 		t.Fatalf("temp basename = %q, want %q", got, want)
 	}
 }
@@ -180,11 +180,11 @@ func TestWindowsSecureTempExhaustsNameCollisionsBeforePayloadWrite(t *testing.T)
 	defer func() { secureTempRandom = oldRandom }()
 	random := bytes.Repeat([]byte{0x33}, secureTempRandomBytes)
 	secureTempRandom = bytes.NewReader(bytes.Repeat(random, secureTempAttempts))
-	collision := filepath.Join(directory, secureTempBasename(random))
+	collision := filepath.Join(directory, secureTempBasename("runtime", random))
 	if err := os.WriteFile(collision, []byte("sentinel"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := operations.createTemp(directory, owner); err == nil {
+	if _, err := operations.createTemp(directory, "runtime", owner); err == nil {
 		t.Fatal("createTemp succeeded after bounded collisions")
 	}
 	data, err := os.ReadFile(collision)

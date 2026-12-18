@@ -14,11 +14,16 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"sidravia/internal/background/instancelock"
+	"sidravia/internal/background/winservice"
 	"sidravia/internal/document/securefile"
 )
 
 // Run starts the daemon host on Windows.
 func Run(ctx context.Context, cfg Config) error {
+	if cfg.WindowsService {
+		return runService(ctx, cfg)
+	}
 	token := windows.GetCurrentProcessToken()
 	defer token.Close()
 
@@ -29,7 +34,7 @@ func Run(ctx context.Context, cfg Config) error {
 	sid := tokenUser.User.Sid.String()
 
 	// Create a namespace-owned mutex for single-instance enforcement.
-	mutexName := daemonMutexName(sid, cfg.Namespace)
+	mutexName := instancelock.RuntimeMutexName(sid, cfg.Namespace)
 	mutexNameUTF16, err := windows.UTF16PtrFromString(mutexName)
 	if err != nil {
 		return fmt.Errorf("host: mutex name: %w", err)
@@ -105,4 +110,23 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 
 	return nil
+}
+
+// Service startup requires the authorized pipe. Never publish a user runtime
+// record or start the loopback server for a service, even on listen failure.
+func runService(ctx context.Context, cfg Config) error {
+	if cfg.ServeLocal == nil {
+		return &startupFailure{"ipc_listen", errors.New("host: missing service handler")}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	listener, err := winservice.Listen(cfg.BuildID, cfg.ProductVersion, cfg.ServiceOperator)
+	if err != nil {
+		return &startupFailure{"ipc_listen", fmt.Errorf("host: listen service IPC: %w", err)}
+	}
+	host := startLocal(ctx, listener, listener.Authenticate, cfg)
+	host.signalReady(ctx, cfg.OnReady)
+	<-host.done
+	return host.err
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -22,6 +23,7 @@ type Snapshot = session.Snapshot
 // Dependencies provides session-level dependencies that the Supervisor
 // passes to each created session.
 type Dependencies struct {
+	MultiSession               bool
 	Now                        func() time.Time
 	RetryPolicy                session.RetryPolicy
 	RetryScheduler             session.RetryScheduler
@@ -42,6 +44,7 @@ const (
 // Supervisor manages authentication sessions with single-active admission.
 // At most one non-stopped MaintainAuthentication session may exist at a time.
 type Supervisor struct {
+	multiSession        bool
 	mu                  sync.Mutex // protects the session registry, admission state, subscriptions and latest network
 	sessions            map[ID]*managedSession
 	sessionSequence     uint64
@@ -60,7 +63,7 @@ type managedSession struct {
 	state                 sessionState
 	operationMu           sync.Mutex
 	reserved              bool
-	retiring              bool // shutdown started; network delivery no longer needs this actor
+	retirementDone        chan struct{} // non-nil while shutdown and removal are in progress; protected by mu
 	stateChange           chan struct{}
 	stopForwarding        chan struct{}
 	stopForwardingOnce    sync.Once
@@ -71,7 +74,8 @@ type managedSession struct {
 // New creates a Supervisor with the given session-level dependencies.
 func New(deps Dependencies) *Supervisor {
 	return &Supervisor{
-		sessions: make(map[ID]*managedSession),
+		multiSession: deps.MultiSession,
+		sessions:     make(map[ID]*managedSession),
 		sessionDependencies: session.Dependencies{
 			Now:                        deps.Now,
 			RetryPolicy:                deps.RetryPolicy,
@@ -100,7 +104,11 @@ func (s *Supervisor) StartResolved(
 		return "", Snapshot{}, fmt.Errorf("supervisor is closed")
 	}
 
-	if intent == session.MaintainAuthentication {
+	if err := s.CheckBinding(definition.Configuration.NetworkBindingPolicy); err != nil {
+		s.mu.Unlock()
+		return "", Snapshot{}, err
+	}
+	if !s.multiSession && intent == session.MaintainAuthentication {
 		for _, ms := range s.sessions {
 			if (ms.state != stateStopped || ms.reserved) && ms.intent == session.MaintainAuthentication {
 				s.mu.Unlock()
@@ -177,6 +185,8 @@ func (s *Supervisor) StartResolved(
 // rollbackNewSession preserves the start cause and retains the resource when
 // shutdown fails. A successful shutdown drains publications before removal.
 func (s *Supervisor) rollbackNewSession(id ID, ms *managedSession, cause error) error {
+	ms.operationMu.Lock()
+	defer ms.operationMu.Unlock()
 	if shutdownErr := s.shutdownAndRemove(id, ms); shutdownErr != nil {
 		return errors.Join(cause, fmt.Errorf("shutdown after failed start: %w", shutdownErr))
 	}
@@ -185,8 +195,14 @@ func (s *Supervisor) rollbackNewSession(id ID, ms *managedSession, cause error) 
 
 func (s *Supervisor) shutdownAndRemove(id ID, ms *managedSession) error {
 	s.mu.Lock()
-	ms.retiring = true
+	ms.retirementDone = make(chan struct{})
 	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		close(ms.retirementDone)
+		ms.retirementDone = nil
+		s.mu.Unlock()
+	}()
 	if err := ms.actor.Shutdown(context.Background()); err != nil {
 		return err
 	}
@@ -218,6 +234,28 @@ func (s *Supervisor) Stop(ctx context.Context, id ID) (Snapshot, error) {
 	ms.operationMu.Lock()
 	defer ms.operationMu.Unlock()
 	return s.stopManaged(ctx, id, ms)
+}
+
+// EnsureStopped waits for this actor to release its Run before acknowledging
+// a configuration-scoped down. It returns whether it requested a transition.
+func (s *Supervisor) EnsureStopped(ctx context.Context, id ID) (bool, error) {
+	ms, err := s.managed(id)
+	if err != nil {
+		return false, err
+	}
+	ms.operationMu.Lock()
+	defer ms.operationMu.Unlock()
+	before, err := ms.actor.Snapshot(ctx)
+	if err != nil {
+		return false, err
+	}
+	if before.State == session.Suspended {
+		return false, nil
+	}
+	if _, err := s.stopManaged(ctx, id, ms); err != nil {
+		return false, err
+	}
+	return true, s.waitStopped(ctx, id, ms)
 }
 
 func (s *Supervisor) stopManaged(ctx context.Context, id ID, ms *managedSession) (Snapshot, error) {
@@ -472,17 +510,23 @@ func (s *Supervisor) GetBusiness(ctx context.Context, id ID) (session.BusinessSn
 // List returns snapshots for all known sessions.
 func (s *Supervisor) List(ctx context.Context) ([]Snapshot, error) {
 	s.mu.Lock()
-	actors := make([]*session.AuthenticationSession, 0, len(s.sessions))
-	for _, ms := range s.sessions {
-		actors = append(actors, ms.actor)
-	}
+	targets := maps.Clone(s.sessions)
 	s.mu.Unlock()
 
-	snapshots := make([]Snapshot, 0, len(actors))
-	for _, actor := range actors {
-		snapshot, err := actor.Snapshot(ctx)
+	snapshots := make([]Snapshot, 0, len(targets))
+	for id, target := range targets {
+		snapshot, err := target.actor.Snapshot(ctx)
+		if errors.Is(err, session.ErrAuthenticationSessionClosed) {
+			removed, waitErr := s.removedAfterClose(ctx, id, target)
+			if waitErr != nil {
+				return nil, waitErr
+			}
+			if removed {
+				continue
+			}
+		}
 		if err != nil {
-			return nil, fmt.Errorf("snapshot session: %w", err)
+			return nil, fmt.Errorf("snapshot session %q: %w", id, err)
 		}
 		snapshots = append(snapshots, snapshot)
 	}
@@ -490,6 +534,27 @@ func (s *Supervisor) List(ctx context.Context) ([]Snapshot, error) {
 		return snapshots[left].AuthenticationSessionID < snapshots[right].AuthenticationSessionID
 	})
 	return snapshots, nil
+}
+
+// A closed actor can precede its terminal removal event. Only omit it after
+// the registry confirms removal; failed shutdowns remain observable errors.
+func (s *Supervisor) removedAfterClose(ctx context.Context, id ID, target *managedSession) (bool, error) {
+	s.mu.Lock()
+	done := target.retirementDone
+	s.mu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessions[id] != target, nil
 }
 
 // Close ends all subscriptions with connection-wide discontinuity before
@@ -520,4 +585,13 @@ func (s *Supervisor) Close() error {
 // Wait blocks until all internal goroutines have exited.
 func (s *Supervisor) Wait() {
 	s.revisionForwarders.Wait()
+}
+
+var ErrExplicitBindingRequired = errors.New("explicit interface and local IPv4 required")
+
+func (s *Supervisor) CheckBinding(policy session.NetworkBindingPolicy) error {
+	if s.multiSession && policy.Mode != session.ExplicitInterfaceAndLocalIPv4 {
+		return ErrExplicitBindingRequired
+	}
+	return nil
 }

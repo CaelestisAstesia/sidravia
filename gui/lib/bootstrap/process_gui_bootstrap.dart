@@ -13,11 +13,18 @@ typedef DesktopBootstrapLauncher = Future<GuiBootstrapProcess> Function(
 );
 
 class ProcessGuiBootstrap
-    implements GuiBootstrapper, GuiManagedBootstrapper, GuiCoreRestarter {
+    implements
+        GuiBootstrapper,
+        GuiExplicitStarter,
+        GuiManagedBootstrapper,
+        GuiHeadlessBootstrapper,
+        GuiCoreRestarter {
   ProcessGuiBootstrap({
     this.logLevel,
     this.skipAutoLogin = false,
-    this.timeout = const Duration(seconds: 10),
+    this.startOnOpen = true,
+    this.msiRecoveryOperation,
+    this.timeout = const Duration(seconds: 145),
     this.maximumOutputBytes = 64 * 1024,
     bool Function()? isWindows,
     bool Function()? isLinux,
@@ -33,6 +40,13 @@ class ProcessGuiBootstrap
   final String Function()? logLevel;
   final Duration timeout;
   final bool skipAutoLogin;
+  final bool startOnOpen;
+  final String? msiRecoveryOperation;
+  bool _opened = false;
+
+  @override
+  Future<GuiBootstrapResult> startExplicitly() =>
+      _run('bootstrap', logLevel?.call());
   final int maximumOutputBytes;
   final bool Function() _isWindows;
   final bool Function() _isLinux;
@@ -55,17 +69,38 @@ class ProcessGuiBootstrap
   }
 
   @override
-  Future<GuiBootstrapResult> bootstrap() => _run('bootstrap', logLevel?.call());
+  Future<GuiBootstrapResult> bootstrap() {
+    final recovery = _opened ? null : msiRecoveryOperation;
+    final start = !_opened && (startOnOpen || recovery != null);
+    _opened = true;
+    return start
+        ? _run('bootstrap', logLevel?.call(), recoveryOperation: recovery)
+        : _run('bootstrap', null, observeOnly: true);
+  }
+
   @override
-  Future<GuiBootstrapResult> connectManagedBackend() =>
-      _run('bootstrap', null, systemdOnly: true);
+  Future<GuiBootstrapResult> connectManagedBackend() async {
+    if (!_isWindows()) return _run('bootstrap', null, systemdOnly: true);
+    final observed = await _run('bootstrap', null, observeOnly: true);
+    if (observed.isSuccess && observed.value is! WindowsServiceBootstrap) {
+      return const GuiBootstrapResult.failure(GuiBootstrapFailure.failed);
+    }
+    return observed;
+  }
+
+  @override
+  Future<GuiBootstrapResult> connectHeadlessBackend() =>
+      _run('bootstrap', null, headlessOnly: true);
   @override
   Future<GuiBootstrapResult> restartCore(String level) =>
       _run('restart', level);
   Future<GuiBootstrapResult> _run(
     String operation,
     String? level, {
+    bool observeOnly = false,
     bool systemdOnly = false,
+    bool headlessOnly = false,
+    String? recoveryOperation,
   }) async {
     if (!_isWindows() && !_isLinux()) {
       return const GuiBootstrapResult.failure(
@@ -78,7 +113,7 @@ class ProcessGuiBootstrap
     Future<int>? exitCode;
     var exited = false;
     try {
-      final executable = desktopCtlPath(
+      final executable = desktopDaemonPath(
         _resolvedExecutable(),
         windows: _isWindows(),
       );
@@ -86,9 +121,19 @@ class ProcessGuiBootstrap
       child = await _launch(executable, [
         'gui',
         operation,
+        if (observeOnly) '--observe-only',
         if (systemdOnly) '--systemd-only',
-        if (!systemdOnly && skipAutoLogin && operation == 'bootstrap')
+        if (headlessOnly) '--headless-only',
+        if (!observeOnly &&
+            !systemdOnly &&
+            !headlessOnly &&
+            (skipAutoLogin || recoveryOperation != null) &&
+            operation == 'bootstrap')
           '--skip-auto-login',
+        if (recoveryOperation != null) ...[
+          '--msi-recovery-operation',
+          recoveryOperation,
+        ],
         if (level != null) ...['--log-level', level],
         '--owner-pid',
         '${owner.pid}',
@@ -108,7 +153,7 @@ class ProcessGuiBootstrap
             _readBounded(err),
           ], eagerError: true).timeout(
             operation == 'restart'
-                ? Duration(seconds: _isLinux() ? 100 : 30)
+                ? Duration(seconds: _isLinux() ? 145 : 30)
                 : timeout,
           );
       final exit = result[0] as int;
@@ -122,7 +167,16 @@ class ProcessGuiBootstrap
           ),
         );
       }
-      return decodeGuiBootstrap(utf8.decode(stdout, allowMalformed: false));
+      return decodeGuiBootstrap(
+        utf8.decode(stdout, allowMalformed: false),
+        allowUnix: _isLinux(),
+        allowWindowsService:
+            _isWindows() &&
+            operation == 'bootstrap' &&
+            !systemdOnly &&
+            !headlessOnly &&
+            recoveryOperation == null,
+      );
     } on Object {
       if (child != null && !exited) child.kill();
       try {

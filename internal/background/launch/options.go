@@ -9,13 +9,16 @@ import (
 	"strconv"
 	"strings"
 
+	"sidravia/internal/installation/change"
 	productlayout "sidravia/internal/installation/layout"
+	"sidravia/internal/ipc/contract"
 )
 
 // ExitSingletonContention is reserved for an observed existing daemon host.
 const ExitSingletonContention = 2
 
 const (
+	EnvSessionMode           = "SIDRAVIA_SESSION_MODE"
 	EnvMode                  = "SIDRAVIA_DAEMON_MODE"
 	EnvDesktopOwnerStart     = "SIDRAVIA_DESKTOP_OWNER_START"
 	EnvDesktopOwnerPID       = "SIDRAVIA_DESKTOP_OWNER_PID"
@@ -23,6 +26,7 @@ const (
 	EnvLogLevel              = "SIDRAVIA_LOG_LEVEL"
 	EnvSkipAutoLogin         = "SIDRAVIA_SKIP_AUTO_LOGIN"
 	EnvNamespace             = "SIDRAVIA_NAMESPACE"
+	EnvMSIRecoveryOperation  = "SIDRAVIA_MSI_RECOVERY_OPERATION"
 	EnvRecoveryOperation     = "SIDRAVIA_UPDATE_OPERATION"
 	EnvRecoveryToken         = "SIDRAVIA_UPDATE_TOKEN"
 	EnvRecoveryConfiguration = "SIDRAVIA_UPDATE_CONFIGURATION"
@@ -44,17 +48,28 @@ var ErrInvalidOptions = errors.New("invalid daemon launch options")
 // Options is immutable launch input. DesktopOwnerPID is present only for a
 // desktop daemon and is deliberately not a command-line argument.
 type Options struct {
-	Mode                Mode
-	DesktopOwnerPID     int
-	DesktopOwnerStart   string
-	Namespace           string
-	SkipAutoLogin       bool
-	SwitchOperation     string
-	SwitchConfiguration string
-	LogLevel            string
+	SessionMode          contract.SessionMode
+	Mode                 Mode
+	DesktopOwnerPID      int
+	DesktopOwnerStart    string
+	Namespace            string
+	SkipAutoLogin        bool
+	MSIRecoveryOperation string
+	SwitchOperation      string
+	SwitchConfiguration  string
+	LogLevel             string
+	windowsService       bool
 }
 
 func Headless() Options { return Options{Mode: ModeHeadless} }
+
+// WindowsService is constructed by the SCM host, outside the child environment.
+// The verified operator catalog alone determines whether to authenticate.
+func WindowsService() Options {
+	return Options{Mode: ModeHeadless, windowsService: true}
+}
+
+func (o Options) OwnedByWindowsService() bool { return o.windowsService }
 
 func Desktop(ownerPID int) (Options, error) {
 	return New(ModeDesktop, ownerPID, "")
@@ -88,6 +103,19 @@ func New(mode Mode, ownerPID int, namespace string) (Options, error) {
 }
 
 func (o Options) Validate() error {
+	if o.OwnedByWindowsService() &&
+		(o.Mode != ModeHeadless || o.Namespace != "" ||
+			o.MSIRecoveryOperation != "" || o.SessionMode != "" ||
+			o.SwitchOperation != "" || o.SwitchConfiguration != "") {
+		return ErrInvalidOptions
+	}
+	if o.MSIRecoveryOperation != "" && (runtime.GOOS != "windows" || !o.SkipAutoLogin ||
+		!change.ValidID(o.MSIRecoveryOperation) || o.Mode == ModeSystemd) {
+		return ErrInvalidOptions
+	}
+	if o.SessionMode != "" && (o.Mode != ModeHeadless || o.SessionMode != contract.SessionMulti) {
+		return ErrInvalidOptions
+	}
 	if o.DesktopOwnerStart != "" {
 		n, err := strconv.ParseUint(o.DesktopOwnerStart, 10, 64)
 		if o.Mode != ModeDesktop || err != nil || n == 0 || strconv.FormatUint(n, 10) != o.DesktopOwnerStart {
@@ -114,6 +142,9 @@ func Parse(modeValue, ownerPIDValue, namespaceValue string) (Options, error) {
 // ChildEnvironment returns a new exact child environment. It removes all
 // case-insensitive copies of the launch and log keys without mutating parent.
 func ChildEnvironment(parent []string, options Options, logLevel string) ([]string, error) {
+	if options.OwnedByWindowsService() {
+		return nil, ErrInvalidOptions
+	}
 	if err := options.Validate(); err != nil {
 		return nil, err
 	}
@@ -123,14 +154,20 @@ func ChildEnvironment(parent []string, options Options, logLevel string) ([]stri
 	result := make([]string, 0, len(parent)+4)
 	for _, entry := range parent {
 		name, _, _ := strings.Cut(entry, "=")
-		if strings.EqualFold(name, EnvDesktopOwnerStart) || strings.EqualFold(name, EnvManagedLog) || strings.EqualFold(name, EnvMode) || strings.EqualFold(name, EnvDesktopOwnerPID) || strings.EqualFold(name, EnvLogLevel) || strings.EqualFold(name, EnvNamespace) || strings.EqualFold(name, EnvSkipAutoLogin) || strings.EqualFold(name, EnvRecoveryOperation) || strings.EqualFold(name, EnvRecoveryToken) || strings.EqualFold(name, EnvRecoveryConfiguration) {
+		if strings.EqualFold(name, EnvSessionMode) || strings.EqualFold(name, EnvDesktopOwnerStart) || strings.EqualFold(name, EnvManagedLog) || strings.EqualFold(name, EnvMode) || strings.EqualFold(name, EnvDesktopOwnerPID) || strings.EqualFold(name, EnvLogLevel) || strings.EqualFold(name, EnvNamespace) || strings.EqualFold(name, EnvSkipAutoLogin) || strings.EqualFold(name, EnvMSIRecoveryOperation) || strings.EqualFold(name, EnvRecoveryOperation) || strings.EqualFold(name, EnvRecoveryToken) || strings.EqualFold(name, EnvRecoveryConfiguration) {
 			continue
 		}
 		result = append(result, entry)
 	}
 	result = append(result, EnvMode+"="+string(options.Mode), EnvLogLevel+"="+logLevel, EnvManagedLog+"=1")
+	if options.SessionMode != "" {
+		result = append(result, EnvSessionMode+"="+string(options.SessionMode))
+	}
 	if options.SkipAutoLogin {
 		result = append(result, EnvSkipAutoLogin+"=1")
+	}
+	if options.MSIRecoveryOperation != "" {
+		result = append(result, EnvMSIRecoveryOperation+"="+options.MSIRecoveryOperation)
 	}
 	if options.Namespace != "" {
 		result = append(result, EnvNamespace+"="+options.Namespace)

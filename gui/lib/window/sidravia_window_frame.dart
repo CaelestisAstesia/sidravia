@@ -1,3 +1,5 @@
+import 'package:sidravia_gui/shared/widgets/desktop_layout.dart';
+import 'package:sidravia_gui/shared/theme/design_effects.dart';
 import 'package:sidravia_gui/platform/sidravia_platform.dart';
 
 import 'dart:async';
@@ -49,7 +51,16 @@ class SidraviaWindowFrame extends StatefulWidget {
   State<SidraviaWindowFrame> createState() => _SidraviaWindowFrameState();
 }
 
-class _SidraviaWindowFrameState extends State<SidraviaWindowFrame> {
+class _SidraviaWindowFrameState extends State<SidraviaWindowFrame>
+    with WidgetsBindingObserver {
+  bool _active = true;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final active = state == AppLifecycleState.resumed;
+    if (_active != active) setState(() => _active = active);
+  }
+
   // The native hit regions in gui/native/frame_geometry.h use the same geometry.
   static const double _topHeight = 46;
   static const double _controlWidth = 36;
@@ -73,6 +84,9 @@ class _SidraviaWindowFrameState extends State<SidraviaWindowFrame> {
   void initState() {
     super.initState();
     if (_desktop) {
+      final binding = WidgetsBinding.instance;
+      binding.addObserver(this);
+      _active = binding.lifecycleState != AppLifecycleState.inactive;
       SidraviaWindowCommands.channel.setMethodCallHandler((call) async {
         if (call.method == 'stateChanged') _update(call.arguments);
       });
@@ -161,6 +175,7 @@ class _SidraviaWindowFrameState extends State<SidraviaWindowFrame> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (_desktop) SidraviaWindowCommands.channel.setMethodCallHandler(null);
     super.dispose();
   }
@@ -191,6 +206,22 @@ class _SidraviaWindowFrameState extends State<SidraviaWindowFrame> {
             height: _topHeight,
             child: Stack(
               children: [
+                Positioned.fill(
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      if (!DesktopLayout.fits(context, box.maxWidth)) {
+                        return const SizedBox.shrink();
+                      }
+                      return Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          width: DesktopLayout.sidebarWidth,
+                          decoration: DesignEffects.sidebar(scheme),
+                        ),
+                      );
+                    },
+                  ),
+                ),
                 // Native hit testing owns drag, resize, and double-click.
                 Positioned(
                   top: _controlInset,
@@ -228,18 +259,57 @@ class _SidraviaWindowFrameState extends State<SidraviaWindowFrame> {
                     top: _controlInset,
                     height: _controlSize.height,
                     child: IgnorePointer(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Sidravia',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
+                      child: LayoutBuilder(
+                        builder: (context, box) {
+                          final wide = DesktopLayout.fits(
+                            context,
+                            box.maxWidth + _titleInset + _titleRightInset,
+                          );
+                          final scale =
+                              MediaQuery.textScalerOf(context).scale(14) / 14;
+                          return Opacity(
+                            opacity: _active ? 1 : .62,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: SizedBox(
+                                width: wide
+                                    ? DesktopLayout.sidebarWidth -
+                                          _titleInset -
+                                          12
+                                    : box.maxWidth,
+                                child: Row(
+                                  children: [
+                                    if (wide && scale <= 1.35) ...[
+                                      Image.asset(
+                                        'linux/runner/resources/sidravia.png',
+                                        width: 22,
+                                        height: 22,
+                                        excludeFromSemantics: true,
+                                        filterQuality: FilterQuality.medium,
+                                      ),
+                                      const SizedBox(width: 8),
+                                    ],
+                                    Flexible(
+                                      child: Text(
+                                        'Sidravia',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          height: 1.2,
+                                          fontWeight: FontWeight.w600,
+                                          color: wide
+                                              ? scheme.onSurface
+                                              : scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                   )
@@ -398,7 +468,9 @@ class _SidraviaWindowFrameState extends State<SidraviaWindowFrame> {
                         states.contains(WidgetState.hovered) ||
                         states.contains(WidgetState.focused)
                     ? scheme.onSurface
-                    : scheme.onSurfaceVariant),
+                    : scheme.onSurfaceVariant.withValues(
+                        alpha: _active ? 1 : .62,
+                      )),
         ),
         backgroundColor: WidgetStateProperty.resolveWith((states) {
           final active =

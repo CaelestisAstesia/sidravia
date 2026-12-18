@@ -22,8 +22,14 @@ func (m *maintenanceState) Status() maintenance.View {
 	}
 	return m.view
 }
-func (m *maintenanceState) Prepare(id string, interactive bool, intent maintenance.Intent, now time.Time) error {
-	return m.prepare(id, interactive, intent, now, false)
+func (m *maintenanceState) Prepare(id string, interactive bool, intent maintenance.Intent, now time.Time, confirmTemporary bool) error {
+	if err := m.prepare(id, interactive, intent, now, false); err != nil {
+		return err
+	}
+	if confirmTemporary && intent.InterruptedOneShot > 0 {
+		m.view.Phase = "requested"
+	}
+	return nil
 }
 
 func (m *maintenanceState) PrepareServiceSwitch(id string, intent maintenance.Intent, now time.Time) error {
@@ -60,7 +66,9 @@ func (m *maintenanceState) Acknowledge(id string, accepted, visible bool) error 
 	m.view.Phase = "rejected"
 	if accepted {
 		m.view.Phase = "prepared"
-		m.view.Intent.Visible = visible
+		if m.view.Intent.Mode != "headless" {
+			m.view.Intent.Visible = visible
+		}
 	}
 	return nil
 }

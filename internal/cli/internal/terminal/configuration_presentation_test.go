@@ -14,7 +14,7 @@ func TestProfileListRenderingUsesANSIStylesUnderForcedProfile(t *testing.T) {
 	result := &contract.ProfileListResult{Profiles: []contract.ProfileSummaryResult{{
 		InstitutionProfileID:     "jlu",
 		DisplayName:              "吉林大学",
-		AuthenticationProtocolID: "drcom-5.2.0-d",
+		AuthenticationProtocolID: "drcom520d",
 	}}}
 	var buf bytes.Buffer
 	p := newTestPresentation(&buf, termenv.ANSI)
@@ -46,7 +46,7 @@ func TestRedirectedListContainsNoESC(t *testing.T) {
 		if err := WriteProfileList(&buf, contract.ProfileListResult{Profiles: []contract.ProfileSummaryResult{{
 			InstitutionProfileID:     "jlu",
 			DisplayName:              "吉林大学",
-			AuthenticationProtocolID: "drcom-5.2.0-d",
+			AuthenticationProtocolID: "drcom520d",
 		}}}); err != nil {
 			t.Fatalf("WriteProfileList = %v", err)
 		}

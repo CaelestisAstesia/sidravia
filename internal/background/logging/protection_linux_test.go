@@ -66,7 +66,7 @@ func TestLinuxDiagnosticSegmentPrivate(t *testing.T) {
 		t.Fatal(e)
 	}
 	now := time.Now()
-	path := filepath.Join(dir, "sidraviad-"+now.Format("2006-01-02")+"-000001.log")
+	path := filepath.Join(dir, "daemon-"+now.Format("2006-01-02")+"-000001.log")
 	if e := os.WriteFile(path, []byte("old"), 0644); e != nil {
 		t.Fatal(e)
 	}

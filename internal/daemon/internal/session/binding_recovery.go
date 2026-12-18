@@ -104,6 +104,11 @@ func (s *AuthenticationSession) reconcileAutomatic() {
 	if s.shuttingDown || s.currentSnapshot.Intent != MaintainAuthentication || s.currentSnapshot.State == Stopping || s.active != nil || s.automaticReconnectBlocked || !r.permitted {
 		return
 	}
+	if s.definition.OrdinaryAutoReconnect != nil && s.nextGeneration != 0 &&
+		!s.explicitRestartPending && !s.definition.automaticReconnectEnabled() {
+		s.blockForAutomaticReconnectDisabled(nil)
+		return
+	}
 	now := s.now()
 	candidate, readyAt := s.selector.choose(now, r.failures, r.cursor, false)
 	exhausted := len(s.selector.candidates) > 0 && candidate == nil && readyAt.IsZero()
@@ -246,7 +251,7 @@ func (s *AuthenticationSession) finishAutomaticRun(run *activeProtocolRun, event
 		}
 		if s.explicitRestartPending {
 			r.permitted = true
-		} else if !s.definition.AutoReconnect {
+		} else if !s.definition.automaticReconnectEnabled() {
 			s.blockForAutomaticReconnectDisabled(event.failure)
 			return true
 		}

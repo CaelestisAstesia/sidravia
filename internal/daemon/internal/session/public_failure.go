@@ -73,7 +73,7 @@ func safePublicFailureCode(value string, forbidden []string) string {
 // when a credential happens to equal part or all of one of their names.
 func knownPublicFailureCode(value string) bool {
 	switch value {
-	case "quota_exceeded", "account_suspended", "account_expired", "too_many_addresses", "server_session_reset", "server_session_ended", "negotiation_unsupported", "network_timeout", "network_io_failed", "server_busy", "session_in_use",
+	case "quota_exceeded", "account_suspended", "account_expired", "too_many_addresses", "server_session_reset", "server_session_ended", "negotiation_unsupported", "network_timeout", "network_io_failed", "local_endpoint_in_use", "server_busy", "session_in_use",
 		"credential_invalid", "insufficient_funds", "account_frozen", "binding_ip_mismatch",
 		"binding_mac_mismatch", "too_many_sessions", "incompatible_version", "binding_pair_mismatch",
 		"dhcp_required", "authentication_rejected", "protocol_response_invalid", "protocol_contract_violated",

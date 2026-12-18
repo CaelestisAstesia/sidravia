@@ -11,8 +11,8 @@ import (
 
 	"sidravia/internal/connection/binding"
 	connectionconfig "sidravia/internal/connection/config"
+	config "sidravia/internal/connection/configstore"
 	profilevalue "sidravia/internal/connection/profile"
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
 	"sidravia/internal/document"
 	"sidravia/internal/document/securefile"
 	"sidravia/internal/ipc/contract"
@@ -121,9 +121,9 @@ func (fake *fakeConfigurationApplication) GetConfiguration(_ context.Context, id
 	fake.method, fake.id = contract.MethodConfigurationGet, id
 	return fake.result, fake.err
 }
-func (fake *fakeConfigurationApplication) CreateConfigurationWithStorage(_ context.Context, value connectionconfig.Configuration, password string, allow bool, _ config.StorageMode) (ConfigurationResult, error) {
+func (fake *fakeConfigurationApplication) CreateConfigurationWithStorage(_ context.Context, value connectionconfig.Configuration, password string, options config.CreateOptions) (ConfigurationResult, error) {
 	fake.created = value
-	fake.method, fake.id, fake.password, fake.allow = contract.MethodConfigurationCreate, value.ConfigurationID, password, allow
+	fake.method, fake.id, fake.password, fake.allow = contract.MethodConfigurationCreate, value.ConfigurationID, password, options.AllowInsecureStorage
 	return fake.result, fake.err
 }
 func (fake *fakeConfigurationApplication) UpdateConfiguration(_ context.Context, id connectionconfig.ID, update config.Update) (ConfigurationResult, error) {
@@ -134,10 +134,10 @@ func (fake *fakeConfigurationApplication) SetConfigurationPasswordWithStorage(_ 
 	fake.method, fake.id, fake.password, fake.allow = contract.MethodConfigurationSetPassword, id, password, allow
 	return fake.result, fake.err
 }
-func (fake *fakeConfigurationApplication) RemoveConfiguration(_ context.Context, id connectionconfig.ID, _ string, allow ...bool) error {
+func (fake *fakeConfigurationApplication) RemoveConfiguration(_ context.Context, id connectionconfig.ID, _ string, options ...config.RemoveOptions) error {
 	fake.method, fake.id = contract.MethodConfigurationRemove, id
-	if len(allow) > 0 {
-		fake.allow = allow[0]
+	if len(options) > 0 {
+		fake.allow = options[0].AllowInsecureStorage
 	}
 	return fake.err
 }
@@ -149,7 +149,7 @@ func completeConfigurationResult() ConfigurationResult {
 			ConfigurationID: "campus", DisplayName: "校园网", InstitutionProfileID: "jlu",
 			Username: "user", NetworkBindingPolicy: binding.Policy{Mode: binding.AutomaticallySelectLatestAvailable},
 		},
-		InstitutionDisplayName: "吉林大学", AuthenticationProtocolID: "drcom-5.2.0-d",
+		InstitutionDisplayName: "吉林大学", AuthenticationProtocolID: "drcom520d",
 		CredentialStored: true, StorageProtection: securefile.ProtectionProtected,
 	}
 }
@@ -493,4 +493,14 @@ func TestConfigurationPageCountsEscapedRowBytesAndKeepsCursor(t *testing.T) {
 	rows[0].DisplayName += "x"
 	verify(rows, rows[:1], "", cursor)
 	verify(rows, rows[1:], cursor, "")
+}
+
+func BenchmarkConfigurationSinglePage(b *testing.B) {
+	rows := []contract.ConfigurationResult{toConfigurationResult(completeConfigurationResult())}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := configurationPage(rows, securefile.ProtectionProtected, ""); err != nil {
+			b.Fatal(err)
+		}
+	}
 }

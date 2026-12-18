@@ -90,6 +90,9 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	}
 	var binaries []archiveEntry
 	for _, program := range []string{"sidraviactl", "sidraviad", "sidraviamanager"} {
+		if t.cfg.desktopOnly && program == "sidraviactl" {
+			continue
+		}
 		name := program + suffix
 		fmt.Fprintln(stderr, "building", name)
 		data, err := t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, name), "./cmd/"+program, t.cfg.version, t.cfg.buildID))
@@ -139,6 +142,9 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	if len(gui) > 0 {
 		kind = "gui-portable"
 	}
+	if t.cfg.desktopOnly {
+		kind = "desktop-portable"
+	}
 	archive := base + "-" + kind + ".zip"
 	if targetOS == "linux" {
 		archive = base + "-" + kind + ".tar.gz"
@@ -169,7 +175,13 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 		return err
 	}
 	if t.cfg.installer {
-		if err := writeMSIInput(filepath.Join(final, "msi-input"), t.cfg, installer); err != nil {
+		fmt.Fprintln(stderr, "building", msiServiceCheck)
+		serviceCheck, err := t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, msiServiceCheck), "./cmd/msiservicecheck", t.cfg.version, t.cfg.buildID))
+		if err != nil {
+			return err
+		}
+
+		if err := writeMSIInput(filepath.Join(final, "msi-input"), t.cfg, installer, serviceCheck); err != nil {
 			return err
 		}
 	}

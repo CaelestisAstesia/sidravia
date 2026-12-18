@@ -90,9 +90,9 @@ void main() {
     expect(flutterWindow, contains('PostMessage(window, WM_CLOSE, 0, 0)'));
     expect(
       main,
-      contains('Win32Window::Size size(sidravia_frame::kMinimumWindowWidth,'),
+      contains('Win32Window::Size size(sidravia_frame::kInitialWindowWidth,'),
     );
-    expect(main, contains('sidravia_frame::kMinimumWindowHeight'));
+    expect(main, contains('sidravia_frame::kInitialWindowHeight'));
   });
 
   test('Windows runner owns the desktop presence surface', () {
@@ -142,11 +142,33 @@ void main() {
       contains('sidravia/system-notifications'),
     );
     expect(flutterWindow, contains('TaskbarCreated'));
+    final firstFrame = flutterWindow
+        .split('SetNextFrameCallback')
+        .last
+        .split('ForceRedraw')
+        .first;
+    expect(
+      firstFrame,
+      matches(
+        RegExp(
+          r'StartWatchingTray\(\)[\s\S]*SetTimer\([\s\S]*kStartupTrayTimer[\s\S]*if \(waiting_for_startup_tray_\) return;[\s\S]*this->Show',
+        ),
+      ),
+    );
+    expect(
+      flutterWindow,
+      matches(
+        RegExp(
+          r'wparam == kStartupTrayTimer[\s\S]*CreateTrayIcon\(\)[\s\S]*ResolveStartupTrayWait\(true\)',
+        ),
+      ),
+    );
     final taskbarRebuild = flutterWindow
         .split('message == taskbar_created_message_')
         .last
         .split('switch (message)')
         .first;
+    expect(taskbarRebuild, contains('ResolveStartupTrayWait(false)'));
     expect(
       taskbarRebuild,
       matches(
@@ -160,6 +182,7 @@ void main() {
         .last
         .split('void FlutterWindow::ShowTrayMenu')
         .first;
+    expect(recovery, contains('exit_fallback_timer_ != 0'));
     expect(recovery, contains('if (!IsWindowVisible(window)) RestoreWindow()'));
     expect(
       recovery,
@@ -215,7 +238,14 @@ void main() {
         .split('void FlutterWindow::CancelExplicitExit()')
         .first;
     expect(begin, contains('if (!exit_request_pending_) return false'));
-    expect(begin, contains('::SetTimer'));
+    expect(
+      begin,
+      matches(
+        RegExp(
+          r'::SetTimer[\s\S]*if \(exit_fallback_timer_ == 0\) return false;[\s\S]*CancelStartupTrayWait\(\)',
+        ),
+      ),
+    );
     expect(flutterWindow, contains('call.method_name() == "beginExit"'));
     expect(flutterWindow, contains('call.method_name() == "cancelExit"'));
     expect(
@@ -235,10 +265,6 @@ void main() {
           r'PublishWindowState\(\);\s*RequestExplicitExit\(\);',
         ),
       ),
-    );
-    expect(
-      flutterWindow,
-      contains('if (requested_hidden && StartWatchingTray()) return;'),
     );
     expect(flutterWindow, contains('if (!startup_hidden_.has_value())'));
 

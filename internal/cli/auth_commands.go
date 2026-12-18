@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"sidravia/internal/cli/internal/authcmd"
+	connectionconfig "sidravia/internal/connection/config"
 )
 
 func newAuthCommand(deps commandDependencies) *cobra.Command {
@@ -31,11 +32,11 @@ func newAuthCommand(deps commandDependencies) *cobra.Command {
 			return deps.authWatch(ctx)
 		}),
 		newAuthStartCommand(deps),
-		newSessionCommand("status", "显示 Session 状态", deps.authStatus),
+		newConfigSessionCommand(deps, "status", "显示 Session 状态", deps.authStatus),
 		newSessionCommand("business", "显示服务器账户统计及最近文字通知（只读）", deps.authBusiness),
-		newSessionCommand("stop", "停止 Session", deps.authStop),
-		newSessionCommand("restart", "重启 Session", deps.authRestart),
-		newSessionCommand("remove", "删除 Session", deps.authRemove),
+		newConfigSessionCommand(deps, "stop", "停止 Session", deps.authStop),
+		newConfigSessionCommand(deps, "restart", "重启 Session", deps.authRestart),
+		newConfigSessionCommand(deps, "remove", "删除 Session", deps.authRemove),
 	)
 	return auth
 }
@@ -56,6 +57,21 @@ func newAuthStartCommand(deps commandDependencies) *cobra.Command {
 			return wrapCommandOperation(deps.authStart(options))
 		},
 	}
+}
+
+func newConfigSessionCommand(deps commandDependencies, name, description string, operation func(string) error) *cobra.Command {
+	cmd := newSessionCommand(name, description, operation)
+	run := cmd.RunE
+	cmd.RunE = func(c *cobra.Command, args []string) error {
+		if len(args) == 2 && args[0] == "--config" {
+			if !connectionconfig.ID(args[1]).Valid() {
+				return errCommandUsage
+			}
+			return wrapCommandOperation(configurationSessionAction(c.Context(), deps.identity, name, args[1], c.OutOrStdout()))
+		}
+		return run(c, args)
+	}
+	return cmd
 }
 
 func newSessionCommand(name string, description string, operation func(string) error) *cobra.Command {

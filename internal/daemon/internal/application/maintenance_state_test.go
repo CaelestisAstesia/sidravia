@@ -12,7 +12,7 @@ func TestMaintenanceCancellationAndCommitBoundary(t *testing.T) {
 	id := "0123456789abcdef0123456789abcdef"
 	for _, mode := range []string{"desktop", "headless"} {
 		var m maintenanceState
-		if err := m.Prepare(id, false, maintenance.Intent{Mode: mode}, now); err != nil {
+		if err := m.Prepare(id, false, maintenance.Intent{Mode: mode}, now, false); err != nil {
 			t.Fatal(err)
 		}
 		if mode == "desktop" {
@@ -29,17 +29,17 @@ func TestMaintenanceCancellationAndCommitBoundary(t *testing.T) {
 		if m.Abort(id) != nil || m.Status().Phase != "idle" {
 			t.Fatal("abort")
 		}
-		if m.Prepare(id, false, maintenance.Intent{Mode: mode}, now) != nil {
+		if m.Prepare(id, false, maintenance.Intent{Mode: mode}, now, false) != nil {
 			t.Fatal("prepare")
 		}
 		if !m.Expire(now, false) || m.Status().Phase != "idle" {
 			t.Fatal("coordinator death did not thaw")
 		}
-		m.Prepare(id, false, maintenance.Intent{Mode: mode}, now)
+		m.Prepare(id, false, maintenance.Intent{Mode: mode}, now, false)
 		if !m.Expire(now.Add(91*time.Second), true) {
 			t.Fatal("hung preparation")
 		}
-		m.Prepare(id, false, maintenance.Intent{Mode: mode}, now)
+		m.Prepare(id, false, maintenance.Intent{Mode: mode}, now, false)
 		if mode == "desktop" {
 			m.Acknowledge(id, true, true)
 		}

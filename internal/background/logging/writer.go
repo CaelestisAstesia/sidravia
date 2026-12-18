@@ -136,7 +136,7 @@ func (w *Writer) open(date string, incoming int64) error {
 	if seq > 999999 {
 		return errors.New("diagnostic segment sequence exhausted")
 	}
-	path := filepath.Join(w.dir, fmt.Sprintf("sidraviad-%s-%06d.log", date, seq))
+	path := filepath.Join(w.dir, fmt.Sprintf("daemon-%s-%06d.log", date, seq))
 	if info, err := os.Lstat(path); err == nil {
 		if !info.Mode().IsRegular() {
 			return errors.New("diagnostic segment is not a regular file")

@@ -13,7 +13,6 @@ import tarfile
 import tempfile
 import uuid
 
-from linux_installation_docs import bundled_installation_guide
 from verification_commands import resolve_flutter_sdk
 from verify_distribution import LINUX_CREDENTIAL_HELPER, native_arch
 
@@ -227,16 +226,13 @@ def build(root, archive, output, release, env, source, current_source, *, core=F
             icon = stage / f'usr/share/icons/hicolor/256x256/apps/{DESKTOP}.png'
             icon.parent.mkdir(parents=True)
             shutil.copy2(installed / 'data/icons/sidravia.png', icon)
-        license_path = stage / 'usr/share/licenses/sidravia/LICENSE'
-        license_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(root / 'LICENSE', license_path)
+        documentation = [('usr/share/licenses/sidravia/LICENSE', root / 'LICENSE')]
         if not core:
-            guide_path = stage / 'usr/share/doc/sidravia/linux-rpm.md'
-            guide_path.parent.mkdir(parents=True, exist_ok=True)
-            guide_path.write_text(
-                bundled_installation_guide(root, source['commit']),
-                encoding='utf-8',
-            )
+            documentation.append(('usr/share/doc/sidravia/linux-rpm.md', root / 'docs/linux-rpm.md'))
+        for name, source_path in documentation:
+            target = stage / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source_path, target)
         for path in stage.rglob('*'):
             if not path.is_symlink():
                 executable = path.is_dir() or path.name in COMMANDS or path == installed / LINUX_CREDENTIAL_HELPER
@@ -289,7 +285,10 @@ def accept(root, packages, env, source, *, go, flutter):
     # root inspect them without acquiring any privilege over the real host.
     local = root / '.local'
     local.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='linux-rpm-session-', dir=local) as tmp:
+    # Installed and portable processes share this directory across bwrap.
+    # Keep socket names within sockaddr_un even in a deeply nested checkout.
+    with (tempfile.TemporaryDirectory(prefix='linux-rpm-session-', dir=local) as tmp,
+          tempfile.TemporaryDirectory(prefix='sdrv-rpm-', dir='/tmp') as runtime):
         session = Path(tmp)
         verified_packages = []
         for index, (package, receipt) in enumerate(zip(packages, receipts, strict=True)):
@@ -300,8 +299,6 @@ def accept(root, packages, env, source, *, go, flutter):
             verify(staged, receipt)
             Path(str(staged) + '.json').write_text(json.dumps(receipt))
             verified_packages.append(staged)
-        runtime = session / 'runtime'
-        runtime.mkdir(mode=0o700)
         config = session / 'bus.conf'
         config.write_text('<busconfig><type>session</type><listen>unix:abstract=sidravia-rpm-' + uuid.uuid4().hex + '</listen>'
             '<auth>EXTERNAL</auth><policy context="default"><allow own="*"/>'

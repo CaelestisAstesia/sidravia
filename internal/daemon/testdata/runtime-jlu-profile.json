@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "institutionProfileId": "jlu",
   "displayName": "Jilin University",
-  "authenticationProtocolId": "drcom-5.2.0-d",
+  "authenticationProtocolId": "drcom520d",
   "institutionProtocolConfiguration": {
     "serverAddress": "127.0.0.1",
     "serverPort": 61440,

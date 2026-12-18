@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"sidravia/internal/daemon/internal/session"
 
 	connectionconfig "sidravia/internal/connection/config"
+	config "sidravia/internal/connection/configstore"
 	"sidravia/internal/connection/credential/input"
 	profilevalue "sidravia/internal/connection/profile"
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
 	"sidravia/internal/document"
 	"sidravia/internal/document/securefile"
 )
@@ -75,10 +76,10 @@ func (application *Application) GetConfiguration(ctx context.Context, id connect
 }
 
 func (application *Application) CreateConfiguration(ctx context.Context, value connectionconfig.Configuration, password string, allow bool) (ConfigurationResult, error) {
-	return application.CreateConfigurationWithStorage(ctx, value, password, allow, "")
+	return application.CreateConfigurationWithStorage(ctx, value, password, config.CreateOptions{AllowInsecureStorage: allow})
 }
 
-func (application *Application) CreateConfigurationWithStorage(ctx context.Context, value connectionconfig.Configuration, password string, allow bool, mode config.StorageMode) (ConfigurationResult, error) {
+func (application *Application) CreateConfigurationWithStorage(ctx context.Context, value connectionconfig.Configuration, password string, options config.CreateOptions) (ConfigurationResult, error) {
 	application.operationMu.Lock()
 	defer application.operationMu.Unlock()
 	value = value.Clone()
@@ -92,16 +93,23 @@ func (application *Application) CreateConfigurationWithStorage(ctx context.Conte
 	if err != nil {
 		return ConfigurationResult{}, err
 	}
-	persisted, err := application.catalog.CreateWithStorage(ctx, value, password, allow, mode)
+	options.KeepOrdinarySelection = options.KeepOrdinarySelection && !application.multiSession
+	persisted, err := application.catalog.CreateWithStorage(ctx, value, password, options)
 	if err != nil {
 		return ConfigurationResult{}, err
+	}
+	if options.KeepOrdinarySelection {
+		application.setLoginConflict(nil)
 	}
 	return application.completeConfigurationWrite(ctx, receipt, persisted)
 }
 
 func (application *Application) UpdateConfiguration(ctx context.Context, id connectionconfig.ID, update config.Update) (ConfigurationResult, error) {
-	application.operationMu.Lock()
-	defer application.operationMu.Unlock()
+	ctx, unlock, err := application.lockConfigurationWrite(ctx, id)
+	if err != nil {
+		return ConfigurationResult{}, err
+	}
+	defer unlock()
 	current, err := application.catalog.Get(ctx, id)
 	if err != nil {
 		return ConfigurationResult{}, err
@@ -127,18 +135,28 @@ func (application *Application) UpdateConfiguration(ctx context.Context, id conn
 			return ConfigurationResult{}, NewResolutionFailure(InvalidConfiguration, err)
 		}
 	}
-	clearOnly := update.ProtocolContextOverride != nil && len(*update.ProtocolContextOverride) == 0 &&
-		update.DisplayName == nil && update.InstitutionProfileID == nil && update.Username == nil &&
-		update.AutoLogin == nil && update.AutoReconnect == nil && update.Password == nil && update.NetworkBindingPolicy == nil
+	clearOnly := update.Password == nil && update.ProtocolContextOverride != nil && len(*update.ProtocolContextOverride) == 0 && update.Patch == (connectionconfig.Patch{ProtocolContextOverride: update.ProtocolContextOverride})
 	if clearOnly && len(current.ProtocolContextOverride) == 0 {
 		return application.describeConfiguration(ctx, current)
 	}
 	candidate := update.Patch.Apply(current)
-	// Removing only an override is a recovery operation even if the saved
+	if application.multiSession && current.NetworkBindingPolicy != candidate.NetworkBindingPolicy {
+		if sid := application.sessionForID(id); sid != "" {
+			snapshot, err := application.supervisor.Get(ctx, sid)
+			if err != nil {
+				return ConfigurationResult{}, err
+			}
+			if snapshot.State != session.Suspended {
+				return ConfigurationResult{}, errStopBeforeBindingChange
+			}
+		}
+	}
+	// Clearing an override or disabling automatic login is safe even if the saved
 	// Profile or protocol cannot be resolved. The catalog still validates and
 	// commits the configuration using its ordinary storage protections.
 	var receipt ConfigurationResult
-	if clearOnly {
+	disableLoginOnly := update.Password == nil && update.AutoLogin != nil && !*update.AutoLogin && update.Patch == (connectionconfig.Patch{AutoLogin: update.AutoLogin})
+	if clearOnly || disableLoginOnly {
 		receipt, err = application.describeConfiguration(ctx, candidate)
 	} else {
 		receipt, err = application.prepareConfigurationWrite(ctx, candidate)
@@ -149,6 +167,12 @@ func (application *Application) UpdateConfiguration(ctx context.Context, id conn
 	value, err := application.catalog.Update(ctx, id, update)
 	if err != nil {
 		return ConfigurationResult{}, err
+	}
+	noteRecoveryChoice(ctx, id)
+	if len(application.issues.conflictIDs) > 0 {
+		if err := application.refreshLoginConflict(context.WithoutCancel(ctx)); err != nil {
+			return ConfigurationResult{}, err
+		}
 	}
 	// Display labels, logon and reconnect policy do not affect the current
 	// immutable runtime. Reconnect policy is captured at the next manual

@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	launchcontract "sidravia/internal/background/launch"
@@ -335,55 +336,86 @@ func TestContendedReadinessEnsureDelayedPublication(t *testing.T) {
 	}
 }
 
+func TestExplicitStartupWaitsForLeaseAfterOldIPCDisappears(t *testing.T) {
+	reads := 0
+	launches := 0
+	deps := testDependencies(func(string) (contract.RuntimeInfo, error) {
+		reads++
+		if launches == 0 {
+			return contract.RuntimeInfo{}, os.ErrNotExist
+		}
+		return runtime(1), nil
+	}, func(context.Context, contract.RuntimeInfo, Identity) (Client, error) {
+		return statusClient(t, "desktop", intPtr(42)), nil
+	})
+	deps.singletonBusy = func(productlayout.Namespace, string) (bool, error) {
+		return reads <= 2, nil
+	}
+	deps.launch = func(launchcontract.Options, string) (daemonLaunch, error) {
+		if reads <= 2 {
+			t.Fatal("launched while the old generation still held the lease")
+		}
+		launches++
+		return daemonLaunch{exited: make(chan error)}, nil
+	}
+	options := mustDesktop(t, 42)
+	options.SkipAutoLogin = true
+	if outcome, err := ensure(testIdentity(t), options, "", deps); err != nil || outcome != Started || launches != 1 {
+		t.Fatalf("outcome=%s err=%v launches=%d", outcome, err, launches)
+	}
+}
+
 // A restart's first replacement can lose to a shutting-down singleton after
 // its IPC endpoint has gone. The reserved child result, not error text, is the
 // only permission to retry; all attempts share the original deadline/budget.
 func TestRestartReadinessRelaunch(t *testing.T) {
 	for _, scenario := range []string{"released", "peer", "foreign", "ordinary", "contended"} {
 		t.Run(scenario, func(t *testing.T) {
-			exited := make(chan error, 1)
-			if scenario == "ordinary" {
-				exited <- errors.New("not singleton")
-			} else {
-				exited <- errDaemonSingletonContention
-			}
-			calls, probes := 0, 0
-			err := waitForReadinessWithRelaunch(15*time.Millisecond, time.Millisecond, exited, func() (bool, error) {
-				probes++
-				if scenario == "foreign" {
-					return false, ErrModeConflict
+			synctest.Test(t, func(t *testing.T) {
+				exited := make(chan error, 1)
+				if scenario == "ordinary" {
+					exited <- errors.New("not singleton")
+				} else {
+					exited <- errDaemonSingletonContention
 				}
-				return scenario == "peer" || scenario == "released" && calls == 1, nil
-			}, func() (daemonLaunch, error) {
-				calls++
-				next := make(chan error, 1)
-				if scenario == "contended" {
-					next <- errDaemonSingletonContention
+				calls, probes := 0, 0
+				err := waitForReadinessWithRelaunch(15*time.Millisecond, time.Millisecond, exited, func() (bool, error) {
+					probes++
+					if scenario == "foreign" {
+						return false, ErrModeConflict
+					}
+					return scenario == "peer" || scenario == "released" && calls == 1, nil
+				}, func() (daemonLaunch, error) {
+					calls++
+					next := make(chan error, 1)
+					if scenario == "contended" {
+						next <- errDaemonSingletonContention
+					}
+					return daemonLaunch{exited: next}, nil
+				})
+				switch scenario {
+				case "released":
+					if err != nil || calls != 1 {
+						t.Fatalf("retry=%d err=%v", calls, err)
+					}
+				case "peer":
+					if err != nil || calls != 0 {
+						t.Fatalf("peer retried=%d err=%v", calls, err)
+					}
+				case "foreign":
+					if !errors.Is(err, ErrModeConflict) || calls != 0 {
+						t.Fatalf("foreign retried=%d err=%v", calls, err)
+					}
+				case "ordinary":
+					if err == nil || calls != 0 {
+						t.Fatalf("ordinary retried=%d err=%v", calls, err)
+					}
+				case "contended":
+					if !errors.Is(err, context.DeadlineExceeded) || calls != 2 {
+						t.Fatalf("unbounded retry=%d probes=%d err=%v", calls, probes, err)
+					}
 				}
-				return daemonLaunch{exited: next}, nil
 			})
-			switch scenario {
-			case "released":
-				if err != nil || calls != 1 {
-					t.Fatalf("retry=%d err=%v", calls, err)
-				}
-			case "peer":
-				if err != nil || calls != 0 {
-					t.Fatalf("peer retried=%d err=%v", calls, err)
-				}
-			case "foreign":
-				if !errors.Is(err, ErrModeConflict) || calls != 0 {
-					t.Fatalf("foreign retried=%d err=%v", calls, err)
-				}
-			case "ordinary":
-				if err == nil || calls != 0 {
-					t.Fatalf("ordinary retried=%d err=%v", calls, err)
-				}
-			case "contended":
-				if !errors.Is(err, context.DeadlineExceeded) || calls != 2 {
-					t.Fatalf("unbounded retry=%d probes=%d err=%v", calls, probes, err)
-				}
-			}
 		})
 	}
 }
@@ -469,6 +501,77 @@ func TestAcquisitionCancellationInterruptsStatusProbe(t *testing.T) {
 				}
 			case <-time.After(time.Second):
 				t.Fatal("probe ignored caller cancellation")
+			}
+		})
+	}
+}
+
+func TestColdAcquisitionChecksInstallationOfPublishedPeer(t *testing.T) {
+	reads, probes, checked := 0, 0, 0
+	deps := testDependencies(func(string) (contract.RuntimeInfo, error) {
+		reads++
+		if reads == 1 {
+			return contract.RuntimeInfo{}, os.ErrNotExist
+		}
+		return runtime(1), nil
+	}, func(context.Context, contract.RuntimeInfo, Identity) (Client, error) {
+		probes++
+		return statusClient(t, "headless", nil), nil
+	})
+	deps.verifyInstallation = func(pid int) error { checked = pid; return ErrInstallationMismatch }
+	_, err := acquire(context.Background(), testIdentity(t), launchcontract.Headless(), "", deps)
+	if !errors.Is(err, ErrInstallationMismatch) || checked != 1 || probes != 1 {
+		t.Fatalf("err=%v checked=%d connections=%d", err, checked, probes)
+	}
+}
+
+func TestUpgradeWithPreviousRuntimeRecord(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		busy       bool
+		lockErr    error
+		replaced   bool
+		version    string
+		wantLaunch int
+		wantErr    error
+	}{
+		{"old version stopped", false, nil, false, "0.7.0-alpha.5", 1, nil},
+		{"same version rebuilt", false, nil, false, "1.0.0", 1, nil},
+		{"previous process active", true, nil, false, "0.7.0-alpha.5", 0, ErrIncompatibleGeneration},
+		{"lease unknown", false, os.ErrPermission, false, "0.7.0-alpha.5", 0, ErrIncompatibleGeneration},
+		{"different incompatible winner", false, nil, true, "0.7.0-alpha.5", 1, ErrIncompatibleGeneration},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := runtime(7)
+			old.ProductVersion = tc.version
+			old.BuildID = "old"
+			launches, reads := 0, 0
+			deps := testDependencies(func(string) (contract.RuntimeInfo, error) {
+				if launches == 0 {
+					return old, nil
+				}
+				reads++
+				if tc.replaced {
+					winner := old
+					winner.Token = "replacement"
+					return winner, nil
+				}
+				// The new process holds the lease before publishing.
+				if reads == 1 {
+					return old, nil
+				}
+				return runtime(1), nil
+			}, func(_ context.Context, info contract.RuntimeInfo, _ Identity) (Client, error) {
+				if info != runtime(1) {
+					t.Fatal("contacted an incompatible generation")
+				}
+				return statusClient(t, "desktop", intPtr(42)), nil
+			})
+			deps.singletonBusy = func(productlayout.Namespace, string) (bool, error) { return tc.busy || launches > 0, tc.lockErr }
+			deps.launch = func(launchcontract.Options, string) (daemonLaunch, error) { launches++; return daemonLaunch{}, nil }
+			got, err := ensure(testIdentity(t), mustDesktop(t, 42), "", deps)
+			if !errors.Is(err, tc.wantErr) || launches != tc.wantLaunch || (err == nil && got != Started) {
+				t.Fatalf("got %s err=%v launches=%d", got, err, launches)
 			}
 		})
 	}

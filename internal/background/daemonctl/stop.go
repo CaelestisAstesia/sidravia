@@ -36,6 +36,15 @@ func StopGeneration(ctx context.Context, identity Identity, info contract.Runtim
 	return stopGeneration(ctx, identity, info, defaultDependencies(), 10*time.Second)
 }
 
+// StopApplicationGeneration is the local application entry. Maintenance tools
+// may operate from a separate validated installation-manager directory.
+func StopApplicationGeneration(ctx context.Context, identity Identity, info contract.RuntimeInfo) error {
+	if err := verifyApplicationInstallation(info.PID); err != nil {
+		return err
+	}
+	return stopGeneration(ctx, identity, info, defaultDependencies(), 10*time.Second)
+}
+
 func stopGeneration(ctx context.Context, identity Identity, info contract.RuntimeInfo, deps dependencies, maxWait time.Duration) error {
 	logger := logging.Process(ctx)
 	logger.Log(ctx, logging.LevelTrace, "连接待停止的后台", "event", "daemon_stop_phase", "phase", "connect", "daemon_pid", info.PID)

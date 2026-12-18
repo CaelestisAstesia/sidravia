@@ -69,8 +69,8 @@ class DesktopLogDirectory {
     }
 
     try {
-      final executable = desktopCtlPath(_executable(), windows: _isWindows());
-      child = await _launch(executable, const ['gui', 'open-log-directory']);
+      final executable = desktopDaemonPath(_executable(), windows: _isWindows());
+      child = await _launch(executable, const ['open-log-directory']);
       exit = child.exitCode;
       output = drain(child.stdout);
       error = drain(child.stderr);

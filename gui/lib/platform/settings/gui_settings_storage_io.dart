@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:math';
 
@@ -75,7 +76,7 @@ GuiSettingsLocation resolveWindowsGuiSettings({
   return GuiSettingsLocation(
     portable ? 'portable' : 'installed',
     namespace,
-    _join(root, 'gui-settings.json'),
+    _join(root, 'preferences.json'),
   );
 }
 
@@ -125,6 +126,7 @@ GuiSettingsStore createPlatformGuiSettingsStore({
     );
     return FileGuiSettingsStore(
       location.path,
+      coordinateCleanup: location.mode == 'installed' && namespace.isEmpty,
       confirmWrite: () => _confirmLayout(manager, location.mode),
     );
   }
@@ -137,7 +139,7 @@ GuiSettingsStore createPlatformGuiSettingsStore({
     final root = namespace.isEmpty
         ? privateDirectory
         : '$privateDirectory/namespaces/$namespace';
-    return FileGuiSettingsStore('$root/gui-settings.json');
+    return FileGuiSettingsStore('$root/preferences.json');
   }
   throw UnsupportedError(
     'GUI preference storage is unsupported on this platform',
@@ -177,27 +179,32 @@ GuiSettingsStore createIsolatedGuiSettingsStore(String directory) {
     throw const FormatException('Demo directory must be absolute');
   }
   return FileGuiSettingsStore(
-    '$directory${Platform.pathSeparator}gui-settings.json',
+    '$directory${Platform.pathSeparator}preferences.json',
   );
 }
 
-/// Owns only gui-settings.json; never opens the configuration/credential files.
+/// Owns only preferences.json; never opens the configuration/credential files.
 class FileGuiSettingsStore implements GuiSettingsStore {
   FileGuiSettingsStore(
     this.path, {
     Future<void> Function(File, String)? replace,
     this._confirmWrite,
+    this.coordinateCleanup = false,
   }) : _replace =
            replace ??
            ((source, destination) async {
              await source.rename(destination);
            });
   final String path;
+  final bool coordinateCleanup;
+  String? _expectedSettings;
+  ({File file, String source})? _legacy;
+  String? _cleanupGeneration;
   Future<void> Function()? _confirmWrite;
   final Future<void> Function(File, String) _replace;
   bool _loaded = false, _writable = false;
   List<int>? _migrationOriginal;
-  bool _migrationBackupCreated = false;
+  File? _migrationBackup;
   @override
   bool get persistent => true;
   void _checkType() {
@@ -213,13 +220,56 @@ class FileGuiSettingsStore implements GuiSettingsStore {
     _loaded = true;
     _writable = false;
     _migrationOriginal = null;
-    _migrationBackupCreated = false;
+    _migrationBackup = null;
+    _expectedSettings = null;
+    _legacy = null;
+    if (coordinateCleanup) {
+      final lock = File('$path.lock');
+      final type = FileSystemEntity.typeSync(lock.path, followLinks: false);
+      if (type != FileSystemEntityType.file &&
+          type != FileSystemEntityType.notFound) {
+        throw const FormatException('Invalid GUI settings lock');
+      }
+      _cleanupGeneration = '';
+      if (type == FileSystemEntityType.file) {
+        final reader = await lock.open();
+        try {
+          await reader.lock(FileLock.blockingShared, 0, 1);
+          _cleanupGeneration = ascii.decode(await reader.read(33));
+        } finally {
+          await reader.close();
+        }
+      }
+    }
     _checkType();
     try {
-      final original = await File(path).readAsBytes();
+      final current = File(path);
+      final previous = File(
+        '${current.parent.path}${Platform.pathSeparator}gui-settings.json',
+      );
+      final fallback =
+          current.uri.pathSegments.last == 'preferences.json' &&
+          !await current.exists();
+      if (fallback) {
+        final kind = await FileSystemEntity.type(
+          previous.path,
+          followLinks: false,
+        );
+        if (kind != FileSystemEntityType.notFound &&
+            kind != FileSystemEntityType.file) {
+          throw const FormatException('Invalid legacy GUI settings');
+        }
+      }
+      final original = await (fallback ? previous : current).readAsBytes();
       final source = utf8.decode(original);
+      if (fallback) _legacy = (file: previous, source: source);
+      if (coordinateCleanup && !fallback) _expectedSettings = source;
       final settings = decodeGuiSettings(source);
-      if ((jsonDecode(source) as Map<String, dynamic>)['schemaVersion'] != 6) {
+      // The codec has already validated the version. Only pre-notification
+      // settings need the legacy migration backup.
+      final version =
+          (jsonDecode(source) as Map<String, dynamic>)['schemaVersion'] as int;
+      if (!fallback && version < 6) {
         _migrationOriginal = original;
       }
       _writable = true;
@@ -238,41 +288,93 @@ class FileGuiSettingsStore implements GuiSettingsStore {
     }
     await _confirmWrite?.call();
     _confirmWrite = null;
-    _checkType();
     final file = File(path);
+    await file.parent.create(recursive: true);
+    RandomAccessFile? lock;
+    try {
+      if (coordinateCleanup) {
+        final lockFile = File('$path.lock');
+        final type = FileSystemEntity.typeSync(
+          lockFile.path,
+          followLinks: false,
+        );
+        if (type != FileSystemEntityType.file &&
+            type != FileSystemEntityType.notFound) {
+          throw const FormatException('Invalid GUI settings lock');
+        }
+        lock = await lockFile.open(mode: FileMode.append);
+        await lock.lock(FileLock.exclusive, 0, 1);
+        await lock.setPosition(0);
+        final generation = ascii.decode(await lock.read(33));
+        if (generation != _cleanupGeneration) {
+          throw StateError('GUI settings were cleared since they were loaded');
+        }
+        _checkType();
+        final current = await file.exists() ? await file.readAsString() : null;
+        if (current != _expectedSettings) {
+          throw StateError('GUI settings changed since they were loaded');
+        }
+      }
+      await _save(file, settings);
+    } finally {
+      await lock?.close();
+    }
+  }
+
+  Future<void> _verifyLegacy(({File file, String source}) legacy) async {
+    if (await FileSystemEntity.type(path, followLinks: false) !=
+            FileSystemEntityType.notFound ||
+        await FileSystemEntity.type(legacy.file.path, followLinks: false) !=
+            FileSystemEntityType.file ||
+        await legacy.file.readAsString() != legacy.source) {
+      _writable = false;
+      throw StateError('Preference migration conflict');
+    }
+  }
+
+  Future<void> _save(File file, GuiSettings settings) async {
+    _checkType();
+    final legacy = _legacy;
+    if (legacy != null) {
+      await _verifyLegacy(legacy);
+    }
     final original = _migrationOriginal;
     if (original != null) {
       if (base64Encode(await file.readAsBytes()) != base64Encode(original)) {
         _writable = false;
         throw StateError('GUI settings changed before migration');
       }
-      if (!_migrationBackupCreated) {
+      var backup = _migrationBackup;
+      final backupType = backup == null
+          ? FileSystemEntityType.notFound
+          : await FileSystemEntity.type(backup.path, followLinks: false);
+      if (backupType == FileSystemEntityType.notFound) {
         final random = Random.secure();
         final id = List.generate(
           16,
           (_) => random.nextInt(256),
         ).map((value) => value.toRadixString(16).padLeft(2, '0')).join();
-        final backup = File(
-          '${file.parent.path}${Platform.pathSeparator}.sidravia-gui-migration-$id.json',
+        backup = File(
+          '${file.parent.path}${Platform.pathSeparator}.preferences.backup-$id.json',
         );
-        // The GUI owns only non-secret preferences. Keep the exact old bytes so
-        // an old GUI can restore them; never convert a failed load to defaults.
+        // Keep the exact old settings until replacement succeeds.
         await preserveGuiSettingsFile(file, backup);
-        if (base64Encode(await backup.readAsBytes()) !=
-            base64Encode(original)) {
-          _writable = false;
-          throw StateError('GUI settings changed while making backup');
-        }
-        _migrationBackupCreated = true;
+        _migrationBackup = backup;
+      } else if (backupType != FileSystemEntityType.file) {
+        throw StateError('GUI settings migration backup is not a regular file');
+      }
+      if (base64Encode(await backup!.readAsBytes()) != base64Encode(original)) {
+        _writable = false;
+        throw StateError('GUI settings changed while making backup');
       }
     }
-    await file.parent.create(recursive: true);
     final temporary = File(
-      '$path.$pid.${Random.secure().nextInt(1 << 32)}.tmp',
+      '${file.parent.path}${Platform.pathSeparator}.preferences.${List.generate(16, (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0')).join()}.tmp',
     );
     await temporary.create(exclusive: true);
     try {
-      await temporary.writeAsString(encodeGuiSettings(settings), flush: true);
+      final encoded = encodeGuiSettings(settings);
+      await temporary.writeAsString(encoded, flush: true);
       _checkType();
       if (original != null &&
           base64Encode(await file.readAsBytes()) != base64Encode(original)) {
@@ -281,10 +383,44 @@ class FileGuiSettingsStore implements GuiSettingsStore {
       }
       // Dart 3.13 Windows File.rename uses MoveFileExW REPLACE_EXISTING |
       // WRITE_THROUGH. Same-directory replacement never pre-deletes the target.
+      if (legacy != null) {
+        await _verifyLegacy(legacy);
+      }
       await _replace(temporary, path);
+      _legacy = null;
+      if (coordinateCleanup) _expectedSettings = encoded;
       _migrationOriginal = null;
+      final backup = _migrationBackup;
+      _migrationBackup = null;
+      if (backup != null && original != null) {
+        await _removeMigrationBackup(file, encoded, backup, original);
+      }
     } finally {
       if (await temporary.exists()) await temporary.delete();
     }
+  }
+
+  Future<void> _removeMigrationBackup(
+    File file,
+    String encoded,
+    File backup,
+    List<int> original,
+  ) async {
+    try {
+      final type = await FileSystemEntity.type(backup.path, followLinks: false);
+      if (type == FileSystemEntityType.notFound) return;
+      if (type == FileSystemEntityType.file &&
+          base64Encode(await file.readAsBytes()) ==
+              base64Encode(utf8.encode(encoded)) &&
+          base64Encode(await backup.readAsBytes()) == base64Encode(original)) {
+        await backup.delete();
+        return;
+      }
+    } on FileSystemException {
+      // Report the retained backup without invalidating the completed save.
+    }
+    developer.log(
+      'GUI settings migration backup cleanup could not be completed',
+    );
   }
 }

@@ -190,16 +190,16 @@ func interfaceFactsEqual(a, b NetworkInterface) bool {
 		a.AddressAssignmentMethod != b.AddressAssignmentMethod {
 		return false
 	}
-	if !bytes.Equal(a.HardwareAddress(), b.HardwareAddress()) {
+	if !bytes.Equal(a.hardwareAddress, b.hardwareAddress) {
 		return false
 	}
-	if !slices.Equal(a.IPv4AddressAssignments(), b.IPv4AddressAssignments()) {
+	if !slices.Equal(a.ipv4AddressAssignments, b.ipv4AddressAssignments) {
 		return false
 	}
-	if !slices.Equal(a.DefaultIPv4GatewayAddresses(), b.DefaultIPv4GatewayAddresses()) {
+	if !slices.Equal(a.defaultIPv4GatewayAddresses, b.defaultIPv4GatewayAddresses) {
 		return false
 	}
-	if !slices.Equal(a.DNSServerAddresses(), b.DNSServerAddresses()) {
+	if !slices.Equal(a.dnsServerAddresses, b.dnsServerAddresses) {
 		return false
 	}
 	leftDHCP, leftHas := a.DHCPServerIPv4Address()

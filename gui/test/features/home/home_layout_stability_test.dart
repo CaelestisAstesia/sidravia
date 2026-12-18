@@ -11,78 +11,91 @@ import '../../support/offline_gui_controller.dart';
 void main() {
   for (final width in [320.0, 400.0, 720.0]) {
     for (final scale in [1.0, 2.0]) {
-      testWidgets(
-        'button top remains stable across scenarios at $width/$scale',
-        (tester) async {
-          await tester.binding.setSurfaceSize(Size(width, 1100));
-          addTearDown(() => tester.binding.setSurfaceSize(null));
-          final client = OfflineDemoClient();
-          final controller = offlineGuiController(client);
-          await controller.start();
-          await tester.pumpWidget(
-            MaterialApp(
-              theme: AppTheme.light(),
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(context)
-                    .copyWith(textScaler: TextScaler.linear(scale)),
-                child: child!,
-              ),
-              home: Scaffold(
-                body: HomePage(controller: controller, onNavigate: (_) {}),
-              ),
+      testWidgets('actions stay below the connection block at $width/$scale', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(Size(width, 1100));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final client = OfflineDemoClient();
+        final controller = offlineGuiController(client);
+        await controller.start();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
             ),
+            home: Scaffold(
+              body: HomePage(controller: controller, onNavigate: (_) {}),
+            ),
+          ),
+        );
+        double? shortest;
+        double? active;
+        for (final scenario in [
+          'authenticated',
+          'authenticated_business',
+          'authenticating',
+          'waiting_for_network',
+          'waiting_before_retry',
+          'blocked_by_error',
+          'suspended',
+          'empty',
+        ]) {
+          client.selectScenario(scenario);
+          await controller.start();
+          await tester.pumpAndSettle();
+          final top = tester
+              .getRect(find.byKey(const ValueKey('home-actions')))
+              .top;
+          final information = find.byType(ConnectionInformationView);
+          expect(information, findsOneWidget, reason: scenario);
+          expect(
+            tester.getRect(information).bottom,
+            lessThan(top),
+            reason: scenario,
           );
-          double? first;
-          for (final scenario in [
-            'authenticated',
-            'authenticated_business',
-            'authenticating',
-            'waiting_for_network',
-            'waiting_before_retry',
-            'blocked_by_error',
-            'suspended',
-            'empty',
-          ]) {
-            client.selectScenario(scenario);
-            await controller.start();
-            await tester.pumpAndSettle();
-            final top = tester
-                .getRect(find.byKey(const ValueKey('home-actions')))
-                .top;
-            first ??= top;
-            if ((width >= 400 && scale == 1) || width >= 720) {
-              expect(top, closeTo(first, .01), reason: scenario);
-            } else {
-              // Below the desktop minimum or with enlarged text, expand rather than clip.
-              expect(top, greaterThanOrEqualTo(first - .01), reason: scenario);
-            }
-            final information = find.byType(ConnectionInformationView);
-            expect(information, findsOneWidget, reason: scenario);
-            final texts = tester.widgetList<Text>(
-              find.descendant(of: information, matching: find.byType(Text)),
-            );
-            for (final text in texts) {
-              expect(
-                text.data,
-                isNot(matches(RegExp(r'[。.]$'))),
-                reason: scenario,
-              );
-              expect(text.style?.fontSize, 12, reason: scenario);
-              expect(text.style?.height, 1.45, reason: scenario);
-              expect(text.style?.fontWeight, FontWeight.w400, reason: scenario);
-            }
-            if (scenario == 'blocked_by_error') {
-              expect(find.text('请按下方提示处理后重试'), findsNothing);
-              expect(find.text('服务器拒绝了本次认证'), findsOneWidget);
-            }
-            expect(tester.takeException(), isNull);
+          final hasConnection =
+              scenario == 'authenticated' ||
+              scenario == 'authenticated_business';
+          expect(
+            find.text('连接时间'),
+            hasConnection ? findsOneWidget : findsNothing,
+          );
+          if (scenario == 'authenticated') active = top;
+          if (scenario == 'authenticated_business') {
+            expect(top, greaterThanOrEqualTo(active!));
+            expect(find.text('账户统计'), findsOneWidget);
           }
-          await tester.pumpWidget(const SizedBox.shrink());
-          await controller.close();
-          controller.dispose();
-          client.dispose();
-        },
-      );
+          if (!hasConnection) {
+            shortest ??= top;
+            if ((width >= 400 && scale == 1) || width >= 720) {
+              expect(top, closeTo(shortest, .01), reason: scenario);
+            }
+          }
+          final texts = tester.widgetList<Text>(
+            find.descendant(of: information, matching: find.byType(Text)),
+          );
+          for (final text in texts) {
+            expect(
+              text.data,
+              isNot(matches(RegExp(r'[。.]$'))),
+              reason: scenario,
+            );
+          }
+          if (scenario == 'blocked_by_error') {
+            expect(find.text('请按下方提示处理后重试'), findsNothing);
+            expect(find.text('服务器拒绝了本次认证'), findsOneWidget);
+          }
+          expect(tester.takeException(), isNull);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        await controller.close();
+        controller.dispose();
+        client.dispose();
+      });
     }
   }
 
@@ -119,24 +132,32 @@ void main() {
           tester.getRect(information).center.dy,
           closeTo(area.center.dy, .01),
         );
-        final time = find.textContaining('认证成功 ·');
+        final time = find.text('连接时间');
+        expect(find.text('连接时长'), findsOneWidget);
         expect(
           find.descendant(of: information, matching: time),
           findsOneWidget,
         );
         expect(
-          tester.getRect(time).bottom,
-          lessThan(tester.getRect(find.text('以太网 · 192.168.1.20')).top),
+          tester.getRect(time).top,
+          greaterThan(tester.getRect(find.text('192.168.1.20')).bottom),
         );
         if (scenario != 'authenticated') {
           final value = find.text('120.56\u00a0MiB');
-          final widget = tester.widget<Text>(value);
+          final rich = tester.widget<RichText>(
+            find.descendant(of: value, matching: find.byType(RichText)),
+          );
           final painter = TextPainter(
-            text: TextSpan(text: widget.data, style: widget.style),
+            text: rich.text,
             textDirection: TextDirection.ltr,
             textScaler: const TextScaler.linear(2),
           )..layout();
-          expect(tester.getSize(value).height, closeTo(painter.height, .1));
+          expect(
+            tester.getSize(value).height,
+            closeTo(painter.height, .1),
+            reason:
+                'value=${tester.getSize(value)} frame=$area unwrapped=${painter.size}',
+          );
           expect(tester.getSize(value).width, lessThanOrEqualTo(area.width));
           painter.dispose();
           expect(find.text('登录时服务器快照'), findsNothing);
@@ -204,9 +225,19 @@ void main() {
       final buttons = tester.getRect(
         find.byKey(const ValueKey('home-actions')),
       );
-      expect(announcement.left, school.left);
-      expect(messages.left, school.left);
+      expect(announcement.left, messages.left);
+      expect(announcement.left, greaterThan(school.left));
       expect(announcement.top, lessThan(messages.top));
+      final announcementCard = tester.getRect(
+        find.byKey(const ValueKey('home-notice')),
+      );
+      final messagesCard = tester.getRect(
+        find.byKey(const ValueKey('home-messages-card')),
+      );
+      expect(announcementCard.contains(announcement.center), isTrue);
+      expect(messagesCard.contains(messages.center), isTrue);
+      expect(announcementCard.bottom, lessThan(messagesCard.top));
+      expect(announcementCard.width, messagesCard.width);
       expect(divider.top, greaterThan(buttons.bottom));
       expect(divider.bottom, lessThan(announcement.top));
       expect(

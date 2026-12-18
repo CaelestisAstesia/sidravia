@@ -1,3 +1,5 @@
+import 'package:sidravia_gui/shared/theme/design_motion.dart';
+import 'package:sidravia_gui/features/configuration/connection_configuration_dialog.dart';
 import 'package:sidravia_gui/shared/localization/app_locale.dart';
 import 'package:sidravia_gui/shared/widgets/design_widgets.dart';
 
@@ -15,7 +17,7 @@ import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/preferences/gui_settings.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
-import 'package:sidravia_gui/desktop/tray_popover.dart';
+import 'package:sidravia_gui/desktop/tray_popover_contract.dart';
 import 'package:sidravia_gui/connection/presentation/connection_presentation.dart';
 import 'package:sidravia_gui/app/navigation/app_destination.dart';
 import 'package:sidravia_gui/app/navigation/tray_navigation.dart';
@@ -64,6 +66,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
   late final ConnectionNotificationController _connectionNotifications;
   bool _exiting = false;
   bool _lifecycleVisible = true;
+  bool _refocusPending = false;
   void _syncBusinessWindowVisibility() {
     widget.controller.setPresentationVisible(
       _lifecycleVisible && widget.desktopPresence?.isMainWindowVisible != false,
@@ -152,7 +155,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
       if (mounted && !_exiting) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _messengerKey.currentState?.showSnackBar(
-            const SnackBar(content: Text('自启设置需要确认，请前往设置查看当前状态。')),
+            const SnackBar(content: Text('请在设置中确认自动启动状态。')),
           );
         });
       }
@@ -162,6 +165,12 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _refocusPending &&
+        widget.desktopPresence?.isMainWindowVisible != false) {
+      unawaited(widget.controller.refreshMachineService());
+    }
+    _refocusPending = state == AppLifecycleState.inactive && _lifecycleVisible;
     _lifecycleVisible =
         state != AppLifecycleState.hidden &&
         state != AppLifecycleState.paused &&
@@ -199,15 +208,13 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     bool same(GuiConnectionAction action) {
       final presentation = controller.connectionPresentation;
       return (presentation.primaryEnabled &&
-              action.kind == presentation.primaryAction.kind &&
-              action.targetId == presentation.primaryAction.targetId) ||
+              action.matches(presentation.primaryAction)) ||
           (presentation.secondaryEnabled &&
-              action.kind == presentation.secondaryAction.kind &&
-              action.targetId == presentation.secondaryAction.targetId);
+              action.matches(presentation.secondaryAction));
     }
 
     if (intent.kind == TrayIntentKind.exit) {
-      await _handleExitRequested();
+      await _handleExitRequested(fromTray: true);
       return;
     }
     if (intent.kind == TrayIntentKind.restoreMain) {
@@ -217,7 +224,12 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     if (intent.kind == TrayIntentKind.connection) {
       final kind = intent.connectionAction;
       if (kind == null) return;
-      final action = GuiConnectionAction(kind, intent.targetId);
+      final action = GuiConnectionAction(
+        kind,
+        intent.targetId,
+        intent.generation,
+        intent.configurationVersion,
+      );
       if (!same(action)) {
         _publishTrayPresentation();
         return;
@@ -225,7 +237,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
       final accepted = await controller.performConnectionAction(action);
       if (!accepted && mounted) {
         _messengerKey.currentState?.showSnackBar(
-          const SnackBar(content: Text('此托盘操作已失效，请打开主界面查看当前状态。')),
+          const SnackBar(content: Text('托盘操作已失效，请打开主界面查看当前状态。')),
         );
       }
       _publishTrayPresentation();
@@ -242,12 +254,13 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     }
     if (action.kind == GuiConnectionActionKind.editConfiguration &&
         (action.targetId == null ||
-            !controller.capabilities.matchesConfiguration(action.targetId!))) {
+            controller.capabilities.editableTarget(action.targetId!) == null)) {
       return;
     }
     final page = switch (action.kind) {
       GuiConnectionActionKind.addConfiguration ||
       GuiConnectionActionKind.editConfiguration => AppPage.configuration,
+      GuiConnectionActionKind.chooseConfiguration => AppPage.home,
       GuiConnectionActionKind.showSettings => AppPage.settings,
       GuiConnectionActionKind.showDetails => AppPage.diagnostics,
       _ => null,
@@ -260,7 +273,8 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
           controller.capabilities.canCreate,
         GuiConnectionActionKind.editConfiguration =>
           action.targetId != null &&
-              controller.capabilities.matchesConfiguration(action.targetId!),
+              controller.capabilities.editableTarget(action.targetId!) != null,
+        GuiConnectionActionKind.chooseConfiguration ||
         GuiConnectionActionKind.showSettings ||
         GuiConnectionActionKind.showDetails => true,
         _ => false,
@@ -270,10 +284,22 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     await desktop?.restoreMain();
     if (mounted && navigationStillAllowed()) {
       final moved =
-          await _shellKey.currentState?.navigateFromTray(page) ?? false;
+          await _shellKey.currentState?.navigateFromTray(
+            page,
+            isCurrent: navigationStillAllowed,
+          ) ??
+          false;
+      if (moved && action.kind == GuiConnectionActionKind.chooseConfiguration) {
+        final shellContext = _shellKey.currentContext;
+        if (shellContext != null &&
+            shellContext.mounted &&
+            navigationStillAllowed()) {
+          await chooseConfigurationToConnect(shellContext, controller);
+        }
+      }
       if (!moved) {
         _messengerKey.currentState?.showSnackBar(
-          const SnackBar(content: Text('已保留未保存的连接配置。')),
+          const SnackBar(content: Text('已保留连接配置草稿。')),
         );
       }
     } else if (mounted) {
@@ -300,7 +326,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
   }
 
   Future<({bool accepted, bool visible})> _prepareMaintenance(
-    bool interactive,
+    MaintenanceStatus status,
   ) async {
     final desktop = widget.desktopPresence;
     final shell = _shellKey.currentState;
@@ -309,10 +335,31 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     }
     final visible = await desktop.refreshMainWindowVisibility();
     if (!mounted) return (accepted: false, visible: false);
+    final attached = widget.controller.attachedToHeadless;
+    if (attached &&
+        (visible != true ||
+            !status.interactive ||
+            status.interruptedOneShot == 0)) {
+      return (accepted: false, visible: visible ?? false);
+    }
     final approved =
+        attached ||
         shell.canExitWithoutPrompt ||
-        (interactive && visible == true && await shell.mayExit());
-    return (accepted: approved && mounted, visible: visible ?? false);
+        (status.interactive && visible == true && await shell.mayExit());
+    if (!approved || !mounted) {
+      return (accepted: false, visible: visible ?? false);
+    }
+    if (status.interactive &&
+        visible == true &&
+        status.interruptedOneShot > 0) {
+      final accepted = await showDesignConfirmation(
+        shell.context,
+        title: const Text('继续更新？'),
+        content: Text('本次更新将断开 ${status.interruptedOneShot} 条临时连接，更新完成后不会恢复。'),
+      );
+      return (accepted: accepted == true && mounted, visible: true);
+    }
+    return (accepted: true, visible: visible ?? false);
   }
 
   Future<void> _closeInstallation() async {
@@ -339,7 +386,10 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
     await desktop.destroy();
   }
 
-  Future<void> _handleExitRequested({bool maintenance = false}) async {
+  Future<void> _handleExitRequested({
+    bool maintenance = false,
+    bool fromTray = false,
+  }) async {
     final desktop = widget.desktopPresence;
     if (desktop == null || _exiting) return;
     if (widget.controller.maintenanceFrozen) {
@@ -352,6 +402,14 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
       final context = _navigatorKey.currentContext;
       if (!mounted || context == null || _shellKey.currentState == null) return;
       final shell = _shellKey.currentState!;
+      final restoreForDraft =
+          fromTray &&
+          !shell.canExitWithoutPrompt &&
+          desktop.isMainWindowVisible != true;
+      if (restoreForDraft) {
+        await desktop.restoreMain();
+        if (!mounted || !context.mounted) return;
+      }
       final mayExit = maintenance
           ? shell.canExitWithoutPrompt
           : await shell.mayExit();
@@ -369,7 +427,13 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
                 ].contains(s.state),
               ) ??
               false);
-      if (active && !maintenance) {
+      if (active && widget.controller.ownsDesktopBackend && !maintenance) {
+        if (fromTray &&
+            !restoreForDraft &&
+            desktop.isMainWindowVisible != true) {
+          await desktop.restoreMain();
+          if (!mounted || !context.mounted) return;
+        }
         final approved = await showDialog<bool>(
           context: context,
           builder: (context) => DesignConfirmationDialog(
@@ -390,7 +454,7 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
       }
       if (!await desktop.beginExit()) {
         _messengerKey.currentState?.showSnackBar(
-          SnackBar(content: Text(desktop.feedback ?? '无法开始退出，连接保持不变。')),
+          SnackBar(content: Text(desktop.feedback ?? '暂时无法退出，连接保持不变。')),
         );
         return;
       }
@@ -456,8 +520,13 @@ class _SidraviaAppState extends State<SidraviaApp> with WidgetsBindingObserver {
         title: 'Sidravia',
         navigatorObservers: [_windowObserver],
         debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
+        theme: AppTheme.forView(context, Brightness.light, _appearance.palette),
+        darkTheme: AppTheme.forView(
+          context,
+          Brightness.dark,
+          _appearance.palette,
+        ),
+        themeAnimationDuration: DesignMotion.themeDuration(context),
         themeMode: mode,
         builder: (context, child) {
           WidgetsBinding.instance.addPostFrameCallback((_) {

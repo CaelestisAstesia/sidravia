@@ -39,14 +39,15 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('常规成功除外'), findsOneWidget);
+        expect(find.text('仅重要通知'), findsOneWidget);
         final dropdown = find.byKey(
           const ValueKey('notification-mode-selector'),
         );
         await tester.ensureVisible(dropdown);
+        await tester.pump();
         await tester.tap(dropdown);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('不提醒').last);
+        await tester.tap(find.text('关闭').last);
         await tester.pumpAndSettle();
         await prefs.settled;
         expect(store.settings!.notificationMode, GuiNotificationMode.silent);

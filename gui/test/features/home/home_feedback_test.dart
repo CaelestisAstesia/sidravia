@@ -50,7 +50,6 @@ void main() {
         List<Rect> anchors() => [
           tester.getRect(find.byKey(const ValueKey('home-divider'))),
           tester.getRect(find.byKey(const ValueKey('home-notice'))),
-          tester.getRect(find.byKey(const ValueKey('home-messages-divider'))),
           tester.getRect(find.text('服务器消息')),
         ];
         await tester.pumpWidget(surface(null, null));

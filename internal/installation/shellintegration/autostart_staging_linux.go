@@ -18,7 +18,8 @@ import (
 func packageAutostartStage(manager string) string { return ".sidravia-autostart-" + manager + "-" }
 
 const portableAutostartStage = ".sidravia-autostart-app-"
-const autostartStageMarker = ".sidravia-stage-v1"
+const autostartStageMarker = ".sidravia-stage"
+const previousAutostartStageMarker = ".sidravia-stage-v1"
 
 // The desktop writer reserves a unique path for each publication.
 // Its contents can be retired after a crash without reading the
@@ -88,11 +89,12 @@ func removeAutostartStage(path string) error {
 	if err := errors.Join(err, handle.Close()); err != nil {
 		return err
 	}
-	var staged, marker bool
+	var staged bool
+	var marker string
 	// Check every entry before deleting anything. Only a marker created
 	// atomically before the payload can identify a partial write as ours.
 	for _, entry := range entries {
-		if entry.Name() != "entry" && entry.Name() != autostartStageMarker {
+		if entry.Name() != "entry" && entry.Name() != autostartStageMarker && entry.Name() != previousAutostartStageMarker {
 			return errRPMDesktopConflict
 		}
 		info, err := dir.Lstat(entry.Name())
@@ -106,25 +108,25 @@ func removeAutostartStage(path string) error {
 		if !ok || !info.Mode().IsRegular() || fileStat.Uid != stat.Uid || fileStat.Nlink != 1 {
 			return errRPMDesktopConflict
 		}
-		if entry.Name() == autostartStageMarker {
-			if info.Size() != 0 {
+		if entry.Name() != "entry" {
+			if info.Size() != 0 || marker != "" {
 				return errRPMDesktopConflict
 			}
-			marker = true
+			marker = entry.Name()
 		} else {
 			staged = true
 		}
 	}
 	if staged {
-		if !marker {
+		if marker == "" {
 			return errRPMDesktopConflict
 		}
 		if err := dir.Remove("entry"); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
-	if marker {
-		if err := dir.Remove(autostartStageMarker); err != nil {
+	if marker != "" {
+		if err := dir.Remove(marker); err != nil {
 			return err
 		}
 	}

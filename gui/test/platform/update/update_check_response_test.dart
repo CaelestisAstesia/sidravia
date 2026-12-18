@@ -43,6 +43,24 @@ void main() {
     }
   });
 
+  test('maintenance blocks checks with a retry hint', () {
+    const output =
+        '{"schemaVersion":1,"ok":false,"code":"maintenance_active",'
+        '"message":"untrusted child output"}';
+    for (final exitCode in [0, 1]) {
+      expect(
+        () => decodeUpdateCheckResponse(exitCode, output),
+        throwsA(
+          isA<IntegrationFailure>().having(
+            (failure) => failure.message,
+            'message',
+            '安装或更新正在进行，请稍后重试。',
+          ),
+        ),
+      );
+    }
+  });
+
   test('only the matching download or handoff response confirms success', () {
     const download = '{"schemaVersion":1,"ok":true,"code":"ok"}';
     const handoff = '{"schemaVersion":1,"ok":true,"code":"handed_over"}';

@@ -3,9 +3,27 @@ import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/preferences/gui_preferences.dart';
 import 'package:sidravia_gui/preferences/gui_settings.dart';
 
+ConfigurationSummary? schoolAnnouncementConfigurationFor(
+  GuiCapabilities capabilities, {
+  bool manual = false,
+}) =>
+    capabilities.configuration ??
+    (manual &&
+            capabilities.capability ==
+                GuiCapabilityState.multipleConfigurations &&
+            capabilities.activeSessions.isEmpty
+        ? capabilities.selectedConfiguration
+        : null);
+
 /// Resolves the configured school's metadata without connection-action guards.
-InstitutionProfile? schoolAnnouncementProfileFor(GuiCapabilities capabilities) {
-  final configuration = capabilities.configuration;
+InstitutionProfile? schoolAnnouncementProfileFor(
+  GuiCapabilities capabilities, {
+  bool manual = false,
+}) {
+  final configuration = schoolAnnouncementConfigurationFor(
+    capabilities,
+    manual: manual,
+  );
   if (configuration == null) return null;
   final matches = capabilities.snapshot!.profiles.where(
     (profile) => profile.id == configuration.institutionProfileId,

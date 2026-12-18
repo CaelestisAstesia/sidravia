@@ -1,13 +1,19 @@
 package query
 
 import (
+	"sidravia/internal/installation/layout"
 	"sidravia/internal/release"
 	"sidravia/internal/update/internal/request"
 )
 
-func PortableDownloadOnly() (code, message string) {
-	failure := request.PortableDownloadOnly()
-	return failure.Code, failure.Message
+// DeploymentAllowed checks whether CTL can delegate to the installed updater.
+// The updater independently verifies its own installation before any operation.
+func DeploymentAllowed(facts layout.Installation) (allowed bool, code, message string) {
+	_, _, failure := request.ResolvePackage(facts, "", false)
+	if failure != nil {
+		return false, failure.Code, failure.Message
+	}
+	return true, "", ""
 }
 
 // ProjectApplyOffer sets the public hint. Apply independently checks admission,

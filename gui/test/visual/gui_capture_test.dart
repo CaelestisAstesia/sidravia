@@ -32,7 +32,14 @@ Future<void> tap(WidgetTester t, Finder f) async {
   await t.pumpAndSettle();
 }
 
-Future<void> back(WidgetTester t) => tap(t, find.byTooltip('返回'));
+Future<void> back(WidgetTester t) async {
+  if (find.byTooltip('返回').evaluate().isNotEmpty) {
+    await tap(t, find.byTooltip('返回'));
+  } else {
+    await tap(t, find.byTooltip('仪表盘'));
+  }
+}
+
 Future<void> shot(WidgetTester t, String name) async {
   await t.pumpAndSettle();
   expect(t.takeException(), isNull, reason: name);
@@ -141,7 +148,10 @@ void main() {
         addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
         t.view.devicePixelRatio = 1;
         addTearDown(t.view.resetDevicePixelRatio);
+        // Widget tests flatten blurred shadows by default. Capture production paint.
+        final previousShadows = debugDisableShadows;
         try {
+          debugDisableShadows = false;
           await t.pumpWidget(
             RepaintBoundary(
               key: const ValueKey('capture-root'),
@@ -155,22 +165,29 @@ void main() {
           await tap(t, find.byTooltip('演示场景'));
           await tap(t, find.text('已连接 · 账户业务'));
           await shot(t, '$prefix-02-home-business');
-          await tap(t, find.text('查看其余 1 条消息'));
+          await tap(t, find.text('服务器消息'));
           await shot(t, '$prefix-03-messages');
           await tap(t, find.text('公告'));
           await shot(t, '$prefix-26-announcement');
           await tap(t, find.text('关闭'));
           await tap(t, find.byKey(const ValueKey('home-configuration-button')));
           await shot(t, '$prefix-04-configuration');
-          await tap(t, find.text('删除登录配置'));
+          await tap(
+            t,
+            find.text('删除连接配置').evaluate().isEmpty
+                ? find.text('删除')
+                : find.text('删除连接配置'),
+          );
           await shot(t, '$prefix-20-delete-confirm');
           await tap(t, find.text('取消'));
           await tap(t, find.text('机构'));
           await shot(t, '$prefix-05-institution');
-          await back(t);
+          await t.sendKeyEvent(LogicalKeyboardKey.escape);
+          await t.pumpAndSettle();
           await tap(t, find.text('网卡'));
           await shot(t, '$prefix-06-network');
-          await back(t);
+          await t.sendKeyEvent(LogicalKeyboardKey.escape);
+          await t.pumpAndSettle();
           await tap(t, find.text('更改'));
           await t.enterText(find.byType(TextField).last, 'preview-only');
           await shot(t, '$prefix-07-password-hidden');
@@ -187,20 +204,27 @@ void main() {
           await tap(t, find.text('放弃修改'));
           await tap(t, find.byTooltip('设置'));
           await shot(t, '$prefix-11-settings-top');
-          await t.ensureVisible(find.text('外观模式'));
+          await t.ensureVisible(find.text('外观'));
           await t.pumpAndSettle();
           await tap(t, find.byKey(const ValueKey('appearance-selector')));
           await shot(t, '$prefix-12-settings-menu');
           await t.sendKeyEvent(LogicalKeyboardKey.escape);
           await t.pumpAndSettle();
-          await t.ensureVisible(find.text('项目地址'));
+          await tap(
+            t,
+            find.byKey(const ValueKey('notification-mode-selector')),
+          );
+          await shot(t, '$prefix-29-notification-menu');
+          await t.sendKeyEvent(LogicalKeyboardKey.escape);
+          await t.pumpAndSettle();
+          await t.ensureVisible(find.text('项目主页'));
           await t.pumpAndSettle();
           await shot(t, '$prefix-13-settings-bottom');
-          await tap(t, find.text('项目地址'));
+          await tap(t, find.text('项目主页'));
           await shot(t, '$prefix-14-project-link-failure');
           await t.pump(const Duration(seconds: 5));
           await t.pumpAndSettle();
-          await tap(t, find.text('许可信息'));
+          await tap(t, find.text('开源许可'));
           await shot(t, '$prefix-15-licenses');
           await t.enterText(find.byType(TextField).last, 'not-a-component');
           await t.pumpAndSettle();
@@ -243,9 +267,23 @@ void main() {
           await back(t);
           await tap(t, find.text('放弃修改'));
           await tap(t, find.byTooltip('演示场景'));
+          for (final (scenario, id) in const [
+            ('未连接', '31-idle'),
+            ('正在认证', '32-authenticating'),
+            ('等待重试', '33-retry'),
+          ]) {
+            await tap(t, find.text(scenario).last);
+            await shot(t, '$prefix-$id');
+            await tap(t, find.byTooltip('演示场景'));
+          }
           await tap(t, find.text('认证失败'));
           await shot(t, '$prefix-28-home-error');
+          await tap(t, find.byTooltip('演示场景'));
+          await tap(t, find.text('多配置 · 未连接'));
+          await tap(t, find.byKey(const ValueKey('home-configuration-button')));
+          await shot(t, '$prefix-30-configurations');
         } finally {
+          debugDisableShadows = previousShadows;
           await owners.closeShellOwners(t);
           await t.pumpWidget(const SizedBox.shrink());
         }

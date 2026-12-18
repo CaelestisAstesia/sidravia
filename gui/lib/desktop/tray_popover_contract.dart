@@ -25,13 +25,6 @@ class TrayPopoverData {
   });
 
   final DateTime? establishedAt;
-  String detailAt(DateTime now) {
-    final at = establishedAt;
-    if (at == null) return statusDetail;
-    final minutes = now.difference(at).inMinutes.clamp(0, 999999999);
-    return minutes < 1 ? '刚刚连接' : '${minutes ~/ 60}时${minutes % 60}分';
-  }
-
   factory TrayPopoverData.fromPresentation(
     ConnectionPresentation p, {
     required bool dark,
@@ -40,8 +33,9 @@ class TrayPopoverData {
         (p.statusTitle == '等待重试' &&
             p.secondaryAction.kind == GuiConnectionActionKind.stop) ||
         (p.statusTitle == '认证失败' &&
-            p.secondaryAction.kind ==
-                GuiConnectionActionKind.editConfiguration);
+            (p.secondaryAction.kind ==
+                    GuiConnectionActionKind.editConfiguration ||
+                p.secondaryAction.kind == GuiConnectionActionKind.stop));
     return TrayPopoverData(
       statusTitle: p.statusTitle,
       dark: dark,
@@ -172,17 +166,26 @@ enum TrayIntentKind {
   showSettings,
   showDetails,
   restoreMain,
+  chooseConfiguration,
   exit,
 }
 
 @immutable
 class TrayIntent {
-  const TrayIntent(this.kind, {this.connectionAction, this.targetId});
+  const TrayIntent(
+    this.kind, {
+    this.connectionAction,
+    this.targetId,
+    this.generation,
+    this.configurationVersion,
+  });
 
   factory TrayIntent.connection(GuiConnectionAction action) => TrayIntent(
     TrayIntentKind.connection,
     connectionAction: action.kind,
     targetId: action.targetId,
+    generation: action.generation,
+    configurationVersion: action.configurationVersion,
   );
 
   factory TrayIntent.fromConnectionAction(GuiConnectionAction action) =>
@@ -192,6 +195,9 @@ class TrayIntent {
         GuiConnectionActionKind.stop ||
         GuiConnectionActionKind.startManagedBackend ||
         GuiConnectionActionKind.retryIpc => TrayIntent.connection(action),
+        GuiConnectionActionKind.chooseConfiguration => const TrayIntent(
+          TrayIntentKind.chooseConfiguration,
+        ),
         GuiConnectionActionKind.addConfiguration => const TrayIntent(
           TrayIntentKind.addConfiguration,
         ),
@@ -211,10 +217,16 @@ class TrayIntent {
   final GuiConnectionActionKind? connectionAction;
   final String? targetId;
 
+  final int? generation;
+  final String? configurationVersion;
+
   Map<String, Object?> toMap() => {
     'kind': kind.name,
     if (connectionAction != null) 'connectionKind': connectionAction!.name,
     if (targetId != null) 'targetId': targetId,
+    if (generation != null) 'generation': generation,
+    if (configurationVersion != null)
+      'configurationVersion': configurationVersion,
   };
 
   static TrayIntent? fromMap(Object? value) {
@@ -230,6 +242,8 @@ class TrayIntent {
           .where((v) => v.name == value['connectionKind'])
           .firstOrNull;
       final id = value['targetId'];
+      final generation = value['generation'];
+      final version = value['configurationVersion'];
       const connectionActions = {
         GuiConnectionActionKind.start,
         GuiConnectionActionKind.reconnect,
@@ -240,6 +254,11 @@ class TrayIntent {
       if (action == null ||
           !connectionActions.contains(action) ||
           (id != null && id is! String) ||
+          (generation != null &&
+              (generation is! int || generation < 0 || id == null)) ||
+          (version != null &&
+              (version is! String ||
+                  action != GuiConnectionActionKind.start)) ||
           (const {
                 GuiConnectionActionKind.retryIpc,
                 GuiConnectionActionKind.startManagedBackend,
@@ -252,7 +271,13 @@ class TrayIntent {
         kind,
         connectionAction: action,
         targetId: id as String?,
+        generation: generation as int?,
+        configurationVersion: version as String?,
       );
+    }
+    if (value.containsKey('generation') ||
+        value.containsKey('configurationVersion')) {
+      return null;
     }
     final targetId = value['targetId'];
     if (kind == TrayIntentKind.editConfiguration) {

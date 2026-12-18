@@ -214,9 +214,11 @@ void main() {
       await _openConfiguration(tester);
       expect(find.byType(TextField), findsNothing);
       expect(find.text('首次连接需要机构、账号和密码。'), findsNothing);
-      expect(find.text('通信尚未就绪，暂时无法读取连接配置'), findsOneWidget);
+      expect(find.text('暂时无法与后台通信，无法读取连接配置'), findsOneWidget);
       connected.complete(client);
       await started;
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(creating ? '添加配置' : '编辑 吉林大学'));
       await tester.pumpAndSettle();
       expect(_selectedProfile(tester), 'jlu');
       expect(_username(tester), creating ? '' : 'student01');
@@ -230,7 +232,7 @@ void main() {
         await tester.pump();
       }
       await tester.pumpAndSettle();
-      expect(find.byType(HomePage), findsOneWidget);
+      expect(find.byType(HomePage), findsNothing);
       expect(
         controller.snapshot!.configurations.single.username,
         'edited-account',

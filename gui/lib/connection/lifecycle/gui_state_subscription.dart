@@ -4,11 +4,33 @@ part of '../gui_controller.dart';
 extension _GuiStateSubscription on GuiController {
   Future<void> _refresh(int generation, SidraviaIpcClient client) async {
     try {
-      final daemon = await client.daemonStatus();
+      final service = _serviceIdentity;
+      final daemon = service == null
+          ? await client.daemonStatus()
+          : await readServiceStatus(client, service);
+      if (!_canUseClient(generation, client)) return;
+      if (daemon.sessionMode == DaemonSessionMode.multi) {
+        _backendMode = null;
+        await _invalidate(
+          generation,
+          client,
+          guiBootstrapFailures['multi_session']!,
+        );
+        return;
+      }
+      _multiNoticeDismissed = false;
+      final issues = client is SidraviaIssuesClient
+          ? await (client as SidraviaIssuesClient).daemonIssues()
+          : null;
       if (!_canUseClient(generation, client)) return;
       final profiles = await client.profileList();
       if (!_canUseClient(generation, client)) return;
       final configurations = await client.configurationList();
+      if (!_canUseClient(generation, client)) return;
+      final automation = client is SidraviaOrdinaryAutomationClient
+          ? await (client as SidraviaOrdinaryAutomationClient)
+                .ordinaryAutomation()
+          : null;
       if (!_canUseClient(generation, client)) return;
       List<SessionSummary> sessions;
       NetworkInterfacesSnapshot? network;
@@ -40,12 +62,14 @@ extension _GuiStateSubscription on GuiController {
       if (_snapshot?.daemon.pid != daemon.pid) {
         _outdatedSessionId = null;
       }
+      _issues = issues;
       _snapshot = GuiSnapshot(
         daemon: daemon,
         profiles: profiles,
         configurations: configurations,
         sessions: sessions,
         network: network,
+        ordinaryAutomation: automation,
       );
       if (_subscription != null && _events == null) {
         _events = _subscription!.events.listen(
@@ -67,7 +91,7 @@ extension _GuiStateSubscription on GuiController {
       _failure = null;
       _notice = null;
       _scheduleRefresh(generation, client);
-      _scheduleMaintenance(generation, client);
+      if (service == null) _scheduleMaintenance(generation, client);
       _notify();
     } on Object catch (error) {
       if (!_ownsClient(generation, client)) return;
@@ -153,6 +177,7 @@ extension _GuiStateSubscription on GuiController {
       configurations: previous.configurations,
       sessions: List.unmodifiable(sessions),
       network: network,
+      ordinaryAutomation: previous.ordinaryAutomation,
     );
     _notify();
   }

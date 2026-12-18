@@ -36,5 +36,5 @@ func applyDownloaded(ctx context.Context, root string, layout productlayout.Layo
 		return nil, release.ErrUnsupported
 	}
 	identity := daemonctl.Identity{ProductVersion: version, BuildID: build}
-	return applyMSI(ctx, root, layout, identity, c, next, path)
+	return applyMSI(ctx, layout, identity, c, next, path)
 }

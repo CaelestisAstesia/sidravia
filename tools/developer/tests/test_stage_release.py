@@ -27,6 +27,7 @@ class StageReleaseTests(unittest.TestCase):
             windows = f'windows-{arch}'
             linux = f'linux-{arch}'
             self.installer(windows)
+            self.installer(windows, system=True)
             for kind in ('gui', 'core'):
                 self.distribution(windows, kind, 'zip')
                 for encoding in ('gz', 'xz'):
@@ -43,14 +44,19 @@ class StageReleaseTests(unittest.TestCase):
         base = f'sidravia-v{self.version}-{target}'
         lane = self.root / 'inputs' / (base if encoding == 'zip' else base + '-portable')
         group = lane / (kind + '-xz' if encoding == 'xz' else kind)
-        group.mkdir(parents=True)
+        lane.mkdir(parents=True, exist_ok=True)
+        if encoding != 'gz':
+            group.mkdir(parents=True)
         extension = 'zip' if encoding == 'zip' else 'tar.' + encoding
         names = [f'{base}-{kind}-portable.{extension}']
         if kind == 'gui':
             (lane / 'gui-input').mkdir(exist_ok=True)
-        hashes = {name: self.write_package(group / name) for name in names}
-        (group / 'SHA256SUMS.txt').write_text(
-            ''.join(f'{digest}  {name}\n' for name, digest in hashes.items()))
+        if encoding == 'gz':
+            hashes = {name: hashlib.sha256(name.encode('ascii')).hexdigest() for name in names}
+        else:
+            hashes = {name: self.write_package(group / name) for name in names}
+            (group / 'SHA256SUMS.txt').write_text(
+                ''.join(f'{digest}  {name}\n' for name, digest in hashes.items()))
         receipt = (kind + '-xz-verification.json' if encoding == 'xz' else
                    'core-verification.json' if kind == 'core' else 'verification.json')
         (lane / receipt).write_text(json.dumps(dict(
@@ -75,15 +81,19 @@ class StageReleaseTests(unittest.TestCase):
                        sha256=self.write_package(group / name, public_name=public_name))
         (group / (name + '.json')).write_text(json.dumps(receipt))
 
-    def test_assembles_exact_bridge_assets_and_valid_request_paths(self):
+    def test_assembles_xz_only_assets_and_valid_request_paths(self):
         with patch('stage_release.public_check') as inspect:
-            self.assertEqual(stage(self.root, self.version, self.commit, publisher_key=self.publisher_key), 22)
+            self.assertEqual(stage(self.root, self.version, self.commit, publisher_key=self.publisher_key), 20)
         args = inspect.call_args.args
         self.assertEqual(args[2], 'inspect')
         self.assertEqual(args[3], (self.root / 'requests' / MSI_MANIFEST).read_bytes())
         installer_manifest = json.loads(args[3])
         self.assertEqual(installer_manifest['keyId'], hashlib.sha256(bytes(range(32))).hexdigest())
         self.assertEqual([asset['arch'] for asset in installer_manifest['assets']], ['amd64', 'arm64'])
+        for arch in ('amd64', 'arm64'):
+            system = f'sidravia-v{self.version}-windows-{arch}-system-setup.msi'
+            self.assertTrue((self.root / 'assets' / system).is_file())
+            self.assertNotIn(system, [asset['name'] for asset in installer_manifest['assets']])
         for asset in installer_manifest['assets']:
             package = self.root / 'assets' / asset['name']
             self.assertEqual((asset['kind'], asset['sha256'], asset['size']),
@@ -91,7 +101,7 @@ class StageReleaseTests(unittest.TestCase):
         published = {p.name for p in (self.root / 'assets').iterdir()}
         self.assertEqual(published, self.expected_payloads | {'SHA256SUMS.txt'})
         listed = (self.root / 'assets/SHA256SUMS.txt').read_text().splitlines()
-        self.assertEqual(len(listed), 22)
+        self.assertEqual(len(listed), 20)
         self.assertEqual({line.split('  ')[1] for line in listed}, self.expected_payloads)
         for line in listed:
             digest, name = line.split('  ')
@@ -100,10 +110,11 @@ class StageReleaseTests(unittest.TestCase):
             if source.suffix in {'.rpm', '.deb'}:
                 alias = self.root / 'assets' / source.name.replace('~', '-')
                 self.assertEqual(alias.read_bytes(), source.read_bytes())
-        for manifest, asset_count in (('sidravia-release', 6), ('sidravia-release-extended', 3),
+        for manifest, asset_count in (('sidravia-release', 3), ('sidravia-release-extended', 2),
                                       ('sidravia-release-xz', 3)):
             path = self.root / 'requests' / f'{manifest}.request.json'
             request = request_document(path)
+            self.assertFalse(any(name.endswith('.tar.gz') for name in request['expectedAssets']))
             groups = request['distributions']
             self.assertEqual(len(request['expectedAssets']), asset_count)
             for group in groups:
@@ -113,19 +124,43 @@ class StageReleaseTests(unittest.TestCase):
             if manifest.endswith('extended'):
                 assets = set(request['expectedAssets'])
                 prefix = f'sidravia-v{self.version}-linux-arm64-gui-portable.tar.'
-                self.assertTrue({prefix + 'xz', prefix + 'gz'} <= assets)
+                self.assertIn(prefix + 'xz', assets)
 
-    def installer(self, target):
+    def installer(self, target, *, system=False):
         base = f'sidravia-v{self.version}-{target}'
-        directory = self.root / 'inputs' / base / 'msi'
+        lane = self.root / 'inputs'
+        directory = lane / (base + '-system') if system else lane / base / 'msi'
         directory.mkdir(parents=True)
-        name = base + '-setup.msi'
+        name = base + ('-system-setup.msi' if system else '-setup.msi')
         package = directory / name
         sha = self.write_package(package)
         receipt = dict(schemaVersion=1, version=self.version, buildId=self.commit, target=target,
                        productVersion='0.6.2', name=name, sha256=sha, size=package.stat().st_size,
                        filesSha256='2' * 64)
         (directory / (name + '.json')).write_text(json.dumps(receipt))
+
+    def test_system_msi_must_match_user_payload_and_be_distinct(self):
+        directory, = (self.root / 'inputs').glob('*windows-amd64-system')
+        receipt, = directory.glob('*.msi.json')
+        original = json.loads(receipt.read_text())
+        for field, value in [('filesSha256', '3' * 64), ('productVersion', '0.6.3')]:
+            with self.subTest(field=field):
+                receipt.write_text(json.dumps({**original, field: value}))
+                self.assert_rejected_pair()
+        user, = (self.root / 'inputs').glob('*windows-amd64/msi/*.msi')
+        content = user.read_bytes()
+        (directory / original['name']).write_bytes(content)
+        original.update(size=len(content), sha256=hashlib.sha256(content).hexdigest())
+        receipt.write_text(json.dumps(original))
+        self.assert_rejected_pair()
+
+    def assert_rejected_pair(self):
+        with patch('stage_release.public_check') as inspect:
+            with self.assertRaisesRegex(ValueError, 'msi_scope_pair_mismatch'):
+                stage(self.root, self.version, self.commit, publisher_key=self.publisher_key)
+            inspect.assert_not_called()
+        self.assertFalse((self.root / 'assets').exists())
+        self.assertFalse((self.root / 'requests').exists())
 
     def test_msi_rejects_changed_bytes_and_publishes_no_partial_candidate(self):
         package, = (self.root / 'inputs').glob('*windows-arm64/msi/*.msi')

@@ -13,6 +13,7 @@ import 'package:sidravia_gui/connection/state/gui_capabilities.dart';
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
+import 'package:sidravia_gui/ipc/service_status.dart';
 import 'package:sidravia_gui/ipc/web_socket_ipc_client.dart';
 import 'package:sidravia_gui/ipc/state_models.dart';
 import 'package:sidravia_gui/ipc/state_subscription.dart';
@@ -31,7 +32,7 @@ typedef IpcConnector = Future<SidraviaIpcClient> Function(
 class GuiController extends ChangeNotifier {
   GuiController({
     required this.bootstrapper,
-    this.connector = WebSocketIpcClient.connect,
+    this.connector = connectWebSocketIpc,
     this.pollDelay = const Duration(seconds: 3),
     this.stopTimeout = const Duration(seconds: 4),
     this.reconnectDelay = const Duration(seconds: 1),
@@ -53,7 +54,7 @@ class GuiController extends ChangeNotifier {
   bool _maintenanceFrozen = false;
   String? _maintenanceOperation;
   String? _maintenanceCommitDispatched;
-  Future<({bool accepted, bool visible})> Function(bool interactive)?
+  Future<({bool accepted, bool visible})> Function(MaintenanceStatus status)?
   onMaintenancePrepare;
   Future<void> Function()? onMaintenanceCommit;
   bool get maintenanceFrozen => _maintenanceFrozen;
@@ -66,19 +67,61 @@ class GuiController extends ChangeNotifier {
   UserServiceStatus? _userServiceStatus;
   Future<bool>? _userServiceAction;
   int _userServiceRevision = 0;
+  bool _machineService = false;
+  UserServiceStatus? get machineService =>
+      _machineService ? _userServiceStatus ?? UserServiceStatus.unknown : null;
+  bool _firstOpen = true;
   bool _managedReconnect = false;
+  bool _explicitStart = false;
+  bool get _localStopped =>
+      _failure?.code == 'daemon_stopped' &&
+      !_machineService &&
+      !attachedToHeadless &&
+      !_managedBackendStopped &&
+      bootstrapper is GuiExplicitStarter;
   bool _disposed = false;
   int _generation = 0;
   GuiConnectionState _state = GuiConnectionState.bootstrapping;
   GuiBootstrapFailure? _failure;
   GuiSnapshot? _snapshot;
   String? _notice;
+  bool _multiNoticeDismissed = false;
+  String? _daemonIdentity;
+  WindowsServiceBootstrap? _serviceIdentity;
+  BigInt? _dismissedIssueRevision;
+  DaemonIssues? _issues;
+
+  List<String> get legacyAutoLoginConflictIds =>
+      _state == GuiConnectionState.ready
+      ? _issues?.autoLoginConflict ?? const []
+      : const [];
+
+  String? get _issueNotice {
+    if (_failure?.code == 'multi_session') {
+      return _multiNoticeDismissed ? null : _failure!.message;
+    }
+    final issues = _issues;
+    if (_state != GuiConnectionState.ready ||
+        issues == null ||
+        _dismissedIssueRevision == issues.revision) {
+      return null;
+    }
+    if (legacyAutoLoginConflictIds.isNotEmpty) {
+      return '旧版中有多份配置启用了自动登录。请选择一份配置，再开启自动登录';
+    }
+    final credential = issues.startupCredentialCode;
+    return credential == null
+        ? null
+        : _guidance(GuiOperation.connection, credential, '无法访问保存的密码');
+  }
+
   String? _outdatedSessionId;
 
   bool get sessionNeedsReset =>
-      _snapshot?.sessions.any((s) => s.cleanupRequired) == true ||
-      _outdatedSessionId != null &&
-          _snapshot?.sessions.any((s) => s.id == _outdatedSessionId) == true;
+      _snapshot?.sessions.any(
+        (s) => s.cleanupRequired || s.id == _outdatedSessionId,
+      ) ==
+      true;
 
   int get connectionGeneration => _generation;
   GuiConnectionState get state => _state;
@@ -98,7 +141,7 @@ class GuiController extends ChangeNotifier {
   void _updateBusiness() {
     business.update(
       connection: _client,
-      client: _client is SidraviaBusinessClient
+      client: _serviceIdentity == null && _client is SidraviaBusinessClient
           ? _client as SidraviaBusinessClient
           : null,
       session: capabilities.retainedSession,
@@ -111,6 +154,7 @@ class GuiController extends ChangeNotifier {
   }
 
   void setPresentationVisible(bool visible) {
+    if (visible && !_presentationVisible) unawaited(refreshMachineService());
     _presentationVisible = visible;
     presentationClock.update(
       connectionPresentation.establishedAt,
@@ -120,8 +164,19 @@ class GuiController extends ChangeNotifier {
   }
 
   void dismissNotice(String message) {
-    if (_disposed || _notice != message) return;
-    _notice = null;
+    if (_disposed) return;
+    if (_notice == message) {
+      _notice = null;
+    } else if (_issueNotice != message) {
+      return;
+    }
+    if (_issueNotice == message) {
+      if (_failure?.code == 'multi_session') {
+        _multiNoticeDismissed = true;
+      } else {
+        _dismissedIssueRevision = _issues!.revision;
+      }
+    }
     _notify();
   }
 
@@ -129,21 +184,40 @@ class GuiController extends ChangeNotifier {
       _userBusy || _userServiceAction != null || _maintenanceFrozen;
   bool get _managedBackendStopped =>
       _userServiceStatus?.canControl == true && !_userServiceStatus!.running;
-  GuiCapabilities get capabilities =>
-      GuiCapabilities(state: _state, snapshot: _snapshot, busy: busy);
+  bool get _pauseServiceReconnect =>
+      _userServiceStatus?.controlOnly == true &&
+      (_managedBackendStopped || _userServiceStatus?.operatorAction == 'grant');
+  GuiCapabilities get capabilities => GuiCapabilities(
+    state: _state,
+    snapshot: _snapshot,
+    busy: busy,
+    outdatedSessionId: _outdatedSessionId,
+  );
 
   ConnectionPresentation get connectionPresentation =>
       ConnectionPresentation.project(
         capabilities,
         sessionNeedsReset: sessionNeedsReset,
-        managedBackendStopped: _managedBackendStopped,
-        notice: notice,
+        supportsVersionedStart: supportsVersionedStart,
+        generation: _generation,
+        managedBackendStopped: _managedBackendStopped || _localStopped,
+        needsServiceGrant: _userServiceStatus?.operatorAction == 'grant',
+        headlessBackendStopped:
+            attachedToHeadless && _failure?.code == 'daemon_stopped',
+        notice: notice ?? _issueNotice,
+        suppressStatusHint:
+            _multiNoticeDismissed &&
+            (_failure == null || _failure?.code == 'multi_session'),
         now: presentationClock.now,
       );
 
   Future<bool> performConnectionAction(GuiConnectionAction action) {
     if (action.kind == GuiConnectionActionKind.retryIpc) return _retryAction();
     if (action.kind == GuiConnectionActionKind.startManagedBackend) {
+      if (_localStopped && !busy && !_disposed && !_exitRequested) {
+        _explicitStart = true;
+        return _retryAction();
+      }
       if (!_managedBackendStopped ||
           (state != GuiConnectionState.failed &&
               state != GuiConnectionState.stale)) {
@@ -162,17 +236,23 @@ class GuiController extends ChangeNotifier {
     if (id == null) return Future.value(false);
     return _mutate(
       (client, allow) => switch (action.kind) {
-        GuiConnectionActionKind.start => client.sessionStartConfiguration(id),
+        GuiConnectionActionKind.start => switch ((
+          client,
+          action.configurationVersion,
+        )) {
+          (SidraviaOverrideClient versioned, final String version)
+              when version.isNotEmpty =>
+            versioned.startConfigurationVersion(id, version),
+          _ => client.sessionStartConfiguration(id),
+        },
         GuiConnectionActionKind.reconnect => client.sessionRestart(id),
         GuiConnectionActionKind.stop => client.sessionStop(id),
         _ => throw StateError('Non-mutation connection action'),
       },
       allowed: (_) {
         final p = connectionPresentation;
-        bool matches(GuiConnectionAction current) =>
-            current.kind == action.kind && current.targetId == id;
-        return (p.primaryEnabled && matches(p.primaryAction)) ||
-            (p.secondaryEnabled && matches(p.secondaryAction));
+        return (p.primaryEnabled && action.matches(p.primaryAction)) ||
+            (p.secondaryEnabled && action.matches(p.secondaryAction));
       },
     );
   }
@@ -182,24 +262,64 @@ class GuiController extends ChangeNotifier {
     unawaited(refreshUserService());
   }
 
-  Future<void> refreshUserService() async {
+  Future<void> refreshMachineService() async {
+    if (!_machineService || busy || _firstOpen) return;
+    await refreshUserService(observeRunning: true);
+  }
+
+  Future<void> refreshUserService({bool observeRunning = false}) async {
     final manager = _userService;
     if (manager == null || _disposed || _exitRequested) return;
     final revision = ++_userServiceRevision;
     UserServiceStatus? status;
+    var denied = false;
     try {
       status = await manager.userService('status');
+    } on ServiceStatusFailure {
+      denied = true;
     } on Object {
       // Unknown state must not authorize a startup.
     }
     if (_disposed || _exitRequested || revision != _userServiceRevision) return;
+    // A failed pipe observation may have skipped its retry while the last
+    // SCM snapshot was stopped. Recover only on the edge, never on every read.
+    final resumeObservation =
+        _pauseServiceReconnect && _state == GuiConnectionState.failed;
+    _machineService |= denied || status?.controlOnly == true;
     _userServiceStatus = status;
+    // A retained pipe must not keep authorizing actions after loss of SCM access.
+    final client = _client;
+    if (_serviceIdentity != null &&
+        client != null &&
+        (status?.running != true || status?.canControl != true)) {
+      _snapshot = null;
+      await _invalidate(_generation, client, GuiBootstrapFailure.failed);
+      return;
+    }
+    // The SCM read may complete after bootstrap has scheduled a retry.
+    if (_pauseServiceReconnect) {
+      _timer?.cancel();
+      _timer = null;
+    }
     if (status?.canControl == true) _managedReconnect = true;
+    if ((observeRunning || resumeObservation) &&
+        status?.controlOnly == true &&
+        status!.canControl &&
+        status.running &&
+        _client == null &&
+        !_firstOpen &&
+        !busy &&
+        _transition == null &&
+        !_coreRestartFailed) {
+      // Managed bootstrap is observe-only. Never use explicit startup here.
+      await start();
+      return;
+    }
     _notify();
   }
 
   Future<void> refreshManagedMode(String? action) async {
-    await refreshUserService();
+    await refreshUserService(observeRunning: action == null);
     if (action == 'release' && _hasNoManagedRegistration) {
       _managedReconnect = false;
     }
@@ -241,11 +361,16 @@ class GuiController extends ChangeNotifier {
       if (_disposed ||
           _exitRequested ||
           actual?.canControl != true ||
+          (actual?.controlOnly == true && action == 'restart') ||
           actual!.running == (action == 'start')) {
         _notice = '后台状态已变化，请检查当前状态。';
         return false;
       }
-      await manager.userService(action);
+      final result = await manager.userService(action);
+      if (result?.controlOnly == true) {
+        ++_userServiceRevision;
+        _userServiceStatus = result;
+      }
       _managedReconnect = true;
       await _transition;
       if (_disposed || _exitRequested) return false;
@@ -253,7 +378,7 @@ class GuiController extends ChangeNotifier {
       await start();
       if (action == 'stop') return true;
       if (state != GuiConnectionState.ready) {
-        _notice = '后台操作已完成，但图形界面尚未连接到后台。';
+        _notice = '后台操作已完成，但主界面尚未连接到后台。';
         return false;
       }
       return true;
@@ -294,13 +419,20 @@ class GuiController extends ChangeNotifier {
   String _restartLevel = "debug";
   String? _restoreConfiguration;
   String? get runningLogLevel => snapshot?.daemon.logLevel;
-  bool _serviceManaged = false;
+  String? _backendMode;
+  bool get _serviceManaged => _backendMode == 'systemd';
+  bool get attachedToHeadless => _backendMode == 'headless';
+  bool get ownsDesktopBackend => _backendMode == 'desktop';
   bool get usesSystemdLogs =>
-      _serviceManaged || _userServiceStatus?.canControl == true;
+      _serviceManaged ||
+      (_userServiceStatus?.canControl == true &&
+          !_userServiceStatus!.controlOnly);
 
-  bool get supportsCoreRestart => bootstrapper is GuiCoreRestarter;
+  bool get supportsCoreRestart =>
+      !_machineService && bootstrapper is GuiCoreRestarter;
   bool get canRestartCore =>
       supportsCoreRestart &&
+      !attachedToHeadless &&
       !busy &&
       !_disposed &&
       !_exitRequested &&
@@ -359,7 +491,7 @@ class GuiController extends ChangeNotifier {
         _setFailure(boot.failure!);
         _notice = boot.failure!.code == 'service_restart_unconfirmed'
             ? boot.failure!.message
-            : '核心重启失败，请检查状态后手动重试。';
+            : '核心重启失败，请检查状态后重试。';
         return;
       }
       // The core launch committed. Subsequent failures belong to IPC or
@@ -367,13 +499,17 @@ class GuiController extends ChangeNotifier {
       _coreRestartFailed = false;
       final restore = _restoreConfiguration;
       _restoreConfiguration = null;
-      final client = await connector(boot.value!);
+      final bootstrap = boot.value;
+      if (bootstrap is! ApplicationBootstrap) {
+        throw const IpcTransportException('ipc_handshake_failed');
+      }
+      final client = await connector(bootstrap);
       if (!_canContinue(generation)) {
         await _closeQuietly(client);
         return;
       }
-      _serviceManaged = boot.value!.mode == 'systemd';
-      _client = client;
+      _backendMode = bootstrap.mode;
+      _attach(client, bootstrap);
       await _refresh(generation, client);
       if (!_canContinue(generation) || _state != GuiConnectionState.ready) {
         return;
@@ -420,7 +556,9 @@ class GuiController extends ChangeNotifier {
     }
   }
 
-  bool get supportsOverrideEditing => _client is SidraviaOverrideClient;
+  bool get supportsVersionedStart => _client is SidraviaOverrideClient;
+  bool get supportsOverrideEditing =>
+      _serviceIdentity == null && _client is SidraviaOverrideClient;
 
   Future<ConfigurationOverride?> readConfigurationOverride(
     String id, {
@@ -428,7 +566,7 @@ class GuiController extends ChangeNotifier {
   }) => _readOverride(
     (client) =>
         client.configurationOverride(id, expectedDocument: expectedDocument),
-    allowed: (caps) => caps.matchesConfiguration(id),
+    allowed: (caps) => !caps.busy && caps.editableTarget(id) != null,
   );
 
   Future<OverrideValidation?> validateConfigurationOverride(
@@ -465,14 +603,24 @@ class GuiController extends ChangeNotifier {
       onSaved(result);
       return result;
     },
-    operation: GuiOperation.updateConfiguration,
+    changedConfigurationId: fields['configurationId'] as String?,
+    operation: creating
+        ? GuiOperation.createConfiguration
+        : fields['password'] != null
+        ? GuiOperation.updatePassword
+        : GuiOperation.updateConfiguration,
     onResult: onResult,
     onInsecureStorageConfirmation: onInsecureStorageConfirmation,
     allowed: (caps) =>
         supportsOverrideEditing &&
         (creating
             ? caps.canCreate
-            : caps.matchesConfiguration(fields['configurationId']! as String)),
+            : !caps.busy &&
+                  fields['expectedVersion'] != null &&
+                  caps
+                          .editableTarget(fields['configurationId']! as String)
+                          ?.version ==
+                      fields['expectedVersion']),
   );
 
   void reportPasswordStorageFallback() {
@@ -482,27 +630,47 @@ class GuiController extends ChangeNotifier {
     _notify();
   }
 
-  Future<bool> connectSavedConfiguration(ConfigurationSummary saved) async {
-    final version = saved.version;
-    if (version == null || !supportsOverrideEditing) {
-      if (!_disposed) {
-        _notice = '配置已保存，但无法核对连接所需的配置版本。请确认后手动连接。';
-        _notify();
-      }
-      return false;
-    }
+  bool canConnectSelectedConfiguration(
+    ConfigurationSummary target, {
+    required int generation,
+  }) {
+    final caps = capabilities;
+    final current = caps.editableTarget(target.id);
+    return generation == _generation &&
+        supportsVersionedStart &&
+        target.version?.isNotEmpty == true &&
+        current?.version == target.version &&
+        caps.canStartConfiguration(current!) &&
+        !sessionNeedsReset;
+  }
+
+  Future<bool> connectSelectedConfiguration(
+    ConfigurationSummary target, {
+    required int generation,
+  }) async {
     final ok = await _mutate(
       (client, _) => (client as SidraviaOverrideClient)
-          .startConfigurationVersion(saved.id, version),
-      allowed: (caps) =>
-          caps.canConnect &&
-          caps.matchesConfiguration(saved.id) &&
-          !sessionNeedsReset,
+          .startConfigurationVersion(target.id, target.version!),
+      allowed: (_) =>
+          canConnectSelectedConfiguration(target, generation: generation),
     );
-    if (!ok && !_disposed) {
-      _notice = _notice == '配置已变化，请重新读取后再继续。'
-          ? '配置已保存，但连接前配置已变化，请确认后手动连接。'
-          : '配置已保存，但未能连接。请检查当前连接状态。';
+    if (!ok && !_disposed && !_exitRequested && _notice == null) {
+      _notice = '无法使用所选配置连接，请检查连接状态后重新选择。';
+      _notify();
+    }
+    return ok;
+  }
+
+  Future<bool> connectSavedConfiguration(
+    ConfigurationSummary saved, {
+    required int generation,
+  }) async {
+    final ok = await connectSelectedConfiguration(
+      saved,
+      generation: generation,
+    );
+    if (!ok && !_disposed && !_exitRequested) {
+      _notice = '配置已保存。 ${_notice ?? '请查看当前连接状态后手动连接。'}';
       _notify();
     }
     return ok;
@@ -551,6 +719,7 @@ class GuiController extends ChangeNotifier {
       allowInsecureStorage: allow,
     ),
     onResult: onResult,
+    changedConfigurationId: configurationId,
     operation: password == null
         ? GuiOperation.updateConfiguration
         : GuiOperation.updatePassword,
@@ -568,6 +737,7 @@ class GuiController extends ChangeNotifier {
       password: password,
       allowInsecureStorage: allow,
     ),
+    changedConfigurationId: configurationId,
     operation: GuiOperation.updatePassword,
     onInsecureStorageConfirmation: onInsecureStorageConfirmation,
     allowed: (caps) => caps.matchesConfiguration(configurationId),
@@ -597,7 +767,11 @@ class GuiController extends ChangeNotifier {
 
   Future<bool> resetSession(String sessionId, {required int generation}) =>
       _mutate(
-        (client, allow) => client.sessionRemove(sessionId),
+        (client, allow) async {
+          final result = await client.sessionRemove(sessionId);
+          if (sessionId == _outdatedSessionId) _outdatedSessionId = null;
+          return result;
+        },
         fallback: '重置会话失败，请重试。',
         allowed: (capabilities) =>
             generation == _generation &&
@@ -614,12 +788,14 @@ class GuiController extends ChangeNotifier {
       expectedVersion: expectedVersion,
       allowInsecureStorage: allow,
     ),
+    changedConfigurationId: configurationId,
     operation: GuiOperation.deleteConfiguration,
     onInsecureStorageConfirmation: onInsecureStorageConfirmation,
     fallback: '删除配置失败，请重试。',
     allowed: (capabilities) =>
-        capabilities.canDeleteConfiguration &&
-        capabilities.configuration?.id == configurationId,
+        !capabilities.busy &&
+        capabilities.editableTarget(configurationId)?.version ==
+            expectedVersion,
   );
 
   String? _networkBindingErrorCode;
@@ -628,7 +804,7 @@ class GuiController extends ChangeNotifier {
   String? get networkBindingUnavailable {
     if (state != GuiConnectionState.ready) return '通信尚未就绪，网络绑定暂不可编辑。';
     if (_client is! SidraviaNetworkClient) return '当前客户端不提供网络绑定；离线预览暂不可用。';
-    if (snapshot?.network?.available != true) return '尚无可用网络观察，暂时无法编辑网络绑定。';
+    if (snapshot?.network?.available != true) return '暂未获取网络信息，无法修改网卡设置。';
     return null;
   }
 
@@ -671,8 +847,9 @@ class GuiController extends ChangeNotifier {
           rethrow;
         }
       },
+      changedConfigurationId: configurationId,
       operation: GuiOperation.updateConfiguration,
-      fallback: '网络绑定保存失败，请检查当前网卡和 IPv4 后重试。',
+      fallback: '无法保存网卡设置，请检查网卡和 IPv4 地址后重试。',
       onInsecureStorageConfirmation: onInsecureStorageConfirmation,
       allowed: (_) => canSaveNetworkBinding(configurationId, policy),
     );
@@ -681,37 +858,101 @@ class GuiController extends ChangeNotifier {
   Future<bool> setAutoLogin({
     required String configurationId,
     required bool autoLogin,
+    String? expectedVersion,
+    int? generation,
     InsecureStorageConfirmation? onInsecureStorageConfirmation,
   }) => _mutate(
-    (client, allow) => client.configurationSetAutoLogin(
-      configurationId: configurationId,
-      autoLogin: autoLogin,
-      allowInsecureStorage: allow,
-    ),
+    (client, allow) =>
+        expectedVersion != null && client is SidraviaOverrideClient
+        ? (client as SidraviaOverrideClient).saveConfigurationEdit(
+            {
+              'configurationId': configurationId,
+              'expectedVersion': expectedVersion,
+              'autoLogin': autoLogin,
+            },
+            creating: false,
+            allowInsecureStorage: allow,
+          )
+        : client.configurationSetAutoLogin(
+            configurationId: configurationId,
+            autoLogin: autoLogin,
+            allowInsecureStorage: allow,
+          ),
     fallback: '自动登录设置失败，请重试。',
     operation: GuiOperation.autoLogin,
     onInsecureStorageConfirmation: onInsecureStorageConfirmation,
-    allowed: (capabilities) =>
-        capabilities.canEditAutoLogin &&
-        capabilities.configuration?.id == configurationId,
+    allowed: (caps) => expectedVersion != null
+        ? generation == _generation &&
+              !caps.busy &&
+              supportsOverrideEditing &&
+              caps.editableTarget(configurationId)?.version == expectedVersion
+        : caps.canEditAutoLogin && caps.configuration?.id == configurationId,
   );
+
+  Future<bool> setOrdinaryAutomation({
+    ConfigurationSummary? target,
+    bool? autoLogin,
+    bool? autoReconnect,
+    InsecureStorageConfirmation? onInsecureStorageConfirmation,
+  }) {
+    final generation = _generation;
+    return _mutate(
+      (client, allow) =>
+          (client as SidraviaOrdinaryAutomationClient).updateOrdinaryAutomation(
+            target: target,
+            autoLogin: autoLogin,
+            autoReconnect: autoReconnect,
+            allowInsecureStorage: allow,
+          ),
+      operation: target != null
+          ? GuiOperation.selectConfiguration
+          : autoLogin != null
+          ? GuiOperation.autoLogin
+          : GuiOperation.autoReconnect,
+      onInsecureStorageConfirmation: onInsecureStorageConfirmation,
+      fallback: '连接设置保存失败，请重试。',
+      allowed: (caps) =>
+          generation == _generation &&
+          caps.canSetOrdinaryAutomation &&
+          (target == null ||
+              target.version?.isNotEmpty == true &&
+                  caps.editableTarget(target.id)?.version == target.version),
+    );
+  }
 
   Future<bool> setAutoReconnect({
     required String configurationId,
     required bool autoReconnect,
+    String? expectedVersion,
+    int? generation,
     InsecureStorageConfirmation? onInsecureStorageConfirmation,
   }) => _mutate(
-    (client, allow) => client.configurationSetAutoReconnect(
-      configurationId: configurationId,
-      autoReconnect: autoReconnect,
-      allowInsecureStorage: allow,
-    ),
+    (client, allow) =>
+        expectedVersion != null && client is SidraviaOverrideClient
+        ? (client as SidraviaOverrideClient).saveConfigurationEdit(
+            {
+              'configurationId': configurationId,
+              'expectedVersion': expectedVersion,
+              'autoReconnect': autoReconnect,
+            },
+            creating: false,
+            allowInsecureStorage: allow,
+          )
+        : client.configurationSetAutoReconnect(
+            configurationId: configurationId,
+            autoReconnect: autoReconnect,
+            allowInsecureStorage: allow,
+          ),
     fallback: '自动重连设置失败，请重试。',
     operation: GuiOperation.autoReconnect,
     onInsecureStorageConfirmation: onInsecureStorageConfirmation,
-    allowed: (capabilities) =>
-        capabilities.canEditAutoReconnect &&
-        capabilities.configuration?.id == configurationId,
+    allowed: (caps) => expectedVersion != null
+        ? generation == _generation &&
+              !caps.busy &&
+              supportsOverrideEditing &&
+              caps.editableTarget(configurationId)?.version == expectedVersion
+        : caps.canEditAutoReconnect &&
+              caps.configuration?.id == configurationId,
   );
 
   /// Graceful exit requested by the tray or an explicit system maintenance intent.
@@ -740,7 +981,7 @@ class GuiController extends ChangeNotifier {
       _timer?.cancel();
       _timer = null;
       if (_disposed) return false;
-      if (_serviceManaged) return true;
+      if (!ownsDesktopBackend) return true;
       final generation = _generation;
       final client = _client;
       if (client is! SidraviaDesktopClient) return false;
@@ -765,7 +1006,22 @@ class GuiController extends ChangeNotifier {
     }
   }
 
+  void _attach(SidraviaIpcClient client, GuiBootstrap bootstrap) {
+    _serviceIdentity = bootstrap is WindowsServiceBootstrap ? bootstrap : null;
+    final identity = switch (bootstrap) {
+      WindowsServiceBootstrap() => bootstrap.serviceGeneration,
+      ApplicationBootstrap() => bootstrap.token,
+    };
+    if (_daemonIdentity != identity) {
+      _dismissedIssueRevision = null;
+      _daemonIdentity = identity;
+    }
+    _client = client;
+  }
+
   Future<void> _start() async {
+    final firstOpen = _firstOpen;
+    _firstOpen = false;
     final generation = ++_generation;
     try {
       _timer?.cancel();
@@ -779,10 +1035,21 @@ class GuiController extends ChangeNotifier {
       _notice = null;
       _notify();
       final source = bootstrapper;
-      final boot = _managedReconnect
+      final explicitStart = _explicitStart;
+      _explicitStart = false;
+      final boot = firstOpen && source is GuiExplicitStarter
+          ? await source.bootstrap()
+          : explicitStart && source is GuiExplicitStarter
+          ? await (source as GuiExplicitStarter).startExplicitly()
+          : _managedReconnect
           ? (source is GuiManagedBootstrapper
                 ? await (source as GuiManagedBootstrapper)
                       .connectManagedBackend()
+                : const GuiBootstrapResult.failure(GuiBootstrapFailure.failed))
+          : attachedToHeadless
+          ? (source is GuiHeadlessBootstrapper
+                ? await (source as GuiHeadlessBootstrapper)
+                      .connectHeadlessBackend()
                 : const GuiBootstrapResult.failure(GuiBootstrapFailure.failed))
           : await source.bootstrap();
       if (!_canContinue(generation)) return;
@@ -790,14 +1057,20 @@ class GuiController extends ChangeNotifier {
         _setFailure(boot.failure!);
         return;
       }
-      _serviceManaged = boot.value!.mode == 'systemd';
-      if (_serviceManaged) _managedReconnect = true;
-      final client = await connector(boot.value!);
+      final bootstrap = boot.value!;
+      _backendMode = bootstrap.mode;
+      if (bootstrap is WindowsServiceBootstrap) _machineService = true;
+      if (_serviceManaged || _machineService) _managedReconnect = true;
+      if (_machineService && bootstrap is! WindowsServiceBootstrap) {
+        _setFailure(GuiBootstrapFailure.failed);
+        return;
+      }
+      final client = await connector(bootstrap);
       if (!_canContinue(generation)) {
         await _closeQuietly(client);
         return;
       }
-      _client = client;
+      _attach(client, bootstrap);
       await _refresh(generation, client);
     } on Object catch (error) {
       if (_current(generation)) _setFailure(_ipcFailure(error));
@@ -818,6 +1091,7 @@ class GuiController extends ChangeNotifier {
     GuiOperation operation = GuiOperation.connection,
     InsecureStorageConfirmation? onInsecureStorageConfirmation,
     bool allowInsecureStorage = false,
+    String? changedConfigurationId,
     bool Function(GuiCapabilities capabilities)? allowed,
   }) async {
     if (_exitRequested || _disposed || _maintenanceFrozen) return false;
@@ -843,6 +1117,7 @@ class GuiController extends ChangeNotifier {
       fallback,
       operation,
       allowInsecureStorage,
+      changedConfigurationId,
     );
     _notify();
     final result = await completer.future;
@@ -860,6 +1135,7 @@ class GuiController extends ChangeNotifier {
       fallback: fallback,
       operation: operation,
       allowed: allowed,
+      changedConfigurationId: changedConfigurationId,
       allowInsecureStorage: true,
     );
   }
@@ -870,6 +1146,7 @@ class GuiController extends ChangeNotifier {
     String fallback,
     GuiOperation operation,
     bool allowInsecureStorage,
+    String? changedConfigurationId,
   ) async {
     final generation = _generation;
     final client = _client!;
@@ -889,7 +1166,12 @@ class GuiController extends ChangeNotifier {
     } on IpcRequestFailure catch (error) {
       if (_ownsClient(generation, client)) {
         if (error.code == 'configuration_session_invalidation_failed') {
-          _outdatedSessionId = capabilities.retainedSession?.id;
+          if (changedConfigurationId != null) {
+            final affected = _snapshot?.sessions
+                .where((s) => s.configurationId == changedConfigurationId)
+                .singleOrNull;
+            if (affected != null) _outdatedSessionId = affected.id;
+          }
           await _refresh(generation, client);
         }
         _notice = _guidance(operation, error.code, fallback);
@@ -906,6 +1188,10 @@ class GuiController extends ChangeNotifier {
     } on Object catch (error) {
       if (_ownsClient(generation, client)) {
         await _invalidate(generation, client, error);
+        if (_current(generation)) {
+          _notice = '尚未确认操作结果，请在通信恢复后查看状态。';
+          _notify();
+        }
       }
       completer.complete(const GuiMutationResult(false, null, false, true));
     } finally {
@@ -928,7 +1214,7 @@ class GuiController extends ChangeNotifier {
     _state = _snapshot == null
         ? GuiConnectionState.failed
         : GuiConnectionState.stale;
-    _failure = _ipcFailure(error);
+    _failure = error is GuiBootstrapFailure ? error : _ipcFailure(error);
     _notice = null;
     // Detach synchronously before awaiting cancellation: duplicate terminal
     // callbacks and any completion of an old RPC are now inert.
@@ -944,6 +1230,7 @@ class GuiController extends ChangeNotifier {
         _exitRequested ||
         _client != null ||
         _failure?.code == 'unsupported_platform' ||
+        _pauseServiceReconnect ||
         _coreRestartFailed ||
         _timer != null) {
       return;
@@ -968,10 +1255,15 @@ class GuiController extends ChangeNotifier {
   Future<void> _releaseResources() {
     _maintenanceTimer?.cancel();
     _maintenanceTimer = null;
+    if (attachedToHeadless) {
+      // This client observes maintenance without participating in the handoff.
+      _maintenanceFrozen = false;
+    }
     final client = _client;
     final events = _events;
     final subscription = _subscription;
     _client = null;
+    _serviceIdentity = null;
     _events = null;
     _subscription = null;
     final previous = _releasing;
@@ -1005,26 +1297,27 @@ class GuiController extends ChangeNotifier {
       switch (code) {
         'configuration_session_invalidation_failed' =>
           '配置已提交，旧会话清理未完成。请在“连接与诊断”中移除当前会话。',
-        'profile_not_found' => '学校配置已不存在，请刷新。',
-        'configuration_version_conflict' => '配置已变化，请重新读取后再继续。',
-        'configuration_conflict' => '登录配置已存在，请刷新。',
-        'credential_missing' => '已保存的密码不存在，请在连接配置中重新输入。',
-        'credential_locked' => '系统密钥环已锁定，请解锁后重试。',
-        'credential_store_unavailable' => '系统密钥环暂不可用，请登录并解锁后重试。',
+        'profile_not_found' => '找不到该机构的配置，请刷新。',
+        'configuration_version_conflict' => '配置已更改，请重新读取后再继续。',
+        'configuration_conflict' => '连接配置已存在，请刷新。',
+        'credential_missing' => '找不到此配置的已保存密码，请编辑配置并重新输入密码',
+        'credential_locked' => '系统密钥环已锁定，请解锁后重试',
+        'credential_store_unavailable' => '系统密钥环暂不可用，请检查密码存储服务后重试',
         'credential_store_no_provider' ||
         'credential_store_unsupported' => '当前环境没有可用的系统密钥环。',
         'credential_store_timeout' => '访问密码存储超时，请重试。',
         'credential_operation_canceled' => '已取消密码存储操作。',
-        'credential_helper_failure' => '密码存储组件缺失或运行失败，请检查应用安装。',
+        'credential_helper_failure' => '密码存储组件缺失或运行异常，请检查安装是否完整。',
         'credential_insecure_transport' => '无法与系统密钥环建立加密会话。',
         'credential_store_failure' => '无法访问密码存储，请查看诊断后重试。',
         'insecure_storage_confirmation_required' =>
           operation.insecureStorageGuidance,
+        'maintenance_active' => '后台正在维护，请稍后重试。',
         'session_state_conflict' => '当前状态无法执行此操作。',
         'session_active_conflict' => '已有认证会话，请刷新。',
-        'session_not_found' => '会话已不存在，请刷新。',
-        'configuration_not_found' => '登录配置已不存在，请刷新。',
-        'configuration_auto_login_conflict' => '其他配置已启用自动登录，请先处理。',
+        'session_not_found' => '找不到该会话，请刷新。',
+        'configuration_not_found' => '找不到该连接配置，请刷新。',
+        'configuration_auto_login_conflict' => '其他配置已开启自动登录，请先检查自动登录设置。',
         _ => fallback,
       };
 
@@ -1048,7 +1341,9 @@ class GuiController extends ChangeNotifier {
   }
 
   void _setFailure(GuiBootstrapFailure failure) {
+    if (failure.code == 'daemon_stopped') _multiNoticeDismissed = false;
     _failure = failure;
+    if (failure.code == 'installation_mismatch') _notice = failure.message;
     _state = _snapshot != null
         ? GuiConnectionState.stale
         : failure.code == 'unsupported_platform'

@@ -122,10 +122,14 @@ func TestRuntimeLifecycleInvalidCallerContextsStartNothingAndShutDown(t *testing
 func TestRuntimeLifecycleExternalCancellationIsAlwaysNormal(t *testing.T) {
 	rt, observer, hostRunner, sink, shutdown := newCoordinatedLifecycle(t, discardLogger())
 	observer.returnContextError = true
+	published := make(chan struct{})
+	rt.hostCfg.OnReady = func() { close(published) }
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	result := runRuntime(rt, ctx)
 	waitForSignal(t, hostRunner.started, "host start")
+	waitForSignal(t, published, "process readiness callback")
 	waitForSignal(t, observer.started, "observer start")
 	waitForSignal(t, sink.started, "snapshot delivery")
 	cancel()
@@ -244,7 +248,7 @@ func TestRuntimeReportsIPCPublicationFailureAndRecoveryWithoutPrivateDetails(t *
 	if err := os.Mkdir(runtimeInfo, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if code := runMainWith(logger, func(context.Context, *slog.Logger) (runtimeLike, error) {
+	if code := runMainWith(context.Background(), logger, func(context.Context, *slog.Logger) (runtimeLike, error) {
 		return fixture.runtime, nil
 	}); code != 1 {
 		t.Fatalf("failed publication exit = %d", code)

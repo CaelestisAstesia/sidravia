@@ -53,6 +53,7 @@ void main() {
       final manager = FakeUserServiceManager()..pendingChange = change;
       await tester.pumpWidget(
         MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.linux),
           home: Scaffold(
             body: IntegrationSettings(createManager: () => manager),
           ),
@@ -103,6 +104,7 @@ void main() {
       ..pendingChange = change;
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.linux),
         home: Scaffold(body: IntegrationSettings(createManager: () => manager)),
       ),
     );
@@ -164,7 +166,7 @@ void main() {
     final manager = FakeUserServiceManager();
     await tester.pumpWidget(
       MaterialApp(
-        theme: ThemeData.dark(),
+        theme: ThemeData.dark().copyWith(platform: TargetPlatform.linux),
         home: Scaffold(
           body: Align(
             alignment: Alignment.topLeft,
@@ -219,6 +221,7 @@ void main() {
     final manager = FakeManager()..guiAvailable = false;
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.linux),
         home: Scaffold(body: IntegrationSettings(createManager: () => manager)),
       ),
     );
@@ -253,6 +256,7 @@ void main() {
     final manager = FakeManager();
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.linux),
         home: Scaffold(body: IntegrationSettings(createManager: () => manager)),
       ),
     );
@@ -285,6 +289,7 @@ void main() {
     final manager = FakeManager()..pending = Completer<IntegrationStatus>();
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.linux),
         home: Scaffold(body: IntegrationSettings(createManager: () => manager)),
       ),
     );
@@ -309,6 +314,7 @@ void main() {
     addTearDown(manager.close);
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.linux),
         home: Scaffold(body: IntegrationSettings(manager: manager)),
       ),
     );

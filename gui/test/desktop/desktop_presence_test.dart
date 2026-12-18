@@ -81,7 +81,7 @@ void main() {
       expect(presence.feedback, contains('托盘暂不可用'));
       expect(await presence.beginExit(), isFalse);
       final exitFailure = presence.feedback;
-      expect(exitFailure, contains('无法开始退出'));
+      expect(exitFailure, contains('暂时无法退出'));
       await nativeCallback(const MethodCall('trayRecovered'));
       expect(presence.feedback, exitFailure);
       expect(await configure(), isTrue);

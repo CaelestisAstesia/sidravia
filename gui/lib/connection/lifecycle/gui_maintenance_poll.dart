@@ -28,9 +28,12 @@ extension _MaintenancePolling on GuiController {
       final maintenance = client as SidraviaMaintenanceClient;
       final view = await maintenance.updateStatus();
       if (!_canUseClient(generation, client)) return;
-      _maintenanceFrozen = view.phase != 'idle';
-      _notify();
-      if (view.phase == 'idle') {
+      final idle = view.phase == 'idle';
+      if (_maintenanceFrozen || !idle) {
+        _maintenanceFrozen = !idle;
+        _notify();
+      }
+      if (idle) {
         _maintenanceOperation = null;
         _maintenanceCommitDispatched = null;
       }
@@ -38,7 +41,7 @@ extension _MaintenancePolling on GuiController {
           _maintenanceOperation != view.operationId) {
         _maintenanceOperation = view.operationId;
         final consent =
-            await onMaintenancePrepare?.call(view.interactive) ??
+            await onMaintenancePrepare?.call(view) ??
             (accepted: false, visible: false);
         if (!_canUseClient(generation, client)) return;
         await maintenance.updateAcknowledge(
@@ -48,6 +51,7 @@ extension _MaintenancePolling on GuiController {
         );
       }
       commit =
+          !attachedToHeadless &&
           view.phase == 'committed' &&
           _maintenanceOperation == view.operationId;
     } on Object catch (error) {

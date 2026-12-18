@@ -74,7 +74,7 @@ void main() {
         );
         expect(find.textContaining('if-down'), findsNothing);
         expect(find.textContaining('192.168.1.3'), findsNothing);
-        await tester.tap(find.text('自动选择可用网卡'));
+        await tester.tap(find.text('自动选择网卡'));
         await tester.pumpAndSettle();
         expect(draft, const NetworkBindingPolicy.automatic());
         expect(client.operations, isNot(contains('configuration.update')));
@@ -95,7 +95,7 @@ void main() {
             ),
           ),
         );
-        expect(find.textContaining('不会自动回退'), findsOneWidget);
+        expect(find.textContaining('系统不会自动切换'), findsOneWidget);
         expect(find.textContaining('if-1'), findsOneWidget);
         expect(draft, _explicit);
       } finally {
@@ -191,7 +191,13 @@ void main() {
       );
       client.owner.stream.add(NetworkChanged(_network(4)));
       client.owner.stream.add(
-        SessionChanged(_session('unrelated', configurationId: 'other')),
+        SessionChanged(
+          _session(
+            'unrelated',
+            configurationId: 'other',
+            state: SessionState.authenticated,
+          ),
+        ),
       );
       expect(
         await c.setNetworkBinding(
@@ -315,7 +321,7 @@ ConfigurationSummary _configuration({
   displayName: '',
   institutionProfileId: 'jlu',
   institutionDisplayName: '吉林大学',
-  authenticationProtocolId: 'drcom-5.2.0-d',
+  authenticationProtocolId: 'drcom520d',
   username: 'u',
   credentialStored: true,
   storageProtection: 'protected',
@@ -325,13 +331,16 @@ SessionSummary _session(
   String id, {
   String configurationId = 'demo-config',
   bool cleanup = false,
+  SessionState state = SessionState.suspended,
 }) => SessionSummary(
   id: id,
   configurationId: configurationId,
   displayName: '',
   accountName: 'u',
-  state: SessionState.suspended,
-  intent: SessionIntent.suspendAuthentication,
+  state: state,
+  intent: state == SessionState.suspended
+      ? SessionIntent.suspendAuthentication
+      : SessionIntent.maintainAuthentication,
   revision: BigInt.one,
   cleanupRequired: cleanup,
   selectedNetworkBinding: const SessionNetworkBinding(

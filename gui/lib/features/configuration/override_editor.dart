@@ -257,7 +257,7 @@ class _OverrideEditorState extends State<OverrideEditor> {
     final confirmed = await showDesignConfirmation(
       context,
       title: const Text('恢复协议默认值？'),
-      content: const Text('此操作会移除草稿中的自定义覆写。已保存的规则要等你返回连接配置并保存后才会清除。'),
+      content: const Text('将移除草稿中的自定义覆写。返回连接配置并保存后，已保存的规则才会清除。'),
     );
     if (confirmed != true || !mounted) return;
     final restore = widget.onRestore;
@@ -286,7 +286,7 @@ class _OverrideEditorState extends State<OverrideEditor> {
         children: [
           if (widget.onReload == null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -357,7 +357,7 @@ class _OverrideEditorState extends State<OverrideEditor> {
       const SizedBox(height: 8),
       const Align(
         alignment: Alignment.center,
-        child: DesignHelper('返回连接配置并保存后生效'),
+        child: DesignHelper('返回连接配置，保存后生效'),
       ),
       const SizedBox(height: 24),
       const DesignSectionTitle('恢复默认'),

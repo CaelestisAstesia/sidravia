@@ -7,9 +7,9 @@ import (
 	"time"
 
 	connectionconfig "sidravia/internal/connection/config"
+	config "sidravia/internal/connection/configstore"
 	credential "sidravia/internal/connection/credential"
 	profilevalue "sidravia/internal/connection/profile"
-	config "sidravia/internal/daemon/internal/application/internal/configstore"
 	"sidravia/internal/daemon/internal/session"
 	"sidravia/internal/daemon/internal/supervisor"
 	"sidravia/internal/ipc/contract"
@@ -66,10 +66,11 @@ func dispatchSession(application sessionApplication, ctx context.Context, method
 
 func handleSessionStartConfiguration(ctx context.Context, application sessionApplication, payload json.RawMessage) (json.RawMessage, *contract.Error) {
 	request, err := contract.DecodeConfigurationStartPayload(payload)
-	if err != nil {
+	id := connectionconfig.ID(request.ConfigurationID)
+	if err != nil || !id.Valid() {
 		return nil, invalidArgumentError()
 	}
-	return startConfigurationIPC(ctx, application, connectionconfig.ID(request.ConfigurationID), request.ExpectedVersion)
+	return startConfigurationIPC(ctx, application, id, request.ExpectedVersion)
 }
 
 func startConfigurationIPC(ctx context.Context, application sessionApplication, id connectionconfig.ID, expectedVersion string) (json.RawMessage, *contract.Error) {
@@ -234,6 +235,8 @@ func sessionError(err error) *contract.Error {
 		return configurationVersionConflict()
 	}
 	switch {
+	case errors.Is(err, supervisor.ErrExplicitBindingRequired):
+		return &contract.Error{Code: contract.ErrorCodeExplicitBindingRequired, Message: "explicit interface and local IPv4 required"}
 	case errors.Is(err, supervisor.ErrSessionNotFound):
 		return &contract.Error{Code: contract.ErrorCodeSessionNotFound, Message: "session not found"}
 	case errors.Is(err, supervisor.ErrActiveSessionConflict):

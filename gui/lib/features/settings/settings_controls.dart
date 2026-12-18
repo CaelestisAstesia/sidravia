@@ -7,7 +7,7 @@ class _AnnouncementSelector<T> extends StatelessWidget {
     required this.value,
     required this.options,
     required this.onChanged,
-    required this.helper,
+    this.helper,
   });
   final Key dropdownKey;
   final String label;
@@ -20,6 +20,7 @@ class _AnnouncementSelector<T> extends StatelessWidget {
     title: label,
     subtitle: helper,
     trailing: SettingsDropdown<T>(
+      title: '选择$label',
       frameKey: ValueKey('announcement-$label-frame'),
       dropdownKey: dropdownKey,
       value: value,
@@ -39,7 +40,7 @@ class _LogLevelSettingRow extends StatelessWidget {
       final scaler = MediaQuery.textScalerOf(context);
       final title = TextPainter(
         text: TextSpan(
-          text: '日志等级',
+          text: '日志级别',
           style: Theme.of(context).textTheme.bodyMedium!
               .copyWith(fontSize: DesignMetrics.bodyFont),
         ),
@@ -57,14 +58,12 @@ class _LogLevelSettingRow extends StatelessWidget {
           restart.width.ceilToDouble() +
           2 * AppButtonStyles.inlineActionHorizontalPadding;
       restart.dispose();
-      final dropdownWidth = DesignMetrics.choiceWidth(
-        MediaQuery.sizeOf(context).width,
-      );
+      final dropdownWidth = SettingsColumnWidth.of(context);
       final controlsWidth =
           dropdownWidth + (controls.children.length > 1 ? restartWidth + 8 : 0);
       if (constraints.maxWidth >= titleWidth + controlsWidth + 48) {
         return DesignRow(
-          title: '日志等级',
+          title: '日志级别',
           subtitle: '重启核心后生效',
           trailing: controls,
         );
@@ -74,9 +73,14 @@ class _LogLevelSettingRow extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const DesignRow(title: '日志等级', subtitle: '重启核心后生效'),
+            const DesignRow(title: '日志级别', subtitle: '重启核心后生效'),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              padding: const EdgeInsets.fromLTRB(
+                DesignMetrics.formInset,
+                0,
+                DesignMetrics.formInset,
+                12,
+              ),
               child: Wrap(
                 alignment: WrapAlignment.end,
                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -109,6 +113,7 @@ class AppearanceSelector extends StatelessWidget {
   };
   @override
   Widget build(BuildContext context) => SettingsDropdown<ThemeMode>(
+    title: '选择外观',
     frameKey: const ValueKey('appearance-selector'),
     value: value,
     labels: labels,

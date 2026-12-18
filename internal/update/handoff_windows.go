@@ -78,7 +78,7 @@ func ownsInstalledProcess(process, self *winproc.Process, installation layout.La
 		strings.EqualFold(process.Path, filepath.Join(installation.ExecutableDirectory, name))
 }
 
-func quiesceInstallation(ctx context.Context, installation layout.Layout, identity daemonctl.Identity, self *winproc.Process, operation string, expected daemonctl.ProbeResult, beforeCommit func() error) error {
+func quiesceInstallation(ctx context.Context, installation layout.Layout, identity daemonctl.Identity, self *winproc.Process, operation string, expected daemonctl.ProbeResult, guiCaller bool, beforeCommit func(maintenance.Intent) error) error {
 	namespace, err := layout.NewNamespace(os.Getenv(launch.EnvNamespace))
 	if err != nil {
 		return err
@@ -87,8 +87,19 @@ func quiesceInstallation(ctx context.Context, installation layout.Layout, identi
 	if err != nil {
 		return err
 	}
-	if expected.State != probe.State || expected.Info.PID != probe.Info.PID {
+	if expected.State != probe.State || expected.Info.PID != probe.Info.PID || expected.Info.Token != probe.Info.Token {
 		return errOperation
+	}
+	// The ready MSI worker holds the installation gate. An independent GUI
+	// has no desktop owner recorded by the daemon and cannot acknowledge exit.
+	if probe.State == daemonctl.ProbeStopped || (probe.Status != nil && probe.Status.Mode == "headless") {
+		running, err := winproc.ImageRunning(filepath.Join(installation.ExecutableDirectory, "Sidravia.exe"))
+		if err != nil {
+			return err
+		}
+		if running {
+			return errGUIStillOpen
+		}
 	}
 	if probe.State == daemonctl.ProbeStopped {
 		return nil
@@ -133,6 +144,9 @@ func quiesceInstallation(ctx context.Context, installation layout.Layout, identi
 			return err
 		}
 		if !response.OK {
+			if method == contract.MethodUpdatePrepare && probe.Status.SessionMode == contract.SessionMulti {
+				return errAdvancedPreparation
+			}
 			return errOperation
 		}
 		if view == nil {
@@ -145,6 +159,7 @@ func quiesceInstallation(ctx context.Context, installation layout.Layout, identi
 	var state maintenance.View
 	if err := call(ctx, contract.MethodUpdatePrepare, contract.UpdatePreparePayload{
 		OperationID: operation, CoordinatorPID: self.PID, Interactive: &interactive,
+		ConfirmTemporary: guiCaller && probe.Status.Mode == "headless" && probe.Status.SessionMode != contract.SessionMulti,
 	}, &state); err != nil {
 		return err
 	}
@@ -174,7 +189,11 @@ func quiesceInstallation(ctx context.Context, installation layout.Layout, identi
 	if state.OperationID != operation || state.Phase != "prepared" {
 		return errOperation
 	}
-	if err := beforeCommit(); err != nil {
+	if _, ok := state.Intent.Configurations(); !ok || state.Intent.Mode != probe.Status.Mode ||
+		state.Intent.SessionMode != probe.Status.SessionMode {
+		return errOperation
+	}
+	if err := beforeCommit(state.Intent); err != nil {
 		return err
 	}
 	// The daemon can act on the request even if its response is interrupted.

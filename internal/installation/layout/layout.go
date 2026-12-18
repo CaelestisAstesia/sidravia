@@ -36,7 +36,21 @@ type Layout struct {
 
 // ConfigurationsFileName is the active catalog. Earlier catalogs are retained
 // in their original locations, outside the formal release's active layout.
-const ConfigurationsFileName = "configurations-v5.json"
+const ConfigurationsFileName = "configurations.json"
+const AlphaBackupName = ".configurations.backup-alpha.json"
+const PreviousConfigurationsFileName = "configurations-v5.json"
+const PreferencesFileName = "preferences.json"
+const PreviousPreferencesFileName = "gui-settings.json"
+
+// PreviousCatalog maps a service leaf back to its own SID, never to the
+// unscoped catalog belonging to a different installation.
+func (l Layout) PreviousCatalog(service bool) string {
+	dir := filepath.Dir(l.ConfigurationsPath)
+	if service {
+		return filepath.Join(filepath.Dir(filepath.Dir(dir)), filepath.Base(dir)+"-"+PreviousConfigurationsFileName)
+	}
+	return filepath.Join(dir, PreviousConfigurationsFileName)
+}
 
 // CredentialHelperRelativePath locates the private libsecret companion in Linux packages.
 const CredentialHelperRelativePath = "libexec/sidravia-credential-helper"

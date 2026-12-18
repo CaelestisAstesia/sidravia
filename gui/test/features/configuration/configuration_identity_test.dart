@@ -137,7 +137,7 @@ void main() {
       expect(find.text('保存修改'), findsNothing);
       expect(
         find.textContaining(
-          lifecycle == 'daemonUnavailable' ? '核心服务未运行' : '通信尚未就绪',
+          lifecycle == 'daemonUnavailable' ? '后台服务未运行' : '暂时无法与后台通信',
         ),
         findsOneWidget,
       );
@@ -156,7 +156,7 @@ void main() {
           client.configurations = [configuration, otherConfiguration];
         } else {
           client.sessions = [
-            session(SessionState.suspended, configurationId: 'foreign'),
+            session(SessionState.authenticated, configurationId: 'foreign'),
           ];
         }
         final controller = GuiController(
@@ -177,7 +177,7 @@ void main() {
         expect(find.byType(TextField), findsNothing);
         expect(find.text('保存修改'), findsNothing);
         expect(
-          find.textContaining(multiple ? '检测到多个连接配置' : '配置或会话关系不明确'),
+          find.textContaining(multiple ? '选择要编辑的配置' : '无法确定配置与会话的对应关系'),
           findsOneWidget,
         );
         expect(client.operations, isEmpty);

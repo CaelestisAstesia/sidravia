@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -391,7 +392,7 @@ func testELF(machine uint16) string {
 
 func TestLinuxGUIBoundary(t *testing.T) {
 	root := t.TempDir()
-	for _, name := range []string{"sidravia_gui", "lib/libflutter_linux_gtk.so", "lib/libapp.so", "data/icudtl.dat", "data/flutter_assets/NOTICES.Z", "data/flutter_assets/version.json", "data/icons/sidravia.png", "FLUTTER-LICENSE"} {
+	for _, name := range []string{"sidravia_gui", "lib/libflutter_linux_gtk.so", "lib/libapp.so", "lib/libsidravia_announcement.so", "data/icudtl.dat", "data/flutter_assets/NOTICES.Z", "data/flutter_assets/version.json", "data/icons/sidravia.png", "FLUTTER-LICENSE"} {
 		data := name
 		if name == "sidravia_gui" || strings.HasSuffix(name, ".so") {
 			data = testELF(62)
@@ -409,7 +410,7 @@ func TestLinuxGUIBoundary(t *testing.T) {
 	if _, err := readLinuxGUI(root, nil, "arm64"); err == nil {
 		t.Fatal("accepted x64 ELF runner in ARM64 distribution")
 	}
-	armPaths := []string{"sidravia_gui", "lib/libflutter_linux_gtk.so", "lib/libapp.so"}
+	armPaths := []string{"sidravia_gui", "lib/libflutter_linux_gtk.so", "lib/libapp.so", "lib/libsidravia_announcement.so"}
 	for _, name := range armPaths {
 		writeTestFile(t, filepath.Join(root, name), testELF(183))
 	}
@@ -426,11 +427,14 @@ func TestLinuxGUIBoundary(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(root, "config")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(root, "lib/libapp.so")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readLinuxGUI(root, nil, "amd64"); err == nil {
-		t.Fatal("accepted incomplete release")
+	for _, name := range []string{"lib/libapp.so", "lib/libsidravia_announcement.so"} {
+		if err := os.Remove(filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readLinuxGUI(root, nil, "amd64"); err == nil {
+			t.Errorf("accepted Linux GUI release without %s", name)
+		}
+		writeTestFile(t, filepath.Join(root, name), testELF(62))
 	}
 }
 
@@ -467,15 +471,31 @@ func TestWindowsCombinedDistributionBuildInfo(t *testing.T) {
 			if err := newFakeTool(cfg, setupRepoRoot(t), builder).execute(io.Discard, io.Discard); err != nil {
 				t.Fatal(err)
 			}
-			if len(builder.calls) != 4 {
-				t.Fatalf("combined distribution compiled %d programs, want 4", len(builder.calls))
+			want := 5
+			inputDir := filepath.Join(cfg.output, "msi-input")
+			metadata, err := os.ReadFile(filepath.Join(inputDir, "installer.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var input struct {
+				Hash string `json:"serviceCheckSha256"`
+			}
+			if err := json.Unmarshal(metadata, &input); err != nil {
+				t.Fatal(err)
+			}
+			check, err := os.ReadFile(filepath.Join(inputDir, "msiservicecheck.exe"))
+			if err != nil || string(check) != "FAKE-BINARY-./cmd/msiservicecheck" || input.Hash != sha256Hex(check) {
+				t.Fatalf("incorrect machine MSI checker or digest: %v", err)
+			}
+			if len(builder.calls) != want {
+				t.Fatalf("combined distribution compiled %d programs, want %d", len(builder.calls), want)
 			}
 
 			portableName := "sidravia-v" + cfg.version + "-" + cfg.target + "-gui-portable.zip"
 			portable := readZipContents(t, filepath.Join(cfg.output, "portable", portableName))
 			installer := map[string][]byte{}
 			payload := filepath.Join(cfg.output, "msi-input", "payload")
-			err := filepath.WalkDir(payload, func(path string, info fs.DirEntry, err error) error {
+			err = filepath.WalkDir(payload, func(path string, info fs.DirEntry, err error) error {
 				if err != nil {
 					return err
 				}
@@ -498,6 +518,9 @@ func TestWindowsCombinedDistributionBuildInfo(t *testing.T) {
 			}
 
 			names := []string{"sidraviactl.exe", "sidraviad.exe", "sidraviamanager.exe"}
+			if portable[msiServiceCheck] != nil || installer[msiServiceCheck] != nil {
+				t.Fatal("machine-only checker leaked into a distribution payload")
+			}
 			portableInventory := assertWindowsDistributionInventory(t, cfg, portable, names)
 			installerInventory := assertWindowsDistributionInventory(t, cfg, installer, append(names, "sidraviaupdater.exe"))
 			if _, present := portable["sidraviaupdater.exe"]; present {

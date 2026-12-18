@@ -2,6 +2,7 @@ package daemonctl
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"os"
@@ -63,9 +64,19 @@ const (
 )
 
 type ProbeResult struct {
-	Info   contract.RuntimeInfo
-	State  ProbeState
-	Status *contract.StatusResult
+	Info              contract.RuntimeInfo
+	State             ProbeState
+	Status            *contract.StatusResult
+	leaseBusy         bool
+	staleRecord       *contract.RuntimeInfo
+	serviceGeneration string
+}
+
+// IncompatibleAfterLaunch rejects a competing build. Between lease acquisition
+// and publication, the exact abandoned record observed before launch can still
+// be on disk. Only that record may be waited out within the startup deadline.
+func (r ProbeResult) IncompatibleAfterLaunch(before ProbeResult) bool {
+	return r.State == ProbeIncompatible && (before.staleRecord == nil || r.Info != *before.staleRecord)
 }
 
 // Probe is read-only and never starts, stops, removes or rewrites runtime state.
@@ -100,21 +111,50 @@ func probeInContext(ctx context.Context, identity Identity, ns productlayout.Nam
 	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return ProbeResult{State: ProbeStopped}, nil
+			return probeWithoutStatus(ns, path, deps, contract.RuntimeInfo{}, ProbeUnreachable), nil
 		}
 		return ProbeResult{State: ProbeMalformed}, nil
 	}
 	if !matchesIdentity(identity, info) {
-		return ProbeResult{Info: info, State: ProbeIncompatible}, nil
+		// Never dial a different build, even if its record looks valid.
+		return probeWithoutStatus(ns, path, deps, info, ProbeIncompatible), nil
 	}
-	status, ok := statusFor(ctx, identity, deps, info)
+	status, statusErr := statusFor(ctx, identity, deps, info)
 	if err := ctx.Err(); err != nil {
 		return ProbeResult{}, err
 	}
-	if !ok {
+	if errors.Is(statusErr, contract.ErrUnsupportedSessionMode) {
+		return ProbeResult{Info: info, State: ProbeIncompatible}, nil
+	}
+	if statusErr != nil || !validApplicationMode(status) {
+		if status == nil {
+			return probeWithoutStatus(ns, path, deps, info, ProbeUnreachable), nil
+		}
 		return ProbeResult{Info: info, State: ProbeUnreachable, Status: status}, nil
 	}
 	return ProbeResult{Info: info, State: ProbeReachable, Status: status}, nil
+}
+
+// A record can outlive its writer, including across an upgrade. Only a
+// confirmed free lease permits treating such a record as stopped.
+func probeWithoutStatus(ns productlayout.Namespace, path string, deps dependencies, info contract.RuntimeInfo, fallback ProbeState) ProbeResult {
+	result := ProbeResult{Info: info, State: fallback}
+	if deps.singletonBusy == nil {
+		if info == (contract.RuntimeInfo{}) {
+			return ProbeResult{State: ProbeStopped}
+		}
+		return result
+	}
+	busy, err := deps.singletonBusy(ns, path)
+	if !busy && err == nil {
+		result = ProbeResult{State: ProbeStopped}
+		if fallback == ProbeIncompatible {
+			result.staleRecord = &info
+		}
+	} else if fallback == ProbeUnreachable {
+		result.leaseBusy = busy
+	}
+	return result
 }
 
 // Connect opens a direct connection to exactly the supplied runtime generation.
@@ -135,64 +175,108 @@ func ConnectExistingForDiagnostics(ctx context.Context, identity Identity) (Clie
 	return connectExisting(ctx, identity, nil)
 }
 
+// ConnectExistingForMutation verifies the installation of both desktop and
+// headless application daemons without starting a missing generation.
+func ConnectExistingForMutation(ctx context.Context, identity Identity) (Client, error) {
+	conn, err := connectExistingPolicy(ctx, identity, verifyApplicationInstallation, true)
+	return conn.Client, err
+}
+
+// GenerationConnection identifies the daemon that accepted this connection.
+// The digest is for in-memory equality only and is never sent to the user.
+type GenerationConnection struct {
+	Client
+	Generation [sha256.Size]byte
+}
+
+func connectionForGeneration(conn Client, info contract.RuntimeInfo) GenerationConnection {
+	return GenerationConnection{Client: conn, Generation: sha256.Sum256([]byte(info.Token))}
+}
+
+// ConnectExistingForIssueWatch uses the same installation checks as a mutation
+// and supplies a key for comparing snapshots across transport reconnects.
+func ConnectExistingForIssueWatch(ctx context.Context, identity Identity) (GenerationConnection, error) {
+	return connectExistingPolicy(ctx, identity, verifyApplicationInstallation, true)
+}
+
 func connectExisting(ctx context.Context, identity Identity, verifyDesktop func(int) error) (Client, error) {
+	conn, err := connectExistingPolicy(ctx, identity, verifyDesktop, false)
+	return conn.Client, err
+}
+func connectExistingPolicy(ctx context.Context, identity Identity, verifyDesktop func(int) error, verifyHeadless bool) (GenerationConnection, error) {
 	deps := defaultDependencies()
 	ns, err := deps.namespace()
 	if err != nil {
-		return nil, err
+		return GenerationConnection{}, err
 	}
 	if layout, registered, err := serviceLayout(ns); registered || err != nil {
 		if err != nil {
-			return nil, err
+			return GenerationConnection{}, err
 		}
-		return connectService(ctx, identity, layout)
+		return connectServiceGeneration(ctx, identity, layout)
 	}
-	return connectExistingApplication(ctx, identity, deps, verifyDesktop)
+	conn, err := connectExistingApplicationPolicy(ctx, identity, deps, verifyDesktop, verifyHeadless)
+	if errors.Is(err, errMachineService) {
+		conn, _, err = openMachine(ctx, identity)
+	}
+	return conn, err
 }
 
 func connectExistingApplication(ctx context.Context, identity Identity, deps dependencies, verifyDesktop func(int) error) (Client, error) {
+	conn, err := connectExistingApplicationPolicy(ctx, identity, deps, verifyDesktop, false)
+	return conn.Client, err
+}
+func connectExistingApplicationPolicy(ctx context.Context, identity Identity, deps dependencies, verifyDesktop func(int) error, verifyHeadless bool) (GenerationConnection, error) {
 	ns, err := deps.namespace()
 	if err != nil {
-		return nil, wrapSafeOperation("运行命名空间", err)
+		return GenerationConnection{}, wrapSafeOperation("运行命名空间", err)
 	}
 	result, err := probeInContext(ctx, identity, ns, deps)
 	if err != nil {
-		return nil, err
+		return GenerationConnection{}, err
 	}
 	switch result.State {
 	case ProbeStopped:
-		return nil, ErrDaemonStopped
+		return GenerationConnection{}, ErrDaemonStopped
 	case ProbeIncompatible:
-		return nil, ErrIncompatibleGeneration
+		return GenerationConnection{}, ErrIncompatibleGeneration
 	case ProbeReachable:
 		if result.Status == nil ||
 			(result.Status.Mode != string(launchcontract.ModeHeadless) &&
 				result.Status.Mode != string(launchcontract.ModeDesktop)) {
-			return nil, ErrModeConflict
+			return GenerationConnection{}, ErrModeConflict
 		}
-		if result.Status.Mode == string(launchcontract.ModeDesktop) && verifyDesktop != nil {
+		if (verifyHeadless || result.Status.Mode == string(launchcontract.ModeDesktop)) && verifyDesktop != nil {
 			if err := verifyDesktop(result.Info.PID); err != nil {
-				return nil, err
+				return GenerationConnection{}, err
 			}
 		}
 	case ProbeUnreachable:
 		if result.Status != nil && (result.Status.ProductVersion != identity.ProductVersion || result.Status.BuildID != identity.BuildID) {
-			return nil, ErrIncompatibleGeneration
+			return GenerationConnection{}, ErrIncompatibleGeneration
 		}
-		return nil, ErrConnectionUnavailable
+		return GenerationConnection{}, ErrConnectionUnavailable
 	default:
-		return nil, ErrConnectionUnavailable
+		return GenerationConnection{}, ErrConnectionUnavailable
 	}
 	connectCtx, cancel := context.WithTimeout(ctx, deps.callTimeout)
 	defer cancel()
 	connection, err := deps.connect(connectCtx, result.Info, identity)
 	if err != nil {
 		if canceled := ctx.Err(); canceled != nil {
-			return nil, canceled
+			return GenerationConnection{}, canceled
 		}
-		return nil, ErrConnectionUnavailable
+		return GenerationConnection{}, ErrConnectionUnavailable
 	}
-	return connection, nil
+	return connectionForGeneration(connection, result.Info), nil
+}
+
+// Application-only platforms retain their existing headless discovery policy.
+func verifyApplicationInstallation(pid int) error {
+	if !desktopBootstrapSupported() {
+		return nil
+	}
+	return verifyDesktopInstallation(pid)
 }
 
 func verifyDesktopInstallation(pid int) error {
@@ -232,30 +316,51 @@ func matchesIdentity(identity Identity, info contract.RuntimeInfo) bool {
 	return identity.ProductVersion == info.ProductVersion && identity.BuildID == info.BuildID
 }
 
-func statusFor(parent context.Context, identity Identity, deps dependencies, info contract.RuntimeInfo) (*contract.StatusResult, bool) {
+func statusFor(parent context.Context, identity Identity, deps dependencies, info contract.RuntimeInfo) (*contract.StatusResult, error) {
 	ctx, cancel := context.WithTimeout(parent, deps.callTimeout)
 	defer cancel()
 	conn, err := deps.connect(ctx, info, identity)
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 	defer conn.Close()
+	status, err := readDaemonStatus(ctx, conn)
+	// Only connection setup can report an unsupported session mode to discovery.
+	if errors.Is(err, ErrConnectionUnavailable) {
+		return nil, ErrConnectionUnavailable
+	}
+	if err != nil {
+		return nil, err
+	}
+	return status, checkStatusIdentity(identity, info.PID, status)
+}
+
+func readDaemonStatus(ctx context.Context, conn Client) (*contract.StatusResult, error) {
 	response, err := conn.Call(ctx, contract.MethodDaemonStatus, json.RawMessage("{}"))
 	if err != nil || !response.OK {
-		return nil, false
+		return nil, errors.Join(ErrConnectionUnavailable, err)
 	}
 	var status contract.StatusResult
 	if err := json.Unmarshal(response.Result, &status); err != nil {
-		return nil, false
+		return nil, err
 	}
-	return &status, validStatusFor(identity, info, &status)
+	return &status, nil
 }
 
-func validStatusFor(identity Identity, info contract.RuntimeInfo, status *contract.StatusResult) bool {
-	if status == nil || status.ProductVersion != identity.ProductVersion || status.BuildID != identity.BuildID ||
-		status.PID <= 0 || status.PID != info.PID {
-		return false
+func checkStatusIdentity(identity Identity, pid int, status *contract.StatusResult) error {
+	if status == nil {
+		return ErrConnectionUnavailable
 	}
+	if status.ProductVersion != identity.ProductVersion || status.BuildID != identity.BuildID {
+		return ErrIncompatibleGeneration
+	}
+	if status.PID <= 0 || status.PID != pid {
+		return ErrConnectionUnavailable
+	}
+	return nil
+}
+
+func validApplicationMode(status *contract.StatusResult) bool {
 	switch status.Mode {
 	case string(launchcontract.ModeHeadless), string(launchcontract.ModeSystemd):
 		return status.DesktopOwnerPID == nil && status.DesktopOwnerStart == ""
@@ -286,5 +391,26 @@ func ReadRuntimeInfo(path string) (contract.RuntimeInfo, error) {
 	if err != nil {
 		return contract.RuntimeInfo{}, err
 	}
-	return contract.DecodeRuntimeInfo(data)
+	info, err := contract.DecodeRuntimeInfo(data)
+	if err != nil {
+		return contract.RuntimeInfo{}, err
+	}
+	return localRuntimeInfo(path, info)
+}
+
+// inspectMachineStatus checks the same connection that proved its generation.
+// A service has no application runtime token, endpoint or desktop owner.
+func inspectMachineStatus(ctx context.Context, conn Client, identity Identity, pid int) (ProbeResult, error) {
+	status, err := readDaemonStatus(ctx, conn)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	if err := checkStatusIdentity(identity, pid, status); err != nil {
+		return ProbeResult{}, err
+	}
+	if status.Mode != contract.DaemonModeWindowsService || status.Status != "running" ||
+		status.DesktopOwnerPID != nil || status.DesktopOwnerStart != "" {
+		return ProbeResult{}, ErrConnectionUnavailable
+	}
+	return ProbeResult{State: ProbeReachable, Status: status}, nil
 }

@@ -44,16 +44,35 @@ def stage(directory, version, build_id, *, publisher_key, go='go'):
         require(actual_hash == expected_hash, f'asset_checksum_mismatch: {name}')
         hashes[name] = actual_hash
 
+    def add_installer(path, target, name):
+        msi = plain_path(path, directory=True)
+        require({item.name for item in msi.iterdir()} == {name, name + '.json'}, f'msi_artifact_set: {target}')
+        receipt = document(msi / (name + '.json'))
+        require((receipt.get('schemaVersion'), receipt.get('version'), receipt.get('buildId'),
+                 receipt.get('target'), receipt.get('name')) == (1, version, build_id, target, name),
+                f'msi_identity_mismatch: {target}')
+        add_package(msi / name, receipt['sha256'])
+        size = (assets / name).stat().st_size
+        require(isinstance(receipt.get('productVersion'), str) and receipt['productVersion']
+                and type(receipt['size']) is int and size == receipt['size']
+                and re.fullmatch('[0-9a-f]{64}', receipt['filesSha256']),
+                f'msi_ownership_mismatch: {target}')
+        return receipt
+
+    def distribution_receipt(path, target, kind, names):
+        receipt = document(path)
+        require((receipt['version'], receipt['buildId'], receipt['target'], receipt['payloadKind'])
+                == (version, build_id, target, kind), f'distribution_identity_mismatch: {path}')
+        require(set(receipt['artifactHashes']) == set(names), f'distribution_names_mismatch: {path}')
+        require(re.fullmatch(r'[0-9a-f]{64}', receipt['productOwnershipSha256']), f'invalid_ownership: {path}')
+        return receipt
+
     def add_distribution(lane, target, kind, names, manifest, *, group=None, receipt=None):
         source = plain_path(lane / (group or kind), directory=True)
-        receipt = document(lane / (receipt or ('verification.json' if kind == 'gui' else 'core-verification.json')))
-        require((receipt['version'], receipt['buildId'], receipt['target'], receipt['payloadKind'])
-                == (version, build_id, target, kind), f'distribution_identity_mismatch: {source}')
-        require(set(receipt['artifactHashes']) == set(names), f'distribution_names_mismatch: {source}')
+        receipt_name = receipt or ('verification.json' if kind == 'gui' else 'core-verification.json')
+        receipt = distribution_receipt(lane / receipt_name, target, kind, names)
         require({item.name for item in source.iterdir()} == set(names) | {'SHA256SUMS.txt'},
                 f'distribution_files_mismatch: {source}')
-        ownership = receipt['productOwnershipSha256']
-        require(re.fullmatch(r'[0-9a-f]{64}', ownership), f'invalid_ownership: {source}')
         for name in names:
             add_package(source / name, receipt['artifactHashes'][name])
         request = requests[manifest]
@@ -63,7 +82,7 @@ def stage(directory, version, build_id, *, publisher_key, go='go'):
             entry['guiDirectory'] = '../inputs/' + gui.relative_to(inputs).as_posix()
         request['expectedAssets'].extend(names)
         request['distributions'].append(entry)
-        return ownership
+        return receipt['productOwnershipSha256']
 
     def add_system_package(source, arch, kind, extension):
         package, = source.glob('*.' + extension)
@@ -91,19 +110,13 @@ def stage(directory, version, build_id, *, publisher_key, go='go'):
             add_distribution(lane, target, 'gui', [f'{base}-gui-portable.zip'],
                              'sidravia-release-extended' if arch == 'arm64' else 'sidravia-release')
             add_distribution(lane, target, 'core', [f'{base}-core-portable.zip'], 'sidravia-release')
-            msi = plain_path(lane / 'msi', directory=True)
             name = f'{base}-setup.msi'
-            require({item.name for item in msi.iterdir()} == {name, name + '.json'}, f'msi_artifact_set: {target}')
-            receipt = document(msi / (name + '.json'))
-            require((receipt.get('schemaVersion'), receipt.get('version'), receipt.get('buildId'),
-                     receipt.get('target'), receipt.get('name')) == (1, version, build_id, target, name),
-                    f'msi_identity_mismatch: {target}')
-            add_package(msi / name, receipt['sha256'])
-            size = (assets / name).stat().st_size
-            require(type(receipt['size']) is int and size == receipt['size']
-                    and re.fullmatch('[0-9a-f]{64}', receipt['filesSha256']),
-                    f'msi_ownership_mismatch: {target}')
-            installer_manifest['assets'].append(dict(os='windows', arch=arch, kind='msi', name=name, size=size,
+            receipt = add_installer(lane / 'msi', target, name)
+            system = add_installer(inputs / (base + '-system'), target, f'{base}-system-setup.msi')
+            require(system['filesSha256'] == receipt['filesSha256']
+                    and system['productVersion'] == receipt['productVersion']
+                    and system['sha256'] != receipt['sha256'], 'msi_scope_pair_mismatch')
+            installer_manifest['assets'].append(dict(os='windows', arch=arch, kind='msi', name=name, size=receipt['size'],
                                                      sha256=hashes[name], filesSha256=receipt['filesSha256'],
                                                      payloadKind='gui'))
             target = f'linux-{arch}'
@@ -112,12 +125,12 @@ def stage(directory, version, build_id, *, publisher_key, go='go'):
             for kind in ('gui', 'core'):
                 extended = arch == 'arm64' and kind == 'gui'
                 prefix = f'{base}-{kind}-portable.tar.'
-                gzip = add_distribution(lane, target, kind, [prefix + 'gz'],
-                                        'sidravia-release-extended' if extended else 'sidravia-release')
+                gzip_receipt = 'verification.json' if kind == 'gui' else 'core-verification.json'
+                gzip = distribution_receipt(lane / gzip_receipt, target, kind, [prefix + 'gz'])
                 xz = add_distribution(lane, target, kind, [prefix + 'xz'],
                                       'sidravia-release-extended' if extended else 'sidravia-release-xz',
                                       group=kind + '-xz', receipt=kind + '-xz-verification.json')
-                require(gzip == xz, f'portable_ownership_mismatch: {prefix}')
+                require(gzip['productOwnershipSha256'] == xz, f'portable_ownership_mismatch: {prefix}')
                 for extension in ('rpm', 'deb'):
                     add_system_package(inputs / (base + '-' + extension) / kind, arch, kind, extension)
         (assets / 'SHA256SUMS.txt').write_text(

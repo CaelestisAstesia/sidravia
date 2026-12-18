@@ -118,17 +118,39 @@ def inspect(path, stage=None, tail_bytes=2000):
 
 def run(args):
     import acceptance_summary
+    import windows_go_receipt
+    service = args.kind in ('windows-service', 'windows-service-setup')
+    windows_native = service or args.kind == 'windows-msi-scope' or args.kind in windows_go_receipt.PROFILES
+    machine = getattr(args, 'expected_machine_sha256', None)
+    if machine is not None and not service:
+        raise ValueError('--expected-machine-sha256 requires a Windows service receipt')
+    expected = getattr(args, 'expected_sha', None)
+    digest = getattr(args, 'artifact_digest', None)
+    if (expected is not None or digest is not None) and not windows_native:
+        raise ValueError('--expected-sha and --artifact-digest require a Windows native receipt')
     if args.kind == 'stage':
         result = inspect(args.path, args.stage, args.tail_bytes)
     else:
         if args.stage:
             raise ValueError('--stage only applies to stage receipts')
-        result = acceptance_summary.native(args.path, args.kind)
+        if service:
+            import windows_service_receipt
+            verify = (windows_service_receipt.inspect_setup if args.kind == 'windows-service-setup'
+                      else windows_service_receipt.inspect)
+            result = verify(args.path, expected, machine, digest)
+        elif args.kind == 'windows-msi-scope':
+            import windows_msi_scope
+            result = windows_msi_scope.inspect(args.path, expected, digest)
+        elif args.kind in windows_go_receipt.PROFILES:
+            result = windows_go_receipt.inspect(args.path, args.kind, expected, digest)
+        else:
+            result = acceptance_summary.native(args.path, args.kind)
     result['acceptance'] = acceptance_summary.combine(result, args.native)
     if args.format == 'json':
         print(json.dumps(result, ensure_ascii=False))
     else:
-        print(f"{result['status'].upper()} {result['report_kind']} {result.get('duration_seconds', 0):.3f}s")
+        duration = '' if windows_native else f" {result.get('duration_seconds', 0):.3f}s"
+        print(f"{result['status'].upper()} {result['report_kind']}{duration}")
         for key, value in result.get('source', {}).items():
             print(runner.human_text(f"source.{key}: {value}"))
         for key, value in {**result.get('facts', {}), **result.get('errors', {})}.items():

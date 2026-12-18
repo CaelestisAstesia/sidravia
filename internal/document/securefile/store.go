@@ -53,9 +53,9 @@ type secureFileOperations interface {
 	inspectDestination(path string) (exists bool, err error)
 	hardenDestination(path string, owner resolvedOwner) error
 	openForRead(path string) (io.ReadCloser, error)
-	createTemp(directory string, owner resolvedOwner) (writableTemp, error)
+	createTemp(directory, stem string, owner resolvedOwner) (writableTemp, error)
 	ensureUnprotectedDirectory(path string) error
-	createUnprotectedTemp(directory string) (writableTemp, error)
+	createUnprotectedTemp(directory, stem string) (writableTemp, error)
 	commit(tempPath string, destinationPath string, destinationExists bool) (committed bool, err error)
 	removeTemp(path string) error
 }
@@ -116,10 +116,20 @@ func persistedSize(data []byte) int64 {
 // before any directory, temporary file, protection call or replacement, so a
 // rejected document has no filesystem effect. Zero means no limit.
 func (store *SecureStore) ReplaceSensitive(ctx context.Context, destination string, data []byte, maximum int64, allowUnprotected bool) error {
+	_, err := store.ReplaceSensitiveConfirmed(ctx, destination, data, maximum, allowUnprotected)
+	return err
+}
+
+// ReplaceSensitiveConfirmed also reports whether the platform completed its
+// post-replacement durability checks. A false result with no error means the
+// replacement is visible, but its previous recovery copy must be retained.
+func (store *SecureStore) ReplaceSensitiveConfirmed(ctx context.Context, destination string, data []byte, maximum int64, allowUnprotected bool) (bool, error) {
 	if maximum > 0 && persistedSize(data) > maximum {
-		return document.NewFailure(document.FailureSizeLimitExceeded, nil)
+		return false, document.NewFailure(document.FailureSizeLimitExceeded, nil)
 	}
-	return store.replace(ctx, destination, data, true, allowUnprotected, false)
+	var confirmed bool
+	err := store.replace(ctx, destination, data, true, allowUnprotected, false, &confirmed)
+	return confirmed, err
 }
 
 // PreserveSensitive creates a directly restorable migration copy using the same
@@ -128,7 +138,7 @@ func (store *SecureStore) PreserveSensitive(ctx context.Context, destination str
 	if maximum <= 0 || int64(len(data)) > maximum {
 		return document.NewFailure(document.FailureSizeLimitExceeded, nil)
 	}
-	return store.replace(ctx, destination, data, true, allowUnprotected, true)
+	return store.replace(ctx, destination, data, true, allowUnprotected, true, nil)
 }
 
 func (store *SecureStore) Read(ctx context.Context, destination string, maximum int64) ([]byte, bool, error) {
@@ -177,10 +187,10 @@ func (store *SecureStore) Read(ctx context.Context, destination string, maximum 
 }
 
 func (store *SecureStore) Replace(ctx context.Context, destination string, data []byte) error {
-	return store.replace(ctx, destination, data, false, true, false)
+	return store.replace(ctx, destination, data, false, true, false, nil)
 }
 
-func (store *SecureStore) replace(ctx context.Context, destination string, data []byte, sensitive, allowUnprotected, exactCopy bool) error {
+func (store *SecureStore) replace(ctx context.Context, destination string, data []byte, sensitive, allowUnprotected, exactCopy bool, confirmed *bool) error {
 	if !validDestination(destination) {
 		return document.NewFailure(document.FailureInvalidArgument, nil)
 	}
@@ -227,15 +237,15 @@ func (store *SecureStore) replace(ctx context.Context, destination string, data 
 		if sensitive && !allowUnprotected {
 			return insecureStorageFailure()
 		}
-		temp, err = store.operations.createUnprotectedTemp(directory)
+		temp, err = store.operations.createUnprotectedTemp(directory, temporaryStem(destination))
 	} else {
-		temp, err = store.operations.createTemp(directory, store.owner)
+		temp, err = store.operations.createTemp(directory, temporaryStem(destination), store.owner)
 		if err != nil && errors.Is(err, ProtectionUnsupported) {
 			if sensitive && !allowUnprotected && store.allowFallback {
 				return insecureStorageFailure()
 			}
 			if store.enterUnprotected(err, !sensitive || allowUnprotected) {
-				temp, err = store.operations.createUnprotectedTemp(directory)
+				temp, err = store.operations.createUnprotectedTemp(directory, temporaryStem(destination))
 			}
 		}
 	}
@@ -293,6 +303,9 @@ func (store *SecureStore) replace(ctx context.Context, destination string, data 
 		return document.NewFailure(document.FailureAtomicWrite, diagnosticCause(commitErr))
 	}
 	cleanup = false
+	if confirmed != nil {
+		*confirmed = commitErr == nil
+	}
 	if commitErr != nil && store.onPostCommitDiagnostic != nil {
 		store.onPostCommitDiagnostic(commitErr)
 	}
@@ -363,4 +376,16 @@ func diagnosticCause(err error) error {
 		return failure.DiagnosticCause()
 	}
 	return err
+}
+
+// Do not expose identifiers from arbitrary caller-supplied names in scratch files.
+func temporaryStem(path string) string {
+	switch filepath.Base(path) {
+	case "configurations.json":
+		return "configurations"
+	case "runtime.json":
+		return "runtime"
+	default:
+		return "sidravia"
+	}
 }

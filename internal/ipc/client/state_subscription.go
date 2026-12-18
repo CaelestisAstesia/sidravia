@@ -2,10 +2,8 @@ package client
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
-	"github.com/coder/websocket"
 	"sidravia/internal/ipc/contract"
 )
 
@@ -59,14 +57,10 @@ func (s *stateSubscription) Next(ctx context.Context) (contract.StateEvent, erro
 	}
 	defer c.release()
 	for {
-		kind, data, err := c.conn.Read(ctx)
+		data, err := c.conn.Read(ctx, contract.StateFrameLimit)
 		if err != nil {
 			c.discontinue()
 			return contract.StateEvent{}, transportError(ctx, "state: read", err)
-		}
-		if kind != websocket.MessageText {
-			c.discontinue()
-			return contract.StateEvent{}, errors.New("state: invalid event frame")
 		}
 		value, err := contract.DecodeStateEvent(data)
 		if err != nil {

@@ -7,6 +7,31 @@ import 'package:sidravia_gui/ipc/state_models.dart';
 import 'conformance_fixture.dart';
 
 void main() {
+  test('desktop distinguishes advanced mode from an invalid status', () {
+    final status = <String, Object?>{
+      'productVersion': 'v',
+      'buildId': 'b',
+      'pid': 1,
+      'status': 'running',
+      'mode': 'headless',
+    };
+    expect(decodeDaemonStatus(jsonEncode(status)).mode, 'headless');
+    status['sessionMode'] = 'single';
+    expect(decodeDaemonStatus(jsonEncode(status)).mode, 'headless');
+    status['sessionMode'] = 'multi';
+    expect(
+      decodeDaemonStatus(jsonEncode(status)).sessionMode,
+      DaemonSessionMode.multi,
+    );
+    for (final mode in [null, 'future', 1]) {
+      status['sessionMode'] = mode;
+      expect(
+        () => decodeDaemonStatus(jsonEncode(status)),
+        throwsA(isA<IpcProtocolException>()),
+      );
+    }
+  });
+
   test('shared typed state grammar agrees with Go', () {
     final seen = <String>{};
     final cases = readIpcConformanceFixture()['stateCases'] as List;
@@ -196,7 +221,7 @@ void main() {
     expect(configuration.displayName, 'Fixture Configuration');
     expect(configuration.institutionProfileId, 'jlu');
     expect(configuration.institutionDisplayName, 'Jilin University');
-    expect(configuration.authenticationProtocolId, 'drcom-5.2.0-d');
+    expect(configuration.authenticationProtocolId, 'drcom520d');
     expect(configuration.username, 'fixture-user');
     expect(configuration.credentialStored, isTrue);
     expect(configuration.storageProtection, 'protected');
@@ -303,6 +328,20 @@ void main() {
       );
     },
   );
+
+  test('accepts the Windows SCM mode without a desktop owner', () {
+    const status =
+        '"productVersion":"v","buildId":"b","pid":1,"status":"running"';
+    final decoded = decodeDaemonStatus('{$status,"mode":"windows_service"}');
+    expect(decoded.mode, 'windows_service');
+    expect(decoded.desktopOwnerPid, isNull);
+    expect(
+      () => decodeDaemonStatus(
+        '{$status,"mode":"windows_service","desktopOwnerPid":2}',
+      ),
+      throwsA(isA<IpcProtocolException>()),
+    );
+  });
 
   test('accepts a string owner generation only in desktop status', () {
     const status =

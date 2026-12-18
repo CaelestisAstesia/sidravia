@@ -73,7 +73,7 @@ func (session *AuthenticationSession) handleRunFailure(code string, failure *pro
 	if session.consecutiveFailures < ^uint32(0) {
 		session.consecutiveFailures++
 	}
-	if !session.definition.AutoReconnect {
+	if !session.definition.automaticReconnectEnabled() {
 		session.blockForAutomaticReconnectDisabled(failure)
 		return
 	}
@@ -149,6 +149,10 @@ func (session *AuthenticationSession) handleRetryDelayElapsed(event authenticati
 		return
 	}
 	session.retryCancellation = nil
+	if !session.definition.automaticReconnectEnabled() {
+		session.blockForAutomaticReconnectDisabled(nil)
+		return
+	}
 	session.updateSnapshot(func(snapshot *Snapshot) {
 		snapshot.NextRetryAt = nil
 	})

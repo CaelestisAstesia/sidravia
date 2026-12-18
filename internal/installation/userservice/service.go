@@ -19,6 +19,8 @@ var ErrServiceConflict = registration.ErrConflict
 // ServiceState describes the effective registration and manager status. A
 // registration can survive the disappearance of a portable installation.
 type ServiceState struct {
+	StartupAction         string `json:"startupAction,omitempty"`
+	OperatorAction        string `json:"operatorAction,omitempty"`
 	Supported             bool   `json:"supported"`
 	RegistrationKnown     bool   `json:"registrationKnown"`
 	Directory             string `json:"directory,omitempty"`
