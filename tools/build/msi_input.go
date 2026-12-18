@@ -58,7 +58,7 @@ func writeMSIInput(directory string, cfg config, entries []archiveEntry, service
 		ProductVersion     string `json:"productVersion"`
 		FileBuild          int    `json:"fileBuild"`
 		Target             string `json:"target"`
-		ServiceCheckSHA256 string `json:"serviceCheckSha256,omitempty"`
+		ServiceCheckSHA256 string `json:"serviceCheckSha256"`
 	}{Version: cfg.version, ProductVersion: version, FileBuild: fileBuild, Target: cfg.target}
 	for _, entry := range entries {
 		path := filepath.Join(directory, "payload", filepath.FromSlash(entry.name))
@@ -70,15 +70,13 @@ func writeMSIInput(directory string, cfg config, entries []archiveEntry, service
 		}
 	}
 	// Only the machine MSI embeds this program. Keep it out of the shared cabinet.
-	if cfg.target == "windows-amd64" {
-		if len(serviceCheck) == 0 {
-			return errors.New("missing MSI service integrity checker")
-		}
-		if err := os.WriteFile(filepath.Join(directory, msiServiceCheck), serviceCheck, 0755); err != nil {
-			return err
-		}
-		input.ServiceCheckSHA256 = sha256Hex(serviceCheck)
+	if len(serviceCheck) == 0 {
+		return errors.New("missing MSI service integrity checker")
 	}
+	if err := os.WriteFile(filepath.Join(directory, msiServiceCheck), serviceCheck, 0755); err != nil {
+		return err
+	}
+	input.ServiceCheckSHA256 = sha256Hex(serviceCheck)
 	data, err := json.Marshal(input)
 	if err != nil {
 		return err

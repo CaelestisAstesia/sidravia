@@ -175,14 +175,12 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 		return err
 	}
 	if t.cfg.installer {
-		var serviceCheck []byte
-		if t.cfg.target == "windows-amd64" {
-			fmt.Fprintln(stderr, "building", msiServiceCheck)
-			serviceCheck, err = t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, msiServiceCheck), "./cmd/msiservicecheck", t.cfg.version, t.cfg.buildID))
-			if err != nil {
-				return err
-			}
+		fmt.Fprintln(stderr, "building", msiServiceCheck)
+		serviceCheck, err := t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, msiServiceCheck), "./cmd/msiservicecheck", t.cfg.version, t.cfg.buildID))
+		if err != nil {
+			return err
 		}
+
 		if err := writeMSIInput(filepath.Join(final, "msi-input"), t.cfg, installer, serviceCheck); err != nil {
 			return err
 		}

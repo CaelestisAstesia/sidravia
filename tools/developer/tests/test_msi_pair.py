@@ -102,8 +102,10 @@ class InstallerPair(unittest.TestCase):
         checker = source / "msiservicecheck.exe"
         checker.write_bytes(b"checker")
         self.inputs["serviceCheckSha256"] = hashlib.sha256(checker.read_bytes()).hexdigest()
-        for machine, trial in ((False, False), (True, True), (True, False)):
-            with self.subTest(machine=machine, trial=trial), tempfile.TemporaryDirectory() as tmp:
+        for arch, machine, trial in (("amd64", False, False), ("amd64", True, True),
+                                     ("amd64", True, False), ("arm64", False, False), ("arm64", True, False)):
+            self.inputs["target"] = "windows-" + arch
+            with self.subTest(arch=arch, machine=machine, trial=trial), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp)
                 build["author"](source / "payload", self.inputs, {"Sidravia.exe"}, work,
                                 machine=machine, upgrade_trial=trial)

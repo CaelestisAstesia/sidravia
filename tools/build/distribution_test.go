@@ -471,7 +471,7 @@ func TestWindowsCombinedDistributionBuildInfo(t *testing.T) {
 			if err := newFakeTool(cfg, setupRepoRoot(t), builder).execute(io.Discard, io.Discard); err != nil {
 				t.Fatal(err)
 			}
-			want := 4
+			want := 5
 			inputDir := filepath.Join(cfg.output, "msi-input")
 			metadata, err := os.ReadFile(filepath.Join(inputDir, "installer.json"))
 			if err != nil {
@@ -484,13 +484,8 @@ func TestWindowsCombinedDistributionBuildInfo(t *testing.T) {
 				t.Fatal(err)
 			}
 			check, err := os.ReadFile(filepath.Join(inputDir, "msiservicecheck.exe"))
-			if target.arch == "amd64" {
-				want++
-				if err != nil || string(check) != "FAKE-BINARY-./cmd/msiservicecheck" || input.Hash != sha256Hex(check) {
-					t.Fatalf("incorrect machine MSI checker or digest: %v", err)
-				}
-			} else if !errors.Is(err, os.ErrNotExist) || input.Hash != "" {
-				t.Fatal("unexpected machine MSI checker on ARM64")
+			if err != nil || string(check) != "FAKE-BINARY-./cmd/msiservicecheck" || input.Hash != sha256Hex(check) {
+				t.Fatalf("incorrect machine MSI checker or digest: %v", err)
 			}
 			if len(builder.calls) != want {
 				t.Fatalf("combined distribution compiled %d programs, want %d", len(builder.calls), want)
