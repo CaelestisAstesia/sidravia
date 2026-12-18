@@ -11,9 +11,19 @@ import (
 )
 
 // Match packaging/windows/msi/build.py product_identity. UUIDv5 names the
-// x64 product, not an authentication mechanism. Inventory proves ownership.
+// architecture-specific product, not an authentication mechanism. Inventory proves ownership.
 func machineProduct(p Product) bool {
 	if !p.Valid() {
+		return false
+	}
+	// WiX spells Go's amd64 target x64. Preserve existing product codes.
+	var platform string
+	switch runtime.GOARCH {
+	case "amd64":
+		platform = "x64"
+	case "arm64":
+		platform = "arm64"
+	default:
 		return false
 	}
 	family, err := PerMachine.family()
@@ -25,7 +35,7 @@ func machineProduct(p Product) bool {
 		return false
 	}
 	h := sha1.New()
-	if _, err := h.Write(append(namespace, "x64:"+p.Version...)); err != nil {
+	if _, err := h.Write(append(namespace, platform+":"+p.Version...)); err != nil {
 		return false
 	}
 	id := h.Sum(nil)
@@ -61,9 +71,6 @@ func machineUpgradePair(action string, product Product, related string, installe
 // CheckMachinePackage validates an embedded machine MSI action. The manager
 // verifies the operator separately, after the exact stopped service is known.
 func CheckMachinePackage(action string, product Product, executable, related string, checkOperator func() error) error {
-	if runtime.GOARCH != "amd64" {
-		return ErrMachineOwnerMismatch
-	}
 	checkStartup := requireManual
 	if related != "" {
 		checkStartup = checkReplacementStartup

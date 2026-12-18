@@ -224,15 +224,12 @@ jobs:
           base="sidravia-v$BUILD_VERSION-$BUILD_TARGET"
           mkdir windows-candidate/msi
           mv "packages/$base-setup.msi"{,.json} windows-candidate/msi/
-          if [[ "$BUILD_TARGET" == windows-amd64 ]]; then
-            mkdir system-candidate
-            mv "packages/$base-system-setup.msi"{,.json} system-candidate/
-          fi
+          mkdir system-candidate
+          mv "packages/$base-system-setup.msi"{,.json} system-candidate/
           rmdir packages
           rm -r windows-candidate/msi-input
       # Collect machine scope separately from the per-user update lane.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: matrix.target == 'windows-amd64'
         with:
           name: sidravia-v${{ inputs.version }}-${{ matrix.target }}-system
           path: system-candidate

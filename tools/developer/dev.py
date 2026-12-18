@@ -152,9 +152,7 @@ def author_msi(args, env):
     output.mkdir(parents=True)
     with tempfile.TemporaryDirectory(dir=output) as staging:
         packages = []
-        scopes = [("setup", [])]
-        if args.target == "windows-amd64":
-            scopes.append(("system-setup", ["--machine"]))
+        scopes = [("setup", []), ("system-setup", ["--machine"])]
         for suffix, flags in scopes:
             package = Path(staging) / f"sidravia-v{version}-{args.target}-{suffix}.msi"
             receipt = package.with_suffix(".msi.json")

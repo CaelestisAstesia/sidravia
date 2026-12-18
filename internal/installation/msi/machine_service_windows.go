@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"golang.org/x/sys/windows"
@@ -200,7 +199,7 @@ func installedTarget(checkStartup func(bool) error) (Product, string, error) {
 		return Product{}, "", err
 	}
 	manager, err := os.Executable()
-	if runtime.GOARCH != "amd64" || err != nil || !strings.EqualFold(manager, filepath.Join(directory, "sidraviamanager.exe")) {
+	if err != nil || !strings.EqualFold(manager, filepath.Join(directory, "sidraviamanager.exe")) {
 		return Product{}, "", errors.Join(ErrMachineOwnerMismatch, err)
 	}
 	executable := filepath.Join(directory, "sidraviad.exe")
@@ -219,6 +218,9 @@ func installedTarget(checkStartup func(bool) error) (Product, string, error) {
 		return Product{}, "", errors.Join(ErrMachineOwnerMismatch, err)
 	}
 	for _, product := range products {
+		if !machineProduct(product) {
+			return Product{}, "", ErrMachineOwnerMismatch
+		}
 		if err := checkServiceTarget(executable, checkStartup, Product{Code: product.Code}); err != nil {
 			return Product{}, "", err
 		}

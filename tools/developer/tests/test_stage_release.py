@@ -27,8 +27,7 @@ class StageReleaseTests(unittest.TestCase):
             windows = f'windows-{arch}'
             linux = f'linux-{arch}'
             self.installer(windows)
-            if arch == 'amd64':
-                self.installer(windows, system=True)
+            self.installer(windows, system=True)
             for kind in ('gui', 'core'):
                 self.distribution(windows, kind, 'zip')
                 for encoding in ('gz', 'xz'):
@@ -84,16 +83,17 @@ class StageReleaseTests(unittest.TestCase):
 
     def test_assembles_xz_only_assets_and_valid_request_paths(self):
         with patch('stage_release.public_check') as inspect:
-            self.assertEqual(stage(self.root, self.version, self.commit, publisher_key=self.publisher_key), 19)
+            self.assertEqual(stage(self.root, self.version, self.commit, publisher_key=self.publisher_key), 20)
         args = inspect.call_args.args
         self.assertEqual(args[2], 'inspect')
         self.assertEqual(args[3], (self.root / 'requests' / MSI_MANIFEST).read_bytes())
         installer_manifest = json.loads(args[3])
         self.assertEqual(installer_manifest['keyId'], hashlib.sha256(bytes(range(32))).hexdigest())
         self.assertEqual([asset['arch'] for asset in installer_manifest['assets']], ['amd64', 'arm64'])
-        system = f'sidravia-v{self.version}-windows-amd64-system-setup.msi'
-        self.assertTrue((self.root / 'assets' / system).is_file())
-        self.assertNotIn(system, [asset['name'] for asset in installer_manifest['assets']])
+        for arch in ('amd64', 'arm64'):
+            system = f'sidravia-v{self.version}-windows-{arch}-system-setup.msi'
+            self.assertTrue((self.root / 'assets' / system).is_file())
+            self.assertNotIn(system, [asset['name'] for asset in installer_manifest['assets']])
         for asset in installer_manifest['assets']:
             package = self.root / 'assets' / asset['name']
             self.assertEqual((asset['kind'], asset['sha256'], asset['size']),
@@ -101,7 +101,7 @@ class StageReleaseTests(unittest.TestCase):
         published = {p.name for p in (self.root / 'assets').iterdir()}
         self.assertEqual(published, self.expected_payloads | {'SHA256SUMS.txt'})
         listed = (self.root / 'assets/SHA256SUMS.txt').read_text().splitlines()
-        self.assertEqual(len(listed), 19)
+        self.assertEqual(len(listed), 20)
         self.assertEqual({line.split('  ')[1] for line in listed}, self.expected_payloads)
         for line in listed:
             digest, name = line.split('  ')

@@ -288,8 +288,6 @@ def author(payload, inputs, desktop_paths, work, *, machine=False, upgrade_trial
     if "Sidravia.exe" not in desktop_paths:
         raise ValueError("the Desktop feature requires the native Sidravia executable")
     identity = product_identity(namespace, target, version, upgrade_trial)
-    if machine and target != "x64":
-        raise ValueError("Machine service requires x64")
     replacing = machine and (not upgrade_trial or identity == TRIAL_B)
     root = element(None, "Wix")
     product = element(root, "Product", Name="Sidravia", Manufacturer="Sidravia",
@@ -874,7 +872,7 @@ def main():
     parser.add_argument("--upgrade-trial", action="store_true",
                         help="only for disposable Core-only 0.8.1 to 0.8.2 machine upgrade trials")
     scope = parser.add_mutually_exclusive_group()
-    scope.add_argument("--machine", action="store_true", help="build the x64 system installer")
+    scope.add_argument("--machine", action="store_true", help="build the system installer")
     scope.add_argument("--experimental-machine", action="store_true", help="retain internal test package naming")
     parser.add_argument("--wixl", type=Path, required=True)
     parser.add_argument("--wixl-extensions", type=Path, required=True)
@@ -892,8 +890,8 @@ def main():
     payload = source / "payload"
     inputs = json.loads((source / "installer.json").read_bytes())
     machine = args.machine or args.experimental_machine
-    if machine and inputs["target"] != "windows-amd64":
-        parser.error("system installation is limited to windows-amd64")
+    if inputs["target"] not in {f"windows-{arch}" for arch in ARCHITECTURES}:
+        parser.error("unsupported Windows installer target")
     if args.upgrade_trial and (not args.experimental_machine or inputs["productVersion"] not in ("0.8.1", "0.8.2")):
         parser.error("the upgrade trial requires the 0.8.1 or 0.8.2 experimental machine package")
     suffix = "system-setup" if args.machine else "setup"

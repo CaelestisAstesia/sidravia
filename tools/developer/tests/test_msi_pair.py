@@ -60,15 +60,14 @@ class InstallerPair(unittest.TestCase):
                 dev.author_msi(self.args, {})
             self.assertEqual(list(self.output.iterdir()), [])
 
-    def test_arm64_only_authors_user_scope(self):
+    def test_arm64_authors_both_scopes(self):
         self.args.target = self.inputs["target"] = "windows-arm64"
         (self.args.input / "installer.json").write_text(json.dumps(self.inputs))
         with mock.patch.object(dev, "capture", side_effect=[self.args.build_id, ""] * 2), \
              mock.patch.object(dev.subprocess, "run", side_effect=self.author) as run:
             dev.author_msi(self.args, {})
-        run.assert_called_once()
-        self.assertNotIn("--machine", run.call_args.args[0])
-        self.assertEqual(len(list(self.output.iterdir())), 2)
+        self.assertEqual(["--machine" in call.args[0] for call in run.call_args_list], [False, True])
+        self.assertEqual(len(list(self.output.iterdir())), 4)
 
     def test_matrix_identity_must_match_before_authoring(self):
         for target, version in [("windows-arm64", self.inputs["version"]), ("windows-amd64", "0.8.1")]:

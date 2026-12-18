@@ -112,11 +112,10 @@ def stage(directory, version, build_id, *, publisher_key, go='go'):
             add_distribution(lane, target, 'core', [f'{base}-core-portable.zip'], 'sidravia-release')
             name = f'{base}-setup.msi'
             receipt = add_installer(lane / 'msi', target, name)
-            if arch == 'amd64':
-                system = add_installer(inputs / (base + '-system'), target, f'{base}-system-setup.msi')
-                require(system['filesSha256'] == receipt['filesSha256']
-                        and system['productVersion'] == receipt['productVersion']
-                        and system['sha256'] != receipt['sha256'], 'msi_scope_pair_mismatch')
+            system = add_installer(inputs / (base + '-system'), target, f'{base}-system-setup.msi')
+            require(system['filesSha256'] == receipt['filesSha256']
+                    and system['productVersion'] == receipt['productVersion']
+                    and system['sha256'] != receipt['sha256'], 'msi_scope_pair_mismatch')
             installer_manifest['assets'].append(dict(os='windows', arch=arch, kind='msi', name=name, size=receipt['size'],
                                                      sha256=hashes[name], filesSha256=receipt['filesSha256'],
                                                      payloadKind='gui'))

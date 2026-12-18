@@ -1,12 +1,21 @@
 package msi
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+)
 
 func TestMachineUpgradePair(t *testing.T) {
 	// Independent vectors from packaging/windows/msi/build.py product_identity.
 	a := Product{"{C4EF4D91-3E7A-5D42-A8E8-0C5077A74CA6}", "0.8.1"}
 	b := Product{"{56BF3C83-39AC-5F9C-AD0F-AE94151AA347}", "0.8.2"}
 	c := Product{"{C40F2909-1382-5438-902C-881412CBF26F}", "0.8.3"}
+	foreign := Product{"{ABC3095C-5A81-56FE-87A0-C9452F2436FE}", a.Version}
+	if runtime.GOARCH == "arm64" {
+		a, foreign = foreign, a
+		b.Code = "{DFB47790-CD2C-5852-B807-576A0BA12A9A}"
+		c.Code = "{7433BBD5-632F-54F2-A9F3-DC48B0EB7870}"
+	}
 	trial := Product{trialA, a.Version}
 	mismatched := Product{a.Code, b.Version}
 	for _, tt := range []struct {
@@ -16,6 +25,8 @@ func TestMachineUpgradePair(t *testing.T) {
 		products     []Product
 		want         bool
 	}{
+		{"foreign-install", "install", foreign, "", nil, false},
+		{"foreign-predecessor", "install", b, foreign.Code, []Product{foreign}, false},
 		{"fresh", "install", a, "", nil, true},
 		{"ordinary-remove", "remove", a, "", []Product{a}, true},
 		{"upgrade", "install", b, a.Code, []Product{a}, true},
