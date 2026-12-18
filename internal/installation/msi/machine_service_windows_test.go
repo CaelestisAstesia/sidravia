@@ -22,11 +22,13 @@ func TestMachineServiceOwnership(t *testing.T) {
 	if err := VerifyMachineService(owned, daemon); err != nil {
 		t.Fatal(err)
 	}
-	automatic := owned
-	automatic.StartType = mgr.StartAutomatic
-	if err := VerifyMachineService(automatic, daemon); err != nil {
-		t.Fatal(err)
-	}
+	t.Run("automatic_allowed", func(t *testing.T) {
+		automatic := owned
+		automatic.StartType = mgr.StartAutomatic
+		if err := VerifyMachineService(automatic, daemon); err != nil {
+			t.Fatal(err)
+		}
+	})
 	for name, change := range map[string]func(*mgr.Config){
 		"other binary":        func(c *mgr.Config) { c.BinaryPathName = `C:\Other\sidraviad.exe --windows-service Sidravia` },
 		"ambiguous path":      func(c *mgr.Config) { c.BinaryPathName = daemon + " --windows-service Sidravia" },

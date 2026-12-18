@@ -11,7 +11,7 @@ def cases(parent, children):
 
 OWNERSHIP = cases('TestMachineServiceOwnership', (
     'other_binary', 'ambiguous_path', 'extra_argument', 'other_dispatcher',
-    'other_identity', 'shared_process', 'automatic', 'external_dependency'))
+    'other_identity', 'shared_process', 'automatic_allowed', 'disabled', 'external_dependency'))
 OPERATOR_TESTS = dict.fromkeys((
     'TestInstalledControllerInput', 'TestGrantTransactionInterruption', 'TestOperatorControlPermissions',
     'TestOperatorGrantRequiresConfirmation', 'TestOperatorRevocationAfterCrash'), ())

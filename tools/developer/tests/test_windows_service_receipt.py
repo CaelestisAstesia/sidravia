@@ -110,6 +110,13 @@ class ServiceReceipt(unittest.TestCase):
 
         return result
 
+    def test_startup_checks_are_distinct(self):
+        original = self.files['ownership.jsonl']
+        for case in ('automatic_allowed', 'disabled'):
+            with self.subTest(case=case):
+                self.files['ownership.jsonl'] = original.replace('/' + case, '/automatic')
+                self.check(False)
+
     def test_service_architecture(self):
         for arch in ('X64', 'ARM64'):
             self.meta['arch'] = arch
