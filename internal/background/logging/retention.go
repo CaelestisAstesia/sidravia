@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-var datedName = regexp.MustCompile(`^sidraviad-(\d{4}-\d{2}-\d{2})-(\d{6})\.log$`)
+var datedName = regexp.MustCompile(`^(?:daemon|sidraviad)-(\d{4}-\d{2}-\d{2})-(\d{6})\.log$`)
 
 type retentionPolicy struct {
 	fileBytes, totalBytes int64

@@ -66,3 +66,15 @@ func openGUILogDirectoryWith(deps guiLogDirectoryDependencies) error {
 	}
 	return nil
 }
+
+// OpenDirectory reveals an existing directory selected by the installation layout.
+func OpenDirectory(dir string) error {
+	info, err := os.Lstat(dir)
+	if err != nil || !filepath.IsAbs(dir) || !info.IsDir() {
+		return errors.New("目录不存在或无法访问")
+	}
+	if err = openLogDirectoryNative(dir); err != nil {
+		return errors.New("打开目录失败")
+	}
+	return nil
+}

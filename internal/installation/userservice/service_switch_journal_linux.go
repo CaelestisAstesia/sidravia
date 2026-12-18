@@ -22,7 +22,7 @@ import (
 )
 
 func switchPath(unit string) string {
-	return filepath.Join(filepath.Dir(unit), ".sidravia-switch.json")
+	return filepath.Join(filepath.Dir(unit), ".sidravia-service-switch.json")
 }
 
 func pendingServiceSwitch() (ServiceSwitch, bool, error) {
@@ -36,7 +36,17 @@ func pendingServiceSwitch() (ServiceSwitch, bool, error) {
 	return loadServiceSwitch(switchPath(path))
 }
 
+func activeSwitch(path string) (string, error) {
+	return productlayout.MaintenanceRecord(path, filepath.Join(filepath.Dir(path), ".sidravia-switch.json"))
+}
 func loadServiceSwitch(path string) (ServiceSwitch, bool, error) {
+	path, e := activeSwitch(path)
+	if e != nil {
+		return ServiceSwitch{}, false, errors.Join(ErrServiceConflict, e)
+	}
+	return readServiceSwitch(path)
+}
+func readServiceSwitch(path string) (ServiceSwitch, bool, error) {
 	var state ServiceSwitch
 	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
@@ -70,18 +80,22 @@ func loadServiceSwitch(path string) (ServiceSwitch, bool, error) {
 	// Alpha catalog basename. Upgrade that in-memory address for the recovery
 	// comparisons; the journal bytes and the old catalog stay untouched.
 	catalogPath := state.Layout.ConfigurationsPath
-	if filepath.Clean(catalogPath) == catalogPath && filepath.Base(catalogPath) == "configurations.json" {
+	if filepath.Clean(catalogPath) == catalogPath && filepath.Base(catalogPath) == productlayout.PreviousConfigurationsFileName {
 		state.Layout.ConfigurationsPath = filepath.Join(filepath.Dir(catalogPath), productlayout.ConfigurationsFileName)
 	}
 	return state, true, nil
 }
 
 func discardDamagedServiceSwitch(path string) error {
+	path, err := activeSwitch(path)
+	if err != nil {
+		return errors.Join(ErrServiceConflict, err)
+	}
 	before, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
-	if _, _, err := loadServiceSwitch(path); !errors.Is(err, ErrServiceJournalDamaged) {
+	if _, _, err := readServiceSwitch(path); !errors.Is(err, ErrServiceJournalDamaged) {
 		return errors.Join(ErrServiceJournal, err)
 	}
 	now, err := os.Lstat(path)
@@ -148,13 +162,16 @@ func validServiceSwitch(state ServiceSwitch) bool {
 }
 
 func saveServiceSwitchAt(unit string, state *ServiceSwitch) error {
-	path := switchPath(unit)
+	path, err := activeSwitch(switchPath(unit))
+	if err != nil {
+		return errors.Join(ErrServiceConflict, err)
+	}
 	var data []byte
 	if state != nil {
 		if !validServiceSwitch(*state) {
 			return ErrServiceConflict
 		}
-		if _, exists, err := loadServiceSwitch(path); exists || err != nil {
+		if _, exists, err := readServiceSwitch(path); exists || err != nil {
 			return errors.Join(ErrServiceConflict, err)
 		}
 		encoded, err := json.Marshal(state)

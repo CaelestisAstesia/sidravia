@@ -123,7 +123,7 @@
                          Text="{\SidraviaHeading}Sidravia uninstalled"
                          HideCondition="SidraviaFirstInstallAccepted" ShowCondition="NOT SidraviaFirstInstallAccepted" />
                 <Control Id="CleanupDescription" Type="Text" X="20" Y="55" Width="350" Height="74"
-                         Text="Sidravia was uninstalled. Check the cleanup record in Local AppData\Sidravia-uninstall. It must show request [SIDRAVIACLEANUPREQUEST]. If this request has no result or is pending, reinstall and retry with sidraviactl cleanup."
+                         Text="Sidravia was uninstalled. Check the cleanup record in Local AppData\Sidravia\maintenance\msi\cleanup. It must show request [SIDRAVIACLEANUPREQUEST]. If this request has no result or is pending, reinstall and retry with sidraviactl cleanup."
                          HideCondition="SidraviaFirstInstallAccepted" ShowCondition="NOT SidraviaFirstInstallAccepted" />
                 <Control Id="Divider" Type="Line" X="0" Y="214" Width="390" Height="1" />
                 <Control Id="Finish" Type="PushButton" X="305" Y="225" Width="65" Height="19" Default="yes" Text="&amp;Finish">

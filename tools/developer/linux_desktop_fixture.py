@@ -477,7 +477,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             env["SIDRAVIA_GUI_RESTORED"] = "1"
             command([flutter, "test", "--no-pub", "-d", "linux", "integration_test/linux_desktop_test.dart"], "production-main-restart-preferences-hidden-window")
             wait_for(lambda: not runtime.exists(), "second integration daemon cleanup")
-            preferences = json.loads((state / "gui-settings.json").read_text())
+            preferences = json.loads((state / "preferences.json").read_text())
             if preferences["appearanceMode"] != "dark":
                 raise RuntimeError("persisted appearance mismatch")
             command([flutter, "build", "linux", "--release", "--no-pub"], "release-build")
@@ -628,7 +628,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             events.append('owned-path-and-autostart-removed-without-live-owner-takeover')
         if desktop_only:
             # Exercise the actual persisted opt-out and independent owner on the same archive.
-            prefs = state / "gui-settings.json"
+            prefs = state / "preferences.json"
             prefs.write_text(json.dumps({
                 "schemaVersion": 7, "startBackend": False, "notificationMode": "abnormal",
                 "logLevel": "debug", "appearanceMode": "system", "diagnosticsExpanded": False,

@@ -2,11 +2,17 @@
 
 ## 账号与密码
 
-桌面用户的账号、连接设置和密码的保存方式存入 `configurations-v5.json`。默认用 Windows 凭据管理器或 Linux 桌面的 Secret Service 保存密码，配置文件只持有对应引用。密钥环暂时锁定时，后台等待解锁再认证。便携目录在同一台电脑、同一账户内移动后仍可使用原凭据。换电脑或账户后如果无法取到密码，需要重新输入。
+桌面用户的账号、连接设置和密码的保存方式存入 `configurations.json`。默认用 Windows 凭据管理器或 Linux 桌面的 Secret Service 保存密码，配置文件只持有对应引用。密钥环暂时锁定时，后台等待解锁再认证。便携目录在同一台电脑、同一账户内移动后仍可使用原凭据。换电脑或账户后如果无法取到密码，需要重新输入。
 
 除 Windows 系统服务外，「密码保存方式」开关默认选择「系统密钥环」。关闭后使用「本地明文」。系统缺少密钥环服务时，界面会提示存储风险，确认后可将密码写入权限受限的配置文件。文件权限保护本机其他普通用户，持有当前账户或更高权限的程序仍可能读取。明文配置及其备份应按凭据保管。CTL 从终端输入密码时不会回显，脚本可用 `--password-stdin`。
 
 ## 数据位置
+
+在桌面版「设置 → 诊断与更多信息 → 文件位置」中可复制路径，或打开可访问的目录。命令行运行 `sidraviactl paths --all` 可查看当前安装的路径及兼容位置。路径可能尚未创建。Windows 系统服务版的连接配置受服务账户保护，界面偏好和工具日志仍属于当前用户。
+
+从 0.7.0-alpha.5 升级时，若尚未生成新版文件，程序会读取原有的 `configurations-v5.json` 和 `gui-settings.json`，分别在保存时写入新文件。格式版本记录在文件内。旧文件不会同步后续修改。修改或删除密码后，旧文件中的凭据引用可能已失效，回退时可能需要重新输入密码。
+
+更早版本的同名明文配置不会自动导入。首次写入时，程序会将可识别的旧文件保留为 `.configurations.backup-alpha.json`。备份也可能包含密码，请按凭据保管。
 
 ### Windows
 
@@ -14,12 +20,12 @@
 
 | 数据 | 用户安装版 | 便携版 |
 | --- | --- | --- |
-| 账号配置 | `%APPDATA%\Sidravia\configurations-v5.json` | `<程序目录>\config\configurations-v5.json` |
-| GUI 设置 | `%APPDATA%\Sidravia\gui-settings.json` | `<程序目录>\config\gui-settings.json` |
+| 账号配置 | `%APPDATA%\Sidravia\configurations.json` | `<程序目录>\config\configurations.json` |
+| GUI 设置 | `%APPDATA%\Sidravia\preferences.json` | `<程序目录>\config\preferences.json` |
 | 后台运行信息 | `%LOCALAPPDATA%\Sidravia\runtime.json` | `<程序目录>\runtime\runtime.json` |
 | 后台日志 | `%LOCALAPPDATA%\Sidravia\logs\` | `<程序目录>\logs\` |
 
-**Windows x64 系统安装版**的后台以独立服务账户运行。服务按已授权管理员的 Windows 安全标识符（SID）分开保存连接配置和自动登录设置，文件位于 `%SystemRoot%\ServiceProfiles\Sidravia\AppData\Local\Sidravia\<SID>-configurations-v5.json`。服务密码仅保存在服务账户的 Windows 凭据管理器中，不支持明文保存。服务不会自动导入桌面账户的配置或没有管理员标识的旧服务配置。
+**Windows 系统安装版**的后台以独立服务账户运行。服务按已授权管理员的 Windows 安全标识符（SID）分开保存连接配置和自动登录设置，文件位于 `%SystemRoot%\ServiceProfiles\Sidravia\AppData\Local\Sidravia\operators\<SID>\configurations.json`。服务密码仅保存在服务账户的 Windows 凭据管理器中，不支持明文保存。服务不会自动导入桌面账户的配置或没有管理员标识的旧服务配置。
 
 `institution-profiles` 是随版本提供的机构参数，不含用户账号密码；GUI 设置文件也不保存密码。不要用旧版机构配置替换新版随包资源。
 
@@ -31,8 +37,8 @@
 
 | 数据 | RPM／DEB 安装版 | 便携布局 |
 | --- | --- | --- |
-| 账号配置 | `~/.config/Sidravia/configurations-v5.json` | `<程序目录>/config/configurations-v5.json` |
-| GUI 设置 | `~/.config/Sidravia/gui-settings.json` | `<程序目录>/config/gui-settings.json` |
+| 账号配置 | `~/.config/Sidravia/configurations.json` | `<程序目录>/config/configurations.json` |
+| GUI 设置 | `~/.config/Sidravia/preferences.json` | `<程序目录>/config/preferences.json` |
 | 后台运行信息 | `~/.cache/Sidravia/runtime.json` | `<程序目录>/runtime/runtime.json` |
 | 后台日志 | `~/.cache/Sidravia/logs/` | `<程序目录>/logs/` |
 
@@ -45,7 +51,7 @@
 ## 网络通信
 
 - **认证通信**：D520 按协议向认证服务器发送账号、认证数据及主机和网络信息。这类通信不能视为加密传输。
-- **本机通信**：GUI、CTL 与后台通过本机回环 WebSocket 通信，用于控制认证和查询状态。
+- **本机通信**：GUI、CTL 与后台通过本机通信通道交换信息，用于控制认证和查询状态。
 - **更新**：手动检查、下载或应用更新会访问 GitHub Releases 与其资产下载服务，以获取版本、软件包及签名证明；这些操作不需要上传账号配置或校园认证凭据。
 - **学校公告**：公告窗口加载学校原网页，学校网站会收到相应网页请求。两份吉林大学配置在能取得账号时，都可能把账号作为 URL 编码的参数发给学校公告地址。手动查看时，即使还未连接，也可能使用所选配置中的账号。公告使用 HTTP，该请求及参数不受 HTTPS 保护。公告请求不包含密码。
 
@@ -61,7 +67,7 @@ GUI「运行状态快照」显示并复制界面已接收的公共状态，排�
 
 ## 备份与卸载
 
-备份前，请正常退出 GUI 和后台。Linux 使用 systemd 托管时，先停止用户服务。便携版在包根目录运行 `./sidraviactl integration service stop`，RPM 安装后运行 `sidraviactl integration service stop`。需要保留账号与连接设置时，备份 `configurations-v5.json`。需要保留外观等 GUI 设置时，同时备份 `gui-settings.json`。明文模式的配置备份包含密码。系统密钥环密码由当前账户的密钥环保管，跨设备恢复配置时应准备重新输入。
+备份前，请正常退出 GUI 和后台。Linux 使用 systemd 托管时，先停止用户服务。便携版在包根目录运行 `./sidraviactl integration service stop`，RPM 安装后运行 `sidraviactl integration service stop`。需要保留账号与连接设置时，备份 `configurations.json`。需要保留外观等 GUI 设置时，同时备份 `preferences.json`。明文模式的配置备份包含密码。系统密钥环密码由当前账户的密钥环保管，跨设备恢复配置时应准备重新输入。
 
 无需为恢复配置备份 `runtime.json` 等临时运行信息，也不要用旧版运行记录替换新版文件。从 0.6.0-alpha.1 起支持正向升级，旧版不支持直接读取新版数据。连接配置和 GUI 设置若需迁移，程序会先创建本次迁移的副本；确认迁移成功后删除本次副本，失败时保留供恢复。既有历史备份由用户保管。
 

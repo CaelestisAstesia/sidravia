@@ -52,12 +52,12 @@ func ResolveServiceData(operator string) (paths Layout, result error) {
 			return Layout{}, err
 		}
 	}
-	for _, dir := range []string{filepath.Dir(paths.ConfigurationsPath), filepath.Dir(paths.DaemonLogPath)} {
+	for _, dir := range []string{filepath.Dir(paths.RuntimeInfoPath), filepath.Dir(filepath.Dir(paths.ConfigurationsPath)), filepath.Dir(paths.ConfigurationsPath), filepath.Dir(paths.DaemonLogPath)} {
 		if err := checkServicePath(dir, true, true); err != nil {
 			return Layout{}, err
 		}
 	}
-	for _, file := range []string{paths.ConfigurationsPath, paths.DaemonLogPath, paths.RuntimeInfoPath} {
+	for _, file := range []string{paths.PreviousCatalog(true), paths.ConfigurationsPath, paths.DaemonLogPath, paths.RuntimeInfoPath} {
 		if err := checkServicePath(file, false, true); err != nil {
 			return Layout{}, err
 		}
@@ -83,8 +83,13 @@ func serviceDataPaths(system, profile, local, exeDir, operator string) (Layout, 
 	}
 	// The virtual account outlives a grant. Only the operator's own catalog
 	// holds references to their credentials. Never claim an unscoped catalog.
-	paths.ConfigurationsPath = filepath.Join(filepath.Dir(paths.ConfigurationsPath), operator+"-"+ConfigurationsFileName)
+	paths.ConfigurationsPath = OperatorCatalog(filepath.Dir(paths.ConfigurationsPath), operator)
 	return paths, nil
+}
+
+// OperatorCatalog locates a verified operator's catalog below the service root.
+func OperatorCatalog(root, sid string) string {
+	return filepath.Join(root, "operators", sid, ConfigurationsFileName)
 }
 
 func checkServicePath(path string, directory, optional bool) error {

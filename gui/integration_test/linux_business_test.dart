@@ -76,7 +76,7 @@ void main() {
     stage('bootstrap');
     await runCtl(['profile', 'list'], exitCode: 1);
     expect(runtime.existsSync(), isFalse);
-    File('${runtime.parent.path}/gui-settings.json').writeAsStringSync(
+    File('${runtime.parent.path}/preferences.json').writeAsStringSync(
       encodeGuiSettings(
         const GuiSettings(closeBehavior: GuiCloseBehavior.exit),
       ),

@@ -30,14 +30,14 @@ type cleanupSnapshot struct {
 
 const legacyCleanupCatalog = "configurations.json"
 
-var cleanupLogName = regexp.MustCompile(`^(?:sidraviad(?:-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6})?|ctl|manager|updater)\.log(?:\.[0-9]+)?$|^msi-uninstall\.json$`)
+var cleanupLogName = regexp.MustCompile(`^(?:(?:daemon|sidraviad)(?:-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6})?|cli|ctl|manager|updater)\.log(?:\.[0-9]+)?$|^msi-uninstall\.json$`)
 
 func inspectCleanup(layout productlayout.Layout) (cleanupSnapshot, error) {
 	configRoot := filepath.Dir(layout.ConfigurationsPath)
 	logRoot := filepath.Dir(layout.DaemonLogPath)
 	var result cleanupSnapshot
 	stamp := sha256.New()
-	for _, name := range []string{legacyCleanupCatalog, productlayout.ConfigurationsFileName, "gui-settings.json"} {
+	for _, name := range []string{productlayout.AlphaBackupName, productlayout.PreviousConfigurationsFileName, productlayout.ConfigurationsFileName, productlayout.PreviousPreferencesFileName, productlayout.PreferencesFileName} {
 		path := filepath.Join(configRoot, name)
 		info, err := cleanupFileInfo(path)
 		if err != nil {
@@ -48,7 +48,7 @@ func inspectCleanup(layout productlayout.Layout) (cleanupSnapshot, error) {
 			continue
 		}
 		fmt.Fprintln(stamp, info.Size(), info.ModTime().UnixNano())
-		if name == "gui-settings.json" {
+		if name == productlayout.PreviousPreferencesFileName || name == productlayout.PreferencesFileName {
 			result.preferences = append(result.preferences, path)
 		} else {
 			result.catalogs = append(result.catalogs, path)
@@ -56,7 +56,7 @@ func inspectCleanup(layout productlayout.Layout) (cleanupSnapshot, error) {
 	}
 	runtimePaths := []string{layout.RuntimeInfoPath}
 	if runtime.GOOS == "windows" && layout.Mode == productlayout.ModeInstalled {
-		runtimePaths = append(runtimePaths, layout.SessionRecoveryPath())
+		runtimePaths = append(runtimePaths, layout.SessionRecoveryPath(), layout.PreviousSessionRecoveryPath())
 	}
 	for _, path := range runtimePaths {
 		if info, err := cleanupFileInfo(path); err != nil {
@@ -92,6 +92,11 @@ func inspectCleanup(layout productlayout.Layout) (cleanupSnapshot, error) {
 	if exists, err := cleanupDirectory(filepath.Join(cacheRoot, "updates")); err != nil {
 		return result, err
 	} else if exists {
+		for _, child := range []string{"candidates", "github"} {
+			if _, err := cleanupDirectory(filepath.Join(cacheRoot, "updates", child)); err != nil {
+				return result, err
+			}
+		}
 		result.updates, err = usercache.InspectInstalled(cacheRoot, layout.ExecutableDirectory)
 		if err != nil {
 			return result, err

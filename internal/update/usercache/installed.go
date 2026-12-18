@@ -22,15 +22,16 @@ func InspectInstalled(userCacheRoot, executableDirectory string) (Installed, err
 	result := Installed{base: filepath.Join(userCacheRoot, "updates")}
 	for _, kind := range []string{release.MSIInstaller, "setup", "core-rpm", "gui-rpm", "core-deb", "gui-deb"} {
 		for _, channel := range []string{"stable", "preview"} {
-			root := candidatecache.Directory(result.base, executableDirectory, release.Selection{Kind: kind, Channel: channel})
-			info, err := os.Lstat(root)
-			if errors.Is(err, os.ErrNotExist) {
-				continue
+			for _, root := range candidatecache.Directories(result.base, executableDirectory, release.Selection{Kind: kind, Channel: channel}) {
+				info, err := os.Lstat(root)
+				if errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+				if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+					return Installed{}, errors.New("unavailable installed update cache")
+				}
+				result.roots = append(result.roots, root)
 			}
-			if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-				return Installed{}, errors.New("unavailable installed update cache")
-			}
-			result.roots = append(result.roots, root)
 		}
 	}
 	return result, nil

@@ -85,6 +85,16 @@ sidraviactl compose down --file .\campus-sessions.json
 
 进入逐项处理后，标准输出是一个 JSON 对象，含按清单顺序的 `results` 以及 `succeeded`、`failed` 数量。某项请求失败时其他成员仍可继续，整体退出码为非零。清单无效或启动时遇到模式冲突等错误可能在生成报告之前返回；脚本应同时检查退出码及报告是否完整。收到启动回执后用 `auth list` 或 `auth watch` 确认认证状态。遇到 `explicit_binding_required`，检查该配置是否显式绑定；遇到 `local_endpoint_in_use`，检查网卡地址和本地端口是否为其他会话所用。
 
+## 查询文件位置
+
+```sh
+sidraviactl paths
+sidraviactl paths logs
+sidraviactl paths --all --json
+```
+
+查询按当前安装布局和命名空间解析路径，不会启动后台或创建目录。`--all` 包含运行记录和旧版兼容位置。指定名称时只返回该项的路径。`--json` 输出对象列表，指定名称时输出单个对象。字段 `key`、`path`、`directory` 和 `protected` 分别表示名称、绝对路径、是否为目录和是否受保护。
+
 ## 后台与命令副作用
 
 | 命令 | 后台不存在时 | 主要行为与影响 |

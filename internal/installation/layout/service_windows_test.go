@@ -19,7 +19,7 @@ func TestServiceDataPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := filepath.Join(local, "Sidravia")
-	if paths.ConfigurationsPath != filepath.Join(root, operator+"-"+ConfigurationsFileName) ||
+	if paths.ConfigurationsPath != filepath.Join(root, "operators", operator, ConfigurationsFileName) ||
 		paths.RuntimeInfoPath != filepath.Join(root, "runtime.json") ||
 		paths.DaemonLogPath != filepath.Join(root, "logs", "sidraviad.log") ||
 		paths.InstitutionProfilesDirectory != filepath.Join(exe, "institution-profiles") {

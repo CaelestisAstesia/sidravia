@@ -14,6 +14,7 @@ import (
 var errSourceProof = errors.New("installed source publisher proof unavailable or mismatched")
 
 var errOperation = errors.New("update operation unavailable or busy")
+var errGUIStillOpen = errors.New("independent GUI still running")
 var errAdvancedPreparation = errors.New("multi-session daemon did not prepare maintenance")
 var errPreparationRejected = errors.New("desktop rejected update preparation")
 
@@ -36,6 +37,8 @@ func applyErrorCode(err error) string {
 		return "rate_limited"
 	case errors.Is(err, errSourceProof):
 		return "source_proof_unavailable"
+	case errors.Is(err, errGUIStillOpen):
+		return "gui_still_open"
 	case errors.Is(err, errAdvancedPreparation):
 		return "multi_session_update_unavailable"
 	case errors.Is(err, errPreparationRejected):
@@ -61,6 +64,8 @@ func applyErrorMessage(err error) string {
 		return "另一项更新仍在进行，或操作阶段不允许重复执行"
 	case "multi_session_update_unavailable":
 		return "多会话后台未能准备更新。请先结束其它维护；若仍无法更新，请停止多会话后台后重试"
+	case "gui_still_open":
+		return "请先退出本安装的图形界面，再通过命令行重试更新"
 	case "preparation_rejected":
 		return "程序未确认退出准备，请先保存或取消未完成的编辑后重试"
 	case "cancelled":

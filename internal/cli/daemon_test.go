@@ -74,7 +74,7 @@ func TestRunDaemonStatusSuccessAuthoritative(t *testing.T) {
 	}
 	expected := fmt.Sprintf("守护进程：运行中（%s） | 版本：%s | 构建：%s | PID：%d | 模式：%s\n",
 		result.Status, result.ProductVersion, result.BuildID, result.PID, result.Mode)
-	expected += "日志：portable 模式为程序目录下 logs/sidraviad.log；安装版为当前用户缓存目录下 Sidravia/logs/sidraviad.log。\n"
+	expected += "日志：使用 sidraviactl paths logs 查看日志目录。\n"
 	if got := output.String(); got != expected {
 		t.Errorf("runDaemonStatus output = %q, want %q", got, expected)
 	}

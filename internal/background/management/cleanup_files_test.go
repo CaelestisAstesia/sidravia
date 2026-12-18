@@ -162,9 +162,11 @@ func TestCleanupRecognizesOnlySupportedLegacyCatalogsAtOldName(t *testing.T) {
 		name, file, document string
 		want                 string
 	}{
+		{"alpha backup", productlayout.AlphaBackupName, `{"schemaVersion":4,"configurations":[]}`, "cleanup_completed"},
+		{"unrecognized backup", productlayout.AlphaBackupName, `{"schemaVersion":99,"configurations":[]}`, "cleanup_catalog_unavailable"},
 		{"valid legacy", legacyCleanupCatalog, `{"schemaVersion":4,"configurations":[]}`, "cleanup_completed"},
 		{"invalid legacy", legacyCleanupCatalog, `{"schemaVersion":4,"configurations":null}`, "cleanup_catalog_unavailable"},
-		{"old schema at active name", productlayout.ConfigurationsFileName, `{"schemaVersion":4,"configurations":[]}`, "cleanup_catalog_unavailable"},
+		{"old schema at v5 name", productlayout.PreviousConfigurationsFileName, `{"schemaVersion":4,"configurations":[]}`, "cleanup_catalog_unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, err := filepath.EvalSymlinks(t.TempDir())
@@ -192,5 +194,19 @@ func TestCleanupRecognizesOnlySupportedLegacyCatalogsAtOldName(t *testing.T) {
 				t.Fatalf("unexpected catalog state: %v", err)
 			}
 		})
+	}
+}
+
+func TestCleanupRejectsRedirectedCandidateRoot(t *testing.T) {
+	root := t.TempDir()
+	l := productlayout.Layout{ConfigurationsPath: filepath.Join(root, "configurations.json"), RuntimeInfoPath: filepath.Join(root, "runtime.json"), DaemonLogPath: filepath.Join(root, "logs", "daemon.log")}
+	if err := os.Mkdir(filepath.Join(root, "updates"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "updates", "candidates")); err != nil {
+		t.Skip(err)
+	}
+	if _, err := inspectCleanup(l); err == nil {
+		t.Fatal("accepted redirected cache")
 	}
 }

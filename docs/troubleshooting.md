@@ -120,4 +120,4 @@ GUI 用户可在「设置 → 连接与诊断 → 运行状态快照」使用「
 
 Linux 便携版导出诊断使用 `./sidraviactl diagnostics export --output ./sidravia-diagnostics.json`，RPM 使用 `sidraviactl`。
 
-分享前检查截图、摘要和附加材料，遮住账号；不要上传密码、`configurations-v5.json`、未经检查的 TRACE 日志或原始认证报文。
+分享前检查截图、摘要和附加材料，遮住账号；不要上传密码、`configurations.json`、未经检查的 TRACE 日志或原始认证报文。

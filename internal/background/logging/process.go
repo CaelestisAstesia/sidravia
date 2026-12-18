@@ -23,7 +23,11 @@ func OpenCommand(ctx context.Context, fallback io.Writer, component string) cont
 	if err == nil {
 		resolved, err := layout.ResolveNamespace(ns)
 		if err == nil {
-			path := filepath.Join(filepath.Dir(resolved.DaemonLogPath), component+".log")
+			name := component
+			if name == "ctl" {
+				name = "cli"
+			}
+			path := filepath.Join(filepath.Dir(resolved.DaemonLogPath), name+".log")
 			return WithProcessLogger(ctx, commandFile{path: path, fallback: fallback}, component)
 		}
 	}

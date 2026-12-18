@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -82,5 +83,24 @@ func TestGenerationProcessHelper(t *testing.T) {
 	}
 	if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestImageRunningDistinguishesInstallations(t *testing.T) {
+	path, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := ImageRunning(path)
+	if err != nil || !active {
+		t.Fatalf("active executable: %v, %v", active, err)
+	}
+	other := filepath.Join(t.TempDir(), filepath.Base(path))
+	if err := os.WriteFile(other, []byte("distinct file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	active, err = ImageRunning(other)
+	if err != nil || active {
+		t.Fatalf("other installation: %v, %v", active, err)
 	}
 }

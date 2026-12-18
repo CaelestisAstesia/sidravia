@@ -41,7 +41,7 @@ type msiOperation struct {
 	Before                       daemonctl.Identity
 }
 
-func applyMSI(ctx context.Context, cache string, installation layout.Layout, id daemonctl.Identity, candidate release.Candidate, proof release.VerifiedRelease, archive string) (_ *applyResult, err error) {
+func applyMSI(ctx context.Context, installation layout.Layout, id daemonctl.Identity, candidate release.Candidate, proof release.VerifiedRelease, archive string) (_ *applyResult, err error) {
 	logger := logging.Process(ctx)
 	phase := "verify_package"
 	defer func() {
@@ -101,7 +101,16 @@ func applyMSI(ctx context.Context, cache string, installation layout.Layout, id 
 	}
 
 	phase = "prepare_worker"
-	childDir, err := os.MkdirTemp(cache, "msi-apply-")
+	base, err := layout.UpdateCacheRoot()
+	if err != nil {
+		return nil, err
+	}
+	cache := filepath.Join(base, "msi")
+	operations := filepath.Join(cache, "operations")
+	if err := securefile.EnsurePlainDirectory(operations); err != nil {
+		return nil, err
+	}
+	childDir, err := os.MkdirTemp(operations, "operation-")
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +224,7 @@ func preserveMSIWorkerFailure(cache string, log *os.File) error {
 	if err != nil {
 		return err
 	}
-	return store.Replace(context.Background(), filepath.Join(cache, "msi-worker-last-failure.json"), record)
+	return store.Replace(context.Background(), filepath.Join(cache, "failure.json"), record)
 }
 
 func msiEvent(token, action string) string {

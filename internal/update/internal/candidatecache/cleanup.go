@@ -17,15 +17,15 @@ func Purge(ctx context.Context, base string, roots []string) error {
 	if len(roots) == 0 {
 		return nil
 	}
+	secure, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
+	if err != nil {
+		return err
+	}
 	release, err := lockCache(filepath.Join(base, "github-operation.lock"))
 	if err != nil {
 		return err
 	}
 	defer release()
-	secure, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
-	if err != nil {
-		return err
-	}
 	for _, root := range roots {
 		if err := purgeOne(ctx, &Store{root: root, base: base, secure: secure}); err != nil {
 			return err

@@ -25,7 +25,7 @@ func TestPreserveMSIWorkerFailureStoresBoundedJSON(t *testing.T) {
 	if err := preserveMSIWorkerFailure(cache, log); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(cache, "msi-worker-last-failure.json"))
+	data, err := os.ReadFile(filepath.Join(cache, "failure.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

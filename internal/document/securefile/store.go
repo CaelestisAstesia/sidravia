@@ -53,9 +53,9 @@ type secureFileOperations interface {
 	inspectDestination(path string) (exists bool, err error)
 	hardenDestination(path string, owner resolvedOwner) error
 	openForRead(path string) (io.ReadCloser, error)
-	createTemp(directory string, owner resolvedOwner) (writableTemp, error)
+	createTemp(directory, stem string, owner resolvedOwner) (writableTemp, error)
 	ensureUnprotectedDirectory(path string) error
-	createUnprotectedTemp(directory string) (writableTemp, error)
+	createUnprotectedTemp(directory, stem string) (writableTemp, error)
 	commit(tempPath string, destinationPath string, destinationExists bool) (committed bool, err error)
 	removeTemp(path string) error
 }
@@ -237,15 +237,15 @@ func (store *SecureStore) replace(ctx context.Context, destination string, data 
 		if sensitive && !allowUnprotected {
 			return insecureStorageFailure()
 		}
-		temp, err = store.operations.createUnprotectedTemp(directory)
+		temp, err = store.operations.createUnprotectedTemp(directory, temporaryStem(destination))
 	} else {
-		temp, err = store.operations.createTemp(directory, store.owner)
+		temp, err = store.operations.createTemp(directory, temporaryStem(destination), store.owner)
 		if err != nil && errors.Is(err, ProtectionUnsupported) {
 			if sensitive && !allowUnprotected && store.allowFallback {
 				return insecureStorageFailure()
 			}
 			if store.enterUnprotected(err, !sensitive || allowUnprotected) {
-				temp, err = store.operations.createUnprotectedTemp(directory)
+				temp, err = store.operations.createUnprotectedTemp(directory, temporaryStem(destination))
 			}
 		}
 	}
@@ -376,4 +376,16 @@ func diagnosticCause(err error) error {
 		return failure.DiagnosticCause()
 	}
 	return err
+}
+
+// Do not expose identifiers from arbitrary caller-supplied names in scratch files.
+func temporaryStem(path string) string {
+	switch filepath.Base(path) {
+	case "configurations.json":
+		return "configurations"
+	case "runtime.json":
+		return "runtime"
+	default:
+		return "sidravia"
+	}
 }

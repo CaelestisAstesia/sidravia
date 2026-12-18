@@ -50,7 +50,11 @@ func msiRecordPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, msiOutcomeName), nil
+	if err := securefile.EnsurePlainDirectory(filepath.Join(base, "msi")); err != nil {
+		return "", err
+	}
+	old := filepath.Join(base, msiOutcomeName)
+	return layout.MaintenanceRecord(filepath.Join(base, "msi", "outcome.json"), old)
 }
 
 func lockMSIReceipt(ctx context.Context) (func(), error) {
@@ -76,10 +80,6 @@ func lockMSIReceipt(ctx context.Context) (func(), error) {
 
 func loadMSITransaction(ctx context.Context) (msiTransaction, bool, error) {
 	var tx msiTransaction
-	path, err := msiRecordPath()
-	if err != nil {
-		return tx, false, err
-	}
 	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
 	if err != nil {
 		return tx, false, err
@@ -88,8 +88,12 @@ func loadMSITransaction(ctx context.Context) (msiTransaction, bool, error) {
 	if err != nil {
 		return tx, false, err
 	}
+	defer unlock()
+	path, err := msiRecordPath()
+	if err != nil {
+		return tx, false, err
+	}
 	data, exists, err := store.Read(ctx, path, msiReceiptLimit)
-	unlock()
 	if err != nil || !exists {
 		return tx, exists, err
 	}
@@ -101,10 +105,6 @@ func loadMSITransaction(ctx context.Context) (msiTransaction, bool, error) {
 }
 
 func (tx msiTransaction) save() error {
-	path, err := msiRecordPath()
-	if err != nil {
-		return err
-	}
 	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
 	if err != nil {
 		return err
@@ -121,6 +121,21 @@ func (tx msiTransaction) save() error {
 		return err
 	}
 	defer unlock()
+	path, err := msiRecordPath()
+	if err != nil {
+		return err
+	}
+	if filepath.Base(path) == msiOutcomeName {
+		// Move the validated historical record atomically before committing the next state.
+		next := filepath.Join(filepath.Dir(path), "msi", "outcome.json")
+		if err := securefile.EnsurePlainDirectory(filepath.Dir(next)); err != nil {
+			return err
+		}
+		if err := os.Rename(path, next); err != nil {
+			return err
+		}
+		path = next
+	}
 	return store.Replace(context.Background(), path, data)
 }
 
@@ -131,7 +146,11 @@ func (tx *msiTransaction) preserveMSI(archive *os.File) (retErr error) {
 	if err != nil {
 		return err
 	}
-	directory := filepath.Join(base, "msi-proof-"+tx.Token)
+	root := filepath.Join(base, "msi", "recovery")
+	if err := securefile.EnsurePlainDirectory(root); err != nil {
+		return err
+	}
+	directory := filepath.Join(root, tx.Token)
 	if err := os.Mkdir(directory, 0700); err != nil {
 		return err
 	}
@@ -162,7 +181,7 @@ func (tx msiTransaction) proofArchive(base string) (string, error) {
 		return "", release.ErrMetadata
 	}
 	parent := filepath.Dir(relative)
-	if parent != "msi-proof-"+tx.Token {
+	if parent != "msi-proof-"+tx.Token && parent != filepath.Join("msi", "recovery", tx.Token) {
 		return "", release.ErrMetadata
 	}
 	return filepath.Join(base, relative), nil

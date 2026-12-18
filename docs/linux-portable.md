@@ -40,7 +40,7 @@ tar -xf "$archive" -C "$HOME/Applications"
 
 ## 数据与系统集成
 
-默认数据位于本副本的 `config/`、`runtime/` 和 `logs/`，GUI 设置为 `config/gui-settings.json`。指定 `SIDRAVIA_NAMESPACE` 的隔离实例使用 `namespaces/<namespace>/`。密码默认进入系统密钥环，明文选项与备份要求见[数据与隐私](privacy.md)。
+默认数据位于本副本的 `config/`、`runtime/` 和 `logs/`，GUI 设置为 `config/preferences.json`。指定 `SIDRAVIA_NAMESPACE` 的隔离实例使用 `namespaces/<namespace>/`。密码默认进入系统密钥环，明文选项与备份要求见[数据与隐私](privacy.md)。
 
 「自动启动」可选关闭、仅后台或图形界面和后台。是否在 GUI 启动时隐藏到托盘是独立设置。桌面自启文件位于 `$XDG_CONFIG_HOME/autostart`，未设置或不是绝对路径时使用 `~/.config/autostart`。应用管理模式的「仅后台」会运行本包的 `sidraviactl daemon start --log-level info`，systemd 模式由用户服务启动后台。需要后台启动后自动认证时，另行开启「启动时自动登录」。
 

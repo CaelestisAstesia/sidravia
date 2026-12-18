@@ -246,7 +246,7 @@ func newRootCommand(deps commandDependencies, output io.Writer, helpErr *error) 
 	root.CompletionOptions.DisableDefaultCmd = true
 
 	root.AddCommand(
-		newDaemonCommand(deps),
+		newPathsCommand(output), newDaemonCommand(deps),
 		newAuthCommand(deps),
 		newComposeCommand(deps.identity),
 		newProfileCommand(deps.profileList),

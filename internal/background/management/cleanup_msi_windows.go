@@ -46,7 +46,7 @@ func msiCleanupPaths(productCode, stamp string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	return filepath.Join(local, "Programs", "Sidravia"), filepath.Join(local, "Sidravia-uninstall"), nil
+	return filepath.Join(local, "Programs", "Sidravia"), filepath.Join(local, "Sidravia", "maintenance", "msi", "cleanup", productCode), nil
 }
 
 func nativeInstallerParent() (msiCleanupParent, string) {
@@ -130,7 +130,9 @@ func AuthorizeMSICleanup(ctx context.Context, productCode, stamp string) Cleanup
 		var data []byte
 		data, err = json.Marshal(msiCleanupRequest{Stamp: stamp, Generation: generation, AuthorizedAt: time.Now().UTC(), ParentPID: parent.pid, ParentCreated: parent.created, ClientCreated: clientCreated})
 		if err == nil {
-			err = store.Replace(ctx, filepath.Join(receiptRoot, productCode+".pending"), data)
+			if err = securefile.EnsurePlainDirectory(receiptRoot); err == nil {
+				err = store.Replace(ctx, filepath.Join(receiptRoot, "request.json"), data)
+			}
 		}
 	}
 	if err != nil {
@@ -152,6 +154,9 @@ func CleanupRemovedMSI(ctx context.Context, productCode, stamp string) (result C
 	if err != nil {
 		return cleanupResult("cleanup_authorization_failed", true, false)
 	}
+	if err := winproc.CheckPlainPath(receiptRoot); err != nil {
+		return cleanupResult("cleanup_authorization_failed", true, false)
+	}
 	defer func() {
 		data, err := json.Marshal(struct {
 			CleanupResult
@@ -160,7 +165,7 @@ func CleanupRemovedMSI(ctx context.Context, productCode, stamp string) (result C
 			Request     string    `json:"request"`
 		}{result, time.Now().UTC(), productCode, stamp})
 		if err == nil {
-			err = store.Replace(ctx, filepath.Join(receiptRoot, productCode+".json"), data)
+			err = store.Replace(ctx, filepath.Join(receiptRoot, "result.json"), data)
 		}
 		if err != nil && result.OK {
 			result = cleanupResult("cleanup_receipt_failed", true, false)
@@ -182,7 +187,7 @@ func CleanupRemovedMSI(ctx context.Context, productCode, stamp string) (result C
 	if len(products) != 0 {
 		return cleanupResult("cleanup_installation_retained", true, false)
 	}
-	requestPath := filepath.Join(receiptRoot, productCode+".pending")
+	requestPath := filepath.Join(receiptRoot, "request.json")
 	data, exists, err := store.Read(ctx, requestPath, 4096)
 	var request msiCleanupRequest
 	if err != nil || !exists || json.Unmarshal(data, &request) != nil ||

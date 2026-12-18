@@ -23,7 +23,7 @@ void main() {
   late String path;
   setUp(() {
     root = Directory.systemTemp.createTempSync('sidravia-announcement-prefs-');
-    path = '${root.path}/gui-settings.json';
+    path = '${root.path}/preferences.json';
   });
   tearDown(() => root.deleteSync(recursive: true));
 

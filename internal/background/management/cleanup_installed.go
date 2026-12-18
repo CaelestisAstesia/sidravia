@@ -138,6 +138,11 @@ func applyCleanup(ctx context.Context, layout productlayout.Layout, authorized *
 		return cleanupResult("cleanup_busy", true, false)
 	}
 	defer preferenceLock.Close()
+	currentLock, err := lockCleanupPreferences(filepath.Join(configRoot, productlayout.PreferencesFileName+".lock"))
+	if err != nil {
+		return cleanupResult("cleanup_busy", true, false)
+	}
+	defer currentLock.Close()
 	confirmed, err := inspectCleanup(layout)
 	if err != nil || confirmed.settingsFingerprint != snapshot.settingsFingerprint ||
 		authorized != nil && !authorized.allows(confirmed) {
@@ -150,6 +155,12 @@ func applyCleanup(ctx context.Context, layout productlayout.Layout, authorized *
 	}
 	var catalogs []*configstore.Catalog
 	for _, file := range snapshot.catalogs {
+		if filepath.Base(file) == productlayout.AlphaBackupName {
+			if _, e := configstore.OpenCatalog(ctx, store, file); e != nil {
+				return cleanupResult("cleanup_catalog_unavailable", true, false)
+			}
+			continue
+		}
 		catalog, err := configstore.OpenCatalogWithCredentials(ctx, store, file, credentialstore.New(layout))
 		if err != nil {
 			var failure *document.Failure
@@ -172,7 +183,7 @@ func applyCleanup(ctx context.Context, layout productlayout.Layout, authorized *
 		}
 		return cleanupResult("cleanup_catalog_unavailable", true, false)
 	}
-	if err := advanceCleanupGeneration(preferenceLock); err != nil {
+	if err := errors.Join(advanceCleanupGeneration(preferenceLock), advanceCleanupGeneration(currentLock)); err != nil {
 		return cleanupResult("cleanup_files_pending", true, false)
 	}
 	if err := snapshot.remove(ctx); err != nil {

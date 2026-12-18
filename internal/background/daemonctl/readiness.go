@@ -51,7 +51,7 @@ var errDaemonExitedBeforeReadiness = errors.New("sidraviad exited before readine
 type daemonEarlyExitError struct{ cause error }
 
 func (e *daemonEarlyExitError) Error() string {
-	return "sidraviad 在就绪前退出；请检查当前模式的 daemon 日志（portable 包位于 logs\\sidraviad.log）"
+	return "sidraviad 在就绪前退出；请检查当前模式的 daemon 日志（使用 sidraviactl paths logs 查看目录）"
 }
 func (e *daemonEarlyExitError) Unwrap() error { return e.cause }
 

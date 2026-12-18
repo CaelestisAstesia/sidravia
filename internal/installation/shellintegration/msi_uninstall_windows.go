@@ -104,5 +104,9 @@ func writeMSIUninstallOutcome(userCache string, outcome msiUninstallOutcome) err
 	if err != nil {
 		return err
 	}
-	return store.Replace(context.Background(), filepath.Join(userCache, "Sidravia", "logs", "msi-uninstall.json"), data)
+	dir := filepath.Join(userCache, "Sidravia", "maintenance", "msi")
+	if err := securefile.EnsurePlainDirectory(dir); err != nil {
+		return err
+	}
+	return store.Replace(context.Background(), filepath.Join(dir, "uninstall.json"), data)
 }

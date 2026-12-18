@@ -144,7 +144,7 @@ func newGUICommand(identity daemonctl.Identity, output io.Writer, bootstrap guiB
 		bootstrap = defaultGUIBootstrap
 	}
 	gui := &cobra.Command{Use: "gui", Hidden: true, Args: cobra.NoArgs}
-	gui.AddCommand(newGUIBootstrapCommand(identity, output, bootstrap), newGUILogDirectoryCommand(), newGUIRestartCommand(identity, output))
+	gui.AddCommand(newOpenLocationCommand(), newGUIBootstrapCommand(identity, output, bootstrap), newGUILogDirectoryCommand(), newGUIRestartCommand(identity, output))
 	return gui
 }
 

@@ -60,25 +60,25 @@ func (*otherSecureFileOperations) openForRead(path string) (io.ReadCloser, error
 	return os.Open(path)
 }
 
-func (*otherSecureFileOperations) createTemp(directory string, _ resolvedOwner) (writableTemp, error) {
-	return createOtherTemp(directory, 0600)
+func (*otherSecureFileOperations) createTemp(directory, stem string, _ resolvedOwner) (writableTemp, error) {
+	return createOtherTemp(directory, stem, 0600)
 }
 
 func (*otherSecureFileOperations) ensureUnprotectedDirectory(path string) error {
 	return os.MkdirAll(path, 0700)
 }
 
-func (*otherSecureFileOperations) createUnprotectedTemp(directory string) (writableTemp, error) {
-	return createOtherTemp(directory, 0600)
+func (*otherSecureFileOperations) createUnprotectedTemp(directory, stem string) (writableTemp, error) {
+	return createOtherTemp(directory, stem, 0600)
 }
 
-func createOtherTemp(directory string, mode os.FileMode) (writableTemp, error) {
+func createOtherTemp(directory, stem string, mode os.FileMode) (writableTemp, error) {
 	for attempt := 0; attempt < secureTempAttempts; attempt++ {
 		random := make([]byte, secureTempRandomBytes)
 		if _, err := io.ReadFull(rand.Reader, random); err != nil {
 			return nil, err
 		}
-		path := filepath.Join(directory, secureTempBasename(random))
+		path := filepath.Join(directory, secureTempBasename(stem, random))
 		if !validDirectChild(directory, path) {
 			return nil, os.ErrInvalid
 		}
@@ -101,8 +101,8 @@ func classifyOtherProtection(err error) error {
 	return err
 }
 
-func secureTempBasename(random []byte) string {
-	return ".sidravia-" + hex.EncodeToString(random) + ".tmp"
+func secureTempBasename(stem string, random []byte) string {
+	return "." + stem + "." + hex.EncodeToString(random) + ".tmp"
 }
 
 // commit preserves the distinction between replacing an inspected file and
@@ -138,3 +138,5 @@ func (*otherSecureFileOperations) removeTemp(path string) error {
 	}
 	return err
 }
+
+func checkPlainComponent(string) error { return nil }

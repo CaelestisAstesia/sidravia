@@ -1,3 +1,5 @@
+import "file_locations_dialog.dart";
+import "../../platform/paths/file_locations.dart";
 import '../../shared/widgets/desktop_layout.dart';
 
 import 'package:sidravia_gui/shared/theme/design_metrics.dart';
@@ -320,6 +322,8 @@ class SettingsPage extends StatelessWidget {
               subtitle: '连接状态、会话和日志',
               onTap: () => onNavigate(AppPage.diagnostics),
             ),
+            if (desktopEnabled && supportsFileLocations)
+              DesignRow(title: "文件位置", onTap: () => showFileLocations(context)),
             ?update,
             ?cleanup,
             ...projectSettingsRows(

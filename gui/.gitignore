@@ -50,3 +50,7 @@ app.*.map.json
 # Frontend local preferences; never commit user data
 gui-settings.json
 gui-settings.json.*.tmp
+
+preferences.json
+.preferences.*.tmp
+.preferences.backup-*.json

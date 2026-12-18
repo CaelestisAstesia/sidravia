@@ -207,3 +207,24 @@ func TestSystemPackageCheckSharesBackoffWithoutReadingDeployment(t *testing.T) {
 		t.Fatalf("deployment receipt changed: %q %v", data, err)
 	}
 }
+
+func TestChangeBetweenInspectionAndLock(t *testing.T) {
+	home := t.TempDir()
+	for _, k := range []string{"XDG_CACHE_HOME", "LOCALAPPDATA", "HOME"} {
+		t.Setenv(k, home)
+	}
+	s, err := Open(t.TempDir(), release.Selection{Kind: "core-portable", Channel: "stable"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.root != s.roots[1] {
+		t.Fatal(s.root)
+	}
+	if e := os.MkdirAll(s.roots[0], 0700); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(filepath.Join(s.roots[0], stateFileName), []byte("{}"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	s.WithMutation(t.Context(), func(m Mutation) request.Outcome { t.Fatal("stale selection"); return request.Outcome{} })
+}

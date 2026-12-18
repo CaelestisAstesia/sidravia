@@ -25,7 +25,7 @@
   "&Open Sidravia": "打开 Sidravia(&O)",
   "To check your sign-in startup and PATH settings, open PowerShell in the installation folder and run .\\sidraviactl.exe integration status.": "如需核对登录自启和 PATH，请在安装目录打开 PowerShell，运行 .\\sidraviactl.exe integration status",
   "Sidravia uninstalled": "已卸载 Sidravia",
-  "Sidravia was uninstalled. Check the cleanup record in Local AppData\\Sidravia-uninstall. It must show request [SIDRAVIACLEANUPREQUEST]. If this request has no result or is pending, reinstall and retry with sidraviactl cleanup.": "请在 Local AppData\\Sidravia-uninstall 查询清理记录。若请求没有结果或仍在等待，请重新安装后用 sidraviactl cleanup 重试。请求编号：[SIDRAVIACLEANUPREQUEST]。请以该编号核对结果",
+  "Sidravia was uninstalled. Check the cleanup record in Local AppData\\Sidravia\\maintenance\\msi\\cleanup. It must show request [SIDRAVIACLEANUPREQUEST]. If this request has no result or is pending, reinstall and retry with sidraviactl cleanup.": "请在 Local AppData\\Sidravia\\maintenance\\msi\\cleanup 查询清理记录。若请求没有结果或仍在等待，请重新安装后用 sidraviactl cleanup 重试。请求编号：[SIDRAVIACLEANUPREQUEST]。请以该编号核对结果",
   "&Finish": "完成(&F)",
   "Uninstall Sidravia for your account. Local data is kept by default.": "从当前 Windows 账户卸载 Sidravia。默认保留本地数据",
   "Also &delete local data": "同时删除本地数据(&D)",

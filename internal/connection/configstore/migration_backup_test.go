@@ -20,7 +20,7 @@ func legacyCatalogFixture() []byte {
 func TestCatalogMigrationRemovesOnlyItsBackupAfterSuccessfulRetry(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "configurations.json")
-	historical := filepath.Join(root, ".sidravia-migration-historical.json")
+	historical := filepath.Join(root, ".configurations.backup-historical.json")
 	original := legacyCatalogFixture()
 	for _, destination := range []string{path, historical} {
 		if err := os.WriteFile(destination, original, 0600); err != nil {
@@ -39,7 +39,7 @@ func TestCatalogMigrationRemovesOnlyItsBackupAfterSuccessfulRetry(t *testing.T) 
 	}
 	assertBackups := func(want int) []string {
 		t.Helper()
-		paths, err := filepath.Glob(filepath.Join(root, ".sidravia-migration-*.json"))
+		paths, err := filepath.Glob(filepath.Join(root, ".configurations.backup-*.json"))
 		if err != nil || len(paths) != want {
 			t.Fatalf("backup count %d, want %d: %v", len(paths), want, err)
 		}
@@ -120,7 +120,7 @@ func TestCatalogMigrationRejectsChangedSourceBeforeWriting(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, external) {
 		t.Fatal("external source was overwritten")
 	}
-	backups, err := filepath.Glob(filepath.Join(root, ".sidravia-migration-*.json"))
+	backups, err := filepath.Glob(filepath.Join(root, ".configurations.backup-*.json"))
 	if err != nil || len(backups) != 0 {
 		t.Fatal("wrote backup after source conflict")
 	}
@@ -214,7 +214,7 @@ func testUnconfirmedMigration(t *testing.T, failReadBack bool) {
 	if _, err := catalog.Update(ctx, "configuration-1", Update{Patch: connectionconfig.Patch{DisplayName: &name}}); err != nil {
 		t.Fatalf("committed update reported failure: %v", err)
 	}
-	backups, err := filepath.Glob(filepath.Join(root, ".sidravia-migration-*.json"))
+	backups, err := filepath.Glob(filepath.Join(root, ".configurations.backup-*.json"))
 	if err != nil || len(backups) != 1 {
 		t.Fatalf("expected retained recovery copy: %v", err)
 	}

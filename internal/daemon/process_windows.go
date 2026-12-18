@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 
 	launchcontract "sidravia/internal/background/launch"
 	"sidravia/internal/background/winservice"
@@ -39,19 +40,22 @@ func RunWindowsService(ctx context.Context, productVersion, buildID string, onRe
 			reportFatal(logger, eventDaemonStartFailed, msgDaemonStartFailed, "resolve_layout", err)
 			return 1
 		}
-		release, err := securefile.PinPrivateFileDirectory(paths.ConfigurationsPath)
-		if err != nil {
-			reportFatal(logger, eventDaemonStartFailed, msgDaemonStartFailed, "service_storage", err)
-			return 1
-		}
-		// Release only after the server, supervisor and credential cleanup
-		// have finished. Also unwind failed composition before leaving the gate.
-		defer func() {
-			if err := release(); err != nil {
-				reportFatal(logger, eventDaemonRuntimeFailed, msgDaemonRuntimeFailed, "release_service_storage", err)
-				code = 1
+		// Pin the service root and operators parent before creating the SID leaf.
+		for _, path := range []string{paths.PreviousCatalog(true), filepath.Join(filepath.Dir(filepath.Dir(paths.ConfigurationsPath)), ".directory"), paths.ConfigurationsPath} {
+			release, err := securefile.PinPrivateFileDirectory(path)
+			if err != nil {
+				reportFatal(logger, eventDaemonStartFailed, msgDaemonStartFailed, "service_storage", err)
+				return 1
 			}
-		}()
+			// Release only after the server, supervisor and credential cleanup
+			// have finished. Also unwind failed composition before leaving the gate.
+			defer func() {
+				if err := release(); err != nil {
+					reportFatal(logger, eventDaemonRuntimeFailed, msgDaemonRuntimeFailed, "release_service_storage", err)
+					code = 1
+				}
+			}()
+		}
 		return runMainWith(ctx, logger, func(ctx context.Context, logger *slog.Logger) (runtimeLike, error) {
 			rt, err := constructProductionSystem(ctx, logger, productVersion, buildID, &paths)
 			if err != nil {

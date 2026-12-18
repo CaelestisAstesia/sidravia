@@ -90,6 +90,17 @@ func quiesceInstallation(ctx context.Context, installation layout.Layout, identi
 	if expected.State != probe.State || expected.Info.PID != probe.Info.PID || expected.Info.Token != probe.Info.Token {
 		return errOperation
 	}
+	// The ready MSI worker holds the installation gate. An independent GUI
+	// has no desktop owner recorded by the daemon and cannot acknowledge exit.
+	if probe.State == daemonctl.ProbeStopped || (probe.Status != nil && probe.Status.Mode == "headless") {
+		running, err := winproc.ImageRunning(filepath.Join(installation.ExecutableDirectory, "Sidravia.exe"))
+		if err != nil {
+			return err
+		}
+		if running {
+			return errGUIStillOpen
+		}
+	}
 	if probe.State == daemonctl.ProbeStopped {
 		return nil
 	}

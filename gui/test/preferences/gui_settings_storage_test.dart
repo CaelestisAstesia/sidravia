@@ -21,8 +21,38 @@ void main() {
   });
   tearDown(() => root.deleteSync(recursive: true));
 
+  test(
+    'read legacy preferences, keep the original and prefer the new file',
+    () async {
+      final previous = File('${root.path}/gui-settings.json');
+      final current = File('${root.path}/preferences.json');
+      final raw = encodeGuiSettings(const GuiSettings(reduceMotion: true));
+      await previous.writeAsString(raw);
+      final store = FileGuiSettingsStore(current.path, coordinateCleanup: true);
+      expect((await store.read())!.reduceMotion, isTrue);
+      expect(current.existsSync(), isFalse);
+      await store.save(const GuiSettings(reduceMotion: false));
+      expect(await previous.readAsString(), raw);
+      expect((await store.read())!.reduceMotion, isFalse);
+      await current.writeAsString('{');
+      await expectLater(store.read(), throwsFormatException);
+      await expectLater(store.save(const GuiSettings()), throwsStateError);
+    },
+  );
+  test('refuse a changed legacy source before first save', () async {
+    final previous = File('${root.path}/gui-settings.json');
+    final current = File('${root.path}/preferences.json');
+    await previous.writeAsString(encodeGuiSettings(const GuiSettings()));
+    final store = FileGuiSettingsStore(current.path);
+    await store.read();
+    await previous.writeAsString(
+      encodeGuiSettings(const GuiSettings(reduceMotion: true)),
+    );
+    await expectLater(store.save(const GuiSettings()), throwsStateError);
+    expect(current.existsSync(), isFalse);
+  });
   test('motion settings reopen without a legacy migration backup', () async {
-    final file = File('${root.path}/gui-settings.json');
+    final file = File('${root.path}/preferences.json');
     await file.writeAsString(
       encodeGuiSettings(
         const GuiSettings(reduceMotion: true, startBackend: false),
@@ -33,7 +63,7 @@ void main() {
       replace: (temporary, destination) async {
         expect(
           root.listSync().where(
-            (entry) => entry.path.contains('.sidravia-gui-migration-'),
+            (entry) => entry.path.contains('.preferences.backup-'),
           ),
           isEmpty,
         );
@@ -54,7 +84,7 @@ void main() {
   test(
     'cleanup generation invalidates a viewer whose settings were absent',
     () async {
-      final file = File('${root.path}/gui-settings.json');
+      final file = File('${root.path}/preferences.json');
       final store = FileGuiSettingsStore(file.path, coordinateCleanup: true);
       expect(await store.read(), isNull);
       await File('${file.path}.lock')
@@ -67,7 +97,7 @@ void main() {
   test(
     'stored preferences cannot be resurrected after external cleanup',
     () async {
-      final file = File('${root.path}/gui-settings.json');
+      final file = File('${root.path}/preferences.json');
       const original = GuiSettings(appearanceMode: GuiAppearanceMode.dark);
       final store = FileGuiSettingsStore(file.path, coordinateCleanup: true);
       expect(await store.read(), isNull);
@@ -86,7 +116,7 @@ void main() {
   test(
     'Windows migration backup keeps stricter original access rules',
     () async {
-      final source = File('${root.path}/gui-settings.json');
+      final source = File('${root.path}/preferences.json');
       const old = '{"schemaVersion":1,"appearanceMode":"dark"}';
       await source.writeAsString(old);
       final script = File('${root.path}/permissions.ps1');
@@ -134,7 +164,7 @@ if ($Mode -eq 'set') {
         source.path,
         replace: (temporary, destination) async {
           final backup = root.listSync().whereType<File>().singleWhere(
-            (file) => file.path.contains('.sidravia-gui-migration-'),
+            (file) => file.path.contains('.preferences.backup-'),
           );
           expect(await backup.readAsString(), old);
           await permissions(backup.path, 'check');
@@ -147,12 +177,12 @@ if ($Mode -eq 'set') {
       );
       expect(
         root.listSync().where(
-          (file) => file.path.contains('.sidravia-gui-migration-'),
+          (file) => file.path.contains('.preferences.backup-'),
         ),
         isEmpty,
       );
       final denied = Directory('${root.path}/denied')..createSync();
-      final deniedSource = File('${denied.path}/gui-settings.json');
+      final deniedSource = File('${denied.path}/preferences.json');
       await deniedSource.writeAsString(old);
       final deniedStore = FileGuiSettingsStore(deniedSource.path);
       await deniedStore.read();
@@ -173,9 +203,9 @@ if ($Mode -eq 'set') {
   test(
     'successful migration retry deletes its own copy and preserves history',
     () async {
-      final path = '${root.path}/gui-settings.json';
+      final path = '${root.path}/preferences.json';
       final historical = File(
-        '${root.path}/.sidravia-gui-migration-historical.json',
+        '${root.path}/.preferences.backup-historical.json',
       );
       const original = ' {"schemaVersion":1,"appearanceMode":"dark"}\n';
       await File(path).writeAsString(original);
@@ -191,7 +221,7 @@ if ($Mode -eq 'set') {
       final settings = (await store.read())!;
       expect(settings.appearanceMode, GuiAppearanceMode.dark);
       Iterable<File> backups() => root.listSync().whereType<File>().where(
-        (entry) => entry.path.contains('.sidravia-gui-migration-'),
+        (entry) => entry.path.contains('.preferences.backup-'),
       );
       expect(backups().length, 1, reason: 'read must not write a backup');
 
@@ -220,14 +250,14 @@ if ($Mode -eq 'set') {
   );
 
   test('a changed migration backup survives the completed save', () async {
-    final path = '${root.path}/gui-settings.json';
+    final path = '${root.path}/preferences.json';
     const original = '{"schemaVersion":1,"appearanceMode":"dark"}';
     await File(path).writeAsString(original);
     final store = FileGuiSettingsStore(
       path,
       replace: (temporary, destination) async {
         final backup = root.listSync().whereType<File>().singleWhere(
-          (file) => file.path.contains('.sidravia-gui-migration-'),
+          (file) => file.path.contains('.preferences.backup-'),
         );
         await backup.writeAsString('external');
         await temporary.rename(destination);
@@ -236,14 +266,14 @@ if ($Mode -eq 'set') {
     final settings = (await store.read())!;
     await store.save(settings);
     final retained = root.listSync().whereType<File>().singleWhere(
-      (file) => file.path.contains('.sidravia-gui-migration-'),
+      (file) => file.path.contains('.preferences.backup-'),
     );
     expect(await retained.readAsString(), 'external');
     expect((await store.read())?.appearanceMode, GuiAppearanceMode.dark);
   });
 
   test('invalid replacement bytes leave the migration backup intact', () async {
-    final path = '${root.path}/gui-settings.json';
+    final path = '${root.path}/preferences.json';
     const original = '{"schemaVersion":1,"appearanceMode":"dark"}';
     await File(path).writeAsString(original);
     final store = FileGuiSettingsStore(
@@ -256,7 +286,7 @@ if ($Mode -eq 'set') {
     final settings = (await store.read())!;
     await store.save(settings);
     final retained = root.listSync().whereType<File>().singleWhere(
-      (file) => file.path.contains('.sidravia-gui-migration-'),
+      (file) => file.path.contains('.preferences.backup-'),
     );
     expect(await retained.readAsString(), original);
   });
@@ -264,7 +294,7 @@ if ($Mode -eq 'set') {
   test(
     'external old preference changes abort migration without overwriting',
     () async {
-      final path = '${root.path}/gui-settings.json';
+      final path = '${root.path}/preferences.json';
       await File(path)
           .writeAsString('{"schemaVersion":1,"appearanceMode":"dark"}');
       final store = FileGuiSettingsStore(path);
@@ -280,7 +310,7 @@ if ($Mode -eq 'set') {
   testWidgets(
     'new formal application restores disk theme; system still follows brightness',
     (tester) async {
-      final path = '${root.path}/gui-settings.json';
+      final path = '${root.path}/preferences.json';
       for (final mode in [ThemeMode.dark, ThemeMode.system]) {
         final first = (await tester.runAsync(() async {
           final owner = GuiPreferences(store: FileGuiSettingsStore(path));
@@ -361,7 +391,7 @@ if ($Mode -eq 'set') {
         final prefix = portable
             ? (ns.isEmpty ? '$exe/config' : '$exe/namespaces/$ns')
             : (ns.isEmpty ? '$user/Sidravia' : '$user/Sidravia/namespaces/$ns');
-        expect(result.path, File('$prefix/gui-settings.json').uri.toFilePath());
+        expect(result.path, File('$prefix/preferences.json').uri.toFilePath());
         expect(result.mode, portable ? 'portable' : 'installed');
         final previous = Directory.current;
         try {
@@ -392,7 +422,7 @@ if ($Mode -eq 'set') {
     );
     expect(
       result.path,
-      '${driveRoot}config${Platform.pathSeparator}gui-settings.json',
+      '${driveRoot}config${Platform.pathSeparator}preferences.json',
     );
   });
   test('invalid namespace has no preference path', () {
@@ -425,8 +455,8 @@ if ($Mode -eq 'set') {
     }
   });
   test('preference reads precede manager confirmation and failed writes preserve both roots', () async {
-    final portable = '${root.path}/portable/config/gui-settings.json';
-    final installed = '${root.path}/user/Sidravia/gui-settings.json';
+    final portable = '${root.path}/portable/config/preferences.json';
+    final installed = '${root.path}/user/Sidravia/preferences.json';
     final initial = FileGuiSettingsStore(portable);
     await initial.read();
     await initial.save(
@@ -458,7 +488,7 @@ if ($Mode -eq 'set') {
   test(
     'missing default and new file storage restores last selection',
     () async {
-      final path = '${root.path}/config/gui-settings.json';
+      final path = '${root.path}/config/preferences.json';
       final store = FileGuiSettingsStore(path);
       expect(await store.read(), isNull);
       await store.save(
@@ -496,7 +526,7 @@ if ($Mode -eq 'set') {
   test(
     'valid schema v1 migrates appearance and defaults diagnostics closed',
     () async {
-      final path = '${root.path}/gui-settings.json';
+      final path = '${root.path}/preferences.json';
       File(path)
           .writeAsStringSync('{"schemaVersion":1,"appearanceMode":"dark"}');
       final store = FileGuiSettingsStore(path);
@@ -527,7 +557,7 @@ if ($Mode -eq 'set') {
   );
 
   test('v2 keeps theme and fold without rewriting and defaults desktop fields', () async {
-    final path = '${root.path}/gui-settings.json';
+    final path = '${root.path}/preferences.json';
     const source =
         '{"schemaVersion":2,"appearanceMode":"light","diagnosticsExpanded":true}';
     File(path).writeAsStringSync(source);
@@ -566,7 +596,7 @@ if ($Mode -eq 'set') {
     expect(restored.startHidden, true);
   });
   test('separate process reload persists all four preferences', () async {
-    final path = '${root.path}/gui-settings.json';
+    final path = '${root.path}/preferences.json';
     final first = await Process.run('dart', [
       'run',
       'test/preferences/settings_persistence_process.dart',
@@ -618,7 +648,7 @@ if ($Mode -eq 'set') {
       '{"schemaVersion":2,"appearanceMode":"dark","diagnosticsExpanded":"true"}',
       '{"schemaVersion":2,"appearanceMode":"dark","diagnosticsExpanded":false,"other":true}',
     ]) {
-      final path = '${root.path}/gui-settings.json';
+      final path = '${root.path}/preferences.json';
       final file = File(path)..writeAsStringSync(text);
       final store = FileGuiSettingsStore(path);
       await expectLater(store.read(), throwsFormatException);
@@ -632,7 +662,7 @@ if ($Mode -eq 'set') {
   test(
     'replacement failure preserves old bytes and cleans temporary',
     () async {
-      final path = '${root.path}/gui-settings.json';
+      final path = '${root.path}/preferences.json';
       const oldSettings = GuiSettings(
         appearanceMode: GuiAppearanceMode.light,
         diagnosticsExpanded: true,
@@ -663,7 +693,7 @@ if ($Mode -eq 'set') {
     'unwritable parent preserves installed old data; no fallback directory',
     () async {
       final dir = Directory('${root.path}/readonly')..createSync();
-      final path = '${dir.path}/gui-settings.json';
+      final path = '${dir.path}/preferences.json';
       const settings = GuiSettings(appearanceMode: GuiAppearanceMode.light);
       File(path).writeAsStringSync(encodeGuiSettings(settings));
       if (!Platform.isWindows) {

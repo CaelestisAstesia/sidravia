@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -177,6 +179,48 @@ func FileHash(path string) (string, error) {
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+// ImageRunning checks the identity of processes with a matching executable
+// name. An inaccessible candidate cannot establish that the image is unused.
+func ImageRunning(path string) (bool, error) {
+	target, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	h, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return false, err
+	}
+	defer windows.CloseHandle(h)
+	name := filepath.Base(path)
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err = windows.Process32First(h, &entry); err == nil; err = windows.Process32Next(h, &entry) {
+		if !strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), name) {
+			continue
+		}
+		image, queryErr := ExecutablePath(entry.ProcessID)
+		if errors.Is(queryErr, windows.ERROR_INVALID_PARAMETER) {
+			continue
+		} // Exited after the snapshot.
+		if queryErr != nil {
+			return false, queryErr
+		}
+		file, statErr := os.Stat(image)
+		if statErr != nil {
+			return false, statErr
+		}
+		if os.SameFile(target, file) {
+			return true, nil
+		}
+	}
+	if errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		return false, nil
+	}
+	return false, err
 }
 
 func ParentPID(pid uint32) (uint32, error) {

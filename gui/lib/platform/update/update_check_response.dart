@@ -94,6 +94,7 @@ void requireUpdateOperationResponse(
     'rate_limited' => 'GitHub 请求受限，请稍后重试。',
     'source_proof_unavailable' => '无法验证当前安装，请从发行页手动更新。',
     'update_busy' || 'maintenance_active' => '正在执行另一项更新操作，请等待当前操作完成后再检查更新。',
+    'gui_still_open' => '请先退出本安装的图形界面，再通过命令行重试更新。',
     'preparation_rejected' => '请先保存或取消未完成的编辑，再重试更新。',
     _ => installing ? '安装更新未完成，请重新打开应用，核对已安装版本。' : '下载更新未完成，请重试。',
   });

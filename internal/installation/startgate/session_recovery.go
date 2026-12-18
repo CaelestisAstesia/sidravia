@@ -28,7 +28,7 @@ func ArmSessionRecovery(ctx context.Context, target layout.Layout, operation str
 	if target.Mode != layout.ModeInstalled || !change.ValidID(operation) {
 		return change.ErrInvalid
 	}
-	return storeSessionRecovery(ctx, target.SessionRecoveryPath(), sessionRecoveryPermit{
+	return writeSessionRecovery(ctx, target, sessionRecoveryPermit{
 		OperationID: operation, Directory: target.ExecutableDirectory,
 	})
 }
@@ -47,7 +47,7 @@ func admitSessionRecovery(ctx context.Context, target layout.Layout, operation s
 	if permit.OperationID != "" {
 		// Record revocation before serving. A durable tombstone also prevents
 		// replay if this process exits without leaving its runtime record.
-		return storeSessionRecovery(ctx, target.SessionRecoveryPath(), sessionRecoveryPermit{})
+		return writeSessionRecovery(ctx, target, sessionRecoveryPermit{})
 	}
 	return nil
 }
@@ -74,7 +74,10 @@ func readSessionRecovery(ctx context.Context, target layout.Layout) (sessionReco
 	if target.Mode != layout.ModeInstalled {
 		return sessionRecoveryPermit{}, nil
 	}
-	path := target.SessionRecoveryPath()
+	path, err := layout.MaintenanceRecord(target.SessionRecoveryPath(), target.PreviousSessionRecoveryPath())
+	if err != nil {
+		return sessionRecoveryPermit{}, err
+	}
 	if _, err := os.Lstat(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return sessionRecoveryPermit{}, nil
@@ -96,6 +99,13 @@ func readSessionRecovery(ctx context.Context, target layout.Layout) (sessionReco
 	return permit, nil
 }
 
+func writeSessionRecovery(ctx context.Context, target layout.Layout, permit sessionRecoveryPermit) error {
+	path, err := layout.MaintenanceRecord(target.SessionRecoveryPath(), target.PreviousSessionRecoveryPath())
+	if err != nil {
+		return err
+	}
+	return storeSessionRecovery(ctx, path, permit)
+}
 func storeSessionRecovery(ctx context.Context, path string, permit sessionRecoveryPermit) error {
 	body, err := json.Marshal(permit)
 	if err != nil {

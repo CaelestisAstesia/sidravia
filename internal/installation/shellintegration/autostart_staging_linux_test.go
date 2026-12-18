@@ -90,6 +90,27 @@ func TestInterruptedAutostartStageIsRemovedWithoutDeletingUnexpectedFiles(t *tes
 	}
 }
 
+func TestInterruptedAutostartStageAcceptsOnePreviousMarker(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "stage")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"entry", autostartStageMarker, previousAutostartStageMarker} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := removeAutostartStage(dir); !errors.Is(err, errRPMDesktopConflict) {
+		t.Fatalf("mixed markers = %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, autostartStageMarker)); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeAutostartStage(dir); err != nil {
+		t.Fatalf("previous marker = %v", err)
+	}
+}
+
 func TestPackageAutostartEraseRetriesAfterWriterReleasesDirectory(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "autostart")
