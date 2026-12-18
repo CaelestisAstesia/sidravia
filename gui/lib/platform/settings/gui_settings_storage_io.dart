@@ -248,7 +248,7 @@ class FileGuiSettingsStore implements GuiSettingsStore {
         '${current.parent.path}${Platform.pathSeparator}gui-settings.json',
       );
       final fallback =
-          path.endsWith('${Platform.pathSeparator}preferences.json') &&
+          current.uri.pathSegments.last == 'preferences.json' &&
           !await current.exists();
       if (fallback) {
         final kind = await FileSystemEntity.type(

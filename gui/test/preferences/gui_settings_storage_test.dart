@@ -21,24 +21,29 @@ void main() {
   });
   tearDown(() => root.deleteSync(recursive: true));
 
-  test(
-    'read legacy preferences, keep the original and prefer the new file',
-    () async {
-      final previous = File('${root.path}/gui-settings.json');
-      final current = File('${root.path}/preferences.json');
-      final raw = encodeGuiSettings(const GuiSettings(reduceMotion: true));
-      await previous.writeAsString(raw);
-      final store = FileGuiSettingsStore(current.path, coordinateCleanup: true);
-      expect((await store.read())!.reduceMotion, isTrue);
-      expect(current.existsSync(), isFalse);
-      await store.save(const GuiSettings(reduceMotion: false));
-      expect(await previous.readAsString(), raw);
-      expect((await store.read())!.reduceMotion, isFalse);
-      await current.writeAsString('{');
-      await expectLater(store.read(), throwsFormatException);
-      await expectLater(store.save(const GuiSettings()), throwsStateError);
-    },
-  );
+  for (final separator in {'/', Platform.pathSeparator}) {
+    test(
+      'read legacy preferences, keep the original and prefer the new file ($separator)',
+      () async {
+        final previous = File('${root.path}/gui-settings.json');
+        final current = File('${root.path}${separator}preferences.json');
+        final raw = encodeGuiSettings(const GuiSettings(reduceMotion: true));
+        await previous.writeAsString(raw);
+        final store = FileGuiSettingsStore(
+          current.path,
+          coordinateCleanup: true,
+        );
+        expect((await store.read())!.reduceMotion, isTrue);
+        expect(current.existsSync(), isFalse);
+        await store.save(const GuiSettings(reduceMotion: false));
+        expect(await previous.readAsString(), raw);
+        expect((await store.read())!.reduceMotion, isFalse);
+        await current.writeAsString('{');
+        await expectLater(store.read(), throwsFormatException);
+        await expectLater(store.save(const GuiSettings()), throwsStateError);
+      },
+    );
+  }
   test('refuse a changed legacy source before first save', () async {
     final previous = File('${root.path}/gui-settings.json');
     final current = File('${root.path}/preferences.json');
