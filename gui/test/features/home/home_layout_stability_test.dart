@@ -68,6 +68,10 @@ void main() {
           if (scenario == 'authenticated_business') {
             expect(top, greaterThanOrEqualTo(active!));
             expect(find.text('账户统计'), findsOneWidget);
+            expect(
+              tester.widget<Text>(find.text('账户统计')).style,
+              tester.widget<Text>(find.text('连接信息')).style,
+            );
           }
           if (!hasConnection) {
             shortest ??= top;

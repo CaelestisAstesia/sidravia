@@ -202,6 +202,9 @@ class ConnectionInformationView extends StatelessWidget {
           ],
         );
       }
+      final headingStyle = theme.textTheme.bodyMedium!.copyWith(
+        fontWeight: FontWeight.w600,
+      );
       return Column(
         key: const ValueKey('connection-information'),
         mainAxisSize: MainAxisSize.min,
@@ -225,23 +228,14 @@ class ConnectionInformationView extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        '连接信息',
-                        style: theme.textTheme.bodyMedium!.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                      Text('连接信息', style: headingStyle),
                       const SizedBox(height: 4),
                       ...fields,
                       if (supported) ...[
                         if (hasConnection)
                           const Divider(height: 12, thickness: 0),
-                        Text(
-                          heading,
-                          style: theme.textTheme.bodySmall!.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
+                        Text(heading, style: headingStyle),
+                        const SizedBox(height: 4),
                         if (traffic == null && balance == null)
                           Text(
                             '暂无计费数据',
