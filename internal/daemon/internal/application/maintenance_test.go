@@ -476,3 +476,34 @@ func TestWindowsServiceRestrictsMaintenanceAndUnreviewedMethods(t *testing.T) {
 		t.Errorf("%s: %v", contract.MethodUpdateStatus, err)
 	}
 }
+
+func TestRecoveryLockedWalletAllowsManualStartButNotReplay(t *testing.T) {
+	wallet := &automaticLoginTestWallet{change: make(chan struct{})}
+	setup := newApplicationTestSetupWithWallet(t, wallet)
+	defer setup.cleanup()
+	ctx := t.Context()
+	options := launchcontract.Headless()
+	options.SkipAutoLogin = true
+	dispatcher := newIPCDispatcher(setup.application, "version", "build", options, nil)
+	defer dispatcher.close()
+	const resume = `{"operationId":"0123456789abcdef0123456789abcdef","configurationId":"configuration-1"}`
+	const manual = `{"configurationId":"configuration-1"}`
+	wallet.locked.Store(true)
+	if _, err := dispatcher.handle(ctx, contract.MethodUpdateResume, json.RawMessage(resume)); err == nil || err.Code != "credential_locked" {
+		t.Fatalf("locked wallet did not interrupt recovery: %v", err)
+	}
+	if err := wallet.Unlock(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dispatcher.handle(ctx, contract.MethodUpdateResume, json.RawMessage(resume)); err == nil || err.Code != contract.ErrorCodeMaintenance {
+		t.Fatalf("replayed recovery after unlock: %v", err)
+	}
+	raw, ipcErr := dispatcher.handle(ctx, contract.MethodSessionStartConfiguration, json.RawMessage(manual))
+	if ipcErr != nil {
+		t.Fatal(ipcErr)
+	}
+	started, err := contract.DecodeSessionStartResult(raw)
+	if err != nil || started.Session.ConfigurationID != "configuration-1" || started.Session.AuthenticationSessionID == "" {
+		t.Fatalf("manual start did not restore requested configuration: %v", err)
+	}
+}

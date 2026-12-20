@@ -142,3 +142,32 @@ func TestAutomaticRestartAndInputChangeClearRetainedResetBudget(t *testing.T) {
 		})
 	}
 }
+
+func TestResetThenInvalidResponsesShareRetainedBudget(t *testing.T) {
+	s, factory, scheduler := recoveryTestSession(t, true)
+	ctx := testContext(t)
+	for attempt := 0; attempt < 4; attempt++ {
+		run := waitForFactoryRun(t, ctx, factory, attempt)
+		if err := run.establish(ctx); err != nil {
+			t.Fatal(err)
+		}
+		waitForState(t, ctx, s, Authenticated)
+		failure := protocolResponseFailure()
+		if attempt == 0 {
+			failure = serverResetFailure()
+		}
+		run.unblock(failure)
+		if attempt == 3 {
+			break
+		}
+		waitForState(t, ctx, s, WaitingBeforeRetry)
+		if got, want := scheduler.delay(attempt), 5*time.Second<<attempt; got != want {
+			t.Fatalf("attempt %d: got %v, want %v", attempt, got, want)
+		}
+		scheduler.callback(attempt)()
+	}
+	blocked := waitForState(t, ctx, s, BlockedByError)
+	if blocked.StateReason.Code != StateReasonCodeProtocolRecoveryExhausted || blocked.LastAuthenticationFailure.Code != "protocol_response_invalid" || scheduler.count() != 3 {
+		t.Fatal("mixed recovery lost the terminal failure or exceeded its shared budget")
+	}
+}

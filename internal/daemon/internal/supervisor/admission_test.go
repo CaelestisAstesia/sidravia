@@ -761,3 +761,52 @@ func TestSupervisorKeepsAdmissionClosedUntilProtocolRunExits(t *testing.T) {
 		t.Fatalf("StartResolved after suspended error: %v", err)
 	}
 }
+
+func TestEnsureStoppedCancellationAfterAcceptancePreservesAdmission(t *testing.T) {
+	run := newHeldCancellationRun()
+	s := New(testSupervisorDeps())
+	defer func() {
+		releaseHeldCancellationRun(run)
+		closeTestSupervisor(s)
+	}()
+	ctx := t.Context()
+	if err := s.ApplySystemNetworkSnapshot(ctx, supervisorUsableNetworkSnapshot(t, 1)); err != nil {
+		t.Fatal(err)
+	}
+	definition := testRuntimeDefinition()
+	definition.AuthenticationProtocolFactory = heldCancellationFactory{run: run}
+	id, _, err := s.StartResolved(ctx, definition, session.MaintainAuthentication)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForSignal(t, run.started, "protocol run start")
+
+	wait, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.EnsureStopped(wait, id)
+		done <- err
+	}()
+	waitForSignal(t, run.canceled, "accepted stop")
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("stop wait returned %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("stop waiter remained blocked after cancellation")
+	}
+	if _, _, err := s.StartResolved(ctx, testRuntimeDefinition(), session.MaintainAuthentication); err == nil {
+		t.Fatal("canceled waiter released admission before protocol exit")
+	}
+	releaseHeldCancellationRun(run)
+	waitForSupervisorState(t, s, id, session.Suspended)
+	if changed, err := s.EnsureStopped(ctx, id); err != nil || changed {
+		t.Fatalf("repeated stop after exit: changed=%t err=%v", changed, err)
+	}
+	if _, _, err := s.StartResolved(ctx, testRuntimeDefinition(), session.MaintainAuthentication); err != nil {
+		t.Fatalf("admission did not recover: %v", err)
+	}
+}
