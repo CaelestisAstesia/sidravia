@@ -36,7 +36,7 @@ func (prior WorkerRequest) retireWorkspaces(base string) error {
 		return err
 	}
 	for _, channel := range []string{"stable", "preview"} {
-		root := candidatecache.Directories(base, prior.Installation, release.Selection{Kind: release.MSIInstaller, Channel: channel})[0]
+		root := candidatecache.RetiredDirectory(base, prior.Installation, release.Selection{Kind: release.MSIInstaller, Channel: channel})
 		if matched, err := prior.retireUnder(root, "msi-apply-"); matched {
 			return err
 		}

@@ -23,7 +23,11 @@ func InspectInstalled(userCacheRoot, executableDirectory string) (Installed, err
 	// Retired Inno Setup entries remain eligible for user-requested cleanup.
 	for _, kind := range []string{release.MSIInstaller, "setup", "core-rpm", "gui-rpm", "core-deb", "gui-deb"} {
 		for _, channel := range []string{"stable", "preview"} {
-			for _, root := range candidatecache.Directories(result.base, executableDirectory, release.Selection{Kind: kind, Channel: channel}) {
+			selection := release.Selection{Kind: kind, Channel: channel}
+			for _, root := range []string{
+				candidatecache.Directory(result.base, executableDirectory, selection),
+				candidatecache.RetiredDirectory(result.base, executableDirectory, selection),
+			} {
 				info, err := os.Lstat(root)
 				if errors.Is(err, os.ErrNotExist) {
 					continue

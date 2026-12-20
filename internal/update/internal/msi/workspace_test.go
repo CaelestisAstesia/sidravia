@@ -13,7 +13,7 @@ import (
 func TestRetireWorkspaces(t *testing.T) {
 	base := t.TempDir()
 	prior := WorkerRequest{Installation: t.TempDir(), Token: "12345678901234567890123456789012", Candidate: release.Candidate{Name: "setup.msi"}, Manifest: []byte("manifest"), Signature: []byte("signature")}
-	old := candidatecache.Directories(base, prior.Installation, release.Selection{Kind: release.MSIInstaller, Channel: "preview"})[0]
+	old := candidatecache.RetiredDirectory(base, prior.Installation, release.Selection{Kind: release.MSIInstaller, Channel: "preview"})
 	for _, parent := range []string{old, filepath.Join(base, "msi", "operations")} {
 		prefix := "operation-"
 		if parent == old {

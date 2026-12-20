@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -216,25 +217,156 @@ func TestSystemPackageCheckSharesBackoffWithoutReadingDeployment(t *testing.T) {
 	}
 }
 
-func TestChangeBetweenInspectionAndLock(t *testing.T) {
+func TestRetireMSIDownloadWithoutSelectingOldState(t *testing.T) {
 	home := t.TempDir()
 	for _, k := range []string{"XDG_CACHE_HOME", "LOCALAPPDATA", "HOME"} {
 		t.Setenv(k, home)
 	}
-	s, err := Open(t.TempDir(), release.Selection{Kind: "core-portable", Channel: "stable"})
+	ctx, directory := t.Context(), t.TempDir()
+	selection := release.Selection{OS: "windows", Arch: "amd64", Kind: release.MSIInstaller, Channel: "preview", CurrentVersion: "0.7.0"}
+	store, failure := Open(directory, selection)
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	retired := RetiredDirectory(store.base, directory, selection)
+	receipt := filepath.Join(retired, stateFileName)
+	name := "sidravia-v1.0.0-windows-amd64-setup.msi"
+	download := filepath.Join(retired, "package-1", name)
+	candidate := release.Candidate{Version: "1.0.0", Name: name, Size: 3, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("pkg"))), DownloadURL: "https://github.com/" + release.Repository + "/releases/download/v1.0.0/" + name}
+	old := State{SchemaVersion: 1, Selection: selection, CheckedAt: time.Now(), Downloaded: download, Check: release.CheckResult{Candidate: &candidate}}
+	data, err := json.Marshal(old)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.root != s.roots[1] {
-		t.Fatal(s.root)
+	write := func(path string, data []byte) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if e := os.MkdirAll(s.roots[0], 0700); e != nil {
-		t.Fatal(e)
+	write(download, []byte("pkg"))
+	write(receipt, data)
+	store, failure = Open(directory, selection)
+	if failure != nil {
+		t.Fatal(failure)
 	}
-	if e := os.WriteFile(filepath.Join(s.roots[0], stateFileName), []byte("{}"), 0600); e != nil {
-		t.Fatal(e)
+	if _, ok, f := store.Read(ctx); ok || f != nil || store.Root() != filepath.Join(store.base, "candidates", filepath.Base(retired)) {
+		t.Fatal("old-only cache became active")
 	}
-	s.WithMutation(t.Context(), func(m Mutation) request.Outcome { t.Fatal("stale selection"); return request.Outcome{} })
+	workspace := filepath.Join(retired, "msi-apply-1")
+	if err := os.Mkdir(workspace, 0700); err != nil {
+		t.Fatal(err)
+	}
+	current := State{SchemaVersion: 1, Selection: selection, CheckedAt: time.Now(), Check: release.CheckResult{State: "available"}}
+	if out := store.WithMutation(ctx, func(m Mutation) request.Outcome { return m.Commit(ctx, current, "") }); !out.OK {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(download); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(workspace); err != nil {
+		t.Fatal(err)
+	}
+	run := func() {
+		t.Helper()
+		if out := store.WithMutation(ctx, func(m Mutation) request.Outcome {
+			if m.previous.Check.State != "available" || m.previous.Downloaded != "" {
+				t.Fatal("lost current selection")
+			}
+			return request.Success(nil)
+		}); !out.OK {
+			t.Fatal(out)
+		}
+	}
+	write(download, []byte("bad"))
+	run()
+	if _, err := os.Stat(receipt); err != nil {
+		t.Fatal(err)
+	}
+	write(download, []byte("pkg"))
+	other := filepath.Join(retired, "unrelated")
+	write(other, []byte("keep"))
+	run()
+	run()
+	for _, path := range []string{download, receipt} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s: %v", path, err)
+		}
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatal(err)
+	}
+	// An invalid receipt introduced after inspection cannot redirect writes.
+	write(receipt, []byte("{}"))
+	run()
+	if _, err := os.Stat(receipt); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRetireSharedBackoff(t *testing.T) {
+	home := t.TempDir()
+	for _, k := range []string{"XDG_CACHE_HOME", "LOCALAPPDATA", "HOME"} {
+		t.Setenv(k, home)
+	}
+	ctx := t.Context()
+	store, f := Open(t.TempDir(), release.Selection{Kind: "gui-rpm", Channel: "stable"})
+	if f != nil {
+		t.Fatal(f)
+	}
+	old := filepath.Join(store.base, "github-backoff.json")
+	current := filepath.Join(store.base, "github", "backoff.json")
+	if err := os.MkdirAll(old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	run := func() request.Outcome {
+		return store.WithSource(ctx, func(Source) request.Outcome { return request.Success(nil) })
+	}
+	if out := run(); out.Code != "cache_unavailable" {
+		t.Fatal(out)
+	}
+	if err := os.Remove(old); err != nil {
+		t.Fatal(err)
+	}
+	unknown := []byte(`{"schemaVersion":2}`)
+	if err := os.WriteFile(old, unknown, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out := run(); !out.OK {
+		t.Fatal(out)
+	}
+	if got, err := os.ReadFile(old); err != nil || !bytes.Equal(got, unknown) {
+		t.Fatal("unknown record changed")
+	}
+	for _, pair := range [][2]int{{-1, -2}, {2, 1}, {1, 2}} {
+		now := time.Now().UTC()
+		for path, hours := range map[string]int{old: pair[0], current: pair[1]} {
+			data, err := json.Marshal(backoff{1, now.Add(time.Duration(hours) * time.Hour)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.secure.Replace(ctx, path, data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 2 {
+			out := run()
+			if pair[0] < 0 && !out.OK || pair[0] > 0 && out.Code != "rate_limited" {
+				t.Fatal(out)
+			}
+		}
+		if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		var wait backoff
+		data, err := os.ReadFile(current)
+		if err != nil || json.Unmarshal(data, &wait) != nil || pair[0] > 0 && !wait.Until.Equal(now.Add(2*time.Hour)) {
+			t.Fatal(string(data), err)
+		}
+	}
 }
 
 func TestSourceLockIOFailureAndRecovery(t *testing.T) {

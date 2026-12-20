@@ -26,7 +26,7 @@ func TestPortableRetirement(t *testing.T) {
 		t.Fatal("created a fresh cache")
 	}
 	selection := release.Selection{OS: "linux", Arch: "amd64", Kind: "gui-portable", Channel: "preview", CurrentVersion: "0.7.0"}
-	root := Directories(base, directory, selection)[0]
+	root := RetiredDirectory(base, directory, selection)
 	name := "sidravia-v1.0.0-linux-amd64-gui-portable.tar.gz"
 	candidate := release.Candidate{Version: "1.0.0", Name: name, Size: 3, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("pkg"))), DownloadURL: "https://github.com/" + release.Repository + "/releases/download/v1.0.0/" + name}
 	path := filepath.Join(root, "package-1", name)

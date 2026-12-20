@@ -33,7 +33,7 @@ func retirePortable(ctx context.Context, base, directory string) error {
 	var roots []string
 	for _, kind := range []string{"core-portable", "gui-portable"} {
 		for _, channel := range []string{"stable", "preview"} {
-			root := Directories(base, directory, release.Selection{Kind: kind, Channel: channel})[0]
+			root := RetiredDirectory(base, directory, release.Selection{Kind: kind, Channel: channel})
 			info, err := os.Lstat(filepath.Join(root, stateFileName))
 			if errors.Is(err, os.ErrNotExist) {
 				continue
@@ -91,25 +91,7 @@ func retirePortable(ctx context.Context, base, directory string) error {
 		return err
 	}
 	for _, root := range roots {
-		cache := &Store{root: root, base: base, secure: store}
-		state, ok, failure := cache.Read(ctx)
-		if failure != nil {
-			return errors.New(failure.Code)
-		}
-		if !ok {
-			continue
-		}
-		s := state.Selection
-		if state.CheckedAt.IsZero() || Directories(base, directory, s)[0] != root {
-			return release.ErrMetadata
-		}
-		valid := func(c *release.Candidate) bool {
-			return c != nil && release.AssetNameValid(c.Version, s, retiredName(c.Name)) && release.ValidateCandidate(*c) == nil
-		}
-		if state.Downloaded != "" && !valid(state.Check.Candidate) || state.Retired != nil && !valid(state.Retired.Candidate) {
-			return release.ErrMetadata
-		}
-		if err := purgeState(cache, state); err != nil {
+		if err := retireDownload(ctx, store, base, directory, root); err != nil {
 			return err
 		}
 	}

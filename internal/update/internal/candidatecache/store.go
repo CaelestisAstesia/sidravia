@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -19,9 +20,9 @@ import (
 )
 
 type Store struct {
-	root, base string
-	roots      [2]string
-	secure     *securefile.SecureStore
+	root, base   string
+	installation string
+	secure       *securefile.SecureStore
 }
 
 func Open(directory string, selection release.Selection) (*Store, *request.Failure) {
@@ -33,23 +34,21 @@ func Open(directory string, selection release.Selection) (*Store, *request.Failu
 	if err != nil {
 		return nil, &request.Failure{Code: "cache_unavailable", Message: "更新缓存保护不可用。"}
 	}
-	return &Store{roots: Directories(base, directory, selection), root: Directory(base, directory, selection), base: base, secure: secure}, nil
+	return &Store{installation: directory, root: Directory(base, directory, selection), base: base, secure: secure}, nil
+}
+
+func cacheKey(directory string, selection release.Selection) string {
+	identity := sha256.Sum256([]byte(directory + "\x00" + selection.Kind + "\x00" + selection.Channel))
+	return hex.EncodeToString(identity[:16])
 }
 
 func Directory(base, directory string, selection release.Selection) string {
-	roots := Directories(base, directory, selection)
-	if _, err := os.Lstat(filepath.Join(roots[0], stateFileName)); !errors.Is(err, os.ErrNotExist) {
-		return roots[0]
-	}
-	return roots[1]
+	return filepath.Join(base, "candidates", cacheKey(directory, selection))
 }
 
-// Directories returns both recognized generations so uninstall sees either.
-func Directories(base, directory string, selection release.Selection) [2]string {
-	identity := sha256.Sum256([]byte(directory + "\x00" + selection.Kind + "\x00" + selection.Channel))
-	key := hex.EncodeToString(identity[:16])
-	// Existing receipts bind absolute downloads; keep their root until purged.
-	return [2]string{filepath.Join(base, key), filepath.Join(base, "candidates", key)}
+// RetiredDirectory is only for cleanup of pre-0.8 downloads and worker files.
+func RetiredDirectory(base, directory string, selection release.Selection) string {
+	return filepath.Join(base, cacheKey(directory, selection))
 }
 
 func (s *Store) Read(ctx context.Context) (State, bool, *request.Failure) {
@@ -82,12 +81,12 @@ type Mutation struct {
 // inside the callback. Installation still authenticates the bytes it reads.
 func (s *Store) WithMutation(ctx context.Context, run func(Mutation) request.Outcome) request.Outcome {
 	return s.withSourceLock(ctx, func(source Source) request.Outcome {
-		// The pre-lock read serves status and protects the directory. It cannot
-		// authorize a mutation because another host may have changed the state.
-		if s.roots[0] != "" {
-			path, err := productlayout.MaintenanceRecord(filepath.Join(s.roots[1], stateFileName), filepath.Join(s.roots[0], stateFileName))
-			if err != nil || filepath.Dir(path) != s.root {
-				return request.Fail("cache_invalid", "更新缓存已变化。", nil)
+		// Only MSI downloads still use this path. Never select an old receipt,
+		// even if another copy created it between inspection and locking.
+		for _, channel := range []string{"stable", "preview"} {
+			root := RetiredDirectory(s.base, s.installation, release.Selection{Kind: release.MSIInstaller, Channel: channel})
+			if err := retireDownload(ctx, s.secure, s.base, s.installation, root); err != nil {
+				slog.Debug("旧安装包缓存暂未清理", "event", "msi_cache_cleanup_deferred")
 			}
 		}
 		previous, _, failure := s.Read(ctx)
@@ -127,24 +126,40 @@ func (s *Store) withSourceLock(ctx context.Context, run func(Source) request.Out
 		return request.Fail("cache_unavailable", "无法锁定更新缓存，请检查缓存目录和权限。", nil)
 	}
 	defer releaseLock()
-	backoffPath, err := productlayout.MaintenanceRecord(filepath.Join(s.base, "github", "backoff.json"), filepath.Join(s.base, "github-backoff.json"))
-	if err != nil {
-		return request.Fail("cache_invalid", "更新限流记录无效。", nil)
-	}
+	backoffPath := filepath.Join(s.base, "github", "backoff.json")
 	return run(Source{store: s, backoffPath: backoffPath})
 }
 
 func (source Source) withBackoff(ctx context.Context, run func(Source) request.Outcome) request.Outcome {
+	var wait backoff
 	if data, exists, err := source.store.secure.Read(ctx, source.backoffPath, 1024); err != nil {
 		return request.Fail("cache_unavailable", "更新限流记录不可用。", nil)
 	} else if exists {
-		var wait backoff
 		if jsondoc.DecodeStrict(data, &wait) != nil || wait.SchemaVersion != 1 {
 			return request.Fail("cache_invalid", "更新限流记录无效。", nil)
 		}
-		if time.Now().Before(wait.Until) {
-			return request.Fail("rate_limited", "GitHub 请求受限，请稍后重试。", wait)
+	}
+	// A server deadline is still binding after an upgrade. Keep only the
+	// later active deadline at the current path before removing the old file.
+	old := filepath.Join(source.store.base, "github-backoff.json")
+	if data, exists, err := source.store.secure.Read(ctx, old, 1024); err != nil {
+		return request.Fail("cache_unavailable", "无法核实更新限流期限。", nil)
+	} else if exists {
+		var prior backoff
+		if jsondoc.DecodeStrict(data, &prior) == nil && prior.SchemaVersion == 1 && !prior.Until.IsZero() {
+			if prior.Until.After(wait.Until) && time.Now().Before(prior.Until) {
+				if err := source.saveBackoff(ctx, prior.Until); err != nil {
+					return request.Fail("cache_write_failed", "限流记录无法保存，请稍后重试", nil)
+				}
+				wait = prior
+			}
+			if err := os.Remove(old); err != nil {
+				slog.Debug("旧限流记录暂未清理", "event", "backoff_cleanup_deferred")
+			}
 		}
+	}
+	if time.Now().Before(wait.Until) {
+		return request.Fail("rate_limited", "GitHub 请求受限，请稍后重试。", wait)
 	}
 	return run(source)
 }
@@ -195,13 +210,20 @@ func (m Mutation) Commit(ctx context.Context, state State, newDownload string) r
 	return request.Success(state)
 }
 
+func (source Source) saveBackoff(ctx context.Context, until time.Time) error {
+	data, err := json.Marshal(backoff{SchemaVersion: 1, Until: until})
+	if err != nil {
+		return err
+	}
+	return source.store.secure.Replace(ctx, source.backoffPath, data)
+}
+
 // SourceFailure saves source backoff for every network stage, while allowing
 // callers to retain the appropriate presentation for the operation.
 func (m Source) SourceFailure(ctx context.Context, err error, code, message string, result any) request.Outcome {
 	var limited *github.RateLimitError
 	if errors.As(err, &limited) {
-		data, _ := json.Marshal(backoff{SchemaVersion: 1, Until: limited.RetryAt})
-		if err := m.store.secure.Replace(context.WithoutCancel(ctx), m.backoffPath, data); err != nil {
+		if err := m.saveBackoff(context.WithoutCancel(ctx), limited.RetryAt); err != nil {
 			return request.Fail("cache_write_failed", "限流记录无法保存，请稍后重试", result)
 		}
 	}

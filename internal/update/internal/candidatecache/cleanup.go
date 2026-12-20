@@ -6,8 +6,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"sidravia/internal/document/securefile"
+	"sidravia/internal/release"
 )
 
 const stateFileName = "state.json"
@@ -74,4 +76,47 @@ func purgeState(cache *Store, state State) error {
 		return os.Remove(cache.root)
 	}
 	return nil
+}
+
+// retireDownload runs under the old cache lock. The receipt authorizes
+// deletion only, never selection or installation.
+func retireDownload(ctx context.Context, store *securefile.SecureStore, base, directory, root string) error {
+	if _, err := os.Lstat(filepath.Join(root, stateFileName)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if err := securefile.EnsurePlainDirectory(root); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "msi-apply-") {
+			// A detached worker may still need the download. Its transaction
+			// owner removes this workspace after the outcome is known.
+			return errors.New("MSI workspace present")
+		}
+	}
+	cache := &Store{root: root, base: base, secure: store}
+	state, ok, failure := cache.Read(ctx)
+	if failure != nil {
+		return errors.New(failure.Code)
+	}
+	if !ok {
+		return nil
+	}
+	s := state.Selection
+	if state.CheckedAt.IsZero() || RetiredDirectory(base, directory, s) != root {
+		return release.ErrMetadata
+	}
+	valid := func(c *release.Candidate) bool {
+		return c != nil && release.AssetNameValid(c.Version, s, retiredName(c.Name)) && release.ValidateCandidate(*c) == nil
+	}
+	if state.Downloaded != "" && !valid(state.Check.Candidate) || state.Retired != nil && !valid(state.Retired.Candidate) {
+		return release.ErrMetadata
+	}
+	return purgeState(cache, state)
 }
