@@ -10,19 +10,15 @@ import (
 	"testing"
 )
 
-func TestXZIsAnExplicitLinuxDistributionEncoding(t *testing.T) {
-	for _, target := range []string{"linux-amd64", "linux-arm64", "windows-amd64"} {
-		_, err := parseFlags([]string{"--artifact", "distribution", "--version", "1.0.0", "--build-id", "test", "--target", target, "--compression", "xz", "--output", "out"})
-		if (err == nil) != strings.HasPrefix(target, "linux-") {
-			t.Fatal(target, err)
-		}
-	}
-}
-func TestXZProducerUsesDeterministicTarAndBoundedDictionary(t *testing.T) {
+func requireXZ(t *testing.T) {
+	t.Helper()
 	version, err := xzCommand("--version").Output()
 	if err != nil || !strings.HasPrefix(string(version), "xz (XZ Utils) "+xzVersion+"\n") {
 		t.Skip("fixed XZ encoder unavailable")
 	}
+}
+func TestXZProducerUsesDeterministicTarAndBoundedDictionary(t *testing.T) {
+	requireXZ(t)
 	entries := []archiveEntry{{name: "LICENSE", data: []byte("license"), mode: 0644}}
 	var previous []byte
 	for _, name := range []string{"a", "b"} {

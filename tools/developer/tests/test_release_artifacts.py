@@ -46,63 +46,27 @@ class ReleaseArtifactContracts(unittest.TestCase):
         return release.collect(self.fixture.repo, self.request, self.key, 'go')
 
     def test_xz_preparation_preserves_primary_manifest_and_ownership(self):
-        import gzip, lzma
-        legacy, _ = self.collect()
+        manifest, _ = self.collect()
         primary = self.root / 'sidravia-release.json'
-        primary.write_text(json.dumps(legacy))
-        original = next(self.fixture.out.glob('*.tar.gz'))
-        encoded = original.with_name(original.name[:-3] + '.xz')
-        encoded.write_bytes(lzma.compress(gzip.decompress(original.read_bytes()), preset=6))
-        original.unlink()
-        (self.fixture.out / 'SHA256SUMS.txt').write_text(hashlib.sha256(encoded.read_bytes()).hexdigest() + '  ' + encoded.name + '\n')
-        self.data['expectedAssets'] = [encoded.name]
-        self.save()
-        output = self.root / 'sidravia-release-xz.json'
+        windows = dict(manifest, assets=[dict(manifest['assets'][0], os='windows',
+                       name=f'sidravia-v{VERSION}-windows-amd64-core-portable.zip')])
+        primary.write_text(json.dumps(windows))
         before = primary.read_bytes()
+        output = self.root / 'sidravia-release-xz.json'
         with mock.patch.object(release, 'public_check'):
             result = release.prepare(self.fixture.repo, 'go', self.request, self.key, output)
         self.assertEqual(primary.read_bytes(), before)
-        sidecar = json.loads(output.read_text())
-        self.assertEqual(sidecar['assets'][0]['filesSha256'], legacy['assets'][0]['filesSha256'])
+        self.assertEqual(json.loads(output.read_text()), manifest)
         self.assertEqual(result['signature'], 'not_checked')
 
-    def test_xz_sidecar_requires_matching_legacy_ownership(self):
-        import copy
-        legacy, _ = self.collect()
-        (self.root / 'sidravia-release.json').write_text(json.dumps(legacy))
-        sidecar = copy.deepcopy(legacy)
-        sidecar['assets'][0]['name'] = sidecar['assets'][0]['name'][:-3] + '.xz'
-        path = self.root / 'sidravia-release-xz.json'
-        release.encoding_compatibility(sidecar, path)
-        with self.assertRaisesRegex(ValueError, 'separate_name'):
-            release.encoding_compatibility(sidecar, self.root / 'sidravia-release.json')
-        sidecar['assets'][0]['filesSha256'] = 'a' * 64
-        with self.assertRaisesRegex(ValueError, 'ownership_mismatch'):
-            release.encoding_compatibility(sidecar, path)
-
-    def test_xz_sidecar_rejects_partial_linux_primary_manifest(self):
-        legacy, _ = self.collect()
-        (self.root / 'sidravia-release.json').write_text(json.dumps(legacy))
-        amd64 = legacy['assets'][0]
-        xz_name = amd64['name'][:-3] + '.xz'
-        assets = [
-            dict(amd64, name=xz_name),
-            dict(amd64, arch='arm64', name=xz_name.replace('linux-amd64', 'linux-arm64')),
-        ]
-        with self.assertRaisesRegex(ValueError, 'ownership_mismatch'):
-            release.encoding_compatibility(dict(legacy, assets=assets), self.root / 'sidravia-release-xz.json')
-
-    def test_xz_sidecar_accepts_windows_only_primary_manifest(self):
-        from copy import deepcopy
-
-        gzip, _ = self.collect()
-        self.fixture.clear_output()
-        self.write_group('windows-amd64')
-        windows_manifest, _ = self.collect()
-        (self.root / 'sidravia-release.json').write_text(json.dumps(windows_manifest))
-        sidecar = deepcopy(gzip)
-        sidecar['assets'][0]['name'] = sidecar['assets'][0]['name'][:-3] + '.xz'
-        release.encoding_compatibility(sidecar, self.root / 'sidravia-release-xz.json')
+    def test_xz_sidecar_rejects_legacy_linux_primary(self):
+        manifest, _ = self.collect()
+        old = dict(manifest['assets'][0])
+        old['name'] = old['name'][:-3] + '.gz'
+        primary = self.root / 'sidravia-release.json'
+        primary.write_text(json.dumps(dict(manifest, assets=[old])))
+        with self.assertRaisesRegex(ValueError, 'primary_manifest_requires_windows_zip'):
+            release.encoding_compatibility(manifest, self.root / 'sidravia-release-xz.json')
 
     def test_extended_prepare_sign_and_verify_for_windows_arm64(self):
         self.fixture.clear_output()
@@ -203,6 +167,8 @@ class ReleaseArtifactContracts(unittest.TestCase):
             release.request_document(alias)
 
     def test_verification_rejects_rewritten_manifest_before_signature_check(self):
+        self.fixture.clear_output()
+        self.write_group('windows-amd64')
         manifest, _ = self.collect()
         manifest['buildId'] = 'b' * 40
         path = self.root / 'sidravia-release.json'
@@ -230,6 +196,8 @@ class ReleaseArtifactContracts(unittest.TestCase):
                 release.run(args, ROOT, source)
 
     def test_changed_request_or_source_does_not_publish_manifest(self):
+        self.fixture.clear_output()
+        self.write_group('windows-amd64')
         output = self.root / 'candidate.json'
         args = mock.Mock(mode='prepare', request=self.request, public_key=self.key, output=output, go='go')
         source = {'dirty': False, 'commit': SHA}

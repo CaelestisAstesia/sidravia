@@ -10,7 +10,7 @@ Release: @RELEASE@
 Summary: Campus network authentication command-line client and daemon
 License: AGPL-3.0-only
 URL: https://github.com/CaelestisAstesia/Sidravia
-Source0: payload.tar.gz
+Source0: payload.tar
 BuildArch: @ARCH@
 Conflicts: sidravia
 Requires: /usr/bin/getent, libsecret
@@ -27,7 +27,7 @@ This package and the full sidravia desktop package cannot be installed together.
 
 %install
 mkdir -p %{buildroot}
-tar -xzf %{SOURCE0} -C %{buildroot}
+tar -xf %{SOURCE0} -C %{buildroot}
 
 %files -f %{_sourcedir}/files.list
 

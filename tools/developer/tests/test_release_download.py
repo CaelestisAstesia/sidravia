@@ -68,7 +68,7 @@ class PublicDownload(unittest.TestCase):
         private.write_bytes(bytes.fromhex('302e020100300506032b657004220420') + seed)
         public = bytes.fromhex('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a')
         self.public = self.root/'public.txt';self.public.write_bytes(base64.b64encode(public))
-        self.name = 'sidravia-v1.0.0-linux-amd64-core-portable.tar.gz'
+        self.name = 'sidravia-v1.0.0-linux-amd64-core-portable.tar.xz'
         payload = b'opaque archive bytes: never extract or execute'
         manifest = {'schemaVersion':2, 'keyId':hashlib.sha256(public).hexdigest(), 'version':'1.0.0', 'buildId':'a'*40,
                     'minimumProtocol':1, 'assets':[{'os':'linux','arch':'amd64','kind':'core-portable',
@@ -78,11 +78,11 @@ class PublicDownload(unittest.TestCase):
         signature = self.root/'signature.bin'
         subprocess.run(['openssl','pkeyutl','-sign','-rawin','-inkey',str(private),'-keyform','DER',
                         '-in',str(self.manifest),'-out',str(signature)],check=True,capture_output=True)
-        self.data = {self.name:payload,'sidravia-release.json':self.manifest.read_bytes(), 'sidravia-release.sig':signature.read_bytes(), 'extra.rpm':b'RPM hash-only fixture'}
+        self.data = {self.name:payload,'sidravia-release-xz.json':self.manifest.read_bytes(), 'sidravia-release-xz.sig':signature.read_bytes(), 'extra.rpm':b'RPM hash-only fixture'}
         type(self).routes = {'/'+name:(200, {'Content-Length':str(len(body))},body) for name,body in self.data.items()}
         type(self).delays = {}
         self.request = self.root/'request.json'
-        self.inventory = {'schemaVersion':1,'version':'1.0.0','manifest':'sidravia-release.json','signature':'sidravia-release.sig',
+        self.inventory = {'schemaVersion':1,'version':'1.0.0','manifest':'sidravia-release-xz.json','signature':'sidravia-release-xz.sig',
                           'assets':[{'name':name,'url':self.base+'/'+name,'size':len(body),'sha256':hashlib.sha256(body).hexdigest()}
                                     for name,body in self.data.items()]}
         self.save()
@@ -103,7 +103,7 @@ class PublicDownload(unittest.TestCase):
         self.assertEqual(result['signature'],'passed')
         self.assertEqual(result['signedAssets'],[self.name])
         self.assertEqual(result['hashOnlyAssets'],['extra.rpm'])
-        self.assertEqual(result['verifiedMetadata'],['sidravia-release.json','sidravia-release.sig'])
+        self.assertEqual(result['verifiedMetadata'],['sidravia-release-xz.json','sidravia-release-xz.sig'])
         self.assertEqual((out/'files'/self.name).read_bytes(),self.data[self.name])
         self.assertEqual(result['nativeUpgrade'],'not_run')
 
@@ -168,7 +168,7 @@ class PublicDownload(unittest.TestCase):
 
     def test_bad_signature_is_rejected_even_when_inventory_hash_matches(self):
         body=bytes(64)
-        type(self).routes['/sidravia-release.sig']=(200,{'Content-Length':'64'},body)
+        type(self).routes['/sidravia-release-xz.sig']=(200,{'Content-Length':'64'},body)
         self.inventory['assets'][2]['sha256']=hashlib.sha256(body).hexdigest();self.save()
         code,result,_=self.consume()
         self.assertEqual(code,1)

@@ -80,14 +80,14 @@ func (g *GitHub) Check(ctx context.Context, s release.Selection) (release.CheckR
 	case "gui-deb", "core-deb":
 		manager = "deb"
 	}
-	var suffixes []string
+	var suffix string
 	if manager != "" {
 		if s.OS != "linux" || !release.DesktopArchitecture(s.Arch) || (s.Channel != "stable" && s.Channel != "preview") {
 			return release.CheckResult{}, release.ErrUnsupported
 		}
 	} else {
 		var err error
-		suffixes, err = release.PackageSuffixes(s)
+		suffix, err = release.PackageSuffix(s)
 		if err != nil {
 			return release.CheckResult{}, err
 		}
@@ -129,15 +129,10 @@ func (g *GitHub) Check(ctx context.Context, s release.Selection) (release.CheckR
 			if manager != "" {
 				matches = systemPackageAssets(r.Assets, v.String(), s, manager)
 			} else {
-				for _, suffix := range suffixes {
-					name := "sidravia-v" + v.String() + "-" + s.OS + "-" + s.Arch + "-" + suffix
-					for _, a := range r.Assets {
-						if a.Name == name {
-							matches = append(matches, a)
-						}
-					}
-					if len(matches) > 0 {
-						break
+				name := "sidravia-v" + v.String() + "-" + s.OS + "-" + s.Arch + "-" + suffix
+				for _, a := range r.Assets {
+					if a.Name == name {
+						matches = append(matches, a)
 					}
 				}
 			}
@@ -159,7 +154,7 @@ func (g *GitHub) Check(ctx context.Context, s release.Selection) (release.CheckR
 			if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.User != nil || u.Path != expectedPath || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
 				return release.CheckResult{}, release.ErrMetadata
 			}
-			if selected == nil || v.Compare(selectedVersion) > 0 || v.Compare(selectedVersion) == 0 && strings.HasSuffix(a.Name, ".tar.xz") && !strings.HasSuffix(selected.Name, ".tar.xz") {
+			if selected == nil || v.Compare(selectedVersion) > 0 {
 				selectedVersion = v
 				selected = &release.Candidate{ID: fmt.Sprintf("%d:%d", r.ID, a.ID), Version: v.String(), Name: name, Size: a.Size, SHA256: hash, DownloadURL: a.URL, ReleaseURL: "https://github.com/" + release.Repository + "/releases/tag/" + r.Tag, Notes: releaseNotes(r.Body)}
 			}

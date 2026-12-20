@@ -248,7 +248,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
     env['PATH'] = str(home / '.local/bin') + os.pathsep + env.get('PATH', '')
     env['PUB_CACHE'] = environment.get('PUB_CACHE', str(Path(environment['HOME']) / '.pub-cache'))
     state = Path(env["XDG_CONFIG_HOME"]) / "Sidravia" / "namespaces" / namespace
-    desktop_only = portable_archive is not None and portable_archive.name.endswith(("-desktop-portable.tar.gz", "-desktop-portable.tar.xz"))
+    desktop_only = portable_archive is not None and portable_archive.name.endswith("-desktop-portable.tar.xz")
     package_root = None
     archive_sha256 = None
     if portable_archive is not None:
@@ -264,7 +264,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             if archive_sha256 != expected_sha256:
                 raise ValueError('package does not match the verified producer receipt')
             snapshot.seek(0)
-            with tarfile.open(fileobj=snapshot, mode='r:*') as archive:
+            with tarfile.open(fileobj=snapshot, mode='r:xz') as archive:
                 archive.extractall(extracted, filter='data')
         package_root, = extracted.iterdir()
         if (package_root / 'sidravia.layout').read_bytes() != b'sidravia-layout-v1 portable gui\n':

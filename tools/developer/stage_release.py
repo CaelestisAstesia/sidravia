@@ -64,12 +64,14 @@ def stage(directory, version, build_id, *, publisher_key, go='go'):
         require((receipt['version'], receipt['buildId'], receipt['target'], receipt['payloadKind'])
                 == (version, build_id, target, kind), f'distribution_identity_mismatch: {path}')
         require(set(receipt['artifactHashes']) == set(names), f'distribution_names_mismatch: {path}')
+        require(all(isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value)
+                    for value in receipt['artifactHashes'].values()), f'invalid_distribution_digest: {path}')
         require(re.fullmatch(r'[0-9a-f]{64}', receipt['productOwnershipSha256']), f'invalid_ownership: {path}')
         return receipt
 
-    def add_distribution(lane, target, kind, names, manifest, *, group=None, receipt=None):
-        source = plain_path(lane / (group or kind), directory=True)
-        receipt_name = receipt or ('verification.json' if kind == 'gui' else 'core-verification.json')
+    def add_distribution(lane, target, kind, names, manifest):
+        source = plain_path(lane / kind, directory=True)
+        receipt_name = 'verification.json' if target.startswith('windows-') and kind == 'gui' else kind + '-verification.json'
         receipt = distribution_receipt(lane / receipt_name, target, kind, names)
         require({item.name for item in source.iterdir()} == set(names) | {'SHA256SUMS.txt'},
                 f'distribution_files_mismatch: {source}')
@@ -82,9 +84,9 @@ def stage(directory, version, build_id, *, publisher_key, go='go'):
             entry['guiDirectory'] = '../inputs/' + gui.relative_to(inputs).as_posix()
         request['expectedAssets'].extend(names)
         request['distributions'].append(entry)
-        return receipt['productOwnershipSha256']
+        return receipt['artifactHashes'][names[0]]
 
-    def add_system_package(source, arch, kind, extension):
+    def add_system_package(source, arch, kind, extension, portable):
         package, = source.glob('*.' + extension)
         receipt = document(package.with_name(package.name + '.json'))
         architecture = {'amd64': 'x86_64', 'arm64': 'aarch64'}[arch] if extension == 'rpm' else arch
@@ -94,6 +96,12 @@ def stage(directory, version, build_id, *, publisher_key, go='go'):
                 f'system_package_identity_mismatch: {package.name}')
         require(receipt['source_unchanged'] is True and receipt['source']['dirty'] is False,
                 f'system_package_source_changed: {package.name}')
+        name = f'sidravia-v{version}-linux-{arch}-{kind}-portable.tar.xz'
+        if extension == 'deb':
+            verified = distribution_receipt(source / 'portable-verification.json', f'linux-{arch}', kind, [name])
+            portable = verified['artifactHashes'][name]
+        require(receipt['portableSHA256'] == portable,
+                f'portable_digest_mismatch: {package.name}')
         # GitHub rewrites tildes in release asset names. Use the public alias
         # when staging checksums, while validating the original producer name.
         add_package(package, receipt['sha256'], public_name=package.name.replace('~', '-'))
@@ -124,15 +132,11 @@ def stage(directory, version, build_id, *, publisher_key, go='go'):
             lane = inputs / (base + '-portable')
             for kind in ('gui', 'core'):
                 extended = arch == 'arm64' and kind == 'gui'
-                prefix = f'{base}-{kind}-portable.tar.'
-                gzip_receipt = 'verification.json' if kind == 'gui' else 'core-verification.json'
-                gzip = distribution_receipt(lane / gzip_receipt, target, kind, [prefix + 'gz'])
-                xz = add_distribution(lane, target, kind, [prefix + 'xz'],
-                                      'sidravia-release-extended' if extended else 'sidravia-release-xz',
-                                      group=kind + '-xz', receipt=kind + '-xz-verification.json')
-                require(gzip['productOwnershipSha256'] == xz, f'portable_ownership_mismatch: {prefix}')
+                name = f'{base}-{kind}-portable.tar.xz'
+                portable = add_distribution(lane, target, kind, [name],
+                                            'sidravia-release-extended' if extended else 'sidravia-release-xz')
                 for extension in ('rpm', 'deb'):
-                    add_system_package(inputs / (base + '-' + extension) / kind, arch, kind, extension)
+                    add_system_package(inputs / (base + '-' + extension) / kind, arch, kind, extension, portable)
         (assets / 'SHA256SUMS.txt').write_text(
             ''.join(f'{digest}  {name}\n' for name, digest in sorted(hashes.items())), encoding='ascii')
         for name, request in requests.items():

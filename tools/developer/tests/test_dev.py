@@ -72,7 +72,7 @@ class DeveloperCommands(unittest.TestCase):
                 self.assertEqual(calls[-1][1]['SIDRAVIA_CORE_DIRECTORY'], '' if package else str(root / '.local/linux-desktop-core'))
 
     def test_rpm_wraps_verified_input_without_a_flutter_sdk(self):
-        args = dev.parse_args(['linux', '--rpm', '/inert.tar.gz', '--output', '/inert-out'])
+        args = dev.parse_args(['linux', '--rpm', '/inert.tar.xz', '--output', '/inert-out'])
         with mock.patch.object(dev.platform, 'system', return_value='Linux'), mock.patch.object(dev, 'metadata', return_value={'dirty': False}), mock.patch('linux_rpm.build', return_value=0) as build, mock.patch.object(dev.subprocess, 'check_output') as probe:
             self.assertEqual(dev.linux_command(args, {}), 0)
             build.assert_called_once()
@@ -188,10 +188,10 @@ class DeveloperCommands(unittest.TestCase):
             self.assertIn("useful failure detail", Path(report["log"]).read_text())
 
     def test_linux_acceptance_modes_cannot_silently_skip_requested_work(self):
-        for pair in (("--package", "--announcement-integration"), ("--integration", "--announcement-integration"), ("--verify-package", "fixture.tar.gz", "--announcement-integration")):
+        for pair in (("--package", "--announcement-integration"), ("--integration", "--announcement-integration"), ("--verify-package", "fixture.tar.xz", "--announcement-integration")):
             with self.subTest(pair=pair), mock.patch("sys.stderr", new=io.StringIO()):
                 with self.assertRaises(SystemExit): dev.parse_args(["linux", *pair])
-        for mode in (("--announcement-integration",), ("--verify-package", "fixture.tar.gz")):
+        for mode in (("--announcement-integration",), ("--verify-package", "fixture.tar.xz")):
             args = dev.parse_args(["linux", "--check-gui", *mode])
             with (tempfile.TemporaryDirectory() as directory,
                   mock.patch.object(dev, "ROOT", Path(directory)),

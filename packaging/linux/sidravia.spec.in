@@ -13,7 +13,7 @@ Release: @RELEASE@
 Summary: Campus network authentication client
 License: AGPL-3.0-only AND BSD-3-Clause AND MIT AND Apache-2.0 AND OFL-1.1
 URL: https://github.com/CaelestisAstesia/Sidravia
-Source0: payload.tar.gz
+Source0: payload.tar
 BuildArch: @ARCH@
 Requires: gtk3, libayatana-appindicator-gtk3, webkit2gtk4.1
 Requires: /usr/bin/env, /usr/bin/xdg-open
@@ -33,7 +33,7 @@ stopped by the same transaction.
 
 %install
 mkdir -p %{buildroot}
-tar -xzf %{SOURCE0} -C %{buildroot}
+tar -xf %{SOURCE0} -C %{buildroot}
 desktop-file-validate %{buildroot}/usr/share/applications/io.github.CaelestisAstesia.Sidravia.desktop
 
 %files -f %{_sourcedir}/files.list

@@ -20,7 +20,6 @@ import (
 
 func TestSeparatedReleaseChannelsUseOnlyTheirSignedMetadata(t *testing.T) {
 	for _, target := range []struct{ os, kind, suffix string }{
-		{"linux", "gui-portable", "gui-portable.tar.gz"},
 		{"linux", "gui-portable", "gui-portable.tar.xz"},
 		{"windows", "gui-portable", "gui-portable.zip"},
 		{"windows", release.MSIInstaller, "setup.msi"},

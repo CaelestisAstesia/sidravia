@@ -158,14 +158,14 @@ func TestNextPageRejectsIncompleteOrAmbiguousLinks(t *testing.T) {
 
 func TestLinuxGUISelectionNeverFallsBackToCoreOrLegacyPortable(t *testing.T) {
 	gui := fixtureRelease("1.0.0", 1)
-	name := "sidravia-v1.0.0-linux-amd64-gui-portable.tar.gz"
+	name := "sidravia-v1.0.0-linux-amd64-gui-portable.tar.xz"
 	gui.Assets[0].Name = name
 	gui.Assets[0].URL = "https://github.com/" + release.Repository + "/releases/download/v1.0.0/" + name
 	core := fixtureRelease("2.0.0", 2)
-	core.Assets[0].Name = "sidravia-v2.0.0-linux-amd64-core-portable.tar.gz"
+	core.Assets[0].Name = "sidravia-v2.0.0-linux-amd64-core-portable.tar.xz"
 	core.Assets[0].URL = "https://github.com/" + release.Repository + "/releases/download/v2.0.0/" + core.Assets[0].Name
 	legacy := fixtureRelease("3.0.0", 3)
-	legacy.Assets[0].Name = "sidravia-v3.0.0-linux-amd64-portable.tar.gz"
+	legacy.Assets[0].Name = "sidravia-v3.0.0-linux-amd64-portable.tar.xz"
 	legacy.Assets[0].URL = "https://github.com/" + release.Repository + "/releases/download/v3.0.0/" + legacy.Assets[0].Name
 	items := []githubRelease{core, legacy, gui}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(items) }))

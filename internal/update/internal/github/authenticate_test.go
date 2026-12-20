@@ -41,7 +41,7 @@ func TestCandidateAuthenticationUsesPinnedRootsAndExactRelease(t *testing.T) {
 					t.Fatal("candidate redirected to another release", r.URL)
 				}
 				body := data
-				if strings.HasSuffix(r.URL.Path, release.ReleaseSignatureName) {
+				if strings.HasSuffix(r.URL.Path, ".sig") {
 					body = signature
 				}
 				status := http.StatusOK
@@ -92,7 +92,7 @@ func TestCheckVerifiesSignedCandidatesIndependentlyOfHost(t *testing.T) {
 			m.Assets[0].PayloadKind = payload
 			suffix := kind + ".zip"
 			if platform == "linux" {
-				suffix = kind + ".tar.gz"
+				suffix = kind + ".tar.xz"
 			}
 			c.Name = "sidravia-v1.0.0-" + platform + "-amd64-" + suffix
 			m.Assets[0].Name = c.Name
@@ -106,7 +106,7 @@ func TestCheckVerifiesSignedCandidatesIndependentlyOfHost(t *testing.T) {
 					item.Assets[0].Digest = "sha256:" + c.SHA256
 					item.Assets[0].URL = "https://github.com/" + release.Repository + "/releases/download/v1.0.0/" + c.Name
 					body, _ = json.Marshal([]githubRelease{item})
-				} else if strings.HasSuffix(r.URL.Path, release.ReleaseSignatureName) {
+				} else if strings.HasSuffix(r.URL.Path, ".sig") {
 					body = ed25519.Sign(key, data)
 				}
 				return &http.Response{StatusCode: 200, Header: make(http.Header), ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil

@@ -295,7 +295,6 @@ jobs:
           "$sdk/bin/flutter" --version
           echo "$sdk/bin" >> "$GITHUB_PATH"
       - name: Provide pinned XZ encoder
-        if: matrix.distribution.package == 'rpm'
         run: |
           if [[ "$(xz --version | head -n 1)" == 'xz (XZ Utils) 5.8.3' ]]; then
             exit 0
@@ -327,9 +326,9 @@ jobs:
           work="$out/work"
           mkdir -p "$out/system/gui" "$out/system/core"
           tarname="sidravia-v$BUILD_VERSION-$BUILD_TARGET"
-          python3 tools/developer/dev.py linux "--$PACKAGE_TYPE" "$work/gui/$tarname-gui-portable.tar.gz" \
+          python3 tools/developer/dev.py linux "--$PACKAGE_TYPE" "$work/gui/$tarname-gui-portable.tar.xz" \
             --output "$work/system-gui"
-          python3 tools/developer/dev.py linux "--$PACKAGE_TYPE-core" "$work/core/$tarname-core-portable.tar.gz" \
+          python3 tools/developer/dev.py linux "--$PACKAGE_TYPE-core" "$work/core/$tarname-core-portable.tar.xz" \
             --version "$BUILD_VERSION" --output "$work/system-core"
           for kind in gui core; do
             packages=("$work/system-$kind/"*."$PACKAGE_TYPE")
@@ -341,27 +340,19 @@ jobs:
             cp "$package" "$package.json" "$work/system-$kind/SHA256SUMS" "$out/system/$kind/"
             test -s "$out/system/$kind/${package##*/}"
           done
-      - name: Build XZ variants from the verified Linux payloads
+          cp "$work/gui.producer/receipt.json" "$out/system/gui/portable-verification.json"
+          cp "$work"/checks/*/verification.json "$out/system/core/portable-verification.json"
+      - name: Stage the verified Linux XZ inputs
         if: matrix.distribution.package == 'rpm'
         run: |
           out="$GITHUB_WORKSPACE/.local/ci-artifacts"
           work="$out/work"
           portable="$out/portable"
           mkdir "$portable"
-          cp "$work/gui.producer/receipt.json" "$portable/verification.json"
-          cp "$work"/checks/*/stage-1.log "$portable/core-verification.json"
           mv "$work/gui.producer/gui" "$portable/gui-input"
           for kind in gui core; do
-            gui=()
-            if [[ "$kind" == gui ]]; then
-              gui=(--gui-directory "$portable/gui-input")
-            fi
-            go run -mod=readonly ./tools/build --artifact distribution --compression xz \
-              --target "$BUILD_TARGET" --version "$BUILD_VERSION" --build-id "$GITHUB_SHA" \
-              --output "$portable/$kind-xz" --go go "${gui[@]}"
-            python3 tools/developer/verify_distribution.py --directory "$portable/$kind-xz" \
-              --target "$BUILD_TARGET" --version "$BUILD_VERSION" --build-id "$GITHUB_SHA" \
-              --go go "${gui[@]}" > "$portable/$kind-xz-verification.json"
+            mv "$work/$kind" "$portable/$kind"
+            mv "$out/system/$kind/portable-verification.json" "$portable/$kind-verification.json"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

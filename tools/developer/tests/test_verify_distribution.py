@@ -89,19 +89,15 @@ class DistributionContract(unittest.TestCase):
     def verify(self, target='linux-amd64', smoke=False, gui=True):
         return module.verify(self.fixture.out, self.fixture.repo, target, VERSION, SHA, self.fixture.gui if target.startswith('windows-') and gui else None, smoke=smoke)
 
-    def test_xz_consumes_the_same_exact_payload_and_rejects_ambiguous_formats(self):
-        import gzip, lzma
+    def test_linux_rejects_extra_and_gzip_only_archives(self):
         self.fixture.package('linux-amd64', self.fixture.payload('linux-amd64', gui=False))
-        original = next(self.fixture.out.glob('*.tar.gz'))
-        encoded = original.with_name(original.name[:-3] + '.xz')
-        encoded.write_bytes(lzma.compress(gzip.decompress(original.read_bytes()), preset=6))
-        with mock.patch.object(module, 'binary_identity'), self.assertRaisesRegex(ValueError, 'ambiguous_archive_encoding'):
-            self.verify('linux-amd64', gui=False)
-        original.unlink()
-        (self.fixture.out / 'SHA256SUMS.txt').write_text(module.digest(encoded.read_bytes()) + '  ' + encoded.name + '\n')
-        with mock.patch.object(module, 'binary_identity'):
-            result = self.verify('linux-amd64', gui=False)
-        self.assertEqual(result['productOwnership'], 'passed')
+        encoded = next(self.fixture.out.glob('*.tar.xz'))
+        encoded.with_suffix('.gz').write_bytes(b'obsolete')
+        for extra in (True, False):
+            if not extra:
+                encoded.unlink()
+            with self.assertRaisesRegex(ValueError, 'output_file_set_mismatch'):
+                self.verify('linux-amd64', gui=False)
 
     def test_exact_windows_and_linux_contract(self):
         for target in ('windows-amd64', 'linux-amd64', 'windows-arm64', 'linux-arm64'):

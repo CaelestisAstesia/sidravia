@@ -149,7 +149,7 @@ class DistributionFixture:
                 for name, data in contents.items():
                     archive.writestr(name, data)
         else:
-            with tarfile.open(self.out / f'{base}-{kind}.tar.gz', 'w:gz') as archive:
+            with tarfile.open(self.out / f'{base}-{kind}.tar.xz', 'w:xz') as archive:
                 for name, data in contents.items():
                     entry = tarfile.TarInfo(f'{base}/{name}')
                     entry.size = len(data)

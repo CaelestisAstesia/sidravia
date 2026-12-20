@@ -12,7 +12,7 @@ import (
 	"sidravia/internal/release"
 )
 
-func TestXZDiscoveryPrefersXZAndKeepsGzipFallback(t *testing.T) {
+func TestXZDiscoveryIgnoresGzip(t *testing.T) {
 	for _, withXZ := range []bool{false, true} {
 		r := fixtureRelease("1.0.0", 1)
 		r.Assets[0].Name = "sidravia-v1.0.0-linux-amd64-core-portable.tar.gz"
@@ -33,15 +33,13 @@ func TestXZDiscoveryPrefersXZAndKeepsGzipFallback(t *testing.T) {
 		})})
 		source.publisherKeys = nil
 		got, err := source.Check(context.Background(), release.Selection{OS: "linux", Arch: "amd64", Kind: "core-portable", Channel: "stable", CurrentVersion: "0.9.0"})
-		if err != nil || got.Candidate == nil || strings.HasSuffix(got.Candidate.Name, ".tar.xz") != withXZ {
+		if err != nil || (got.Candidate != nil) != withXZ || withXZ && !strings.HasSuffix(got.Candidate.Name, ".tar.xz") {
 			t.Fatalf("%+v %v", got, err)
 		}
 	}
 }
 func TestXZCandidateUsesSeparatePublisherMetadata(t *testing.T) {
 	key, m, c, _ := signedReleaseFixture(t)
-	m.Assets[0].Name = strings.TrimSuffix(m.Assets[0].Name, ".gz") + ".xz"
-	c.Name = m.Assets[0].Name
 	c.DownloadURL = "https://github.com/" + release.Repository + "/releases/download/v1.0.0/" + c.Name
 	raw, _ := json.Marshal(m)
 	sig := ed25519.Sign(key, raw)

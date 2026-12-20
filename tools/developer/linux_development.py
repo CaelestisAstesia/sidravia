@@ -157,8 +157,6 @@ def run(root, args, env, *, metadata, same_source):
         producer = [args.go, "run", "-mod=readonly", "./tools/build", "--artifact", "distribution", "--target", target, "--version", args.version, "--build-id", source_before["commit"], "--go", args.go, "--gui-directory", str(stage), "--output", str(output)]
         if desktop_only:
             producer += ["--desktop-only", "true"]
-        if getattr(args, "compression", "gzip") == "xz":
-            producer += ["--compression", "xz"]
         subprocess.run(producer, cwd=root, env=env, check=True)
         import verify_distribution
         receipt = verify_distribution.verify(output, root, target, args.version, source_before["commit"], stage, args.go, smoke=True, desktop_only=desktop_only)

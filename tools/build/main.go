@@ -69,7 +69,6 @@ type config struct {
 	guiDirectory string
 	desktopOnly  bool
 	installer    bool
-	compression  string
 	help         bool
 }
 
@@ -83,7 +82,6 @@ var knownValueFlags = map[string]bool{
 	"--gui-directory":   true,
 	"--installer-input": true,
 	"--desktop-only":    true,
-	"--compression":     true,
 }
 
 // parseFlags parses the strict flag grammar. It rejects positional arguments,
@@ -158,8 +156,6 @@ func parseFlags(args []string) (config, error) {
 				return c, errors.New("desktop-only expects true")
 			}
 			c.desktopOnly = true
-		case "--compression":
-			c.compression = val
 		}
 	}
 	if c.help {
@@ -173,9 +169,6 @@ func parseFlags(args []string) (config, error) {
 	}
 	if c.output == "" {
 		return c, errors.New("missing required flag --output")
-	}
-	if c.compression != "" && (!strings.HasPrefix(c.target, "linux-") || (c.compression != "gzip" && c.compression != "xz")) {
-		return c, errors.New("compression requires a Linux distribution and gzip or xz")
 	}
 	if c.target != "windows-amd64" && c.target != "linux-amd64" && c.target != "windows-arm64" && c.target != "linux-arm64" {
 		return c, errors.New("distribution requires --target windows-amd64, linux-amd64, windows-arm64 or linux-arm64")
@@ -208,10 +201,11 @@ Required flags:
   --output     output directory; must not exist, its parent must exist
   --target     windows-amd64, linux-amd64, windows-arm64 or linux-arm64
 
+Linux distributions require XZ Utils 5.8.3.
+
 Optional flags:
   --go         go executable to use (default: go); must report go1.26.11
   --artifact   optional explicit distribution selection
-  --compression  Linux distribution only: gzip (default) or xz; xz requires XZ Utils 5.8.3
   --gui-directory  optional fresh Flutter Release directory for the chosen target
   --installer-input msi  also stage the common Core and Desktop MSI payload
   --help       show this help and exit without building

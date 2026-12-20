@@ -42,7 +42,7 @@ func signedReleaseFixture(t *testing.T) (ed25519.PrivateKey, ReleaseManifest, Ca
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(files)
-	asset := ReleaseAsset{ManifestAsset: ManifestAsset{OS: "linux", Arch: "amd64", Kind: "core-portable", Name: "sidravia-v1.0.0-linux-amd64-core-portable.tar.gz", Size: 3, SHA256: strings.Repeat("b", 64)}, FilesSHA256: hex.EncodeToString(sum[:]), PayloadKind: "core"}
+	asset := ReleaseAsset{ManifestAsset: ManifestAsset{OS: "linux", Arch: "amd64", Kind: "core-portable", Name: "sidravia-v1.0.0-linux-amd64-core-portable.tar.xz", Size: 3, SHA256: strings.Repeat("b", 64)}, FilesSHA256: hex.EncodeToString(sum[:]), PayloadKind: "core"}
 	m := ReleaseManifest{SchemaVersion: 2, KeyID: id, Version: "1.0.0", BuildID: "build", MinimumProtocol: 1, Assets: []ReleaseAsset{asset}}
 	c := Candidate{Version: m.Version, Name: asset.Name, Size: asset.Size, SHA256: asset.SHA256}
 	return key, m, c, files
@@ -91,7 +91,7 @@ func TestPublisherTrustRejectsUnknownRootsAndMalformedSignedMetadata(t *testing.
 		func(m *ReleaseManifest) { m.MinimumProtocol = 2 },
 		func(m *ReleaseManifest) { m.BuildID = "../other" },
 		func(m *ReleaseManifest) { m.Assets[0].FilesSHA256 = "" },
-		func(m *ReleaseManifest) { m.Assets[0].Name = "sidravia-v1.0.0-linux-amd64-gui-portable.tar.gz" },
+		func(m *ReleaseManifest) { m.Assets[0].Name = "sidravia-v1.0.0-linux-amd64-gui-portable.tar.xz" },
 		func(m *ReleaseManifest) { m.Assets = append(m.Assets, m.Assets[0]) },
 	} {
 		_, copy, _, _ := signedReleaseFixture(t)

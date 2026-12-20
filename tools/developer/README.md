@@ -251,9 +251,7 @@ OS, architecture and package format:
 
 The packaging workflow produces Windows MSI packages, portable archives and Linux system packages. Windows ARM64 uses a native ARM64 payload and Windows Installer. The artifact receipt identifies the OS and architecture. Native lifecycle acceptance and formal signing are separate steps.
 
-Distribution archives use `-gui-portable` or `-core-portable` before the extension. The release stages Windows ZIP and Linux XZ for both payload kinds. Local Linux builds can still produce gzip inputs for system packaging.
-ZIP and gzip archives use the standard library's best compression level; their
-formats, content and extraction requirements are unchanged.
+Distribution archives use `-gui-portable` or `-core-portable` before the extension. The release stages Windows ZIP and Linux XZ for both payload kinds. Linux builds require XZ Utils 5.8.3.
 
 From a clean Linux amd64 checkout, choose an absent output directory whose parent
 exists (the repository's ignored `dist/` path is suitable):
@@ -371,7 +369,7 @@ After producing the archive, accept that exact clean-source package on the
 current KDE/Wayland desktop with:
 
 ```sh
-python3 tools/developer/dev.py linux --verify-package .local/linux-portable-output/sidravia-v0.5.0-alpha.1-linux-amd64-gui-portable.tar.gz
+python3 tools/developer/dev.py linux --verify-package .local/linux-portable-output/sidravia-v0.5.0-alpha.1-linux-amd64-gui-portable.tar.xz
 ```
 
 This checks the local producer receipt before extracting into an owned directory
@@ -413,8 +411,8 @@ and user-data/upgrade rules: [linux-rpm.md](../../docs/linux-rpm.md).
 ```sh
 mkdir -p .local
 python3 tools/developer/dev.py linux --package --version 0.5.0-alpha.1 --output .local/rpm-portable-input
-python3 tools/developer/dev.py linux --rpm .local/rpm-portable-input/sidravia-v0.5.0-alpha.1-linux-amd64-gui-portable.tar.gz --rpm-release 1 --output .local/rpm-r1
-python3 tools/developer/dev.py linux --rpm .local/rpm-portable-input/sidravia-v0.5.0-alpha.1-linux-amd64-gui-portable.tar.gz --rpm-release 2 --output .local/rpm-r2
+python3 tools/developer/dev.py linux --rpm .local/rpm-portable-input/sidravia-v0.5.0-alpha.1-linux-amd64-gui-portable.tar.xz --rpm-release 1 --output .local/rpm-r1
+python3 tools/developer/dev.py linux --rpm .local/rpm-portable-input/sidravia-v0.5.0-alpha.1-linux-amd64-gui-portable.tar.xz --rpm-release 2 --output .local/rpm-r2
 python3 tools/developer/dev.py linux --verify-rpm-upgrade .local/rpm-r1/sidravia-0.5.0~alpha.1-1.x86_64.rpm .local/rpm-r2/sidravia-0.5.0~alpha.1-2.x86_64.rpm --flutter /absolute/path/to/flutter
 ```
 
@@ -458,7 +456,7 @@ the full `sidravia` package because both own the same installation paths.
 Use the exact verified core portable archive from the current clean source:
 
 ```bash
-python3 tools/developer/dev.py linux --rpm-core dist/linux-amd64/sidravia-v0.5.0-alpha.1-linux-amd64-core-portable.tar.gz --version 0.5.0-alpha.1 --output dist/rpm-core
+python3 tools/developer/dev.py linux --rpm-core dist/linux-amd64/sidravia-v0.5.0-alpha.1-linux-amd64-core-portable.tar.xz --version 0.5.0-alpha.1 --output dist/rpm-core
 ```
 
 Use an absent output directory with an existing parent. Core RPM lifecycle
@@ -815,10 +813,10 @@ in `expectedAssets`; missing, extra and duplicate assets fail explicitly.
   "version": "1.2.3-preview.1",
   "buildId": "0123456789abcdef0123456789abcdef01234567",
   "expectedAssets": [
-    "sidravia-v1.2.3-preview.1-linux-amd64-core-portable.tar.gz"
+    "sidravia-v1.2.3-preview.1-windows-amd64-core-portable.zip"
   ],
   "distributions": [
-    {"target": "linux-amd64", "directory": "linux-core"}
+    {"target": "windows-amd64", "directory": "windows-core"}
   ]
 }
 ```
@@ -882,7 +880,7 @@ expected values, and add every intended asset including RPM/checksum files):
   "manifest": "sidravia-release.json",
   "signature": "sidravia-release.sig",
   "assets": [
-    {"name":"sidravia-v1.0.0-linux-amd64-core-portable.tar.gz","url":"https://example.invalid/releases/package.tar.gz","size":42,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+    {"name":"sidravia-v1.0.0-windows-amd64-core-portable.zip","url":"https://example.invalid/releases/package.zip","size":42,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
     {"name":"sidravia-release.json","url":"https://example.invalid/releases/sidravia-release.json","size":512,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
     {"name":"sidravia-release.sig","url":"https://example.invalid/releases/sidravia-release.sig","size":64,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}
   ]
@@ -1017,35 +1015,26 @@ inventories stay in the report. Normal output gives the summary and review index
 Widget screenshots establish this deterministic rendering contract, not native
 window/tray/DPI behavior, installation, campus or release acceptance.
 
-## Optional Linux xz portable archives
+## Linux XZ portable archives
 
-The default remains `.tar.gz`. Build the alternative with the same clean source,
-version and build ID. XZ is Linux-target-only; Windows ZIP/setup paths do not change.
+Linux Core and GUI producers each emit one verified `.tar.xz` per target environment.
 
 ```bash
-python3 tools/developer/dev.py package --target linux-amd64 --version VERSION --output OUTPUT_GZIP
-python3 tools/developer/dev.py package --target linux-amd64 --version VERSION --compression xz --output OUTPUT_XZ
-# The native GUI producer accepts the same --compression xz option.
+python3 tools/developer/dev.py package --target linux-amd64 --version VERSION --output OUTPUT_XZ
 ```
 
 Encoding requires the verified build-only XZ Utils **5.8.3**, using one thread,
 CRC64 and an 8 MiB LZMA2 dictionary. `XZ_OPT` and `XZ_DEFAULTS` are ignored.
-The payload is written by the same deterministic tar serializer. The consumer
-requires exactly one archive encoding in each output directory and verifies its
-contents, ownership index, hashes and target as usual. No system xz executable
-is required by the product: runtime decoding uses the pinned pure-Go XZ Embedded
-port (`github.com/xi2/xz`), limited to an 8 MiB dictionary, with the existing total
-expansion/cancellation/file checks. The format implementation is behind the
-portable archive reader; local startup/signature validation does not import it.
+The verifier checks archive contents, permissions, ownership index, hashes and target.
+The RPM and DEB jobs each consume their own verified XZ. The RPM job also supplies the
+portable download. Staging compares each package receipt with its input digest and
+checks that the RPM input is the published archive.
 
-### Publisher metadata and archive compatibility
+### Publisher metadata
 
-For the current asset groups see the [signing guide](../signrelease/README.md#signing-an-exact-release-manifest).
-Prepare the primary manifest first. Keep it beside the XZ manifest for verification.
-Both must agree on version, build, key and protocol. The current primary manifest
-contains Windows ZIPs only. Linux gzip intermediates are checked against XZ for
-payload ownership during staging. Legacy sets with Linux gzip in the primary
-manifest also require a matching ownership index for each corresponding XZ asset.
+See the [signing guide](../signrelease/README.md#signing-an-exact-release-manifest).
+Prepare the Windows ZIP primary manifest first and keep it beside the XZ manifest.
+Both must agree on version, build, key and protocol.
 
 ### Explicit isolated Windows updater acceptance
 
@@ -1129,8 +1118,6 @@ python3 tools/developer/stage_release.py --directory "$CANDIDATE" --version "$VE
 
 Staging verifies the package inventory, build identity and artifact hashes.
 Linux portable downloads are staged as `.tar.xz` for both payloads and architectures.
-The Package workflow uses gzip archives to build RPM and DEB and retains their
-verification reports to compare payload ownership with the XZ archives.
 It writes verified assets and `SHA256SUMS.txt` under `assets/` and the unsigned
 manifest material under `requests/`. The MSI request is
 `sidravia-release-msi.json`. Formal signing and publication take place separately.

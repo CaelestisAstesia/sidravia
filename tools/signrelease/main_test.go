@@ -19,12 +19,12 @@ func fixture(t *testing.T) (string, string, ed25519.PublicKey, []byte, []byte) {
 	private := ed25519.NewKeyFromSeed(seed)
 	public := private.Public().(ed25519.PublicKey)
 	id, _ := release.PublisherKeyID(public)
-	m := release.ReleaseManifest{SchemaVersion: 2, KeyID: id, Version: "1.0.0", BuildID: "build", MinimumProtocol: 1, Assets: []release.ReleaseAsset{{ManifestAsset: release.ManifestAsset{OS: "linux", Arch: "amd64", Kind: "core-portable", Name: "sidravia-v1.0.0-linux-amd64-core-portable.tar.gz", Size: 3, SHA256: strings.Repeat("a", 64)}, PayloadKind: "core", FilesSHA256: strings.Repeat("b", 64)}}}
+	m := release.ReleaseManifest{SchemaVersion: 2, KeyID: id, Version: "1.0.0", BuildID: "build", MinimumProtocol: 1, Assets: []release.ReleaseAsset{{ManifestAsset: release.ManifestAsset{OS: "linux", Arch: "amd64", Kind: "core-portable", Name: "sidravia-v1.0.0-linux-amd64-core-portable.tar.xz", Size: 3, SHA256: strings.Repeat("a", 64)}, PayloadKind: "core", FilesSHA256: strings.Repeat("b", 64)}}}
 	data, _ := json.Marshal(m)
 	data = append([]byte(" \n"), data...)
 	root := t.TempDir()
-	manifest := filepath.Join(root, release.ReleaseManifestName)
-	output := filepath.Join(root, release.ReleaseSignatureName)
+	manifest := filepath.Join(root, release.XZReleaseManifestName)
+	output := filepath.Join(root, release.XZReleaseSignatureName)
 	if err := os.WriteFile(manifest, data, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -100,10 +100,7 @@ func TestExtendedSigningRejectsLegacyAndPreservesExtendedBytes(t *testing.T) {
 	}
 	old := m.Assets[0]
 	m.Assets[0].Kind, m.Assets[0].PayloadKind, m.Assets[0].Arch = "gui-portable", "gui", "arm64"
-	m.Assets[0].Name = "sidravia-v1.0.0-linux-arm64-gui-portable.tar.gz"
-	xz := m.Assets[0]
-	xz.Name = strings.TrimSuffix(xz.Name, ".gz") + ".xz"
-	m.Assets = append(m.Assets, xz)
+	m.Assets[0].Name = "sidravia-v1.0.0-linux-arm64-gui-portable.tar.xz"
 	extended := filepath.Join(filepath.Dir(legacy), release.ExtendedReleaseManifestName)
 	signature := filepath.Join(filepath.Dir(legacy), release.ExtendedReleaseSignatureName)
 	for _, tc := range []struct {
@@ -141,14 +138,13 @@ func TestPublicVerificationOfPublishedMetadata(t *testing.T) {
 	for _, tc := range []struct {
 		manifest, signature, arch, kind, payload, name string
 	}{
-		{release.ReleaseManifestName, release.ReleaseSignatureName, "amd64", "core-portable", "core",
-			"sidravia-v1.0.0-linux-amd64-core-portable.tar.gz"},
+		{release.ReleaseManifestName, release.ReleaseSignatureName, "amd64", "core-portable", "core", "sidravia-v1.0.0-windows-amd64-core-portable.zip"},
 		{release.XZReleaseManifestName, release.XZReleaseSignatureName, "amd64", "core-portable", "core",
 			"sidravia-v1.0.0-linux-amd64-core-portable.tar.xz"},
 		{release.ExtendedReleaseManifestName, release.ExtendedReleaseSignatureName, "arm64", "gui-portable", "gui",
-			"sidravia-v1.0.0-linux-arm64-gui-portable.tar.gz"},
+			"sidravia-v1.0.0-linux-arm64-gui-portable.tar.xz"},
 		{"manifest.json", "signature.bin", "arm64", "gui-portable", "gui",
-			"sidravia-v1.0.0-linux-arm64-gui-portable.tar.gz"},
+			"sidravia-v1.0.0-linux-arm64-gui-portable.tar.xz"},
 	} {
 		t.Run(tc.manifest, func(t *testing.T) {
 			path, _, public, raw, encodedSeed := fixture(t)
@@ -157,6 +153,9 @@ func TestPublicVerificationOfPublishedMetadata(t *testing.T) {
 				t.Fatal(err)
 			}
 			asset := &m.Assets[0]
+			if strings.Contains(tc.name, "-windows-") {
+				asset.OS = "windows"
+			}
 			asset.Arch, asset.Kind, asset.PayloadKind, asset.Name = tc.arch, tc.kind, tc.payload, tc.name
 			raw, err := json.Marshal(m)
 			if err != nil {

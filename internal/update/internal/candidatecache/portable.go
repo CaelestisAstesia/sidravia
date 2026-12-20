@@ -104,7 +104,7 @@ func retirePortable(ctx context.Context, base, directory string) error {
 			return release.ErrMetadata
 		}
 		valid := func(c *release.Candidate) bool {
-			return c != nil && release.AssetNameValid(c.Version, s, c.Name) && release.ValidateCandidate(*c) == nil
+			return c != nil && release.AssetNameValid(c.Version, s, retiredName(c.Name)) && release.ValidateCandidate(*c) == nil
 		}
 		if state.Downloaded != "" && !valid(state.Check.Candidate) || state.Retired != nil && !valid(state.Retired.Candidate) {
 			return release.ErrMetadata
@@ -114,6 +114,15 @@ func retirePortable(ctx context.Context, base, directory string) error {
 		}
 	}
 	return nil
+}
+
+// Only obsolete download receipts may refer to gzip. The actual path and
+// checksum are still checked against the original filename before removal.
+func retiredName(name string) string {
+	if strings.HasSuffix(name, ".tar.gz") {
+		return strings.TrimSuffix(name, ".gz") + ".xz"
+	}
+	return name
 }
 
 func finishedPortable(data []byte, directory string) bool {
@@ -159,7 +168,7 @@ func finishedPortable(data []byte, directory string) bool {
 	if err != nil || after.Compare(before) <= 0 {
 		return false
 	}
-	selection, err := release.AssetSelection(record.Target.Version, record.Package.Name)
+	selection, err := release.AssetSelection(record.Target.Version, retiredName(record.Package.Name))
 	if err != nil || (selection.Kind != "core-portable" && selection.Kind != "gui-portable") {
 		return false
 	}

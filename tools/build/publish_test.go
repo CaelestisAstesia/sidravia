@@ -69,6 +69,7 @@ func TestBuildFailureCleans(t *testing.T) {
 }
 
 func TestArchiveFailureCleans(t *testing.T) {
+	requireXZ(t)
 	root := setupRepoRoot(t)
 	outParent := t.TempDir()
 	out := filepath.Join(outParent, "dist")
@@ -80,7 +81,7 @@ func TestArchiveFailureCleans(t *testing.T) {
 			return nil, err
 		}
 		if len(fb.calls) == 0 {
-			archive := filepath.Join(filepath.Dir(binary), "sidravia-v0.1.0-linux-amd64-core-portable.tar.gz")
+			archive := filepath.Join(filepath.Dir(binary), "sidravia-v0.1.0-linux-amd64-core-portable.tar.xz")
 			if err := os.Mkdir(archive, 0755); err != nil {
 				return nil, err
 			}
@@ -88,7 +89,7 @@ func TestArchiveFailureCleans(t *testing.T) {
 		return fb.build(env, argv)
 	}
 	err := tt.execute(io.Discard, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "core-portable.tar.gz") {
+	if err == nil || !strings.Contains(err.Error(), "core-portable.tar.xz") {
 		t.Fatalf("expected archive file open failure, got %v", err)
 	}
 	if len(fb.calls) != 3 {
@@ -102,7 +103,7 @@ func TestPublishFailureCleans(t *testing.T) {
 	outParent := t.TempDir()
 	out := filepath.Join(outParent, "dist")
 	fb := &fakeBuilder{}
-	tt := newFakeTool(config{version: "0.1.0", buildID: "abc", output: out, goBin: "go", target: "linux-amd64"}, root, fb)
+	tt := newFakeTool(config{version: "0.1.0", buildID: "abc", output: out, goBin: "go", target: "windows-amd64"}, root, fb)
 	tt.publish = func(string, string) error { return errPublish }
 	err := tt.execute(io.Discard, io.Discard)
 	if !errors.Is(err, errPublish) {

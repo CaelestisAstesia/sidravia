@@ -21,7 +21,7 @@ func signedReleaseFixture(t *testing.T) (ed25519.PrivateKey, release.ReleaseMani
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(files)
-	asset := release.ReleaseAsset{ManifestAsset: release.ManifestAsset{OS: "linux", Arch: "amd64", Kind: "core-portable", Name: "sidravia-v1.0.0-linux-amd64-core-portable.tar.gz", Size: 3, SHA256: strings.Repeat("b", 64)}, FilesSHA256: hex.EncodeToString(sum[:]), PayloadKind: "core"}
+	asset := release.ReleaseAsset{ManifestAsset: release.ManifestAsset{OS: "linux", Arch: "amd64", Kind: "core-portable", Name: "sidravia-v1.0.0-linux-amd64-core-portable.tar.xz", Size: 3, SHA256: strings.Repeat("b", 64)}, FilesSHA256: hex.EncodeToString(sum[:]), PayloadKind: "core"}
 	m := release.ReleaseManifest{SchemaVersion: 2, KeyID: id, Version: "1.0.0", BuildID: "build", MinimumProtocol: 1, Assets: []release.ReleaseAsset{asset}}
 	c := release.Candidate{Version: m.Version, Name: asset.Name, Size: asset.Size, SHA256: asset.SHA256}
 	return key, m, c, files

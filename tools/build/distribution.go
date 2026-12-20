@@ -147,15 +147,8 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	}
 	archive := base + "-" + kind + ".zip"
 	if targetOS == "linux" {
-		archive = base + "-" + kind + ".tar.gz"
-		if t.cfg.compression == "xz" {
-			archive = base + "-" + kind + ".tar.xz"
-		}
-		write := writeTar
-		if t.cfg.compression == "xz" {
-			write = writeTarXZ
-		}
-		if err := write(filepath.Join(stage, archive), base, portable); err != nil {
+		archive = base + "-" + kind + ".tar.xz"
+		if err := writeTarXZ(filepath.Join(stage, archive), base, portable); err != nil {
 			return err
 		}
 	} else if err := writeZip(filepath.Join(stage, archive), portable); err != nil {

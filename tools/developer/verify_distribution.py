@@ -135,7 +135,7 @@ def read_archive(path: Path, target: str, base: str) -> dict[str, bytes]:
                 require(not member.is_dir() and not stat.S_ISLNK(member.external_attr >> 16), 'non_file_archive_member')
                 add(member.filename, archive.read(member))
     else:
-        with tarfile.open(path, 'r:xz' if path.name.endswith('.tar.xz') else 'r:gz') as archive:
+        with tarfile.open(path, 'r:xz') as archive:
             for member in archive:
                 require(member.isfile() and member.name.startswith(base + '/'), 'non_file_archive_member')
                 name = member.name[len(base) + 1:]
@@ -190,12 +190,7 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
     if desktop_only:
         require(gui is not None and not windows, 'desktop_only_requires_linux_gui')
         kind = 'desktop-portable'
-    archive_name = base + '-' + kind + ('.zip' if windows else '.tar.gz')
-    if not windows:
-        alternatives = [base + '-' + kind + suffix for suffix in ('.tar.gz', '.tar.xz')]
-        present = [name for name in alternatives if (directory / name).exists()]
-        require(len(present) == 1, 'missing_or_ambiguous_archive_encoding')
-        archive_name = present[0]
+    archive_name = base + '-' + kind + ('.zip' if windows else '.tar.xz')
     outputs = {archive_name}
     require({p.name for p in directory.iterdir()} == outputs | {'SHA256SUMS.txt'}, 'output_file_set_mismatch')
     checksums = {}

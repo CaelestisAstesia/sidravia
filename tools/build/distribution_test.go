@@ -2,7 +2,7 @@ package main
 
 import (
 	"archive/tar"
-	"compress/gzip"
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -114,7 +114,7 @@ func verifyNoticeText(t *testing.T, identity, dir, name, section string) {
 
 func TestDistributionReportsPublishedOutputWhenChecksumSummaryFails(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "dist")
-	cfg := config{version: "0.3.0-alpha.1", buildID: "test", goBin: "go", target: "linux-amd64", output: out}
+	cfg := config{version: "0.3.0-alpha.1", buildID: "test", goBin: "go", target: "windows-amd64", output: out}
 	err := newFakeTool(cfg, setupRepoRoot(t), &fakeBuilder{}).execute(closedOutput{}, io.Discard)
 	if !errors.Is(err, io.ErrClosedPipe) || !strings.Contains(err.Error(), "distribution published at "+out) {
 		t.Fatalf("expected error identifying the published distribution, got %v", err)
@@ -126,7 +126,7 @@ func TestDistributionReportsPublishedOutputWhenChecksumSummaryFails(t *testing.T
 
 func TestDistributionPreservesAnEmptyDestinationCreatedDuringBuild(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "dist")
-	cfg := config{version: "0.3.0-alpha.1", buildID: "test", goBin: "go", target: "linux-amd64", output: out}
+	cfg := config{version: "0.3.0-alpha.1", buildID: "test", goBin: "go", target: "windows-amd64", output: out}
 	distribution := newFakeTool(cfg, setupRepoRoot(t), &fakeBuilder{})
 	distribution.publish = func(stage, destination string) error {
 		if err := os.Mkdir(destination, 0o755); err != nil {
@@ -161,6 +161,9 @@ func TestDistributionContents(t *testing.T) {
 	t.Setenv("GOARM64", "v9.0,lse,crypto")
 	for _, target := range []string{"windows-amd64", "linux-amd64", "windows-arm64", "linux-arm64"} {
 		t.Run(target, func(t *testing.T) {
+			if strings.HasPrefix(target, "linux-") {
+				requireXZ(t)
+			}
 			root := setupRepoRoot(t)
 			fb := &fakeBuilder{}
 			out := filepath.Join(t.TempDir(), "dist")
@@ -190,17 +193,12 @@ func TestDistributionContents(t *testing.T) {
 					t.Fatal("missing manager or core")
 				}
 			} else {
-				f, err := os.Open(filepath.Join(out, "sidravia-v0.3.0-alpha.1-"+target+"-core-portable.tar.gz"))
+				archive := filepath.Join(out, "sidravia-v0.3.0-alpha.1-"+target+"-core-portable.tar.xz")
+				data, err := xzCommand("-dc", "--", archive).Output()
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer f.Close()
-				gz, err := gzip.NewReader(f)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer gz.Close()
-				tr := tar.NewReader(gz)
+				tr := tar.NewReader(bytes.NewReader(data))
 				for {
 					h, err := tr.Next()
 					if err == io.EOF {
@@ -332,7 +330,7 @@ func TestDistributionDoesNotDependOnLegacyWindowsScripts(t *testing.T) {
 		}
 	}
 	fb := &fakeBuilder{}
-	cfg := config{version: "0.3.0-alpha.1", buildID: "test", goBin: "go", target: "linux-amd64", output: filepath.Join(t.TempDir(), "out")}
+	cfg := config{version: "0.3.0-alpha.1", buildID: "test", goBin: "go", target: "windows-amd64", output: filepath.Join(t.TempDir(), "out")}
 	if err := newFakeTool(cfg, root, fb).execute(io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}

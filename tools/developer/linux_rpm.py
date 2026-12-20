@@ -191,7 +191,7 @@ def build(root, archive, output, release, env, source, current_source, *, core=F
         archive_hash = digest(staged_archive)
         if archive_hash != expected_archive_hash:
             raise ValueError('RPM input must be the exact clean-source verified portable')
-        with tarfile.open(staged_archive) as tar:
+        with tarfile.open(staged_archive, 'r:xz') as tar:
             # The producer hash is checked first; still reject links and traversal.
             if any(not (m.isfile() or m.isdir()) or m.name.startswith('/') or '..' in Path(m.name).parts for m in tar):
                 raise ValueError('unsafe portable RPM input')
@@ -239,7 +239,7 @@ def build(root, archive, output, release, env, source, current_source, *, core=F
                 path.chmod(0o755 if executable else 0o644)
         files = tree_manifest(stage)
         (top / 'SOURCES/files.list').write_text(''.join(('%dir ' if stat.S_ISDIR(v['mode']) else '') + p + '\n' for p, v in files.items()))
-        with tarfile.open(top / 'SOURCES/payload.tar.gz', 'w:gz') as tar:
+        with tarfile.open(top / 'SOURCES/payload.tar', 'w') as tar:
             for path in sorted(stage.rglob('*')):
                 tar.add(path, arcname=str(path.relative_to(stage)), recursive=False)
         scripts = maintenance_scripts(root)

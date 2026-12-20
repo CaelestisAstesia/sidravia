@@ -30,8 +30,7 @@ class StageReleaseTests(unittest.TestCase):
             self.installer(windows, system=True)
             for kind in ('gui', 'core'):
                 self.distribution(windows, kind, 'zip')
-                for encoding in ('gz', 'xz'):
-                    self.distribution(linux, kind, encoding)
+                self.distribution(linux, kind, 'xz')
                 for extension in ('rpm', 'deb'):
                     self.system_package(linux, arch, kind, extension)
 
@@ -43,22 +42,15 @@ class StageReleaseTests(unittest.TestCase):
     def distribution(self, target, kind, encoding):
         base = f'sidravia-v{self.version}-{target}'
         lane = self.root / 'inputs' / (base if encoding == 'zip' else base + '-portable')
-        group = lane / (kind + '-xz' if encoding == 'xz' else kind)
-        lane.mkdir(parents=True, exist_ok=True)
-        if encoding != 'gz':
-            group.mkdir(parents=True)
-        extension = 'zip' if encoding == 'zip' else 'tar.' + encoding
-        names = [f'{base}-{kind}-portable.{extension}']
+        group = lane / kind
+        group.mkdir(parents=True)
+        extension = 'zip' if encoding == 'zip' else 'tar.xz'
+        name = f'{base}-{kind}-portable.{extension}'
         if kind == 'gui':
             (lane / 'gui-input').mkdir(exist_ok=True)
-        if encoding == 'gz':
-            hashes = {name: hashlib.sha256(name.encode('ascii')).hexdigest() for name in names}
-        else:
-            hashes = {name: self.write_package(group / name) for name in names}
-            (group / 'SHA256SUMS.txt').write_text(
-                ''.join(f'{digest}  {name}\n' for name, digest in hashes.items()))
-        receipt = (kind + '-xz-verification.json' if encoding == 'xz' else
-                   'core-verification.json' if kind == 'core' else 'verification.json')
+        hashes = {name: self.write_package(group / name)}
+        (group / 'SHA256SUMS.txt').write_text(f'{hashes[name]}  {name}\n')
+        receipt = 'verification.json' if encoding == 'zip' and kind == 'gui' else kind + '-verification.json'
         (lane / receipt).write_text(json.dumps(dict(
             version=self.version, buildId=self.commit, target=target, payloadKind=kind,
             artifactHashes=hashes, productOwnershipSha256='1' * 64)))
@@ -76,7 +68,11 @@ class StageReleaseTests(unittest.TestCase):
         else:
             name = f'{product}_{package_version}-1_{architecture}.deb'
             public_name = f'{product}_{self.version}-1_{architecture}.deb'
-        receipt = dict(version=self.version, source=dict(commit=self.commit, dirty=False),
+        proof = json.loads((self.root / 'inputs' / (base + '-portable') / (kind + '-verification.json')).read_text())
+        if extension == 'deb':
+            proof['artifactHashes'][f'{base}-{kind}-portable.tar.xz'] = 'a' * 64
+            (group / 'portable-verification.json').write_text(json.dumps(proof))
+        receipt = dict(portableSHA256=next(iter(proof['artifactHashes'].values())), version=self.version, source=dict(commit=self.commit, dirty=False),
                        source_unchanged=True, architecture=architecture, kind=kind, package=name,
                        sha256=self.write_package(group / name, public_name=public_name))
         (group / (name + '.json')).write_text(json.dumps(receipt))
@@ -172,14 +168,39 @@ class StageReleaseTests(unittest.TestCase):
         self.assertFalse((self.root / 'assets').exists())
         self.assertFalse((self.root / 'requests').exists())
 
-    def test_refuses_ownership_mismatch_without_partial_candidate(self):
+    def test_refuses_system_package_from_another_portable_input(self):
+        for extension in ('rpm', 'deb'):
+            group = self.root / 'inputs' / f'sidravia-v{self.version}-linux-arm64-{extension}' / 'gui'
+            proof, = group.glob('*.' + extension + '.json')
+            original = proof.read_bytes()
+            receipt = json.loads(original)
+            receipt['portableSHA256'] = '2' * 64
+            proof.write_text(json.dumps(receipt))
+            with self.subTest(extension=extension), patch('stage_release.public_check'):
+                with self.assertRaisesRegex(ValueError, 'portable_digest_mismatch'):
+                    stage(self.root, self.version, self.commit, publisher_key=self.publisher_key)
+            proof.write_bytes(original)
+            self.assertFalse((self.root / 'assets').exists())
+
+    def test_refuses_equal_but_invalid_deb_input_digests(self):
+        group = self.root / 'inputs' / f'sidravia-v{self.version}-linux-amd64-deb' / 'core'
+        package, = group.glob('*.deb.json')
+        proof = group / 'portable-verification.json'
+        receipt = json.loads(proof.read_text())
+        receipt['artifactHashes'][next(iter(receipt['artifactHashes']))] = None
+        proof.write_text(json.dumps(receipt))
+        package.write_text(json.dumps(dict(json.loads(package.read_text()), portableSHA256=None)))
+        with patch('stage_release.public_check'), self.assertRaisesRegex(ValueError, 'invalid_distribution_digest'):
+            stage(self.root, self.version, self.commit, publisher_key=self.publisher_key)
+
+    def test_refuses_archive_digest_mismatch_without_partial_candidate(self):
         lane = self.root / 'inputs' / f'sidravia-v{self.version}-linux-arm64-portable'
-        receipt_path = lane / 'gui-xz-verification.json'
+        receipt_path = lane / 'gui-verification.json'
         receipt = json.loads(receipt_path.read_text())
-        receipt['productOwnershipSha256'] = '2' * 64
+        receipt['artifactHashes'][next(iter(receipt['artifactHashes']))] = '2' * 64
         receipt_path.write_text(json.dumps(receipt))
         with patch('stage_release.public_check'):
-            with self.assertRaisesRegex(ValueError, 'portable_ownership_mismatch'):
+            with self.assertRaisesRegex(ValueError, 'asset_checksum_mismatch'):
                 stage(self.root, self.version, self.commit, publisher_key=self.publisher_key)
         self.assertFalse((self.root / 'assets').exists())
         self.assertFalse((self.root / 'requests').exists())

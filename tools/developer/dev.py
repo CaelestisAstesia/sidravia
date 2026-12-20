@@ -91,10 +91,6 @@ def package_commands(args, env):
     if output.exists() or not output.parent.is_dir():
         raise ValueError("output must not exist and its parent must exist")
     producer = [args.go, "run", "-mod=readonly", "./tools/build", "--version", args.version, "--build-id", info["commit"], "--artifact", "distribution", "--target", target, "--output", str(output), "--go", args.go]
-    if getattr(args, "compression", "gzip") == "xz":
-        if not target.startswith("linux-"):
-            raise ValueError("xz compression requires a Linux target")
-        producer += ["--compression", "xz"]
     consumer = [sys.executable, "tools/developer/verify_distribution.py", "--directory", str(output), "--target", target, "--version", args.version, "--build-id", info["commit"], "--go", args.go]
     if target == f"linux-{native}":
         consumer.append("--smoke")
@@ -360,7 +356,7 @@ def parse_args(argv=None):
             mode = sub.add_mutually_exclusive_group()
             sub.add_argument("--desktop-only", action="store_true", help="produce Linux desktop portable without CTL")
             mode.add_argument("--package", action="store_true")
-            mode.add_argument("--verify-package", help="owned native acceptance of a verified portable tar.gz")
+            mode.add_argument("--verify-package", help="owned native acceptance of a verified portable tar.xz")
             mode.add_argument("--deb", metavar="PORTABLE", help="build a Debian GUI package from a verified portable archive")
             mode.add_argument("--deb-core", metavar="PORTABLE", help="build a Debian core package; requires --version")
             sub.add_argument("--deb-revision", default="1", help="positive Debian packaging revision")
@@ -383,8 +379,6 @@ def parse_args(argv=None):
             sub.add_argument("--version", default="0.5.0-alpha.1")
             sub.add_argument("--package", action="store_true")
             sub.add_argument("--check-gui", action="store_true")
-        if command in ("package", "linux"):
-            sub.add_argument("--compression", choices=("gzip", "xz"), default="gzip")
         if command == "package":
             sub.add_argument("--target", choices=("linux-amd64", "linux-arm64", "windows-amd64", "windows-arm64"), default="linux-amd64")
             sub.add_argument("--version", required=True)
@@ -512,6 +506,9 @@ def main(argv=None):
                     report["runs"].append({"argv": command, "passed": result.exit_code == 0, "exit_code": result.exit_code, "duration_seconds": result.duration_seconds, "log": str(log)})
                     if result.exit_code:
                         break
+                else:
+                    # Keep the verifier's JSON separate from diagnostic stderr.
+                    (directory / "verification.json").write_text(result.stdout, encoding="utf-8")
             else:
                 count = args.runs if args.command == "benchmark" else 1
                 for index in range(count):
