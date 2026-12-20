@@ -127,6 +127,27 @@ func TestMutationPreservesVerifiedDownloadAndRetiresSupersededPackage(t *testing
 		t.Fatalf("reading cache lost its verified download: %+v, %v, %+v", state, exists, failure)
 	}
 
+	// A candidate that cannot be encoded must leave the last receipt and
+	// its package intact, without stranding the new download.
+	var rejected string
+	out := store.WithMutation(ctx, func(m Mutation) request.Outcome {
+		path, candidate := writePackage(m.Root(), "1.1.1")
+		rejected = path
+		state := stateFor(candidate)
+		state.Downloaded = path
+		state.CheckedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+		return m.Commit(ctx, state, path)
+	})
+	if out.Code != "update_failed" {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(rejected); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("rejected download retained", err)
+	}
+	if state, exists, f := store.Read(ctx); f != nil || !exists || state.Downloaded != firstPath {
+		t.Fatal("previous receipt changed", f)
+	}
+
 	var nextPath string
 	var nextCandidate *release.Candidate
 	mutate(func(m Mutation) request.Outcome {
@@ -145,7 +166,7 @@ func TestMutationPreservesVerifiedDownloadAndRetiresSupersededPackage(t *testing
 	if err := os.WriteFile(nextPath, []byte("installer fixture for 1.2.x"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	out := store.WithMutation(ctx, func(m Mutation) request.Outcome {
+	out = store.WithMutation(ctx, func(m Mutation) request.Outcome {
 		state := stateFor(nextCandidate)
 		if failure := m.PreserveDownload(&state); failure != nil {
 			return request.Fail(failure.Code, failure.Message, failure.Result)

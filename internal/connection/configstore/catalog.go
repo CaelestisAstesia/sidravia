@@ -1,16 +1,12 @@
 package configstore
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -52,8 +48,7 @@ type Catalog struct {
 	records            map[connectionconfig.ID]catalogRecord
 	ordinary           atomic.Pointer[ordinaryAutomationState]
 	unprotectedConsent bool
-	migrationOriginal  []byte
-	migrationBackup    string
+	migration          *securefile.Migration
 	displacedAlpha     *[sha256.Size]byte
 	fallbackPath       string
 	fallbackHash       [sha256.Size]byte
@@ -133,45 +128,51 @@ func openCatalog(ctx context.Context, store securefile.SensitiveStore, path stri
 	if backend != nil && store.ProtectionStatus() != securefile.ProtectionProtected {
 		return nil, document.NewFailure(document.FailurePermissionDenied, nil)
 	}
-	data, exists, err := store.Read(ctx, path, catalogFileSizeLimit)
+	file := catalogFile(backend != nil)
+	read := func(name string) ([]byte, bool, error) {
+		data, exists, err := store.Read(ctx, name, file.Limit)
+		if err == nil && backend != nil && store.ProtectionStatus() != securefile.ProtectionProtected {
+			return nil, false, document.NewFailure(document.FailurePermissionDenied, nil)
+		}
+		return data, exists, err
+	}
+	data, exists, err := read(path)
 	if err != nil {
 		return nil, err
 	}
-	if backend != nil && store.ProtectionStatus() != securefile.ProtectionProtected {
-		return nil, document.NewFailure(document.FailurePermissionDenied, nil)
-	}
 	var displaced *[sha256.Size]byte
-	fallback := !exists
-	if previous != "" {
-		if exists {
-			// Only a fully validated pre-credential catalog may be displaced.
-			// Malformed and future documents must never silently fall back.
-			if _, _, _, e := decodeCatalog(data, true); e != nil {
-				if _, _, _, legacyErr := decodeCatalog(data, false); legacyErr != nil {
-					return nil, e
-				}
-				digest := sha256.Sum256(data)
-				displaced = &digest
-			}
-		}
-		if !exists || displaced != nil {
-			data, exists, err = store.Read(ctx, previous, catalogFileSizeLimit)
-			if err != nil {
+	var contents catalogContents
+	var version uint64
+	if exists {
+		contents, version, err = file.Decode(data)
+		if err != nil {
+			if previous == "" {
 				return nil, err
 			}
-			if store.ProtectionStatus() != securefile.ProtectionProtected {
-				return nil, document.NewFailure(document.FailurePermissionDenied, nil)
+			// Only a fully validated pre-credential document can be displaced.
+			if _, _, legacyErr := catalogFile(false).Decode(data); legacyErr != nil {
+				return nil, err
 			}
+			digest := sha256.Sum256(data)
+			displaced = &digest
 		}
 	}
-	records := make(map[connectionconfig.ID]catalogRecord)
-	var cleanup []credentialCleanup
-	var ordinary *OrdinaryAutomation
-	if exists {
-		records, cleanup, ordinary, err = decodeCatalog(data, backend != nil)
+	fallback := previous != "" && (!exists || displaced != nil)
+	if fallback {
+		data, exists, err = read(previous)
 		if err != nil {
 			return nil, err
 		}
+		if exists {
+			contents, version, err = file.Decode(data)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	records, cleanup, ordinary := contents.records, contents.cleanup, contents.ordinary
+	if !exists {
+		records = make(map[connectionconfig.ID]catalogRecord)
 	}
 	for id, record := range records {
 		version, err := newConfigurationVersion()
@@ -197,7 +198,7 @@ func openCatalog(ctx context.Context, store securefile.SensitiveStore, path stri
 			return nil, document.NewFailure(document.FailureInvalidDocument, nil)
 		}
 	}
-	if previous != "" && (displaced != nil || fallback) {
+	if fallback {
 		catalog.fallbackPath = previous
 		catalog.fallbackHash = sha256.Sum256(data)
 		catalog.fallbackExists = exists
@@ -211,15 +212,8 @@ func openCatalog(ctx context.Context, store securefile.SensitiveStore, path stri
 		catalog.cleanupWake = make(chan struct{}, 1)
 		catalog.signalCredentialCleanup()
 	}
-	if exists && backend == nil {
-		// decodeCatalogDocument already validated this envelope and version.
-		var envelope catalogDocumentEnvelope
-		if err := json.Unmarshal(data, &envelope); err != nil {
-			return nil, document.NewFailure(document.FailureInvalidDocument, err)
-		}
-		if *envelope.SchemaVersion < catalogSchemaVersion4 {
-			catalog.migrationOriginal = append([]byte(nil), data...)
-		}
+	if exists && backend == nil && version < catalogSchemaVersion4 {
+		catalog.migration = securefile.NewMigration(store, path, file.Limit, data)
 	}
 	return catalog, nil
 }
@@ -632,55 +626,34 @@ func (catalog *Catalog) commitWithOrdinary(ctx context.Context, candidate map[co
 	if len(catalog.foreignCleanup) > 0 {
 		pending = slices.Concat(cleanup, catalog.foreignCleanup)
 	}
-	data, err := encodeCatalogDocument(candidate, pending, ordinary)
+	data, err := catalogFile(catalog.backend != nil).Encode(catalogContents{candidate, pending, ordinary})
 	if err != nil {
 		return err
-	}
-	// Reject an oversized candidate before creating even a recovery file.
-	if int64(len(data))+1 > catalogFileSizeLimit {
-		return document.NewFailure(document.FailureSizeLimitExceeded, nil)
 	}
 	if catalog.fallbackPath != "" {
 		if err := catalog.checkFallback(ctx); err != nil {
 			return err
 		}
-	} else if ordinary != nil && !catalog.ordinary.Load().explicit && len(catalog.migrationOriginal) == 0 {
+	} else if ordinary != nil && !catalog.ordinary.Load().explicit && catalog.migration == nil {
 		original, exists, err := catalog.store.Read(ctx, catalog.path, catalogFileSizeLimit)
 		if err != nil {
 			return err
 		}
 		if exists {
-			catalog.migrationOriginal = original
+			catalog.migration = securefile.NewMigration(catalog.store, catalog.path, catalogFileSizeLimit, original)
 		}
 	}
-	if len(catalog.migrationOriginal) > 0 {
-		if err := catalog.preserveBeforeMigration(ctx, allow); err != nil {
-			return err
-		}
+	if catalog.migration != nil {
+		err = catalog.migration.Commit(ctx, data, allow)
+	} else {
+		err = catalog.store.ReplaceSensitive(ctx, catalog.path, data, catalogFileSizeLimit, allow)
 	}
-	// The store applies catalogFileSizeLimit to the exact bytes it persists and
-	// re-reads, so a candidate that could not be read back is rejected before any
-	// replacement and before the in-memory authority is committed.
-	// Only migration needs the additional durability result. A store without
-	// that result can still commit, but cannot authorize removing the recovery copy.
-	type confirmedReplacer interface {
-		ReplaceSensitiveConfirmed(context.Context, string, []byte, int64, bool) (bool, error)
-	}
-	if store, ok := catalog.store.(confirmedReplacer); ok && catalog.migrationBackup != "" {
-		confirmed, err := store.ReplaceSensitiveConfirmed(ctx, catalog.path, data, catalogFileSizeLimit, allow)
-		if err != nil {
-			return err
-		}
-		if confirmed {
-			catalog.removeMigrationBackup(context.WithoutCancel(ctx), data)
-		}
-	} else if err := catalog.store.ReplaceSensitive(ctx, catalog.path, data, catalogFileSizeLimit, allow); err != nil {
+	if err != nil {
 		return err
 	}
 	catalog.fallbackPath = ""
 	catalog.displacedAlpha = nil
-	catalog.migrationOriginal = nil
-	catalog.migrationBackup = ""
+	catalog.migration = nil
 	catalog.records = candidate
 	previous := catalog.ordinary.Load()
 	next := ordinaryAutomationState{explicit: ordinary != nil, loginRevision: previous.loginRevision}
@@ -698,69 +671,6 @@ func (catalog *Catalog) commitWithOrdinary(ctx context.Context, candidate map[co
 	catalog.signalCredentialCleanup()
 	catalog.unprotectedConsent = allow && catalog.store.ProtectionStatus() == securefile.ProtectionUnprotected
 	return nil
-}
-
-// preserveBeforeMigration uses the catalog protection policy and preserves the
-// exact source bytes. A retry can reuse the copy made by this catalog instance.
-func (catalog *Catalog) preserveBeforeMigration(ctx context.Context, allow bool) error {
-	unchanged := func() error {
-		current, exists, err := catalog.store.Read(ctx, catalog.path, catalogFileSizeLimit)
-		if err != nil {
-			return err
-		}
-		if !exists || !bytes.Equal(current, catalog.migrationOriginal) {
-			return document.NewFailure(document.FailureConflict, nil)
-		}
-		return nil
-	}
-	if err := unchanged(); err != nil {
-		return err
-	}
-	if catalog.migrationBackup != "" {
-		backup, exists, err := catalog.store.Read(ctx, catalog.migrationBackup, catalogFileSizeLimit)
-		if err != nil {
-			return err
-		}
-		if exists {
-			if !bytes.Equal(backup, catalog.migrationOriginal) {
-				return document.NewFailure(document.FailureConflict, nil)
-			}
-			return unchanged()
-		}
-	}
-	var entropy [16]byte
-	if _, err := rand.Read(entropy[:]); err != nil {
-		return document.NewFailure(document.FailureAtomicWrite, err)
-	}
-	name := ".configurations.backup-" + hex.EncodeToString(entropy[:]) + ".json"
-	backup := filepath.Join(filepath.Dir(catalog.path), name)
-	if err := catalog.store.PreserveSensitive(ctx, backup, catalog.migrationOriginal, catalogFileSizeLimit, allow); err != nil {
-		return err
-	}
-	catalog.migrationBackup = backup
-	return unchanged()
-}
-
-// The replacement is already committed. Report cleanup trouble without
-// returning an error that would make callers treat the migration as failed.
-func (catalog *Catalog) removeMigrationBackup(ctx context.Context, candidate []byte) {
-	if catalog.migrationBackup == "" {
-		return
-	}
-	actual, exists, err := catalog.store.Read(ctx, catalog.path, catalogFileSizeLimit)
-	if err == nil && exists && bytes.Equal(bytes.TrimSpace(actual), candidate) {
-		backup, exists, err := catalog.store.Read(ctx, catalog.migrationBackup, catalogFileSizeLimit)
-		if err == nil && !exists {
-			return
-		}
-		if err == nil && bytes.Equal(backup, catalog.migrationOriginal) {
-			err = os.Remove(catalog.migrationBackup)
-			if err == nil || errors.Is(err, os.ErrNotExist) {
-				return
-			}
-		}
-	}
-	slog.Warn("configuration migration backup cleanup could not be completed")
 }
 
 func cloneRecords(source map[connectionconfig.ID]catalogRecord) map[connectionconfig.ID]catalogRecord {

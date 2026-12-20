@@ -2,18 +2,17 @@ package startgate
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"strings"
 
-	"sidravia/internal/document/jsondoc"
 	"sidravia/internal/document/securefile"
 	"sidravia/internal/installation/change"
 	"sidravia/internal/installation/layout"
 )
 
-const sessionRecoveryLimit = 32 << 10
+// The existing permit wire format has no schema field.
+var recoveryFile = securefile.JSON[sessionRecoveryPermit]{Limit: 32 << 10}
 
 var ErrSessionRecoverySuperseded = errors.New("update session recovery no longer owns daemon startup")
 
@@ -88,15 +87,8 @@ func readSessionRecovery(ctx context.Context, target layout.Layout) (sessionReco
 	if err != nil {
 		return sessionRecoveryPermit{}, err
 	}
-	data, exists, err := store.Read(ctx, path, sessionRecoveryLimit)
-	if err != nil || !exists {
-		return sessionRecoveryPermit{}, err
-	}
-	var permit sessionRecoveryPermit
-	if err := jsondoc.DecodeStrict(data, &permit); err != nil {
-		return sessionRecoveryPermit{}, err
-	}
-	return permit, nil
+	permit, _, err := recoveryFile.Load(ctx, store, path)
+	return permit, err
 }
 
 func writeSessionRecovery(ctx context.Context, target layout.Layout, permit sessionRecoveryPermit) error {
@@ -107,7 +99,7 @@ func writeSessionRecovery(ctx context.Context, target layout.Layout, permit sess
 	return storeSessionRecovery(ctx, path, permit)
 }
 func storeSessionRecovery(ctx context.Context, path string, permit sessionRecoveryPermit) error {
-	body, err := json.Marshal(permit)
+	body, err := recoveryFile.Encode(permit)
 	if err != nil {
 		return err
 	}
@@ -115,7 +107,7 @@ func storeSessionRecovery(ctx context.Context, path string, permit sessionRecove
 	if err != nil {
 		return err
 	}
-	confirmed, err := store.ReplaceSensitiveConfirmed(ctx, path, body, sessionRecoveryLimit, false)
+	confirmed, err := store.ReplaceSensitiveConfirmed(ctx, path, body, recoveryFile.Limit, false)
 	if err == nil && !confirmed {
 		return errors.New("cannot confirm the update launch permission")
 	}

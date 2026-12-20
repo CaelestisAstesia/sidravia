@@ -66,22 +66,37 @@ func RequireSchemaVersion(data []byte, wanted uint64) error {
 	if err := scanExactlyOne(data, nil); err != nil {
 		return invalidDocument(err)
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil || fields == nil {
-		return invalidDocument(err)
-	}
-	rawVersion, exists := fields["schemaVersion"]
-	if !exists || bytes.Equal(bytes.TrimSpace(rawVersion), []byte("null")) {
-		return invalidDocument(fmt.Errorf("schemaVersion missing or null"))
-	}
-	var actual uint64
-	if err := json.Unmarshal(rawVersion, &actual); err != nil {
-		return invalidDocument(err)
+	actual, err := SchemaVersion(data)
+	if err != nil {
+		return err
 	}
 	if actual != wanted {
 		return document.NewFailure(document.FailureUnsupportedSchemaVersion, nil)
 	}
 	return nil
+}
+
+// SchemaVersion reads only the format discriminator. Callers must still
+// strictly decode the document, including any format-specific opaque fields.
+func SchemaVersion(data []byte) (uint64, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil || fields == nil {
+		return 0, invalidDocument(err)
+	}
+	for name := range fields {
+		if name != "schemaVersion" && strings.EqualFold(name, "schemaVersion") {
+			return 0, invalidDocument(fmt.Errorf("noncanonical schemaVersion"))
+		}
+	}
+	rawVersion, exists := fields["schemaVersion"]
+	if !exists || bytes.Equal(bytes.TrimSpace(rawVersion), []byte("null")) {
+		return 0, invalidDocument(fmt.Errorf("schemaVersion missing or null"))
+	}
+	var actual uint64
+	if err := json.Unmarshal(rawVersion, &actual); err != nil {
+		return 0, invalidDocument(err)
+	}
+	return actual, nil
 }
 
 func ValidateOpaqueObjectOrNull(data json.RawMessage) error {

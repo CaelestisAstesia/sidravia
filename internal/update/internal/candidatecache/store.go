@@ -4,20 +4,24 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
 
-	"sidravia/internal/document/jsondoc"
 	"sidravia/internal/document/securefile"
 	productlayout "sidravia/internal/installation/layout"
 	"sidravia/internal/release"
 	"sidravia/internal/update/internal/github"
 	"sidravia/internal/update/internal/request"
 )
+
+const StateVersion = 1
+const backoffVersion = 1
+
+var stateFile = securefile.JSON[State]{Limit: 2 << 20, Version: StateVersion}
+var backoffFile = securefile.JSON[backoff]{Limit: 1024, Version: backoffVersion}
 
 type Store struct {
 	root, base   string
@@ -55,15 +59,14 @@ func (s *Store) Read(ctx context.Context) (State, bool, *request.Failure) {
 	if err := securefile.EnsurePlainDirectory(s.root); err != nil {
 		return State{}, false, &request.Failure{Code: "cache_unavailable", Message: "更新缓存不可用。"}
 	}
-	data, exists, err := s.secure.Read(ctx, filepath.Join(s.root, stateFileName), 2<<20)
+	state, read, err := stateFile.Load(ctx, s.secure, filepath.Join(s.root, stateFileName))
 	if err != nil {
+		if read {
+			return State{}, false, &request.Failure{Code: "cache_invalid", Message: "更新缓存无效。"}
+		}
 		return State{}, false, &request.Failure{Code: "cache_unavailable", Message: "无法安全读取更新缓存。"}
 	}
-	var state State
-	if exists && (jsondoc.DecodeStrict(data, &state) != nil || state.SchemaVersion != 1) {
-		return State{}, false, &request.Failure{Code: "cache_invalid", Message: "更新缓存无效。"}
-	}
-	return state, exists, nil
+	return state, read, nil
 }
 
 type Source struct {
@@ -131,31 +134,29 @@ func (s *Store) withSourceLock(ctx context.Context, run func(Source) request.Out
 }
 
 func (source Source) withBackoff(ctx context.Context, run func(Source) request.Outcome) request.Outcome {
-	var wait backoff
-	if data, exists, err := source.store.secure.Read(ctx, source.backoffPath, 1024); err != nil {
-		return request.Fail("cache_unavailable", "更新限流记录不可用。", nil)
-	} else if exists {
-		if jsondoc.DecodeStrict(data, &wait) != nil || wait.SchemaVersion != 1 {
+	wait, read, err := backoffFile.Load(ctx, source.store.secure, source.backoffPath)
+	if err != nil {
+		if read {
 			return request.Fail("cache_invalid", "更新限流记录无效。", nil)
 		}
+		return request.Fail("cache_unavailable", "更新限流记录不可用。", nil)
 	}
 	// A server deadline is still binding after an upgrade. Keep only the
 	// later active deadline at the current path before removing the old file.
 	old := filepath.Join(source.store.base, "github-backoff.json")
-	if data, exists, err := source.store.secure.Read(ctx, old, 1024); err != nil {
+	prior, read, err := backoffFile.Load(ctx, source.store.secure, old)
+	if err != nil && !read {
 		return request.Fail("cache_unavailable", "无法核实更新限流期限。", nil)
-	} else if exists {
-		var prior backoff
-		if jsondoc.DecodeStrict(data, &prior) == nil && prior.SchemaVersion == 1 && !prior.Until.IsZero() {
-			if prior.Until.After(wait.Until) && time.Now().Before(prior.Until) {
-				if err := source.saveBackoff(ctx, prior.Until); err != nil {
-					return request.Fail("cache_write_failed", "限流记录无法保存，请稍后重试", nil)
-				}
-				wait = prior
+	}
+	if err == nil && read && !prior.Until.IsZero() {
+		if prior.Until.After(wait.Until) && time.Now().Before(prior.Until) {
+			if err := source.saveBackoff(ctx, prior.Until); err != nil {
+				return request.Fail("cache_write_failed", "限流记录无法保存，请稍后重试", nil)
 			}
-			if err := os.Remove(old); err != nil {
-				slog.Debug("旧限流记录暂未清理", "event", "backoff_cleanup_deferred")
-			}
+			wait = prior
+		}
+		if err := os.Remove(old); err != nil {
+			slog.Debug("旧限流记录暂未清理", "event", "backoff_cleanup_deferred")
 		}
 	}
 	if time.Now().Before(wait.Until) {
@@ -189,15 +190,19 @@ func (m Mutation) Commit(ctx context.Context, state State, newDownload string) r
 	if m.previous.Downloaded != "" && m.previous.Downloaded != state.Downloaded {
 		state.Retired = &retiredPackage{Path: m.previous.Downloaded, Candidate: m.previous.Check.Candidate}
 	}
-	data, err := json.Marshal(state)
-	if err != nil {
-		return request.Fail("update_failed", "更新操作失败。", nil)
+	data, encodeErr := stateFile.Encode(state)
+	err := encodeErr
+	if err == nil {
+		err = m.store.secure.Replace(ctx, filepath.Join(m.store.root, stateFileName), data)
 	}
-	if err := m.store.secure.Replace(ctx, filepath.Join(m.store.root, stateFileName), data); err != nil {
+	if err != nil {
 		if newDownload != "" {
 			if cleanupErr := removeCached(m.store.root, newDownload, state.Check.Candidate); cleanupErr != nil {
 				return request.Fail("cache_cleanup_failed", "更新结果无法保存且缓存无法清理，请检查缓存。", nil)
 			}
+		}
+		if encodeErr != nil {
+			return request.Fail("update_failed", "更新操作失败。", nil)
 		}
 		return request.Fail("cache_write_failed", "更新结果无法保存；不会启动安装。", nil)
 	}
@@ -211,11 +216,7 @@ func (m Mutation) Commit(ctx context.Context, state State, newDownload string) r
 }
 
 func (source Source) saveBackoff(ctx context.Context, until time.Time) error {
-	data, err := json.Marshal(backoff{SchemaVersion: 1, Until: until})
-	if err != nil {
-		return err
-	}
-	return source.store.secure.Replace(ctx, source.backoffPath, data)
+	return backoffFile.Save(ctx, source.store.secure, source.backoffPath, backoff{SchemaVersion: backoffVersion, Until: until})
 }
 
 // SourceFailure saves source backoff for every network stage, while allowing

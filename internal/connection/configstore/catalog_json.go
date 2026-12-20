@@ -13,6 +13,7 @@ import (
 	profilevalue "sidravia/internal/connection/profile"
 	persistence "sidravia/internal/document"
 	"sidravia/internal/document/jsondoc"
+	"sidravia/internal/document/securefile"
 )
 
 const catalogSchemaVersion uint64 = 7
@@ -113,6 +114,28 @@ func validCredentialReferences(records map[connectionconfig.ID]catalogRecord, cl
 		seen[pending.Reference] = true
 	}
 	return true
+}
+
+// catalogContents is the current model independent of the input schema.
+// The reader distinguishes absent fields from explicit false and preserves
+// opaque protocol overrides. The writer emits only the current shape.
+type catalogContents struct {
+	records  map[connectionconfig.ID]catalogRecord
+	cleanup  []credentialCleanup
+	ordinary *OrdinaryAutomation
+}
+
+func catalogFile(withCredentials bool) securefile.JSON[catalogContents] {
+	return securefile.JSON[catalogContents]{
+		Limit: catalogFileSizeLimit, Version: catalogSchemaVersion,
+		Unmarshal: func(data []byte) (catalogContents, error) {
+			records, cleanup, ordinary, err := decodeCatalog(data, withCredentials)
+			return catalogContents{records, cleanup, ordinary}, err
+		},
+		Marshal: func(value catalogContents) ([]byte, error) {
+			return encodeCatalogDocument(value.records, value.cleanup, value.ordinary)
+		},
+	}
 }
 
 func decodeCatalog(data []byte, withCredentials bool) (map[connectionconfig.ID]catalogRecord, []credentialCleanup, *OrdinaryAutomation, error) {

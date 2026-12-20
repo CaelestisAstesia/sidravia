@@ -104,5 +104,5 @@ func discover(ctx context.Context, source *github.GitHub, selection release.Sele
 	if err != nil {
 		return candidatecache.State{}, err
 	}
-	return candidatecache.State{SchemaVersion: 1, Selection: selection, CheckedAt: time.Now().UTC(), Check: result}, nil
+	return candidatecache.State{SchemaVersion: candidatecache.StateVersion, Selection: selection, CheckedAt: time.Now().UTC(), Check: result}, nil
 }
