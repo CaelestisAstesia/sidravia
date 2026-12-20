@@ -73,7 +73,8 @@ def verify_once(args, env, directory, label):
               "passed": all(r.exit_code == 0 for r in results),
               "stages": [{"argv": r.argv, "exit_code": r.exit_code, "duration_seconds": r.duration_seconds} for r in results],
               "log": str(directory / f"{label}.log")}
-    print(f"{label}: {'PASS' if result['passed'] else 'FAIL'} {result['duration_seconds']:.3f}s")
+    if getattr(args, "format", "text") == "text":
+        print(f"{label}: {'PASS' if result['passed'] else 'FAIL'} {result['duration_seconds']:.3f}s")
     return result
 
 
@@ -274,6 +275,8 @@ def parse_args(argv=None):
     subs = parser.add_subparsers(dest="command", required=True)
     for command in ("verify", "benchmark", "package", "manifest", "msi", "windows", "linux", "preview", "vm", "check", "release", "visual", "report"):
         sub = subs.add_parser(command)
+        if command in ("verify", "benchmark", "package"):
+            sub.add_argument("--format", choices=("text", "json"), default="text")
         if command == "msi":
             sub.add_argument("--input", type=Path, required=True, help="native Windows msi-input directory")
             sub.add_argument("--target", choices=("windows-amd64", "windows-arm64"), default="windows-amd64")
@@ -526,7 +529,13 @@ def main(argv=None):
             report["repeat_seconds"] = {"min": min(times[1:]), "median": statistics.median(times[1:]), "max": max(times[1:])}
         report["passed"] = all(run["passed"] for run in report["runs"]) and report.get("source_unchanged", True)
         (directory / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-        print(f"Report: {directory / 'report.json'}")
+        if args.format == "json":
+            print(json.dumps({"schema": 1, "status": "passed" if report["passed"] else "failed",
+                              "source_unchanged": report["source_unchanged"],
+                              "repeat_seconds": report.get("repeat_seconds"),
+                              "report": str(directory / "report.json")}))
+        else:
+            print(f"Report: {directory / 'report.json'}")
         return 0 if report["passed"] else 1
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         if getattr(args, "format", "text") == "json":

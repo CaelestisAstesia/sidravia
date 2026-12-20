@@ -28,6 +28,60 @@ the same libsecret development headers as packaging. The environment shortcut is
 in distribution binaries, and a development layout provides no release update
 candidate.
 
+## Codex and other MCP clients
+
+Use `dev_mcp.py` as a local stdio server for a **trusted POSIX checkout**.
+It executes this checkout's `dev.py` and inherits the developer's permissions.
+Tests, compilers, dependency resolution and request files can execute code or
+follow external references. Review inputs and use client approval controls.
+The adapter does not provide a sandbox or grant additional authorization.
+
+For Codex, configure the server in the trusted project's local configuration.
+Replace the example paths. Use the pinned Go on PATH and set
+`SIDRAVIA_DEV_FLUTTER` to the pinned SDK if `.local/bin/flutter` is absent.
+Set `SIDRAVIA_DEV_PYTHON` in the server environment to the absolute path of
+the CLI Python if its packages (such as Pillow for visual checks) differ
+from the MCP environment. Keep native dependencies consistent with the CLI.
+
+```toml
+[mcp_servers.sidravia-dev]
+command = "/absolute/path/to/mcp-environment/bin/python"
+args = ["/absolute/path/to/sidravia/tools/developer/dev_mcp.py"]
+tool_timeout_sec = 3620
+```
+
+The optional server environment needs Python 3.11+ and `mcp==1.30.0`. The
+script also declares its dependency for `uv run --script`. No SDK is needed
+for the CLI. Run the protocol tests with the server interpreter from the root
+using `python -m unittest tools/developer/tests/test_dev_mcp.py`.
+
+Use `tools/list` for the live schemas. For example, call `check` with
+`{"action":"recommend","base":"HEAD"}`, then
+`{"scope":["python"],"python_test":["test_dev.py"]}` to plan. Add
+`"action":"run"` to execute. Go package selectors start with `./`.
+Call `report` with `{"path":"<returned report>"}` for stage or native
+receipt inspection. Other tools are `visual`, `verify`, `benchmark`,
+`manifest`, `package` (Core), `linux` (packaging), `preview` (check only)
+and `release` (local metadata preparation or verification).
+Use new output paths below `.local/`. Direct input file parameters accept
+`.local/` or `.project/evidence/`, relative to the repository or absolute.
+The CLI retains explicit control over VM requests, native integration,
+Windows builds and MSI authoring, interactive preview and public downloads.
+
+Read `structuredContent` schema version 1. `exit_code` belongs to the CLI,
+while `status` describes the operation or recorded result. Reading a failed
+receipt can yield exit code zero with status `failed`. Inspect `details` for
+stage results, source validity and acceptance gaps. `report` and `output`
+point to available receipts or requested products. Raw logs and environment
+values stay out of the response. `error_code` identifies invalid input,
+CLI failure, invalid result or the one-hour command timeout. After cancellation
+inspect retained receipts before retrying. A failed run can leave outputs.
+
+For new operations keep execution in the CLI, expose typed inputs and a
+machine-readable receipt, then register the approved request in `dev_mcp.py`
+and exercise the normal CLI parser and stdio client in the adapter tests.
+Do not expose free-form commands, environment overrides or toolchain paths.
+
 ## GitHub workflow checks
 
 Run [actionlint](https://github.com/rhysd/actionlint) from the repository root
