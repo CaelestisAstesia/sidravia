@@ -375,7 +375,20 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     try {
       await settled;
       await cleanup();
-      await _store.read();
+      // Only an empty store confirms the reset. Another instance may have
+      // recreated the file between cleanup and this read.
+      try {
+        final remaining = await _store.read();
+        _canSave = remaining == null || !_store.persistent;
+      } on Object {
+        // The cleanup itself succeeded. Keep edits local until a safe reload.
+        _canSave = false;
+      }
+      if (!_canSave) {
+        _feedback = '无法确认偏好设置已清理，本次更改不会写入。';
+        if (!_disposed) notifyListeners();
+        return;
+      }
       _logLevel = 'debug';
       _notificationMode = GuiNotificationMode.abnormal;
       _diagnosticsExpanded = false;

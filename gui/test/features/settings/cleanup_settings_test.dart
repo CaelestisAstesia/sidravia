@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/features/settings/cleanup_settings.dart';
 import 'package:sidravia_gui/platform/installation/data_cleanup.dart';
 import 'package:sidravia_gui/platform/integration_failure.dart';
+import 'package:sidravia_gui/preferences/gui_preferences.dart';
+import 'package:sidravia_gui/platform/settings/gui_settings_storage.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
 
 class _CleanupManager implements DataCleanupManager {
@@ -25,6 +27,28 @@ class _CleanupManager implements DataCleanupManager {
 }
 
 void main() {
+  testWidgets('cleanup reports a failed preference reload', (tester) async {
+    final preferences = GuiPreferences(store: UnavailableGuiSettingsStore());
+    addTearDown(preferences.dispose);
+    await tester.pumpWidget(
+      GuiPreferencesScope(
+        appearance: preferences,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: CleanupSettings(manager: _CleanupManager()..locked = false),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('清理本机数据'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('本次更改不会写入'), findsOneWidget);
+    expect(find.textContaining('已保留共享公告缓存'), findsOneWidget);
+  });
+
   for (final width in [360.0, 960.0]) {
     testWidgets('cleanup confirmation and retry at width $width', (
       tester,

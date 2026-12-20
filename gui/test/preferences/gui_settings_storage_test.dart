@@ -21,6 +21,69 @@ void main() {
   });
   tearDown(() => root.deleteSync(recursive: true));
 
+  test(
+    'cleanup enables saving after a failed first read and survives reopen',
+    () async {
+      final file = File('${root.path}/preferences.json');
+      await file.writeAsString('broken');
+      GuiPreferences open() => GuiPreferences(
+        store: FileGuiSettingsStore(file.path, coordinateCleanup: true),
+      );
+      final prefs = open();
+      addTearDown(prefs.dispose);
+      await prefs.initialize();
+      expect(prefs.feedback, isNotNull);
+      prefs.value = ThemeMode.light;
+      await prefs.clearPersistedData(() async {
+        expect(await file.readAsString(), 'broken');
+        await file.delete();
+      });
+      expect(prefs.feedback, isNull);
+      expect(prefs.value, ThemeMode.system);
+      prefs.value = ThemeMode.dark;
+      await prefs.settled;
+      final reopened = open();
+      addTearDown(reopened.dispose);
+      await reopened.initialize();
+      expect(reopened.value, ThemeMode.dark);
+    },
+  );
+
+  for (final failure in ['cleanup', 'read', 'recreated']) {
+    test('cleanup protects preferences on $failure', () async {
+      final file = File('${root.path}/preferences.json');
+      await file.writeAsString('broken');
+      final prefs = GuiPreferences(
+        store: FileGuiSettingsStore(file.path, coordinateCleanup: true),
+      );
+      addTearDown(prefs.dispose);
+      await prefs.initialize();
+      if (failure == 'cleanup') {
+        await expectLater(
+          prefs.clearPersistedData(() async => throw StateError('failed')),
+          throwsStateError,
+        );
+      } else {
+        await prefs.clearPersistedData(() async {
+          if (failure == 'recreated') {
+            await file.writeAsString(
+              encodeGuiSettings(const GuiSettings(reduceMotion: true)),
+            );
+          }
+        });
+      }
+      final before = await file.readAsString();
+      prefs.value = ThemeMode.dark;
+      await prefs.settled;
+      expect(prefs.feedback, contains('不会写入'));
+      expect(await file.readAsString(), before);
+      await prefs.clearPersistedData(() async {
+        await file.delete();
+      });
+      expect(prefs.feedback, isNull);
+    });
+  }
+
   for (final separator in {'/', Platform.pathSeparator}) {
     test(
       'read legacy preferences, keep the original and prefer the new file ($separator)',

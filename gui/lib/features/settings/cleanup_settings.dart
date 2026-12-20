@@ -81,9 +81,9 @@ class _CleanupSettingsState extends State<CleanupSettings> {
         await preferences.clearPersistedData(cleanup);
       }
       if (mounted) {
-        setState(
-          () => _status = retained.isEmpty ? '本机数据已清理' : '本机数据已清理，已保留$retained',
-        );
+        final result = retained.isEmpty ? '本机数据已清理' : '本机数据已清理，已保留$retained';
+        final warning = preferences?.feedback;
+        setState(() => _status = warning == null ? result : '$result。$warning');
       }
     } on IntegrationFailure catch (error) {
       if (mounted) setState(() => _status = error.message);
