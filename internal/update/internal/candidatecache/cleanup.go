@@ -42,6 +42,10 @@ func purgeOne(ctx context.Context, cache *Store) error {
 	if !exists {
 		return nil
 	}
+	return purgeState(cache, state)
+}
+
+func purgeState(cache *Store, state State) error {
 	if state.Retired != nil {
 		if state.Retired.Path == state.Downloaded {
 			return errors.New("ambiguous cached package")

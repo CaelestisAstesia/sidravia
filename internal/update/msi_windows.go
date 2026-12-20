@@ -31,16 +31,6 @@ import (
 	"sidravia/internal/update/invocation"
 )
 
-type msiOperation struct {
-	Token, Archive, Installation string
-	Updater, Caller              uint32
-	Daemon, Desktop              uint32
-	Candidate                    release.Candidate
-	Manifest, Signature          []byte
-	RestartMode, LogLevel        string
-	Before                       daemonctl.Identity
-}
-
 func applyMSI(ctx context.Context, installation layout.Layout, id daemonctl.Identity, candidate release.Candidate, proof release.VerifiedRelease, archive string) (_ *applyResult, err error) {
 	logger := logging.Process(ctx)
 	phase := "verify_package"
@@ -77,7 +67,7 @@ func applyMSI(ctx context.Context, installation layout.Layout, id daemonctl.Iden
 		return nil, err
 	}
 	manifest, signature := proof.Proof()
-	op := msiOperation{
+	op := msi.WorkerRequest{
 		Token: hex.EncodeToString(token[:]), Archive: archive, Installation: installation.ExecutableDirectory,
 		Updater: self.PID, Candidate: candidate, Manifest: manifest, Signature: signature, Before: id,
 	}
@@ -284,7 +274,7 @@ func installMSI(ctx context.Context, spec string) (err error) {
 	if err != nil {
 		return err
 	}
-	var op msiOperation
+	var op msi.WorkerRequest
 	if len(data) > 2*release.ReleaseManifestLimit || json.Unmarshal(data, &op) != nil {
 		return release.ErrMetadata
 	}
@@ -398,7 +388,7 @@ func installMSI(ctx context.Context, spec string) (err error) {
 }
 
 func executeMSI(logger *slog.Logger, spec string, ready, proceed, abort, stopping windows.Handle, updater, caller *winproc.Process,
-	oldProcesses []*winproc.Process, op msiOperation, proof release.VerifiedRelease, pin *os.File) (*msi.Upgrade, error) {
+	oldProcesses []*winproc.Process, op msi.WorkerRequest, proof release.VerifiedRelease, pin *os.File) (*msi.Upgrade, error) {
 	installationOp, err := msi.PrepareUpgrade(msi.UpgradePlan{
 		Token: op.Token, Archive: op.Archive, Installation: op.Installation, Candidate: op.Candidate,
 		Manifest: op.Manifest, Signature: op.Signature, RestartMode: op.RestartMode, LogLevel: op.LogLevel,
@@ -456,7 +446,7 @@ func executeMSI(logger *slog.Logger, spec string, ready, proceed, abort, stoppin
 	return installationOp, installationOp.Apply(logger, filepath.Join(directory, "installation.log"), filepath.Join(directory, "cleanup.log"))
 }
 
-func msiShutdownPeers(op msiOperation, self *winproc.Process, installation layout.Layout) ([]*winproc.Process, error) {
+func msiShutdownPeers(op msi.WorkerRequest, self *winproc.Process, installation layout.Layout) ([]*winproc.Process, error) {
 	if op.RestartMode == "" && (op.Daemon != 0 || op.Desktop != 0) ||
 		op.RestartMode != "" && op.Daemon == 0 ||
 		(op.RestartMode == "desktop") != (op.Desktop != 0) {

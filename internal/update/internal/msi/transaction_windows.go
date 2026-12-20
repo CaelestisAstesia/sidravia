@@ -214,18 +214,18 @@ func clearPriorMSIProof(directory string) error {
 		return err
 	}
 	if tx.Outcome.InstallationReplaced {
-		return tx.saveResult()
+		return tx.retirePrior(directory)
 	}
 	state, err := tx.state(directory, proof)
 	if errors.Is(err, errMSIInstallationReplaced) && tx.retireReinstalledReceipt(directory, proof) {
-		return tx.saveResult()
+		return tx.retirePrior(directory)
 	}
 	if tx.Outcome.needsReboot() {
 		return errors.New("restart required before updating Sidravia")
 	}
 	if err == nil && (state == msiCompleted || state == msiNotCommitted) {
 		tx.Outcome.State = state
-		return tx.saveResult()
+		return tx.retirePrior(directory)
 	}
 	// A new installation after normal uninstall can have a different
 	// ProductCode at the same root. A terminal receipt may retire only its
@@ -234,10 +234,28 @@ func clearPriorMSIProof(directory string) error {
 		_, old, oldErr := msiinstall.Registration(tx.Old.Code, directory)
 		_, target, targetErr := msiinstall.Registration(tx.Target.Code, directory)
 		if oldErr == nil && targetErr == nil && !old && !target {
-			return tx.saveResult()
+			return tx.retirePrior(directory)
 		}
 	}
 	return errors.Join(errors.New("previous MSI transaction needs recovery"), err)
+}
+
+// Only the next worker holds the update mutex after the previous worker
+// finished restoring the application. Keep the latest logs until then.
+func (tx msiTransaction) retirePrior(directory string) error {
+	if err := tx.saveResult(); err != nil {
+		return err
+	}
+	if tx.Outcome.needsReboot() || (tx.Outcome.State != msiCompleted && tx.Outcome.State != msiNotCommitted) ||
+		(tx.Outcome.Recovery != "confirmed" && tx.Outcome.Recovery != "not_requested") {
+		return nil
+	}
+	base, err := layout.UpdateCacheRoot()
+	if err != nil {
+		return err
+	}
+	prior := WorkerRequest{Installation: directory, Token: tx.Token, Candidate: tx.Candidate, Manifest: tx.Manifest, Signature: tx.Signature}
+	return prior.retireWorkspaces(base)
 }
 
 // A sole matching registration with a different generation can replace this

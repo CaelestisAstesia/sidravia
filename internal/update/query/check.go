@@ -40,10 +40,12 @@ func Run(ctx context.Context, args []string, version string, out io.Writer) int 
 	}
 	selection := release.Selection{OS: runtime.GOOS, Arch: runtime.GOARCH, Kind: kind, Channel: options.Channel, CurrentVersion: version}
 	if layout.Mode == productlayout.ModePortable {
-		// A version hint neither reads nor reconciles old deployment cache.
 		state, err := discover(ctx, github.NewGitHub(nil), selection)
 		if err != nil {
 			return write(request.Fail(request.SourceCode(err), request.SourceMessage(err), nil))
+		}
+		if err := candidatecache.RetirePortable(ctx, layout.ExecutableDirectory); err != nil {
+			logger.Debug("旧便携更新缓存暂未清理", "event", "portable_cache_cleanup_deferred")
 		}
 		return write(versionHint(state, request.PortableDownloadOnly().Code))
 	}
