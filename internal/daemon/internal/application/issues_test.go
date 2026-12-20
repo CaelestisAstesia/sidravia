@@ -103,6 +103,8 @@ func seedLegacyLoginConflict(t *testing.T, store *controlledAppStore, path strin
 	if err := json.Unmarshal(store.data[path], &legacy); err != nil {
 		t.Fatal(err)
 	}
+	// Model the old plaintext format without a credential cleanup queue.
+	legacy.SchemaVersion = 4
 	for _, configuration := range legacy.Configurations {
 		configuration["autoLogin"] = true
 	}

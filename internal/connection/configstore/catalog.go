@@ -22,7 +22,6 @@ import (
 	"sidravia/internal/connection/credential"
 	"sidravia/internal/document"
 	"sidravia/internal/document/securefile"
-	"sidravia/internal/installation/layout"
 )
 
 const catalogFileSizeLimit int64 = 1 * 1024 * 1024
@@ -54,7 +53,7 @@ type Catalog struct {
 	unprotectedConsent bool
 	migrationOriginal  []byte
 	migrationBackup    string
-	retainBackup       bool
+	displacedAlpha     *[sha256.Size]byte
 	fallbackPath       string
 	fallbackHash       [sha256.Size]byte
 	fallbackExists     bool
@@ -108,7 +107,7 @@ func OpenActiveCatalog(ctx context.Context, store securefile.SensitiveStore, pat
 	if err != nil || !service {
 		return c, err
 	}
-	if c.retainBackup {
+	if c.displacedAlpha != nil {
 		return nil, document.NewFailure(document.FailurePermissionDenied, nil)
 	}
 	return requireKeyring(c)
@@ -131,7 +130,7 @@ func openCatalog(ctx context.Context, store securefile.SensitiveStore, path stri
 	if backend != nil && store.ProtectionStatus() != securefile.ProtectionProtected {
 		return nil, document.NewFailure(document.FailurePermissionDenied, nil)
 	}
-	var displaced []byte
+	var displaced *[sha256.Size]byte
 	fallback := !exists
 	if previous != "" {
 		if exists {
@@ -141,7 +140,8 @@ func openCatalog(ctx context.Context, store securefile.SensitiveStore, path stri
 				if _, _, _, legacyErr := decodeCatalog(data, false); legacyErr != nil {
 					return nil, e
 				}
-				displaced = data
+				digest := sha256.Sum256(data)
+				displaced = &digest
 			}
 		}
 		if !exists || displaced != nil {
@@ -171,7 +171,7 @@ func openCatalog(ctx context.Context, store securefile.SensitiveStore, path stri
 		record.version = version
 		records[id] = record
 	}
-	catalog := &Catalog{store: store, path: path, migrationOriginal: displaced, retainBackup: displaced != nil, records: records, backend: backend, credentialCleanup: cleanup}
+	catalog := &Catalog{store: store, path: path, displacedAlpha: displaced, records: records, backend: backend, credentialCleanup: cleanup}
 	if previous != "" && (displaced != nil || fallback) {
 		catalog.fallbackPath = previous
 		catalog.fallbackHash = sha256.Sum256(data)
@@ -192,7 +192,7 @@ func openCatalog(ctx context.Context, store securefile.SensitiveStore, path stri
 		if err := json.Unmarshal(data, &envelope); err != nil {
 			return nil, document.NewFailure(document.FailureInvalidDocument, err)
 		}
-		if *envelope.SchemaVersion < catalogSchemaVersion {
+		if *envelope.SchemaVersion < catalogSchemaVersion4 {
 			catalog.migrationOriginal = append([]byte(nil), data...)
 		}
 	}
@@ -572,17 +572,13 @@ func (catalog *Catalog) commitWithOrdinary(ctx context.Context, candidate map[co
 			candidate[id] = record
 		}
 	}
-	var data []byte
-	var err error
-	if catalog.backend == nil {
-		data, err = encodeCatalogDocument(candidate, ordinary)
-	} else {
+	if catalog.backend != nil {
 		if catalog.store.ProtectionStatus() != securefile.ProtectionProtected {
 			return document.NewFailure(document.FailurePermissionDenied, nil)
 		}
-		data, err = encodeCredentialCatalogDocument(candidate, cleanup, ordinary)
 		allow = false
 	}
+	data, err := encodeCatalogDocument(candidate, cleanup, ordinary)
 	if err != nil {
 		return err
 	}
@@ -598,12 +594,14 @@ func (catalog *Catalog) commitWithOrdinary(ctx context.Context, candidate map[co
 		if exists != catalog.fallbackExists || sha256.Sum256(source) != catalog.fallbackHash {
 			return document.NewFailure(document.FailureConflict, nil)
 		}
-		if !catalog.retainBackup {
-			if _, exists, err := catalog.store.Read(ctx, catalog.path, catalogFileSizeLimit); err != nil {
-				return err
-			} else if exists {
-				return document.NewFailure(document.FailureConflict, nil)
-			}
+		// Replace only the validated obsolete file seen at open, or an
+		// absent target. Never preserve a second permanent plaintext copy.
+		current, exists, err := catalog.store.Read(ctx, catalog.path, catalogFileSizeLimit)
+		if err != nil {
+			return err
+		}
+		if exists != (catalog.displacedAlpha != nil) || (exists && sha256.Sum256(current) != *catalog.displacedAlpha) {
+			return document.NewFailure(document.FailureConflict, nil)
 		}
 	} else if ordinary != nil && !catalog.ordinary.Load().explicit && len(catalog.migrationOriginal) == 0 {
 		original, exists, err := catalog.store.Read(ctx, catalog.path, catalogFileSizeLimit)
@@ -632,14 +630,14 @@ func (catalog *Catalog) commitWithOrdinary(ctx context.Context, candidate map[co
 		if err != nil {
 			return err
 		}
-		if confirmed && !catalog.retainBackup {
+		if confirmed {
 			catalog.removeMigrationBackup(context.WithoutCancel(ctx), data)
 		}
 	} else if err := catalog.store.ReplaceSensitive(ctx, catalog.path, data, catalogFileSizeLimit, allow); err != nil {
 		return err
 	}
 	catalog.fallbackPath = ""
-	catalog.retainBackup = false
+	catalog.displacedAlpha = nil
 	catalog.migrationOriginal = nil
 	catalog.migrationBackup = ""
 	catalog.records = candidate
@@ -694,23 +692,7 @@ func (catalog *Catalog) preserveBeforeMigration(ctx context.Context, allow bool)
 		return document.NewFailure(document.FailureAtomicWrite, err)
 	}
 	name := ".configurations.backup-" + hex.EncodeToString(entropy[:]) + ".json"
-	if catalog.retainBackup {
-		name = layout.AlphaBackupName
-	}
 	backup := filepath.Join(filepath.Dir(catalog.path), name)
-	if catalog.retainBackup {
-		bytesOnDisk, exists, err := catalog.store.Read(ctx, backup, catalogFileSizeLimit)
-		if err != nil {
-			return err
-		}
-		if exists {
-			if !bytes.Equal(bytesOnDisk, catalog.migrationOriginal) {
-				return document.NewFailure(document.FailureConflict, nil)
-			}
-			catalog.migrationBackup = backup
-			return unchanged()
-		}
-	}
 	if err := catalog.store.PreserveSensitive(ctx, backup, catalog.migrationOriginal, catalogFileSizeLimit, allow); err != nil {
 		return err
 	}

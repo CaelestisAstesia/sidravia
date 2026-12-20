@@ -44,11 +44,11 @@ func TestCatalogDocumentRoundTripIsDeterministic(t *testing.T) {
 			password: "",
 		},
 	}
-	data, err := encodeCatalogDocument(records, nil)
+	data, err := encodeCatalogDocument(records, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"schemaVersion":4,"configurations":[{"configurationId":"configuration-a","displayName":"First","institutionProfileId":"profile-a","username":"user-a","password":"","networkBindingPolicy":{"mode":"automatically_select_latest_available"},"protocolContextOverride":null,"autoLogin":false,"autoReconnect":false},{"configurationId":"configuration-b","displayName":"Second","institutionProfileId":"profile-b","username":"user-b","password":"password-b","networkBindingPolicy":{"mode":"automatically_select_latest_available"},"protocolContextOverride":{"server":"b"},"autoLogin":false,"autoReconnect":false}]}`
+	want := `{"schemaVersion":7,"configurations":[{"configurationId":"configuration-a","displayName":"First","institutionProfileId":"profile-a","username":"user-a","password":"","networkBindingPolicy":{"mode":"automatically_select_latest_available"},"protocolContextOverride":null,"autoLogin":false,"autoReconnect":false},{"configurationId":"configuration-b","displayName":"Second","institutionProfileId":"profile-b","username":"user-b","password":"password-b","networkBindingPolicy":{"mode":"automatically_select_latest_available"},"protocolContextOverride":{"server":"b"},"autoLogin":false,"autoReconnect":false}],"credentialCleanup":[]}`
 	if string(data) != want {
 		t.Fatalf("encoded document differs: %s", data)
 	}
@@ -85,7 +85,7 @@ func TestDecodeCatalogDocumentRejectsInvalidDocuments(t *testing.T) {
 		{"unknown root", `{"schemaVersion":2,"configurations":[],"extra":true}`, document.FailureInvalidDocument},
 		{"missing field", `{"schemaVersion":2,"configurations":[{"configurationId":"configuration-1"}]}`, document.FailureInvalidDocument},
 		{"old schema", `{"schemaVersion":1,"configurations":[]}`, document.FailureUnsupportedSchemaVersion},
-		{"future schema", `{"schemaVersion":5,"configurations":[]}`, document.FailureUnsupportedSchemaVersion},
+		{"future schema", `{"schemaVersion":8,"configurations":[]}`, document.FailureUnsupportedSchemaVersion},
 		{"duplicate id", `{"schemaVersion":2,"configurations":[` + valid + `,` + valid + `]}`, document.FailureInvalidDocument},
 		{"invalid id", `{"schemaVersion":2,"configurations":[{"configurationId":"Invalid","displayName":"","institutionProfileId":"p","username":"u","password":"","networkBindingPolicy":{"mode":"automatically_select_latest_available"},"protocolContextOverride":null}]}`, document.FailureInvalidDocument},
 		{"trailing", `{"schemaVersion":2,"configurations":[]} {}`, document.FailureInvalidDocument},
@@ -140,7 +140,7 @@ func TestDecodeCatalogDocumentSchemaV3RequiresBothBooleans(t *testing.T) {
 	}
 }
 
-func TestEncodeCatalogDocumentSchemaV3RoundTrip(t *testing.T) {
+func TestEncodeCatalogDocumentAutomationFlagsRoundTrip(t *testing.T) {
 	records := map[connectionconfig.ID]catalogRecord{
 		"configuration-1": {
 			configuration: connectionconfig.Configuration{
@@ -155,7 +155,7 @@ func TestEncodeCatalogDocumentSchemaV3RoundTrip(t *testing.T) {
 			password: "secret",
 		},
 	}
-	data, err := encodeCatalogDocument(records, nil)
+	data, err := encodeCatalogDocument(records, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,5 +260,68 @@ func TestCatalogValidUnicodeAndSchema(t *testing.T) {
 	raw := []byte(strings.Replace(catalogIntegrityJSON(4, "secret"), `"configurationId":`, `"\u0063onfigurationId":`, 1))
 	if _, e := decodeCatalogDocument(raw); e != nil {
 		t.Fatal("escaped canonical key rejected")
+	}
+}
+
+func TestCatalogVersionSevenAcrossStorageAndAutomationModes(t *testing.T) {
+	for _, backend := range []bool{false, true} {
+		for _, explicit := range []bool{false, true} {
+			t.Run(fmt.Sprintf("backend=%t/explicit=%t", backend, explicit), func(t *testing.T) {
+				ctx := t.Context()
+				_, store, wallet, path := newCredentialCatalogTest(t)
+				open := func() *Catalog {
+					var c *Catalog
+					var err error
+					if backend {
+						c, err = OpenCatalogWithCredentials(ctx, store, path, wallet)
+					} else {
+						c, err = OpenCatalog(ctx, store, path)
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					return c
+				}
+				c := open()
+				value := credentialConfig()
+				value.AutoLogin = true
+				if _, err := c.Create(ctx, value, "synthetic", false); err != nil {
+					t.Fatal(err)
+				}
+				if explicit {
+					off := false
+					if _, err := c.UpdateOrdinaryAutomation(ctx, OrdinaryAutomationUpdate{AutoLogin: &off}, false); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if !bytes.Contains(store.data, []byte(`"schemaVersion":7`)) || !bytes.Contains(store.data, []byte(`"credentialCleanup":[]`)) {
+					t.Fatal("expected version 7 and an empty cleanup queue")
+				}
+				c = open()
+				if c.HasOrdinaryAutomation() != explicit || c.OrdinaryAutomation().AutoLogin == explicit {
+					t.Fatal("inherited login confused with explicit opt-out")
+				}
+				if backend {
+					if _, err := OpenCatalog(ctx, store, path); err == nil {
+						t.Fatal("plain reader accepted a keyring reference")
+					}
+				} else if _, err := OpenKeyringOnlyCatalog(ctx, store, path, wallet); err == nil {
+					t.Fatal("service accepted plaintext")
+				}
+			})
+		}
+	}
+}
+
+func TestPlainCatalogCannotDiscardPendingCredentialCleanup(t *testing.T) {
+	for _, raw := range []string{
+		`{"schemaVersion":7,"configurations":[]}`,
+		`{"schemaVersion":7,"configurations":[],"credentialCleanup":null}`,
+		`{"schemaVersion":7,"configurations":[],"credentialCleanup":[{"reference":"0123456789abcdef0123456789abcdef"}]}`,
+		`{"schemaVersion":4,"configurations":[],"credentialCleanup":null}`,
+	} {
+		if _, err := decodeCatalogDocument([]byte(raw)); err == nil {
+			t.Fatal("accepted invalid or unowned cleanup state")
+		}
 	}
 }

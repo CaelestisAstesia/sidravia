@@ -199,7 +199,7 @@ func TestCatalogCommitEnforcesReadableSizeLimit(t *testing.T) {
 	candidate := map[connectionconfig.ID]catalogRecord{
 		configuration.ConfigurationID: {configuration: configuration, password: ""},
 	}
-	emptyData, err := encodeCatalogDocument(candidate, nil)
+	emptyData, err := encodeCatalogDocument(candidate, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestCatalogCommitEnforcesReadableSizeLimit(t *testing.T) {
 	}
 	atLimitPassword := strings.Repeat("x", atLimitLength)
 	candidate[configuration.ConfigurationID] = catalogRecord{configuration: configuration, password: atLimitPassword}
-	atLimitData, err := encodeCatalogDocument(candidate, nil)
+	atLimitData, err := encodeCatalogDocument(candidate, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestCatalogCommitEnforcesReadableSizeLimit(t *testing.T) {
 	}
 	underPassword := strings.Repeat("x", atLimitLength-1)
 	candidate[configuration.ConfigurationID] = catalogRecord{configuration: configuration, password: underPassword}
-	underData, err := encodeCatalogDocument(candidate, nil)
+	underData, err := encodeCatalogDocument(candidate, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -503,7 +503,7 @@ func TestCatalogOverrideReplaceOmitClearCloneAndFailedCommit(t *testing.T) {
 			Override json.RawMessage `json:"protocolContextOverride"`
 		} `json:"configurations"`
 	}
-	if err := json.Unmarshal(store.data, &doc); err != nil || doc.SchemaVersion != 4 || len(doc.Configurations) != 1 || string(doc.Configurations[0].Override) != "null" {
+	if err := json.Unmarshal(store.data, &doc); err != nil || doc.SchemaVersion != 7 || len(doc.Configurations) != 1 || string(doc.Configurations[0].Override) != "null" {
 		t.Fatal("existing schema/null persistence changed")
 	}
 }

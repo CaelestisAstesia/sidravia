@@ -2,6 +2,8 @@ package configstore
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,7 +13,7 @@ import (
 )
 
 func TestActiveCatalogFallback(t *testing.T) {
-	for _, tc := range []string{"v5", "v7", "alpha collision", "future", "corrupt", "absent", "source changed", "target appeared"} {
+	for _, tc := range []string{"v5", "v7", "alpha collision", "alpha changed", "future", "corrupt", "absent", "source changed", "target appeared"} {
 		t.Run(tc, func(t *testing.T) {
 			ctx := t.Context()
 			dir := t.TempDir()
@@ -38,12 +40,21 @@ func TestActiveCatalogFallback(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if tc == "v5" {
+				saved = bytes.Replace(saved, []byte(`"schemaVersion":7`), []byte(`"schemaVersion":5`), 1)
+				if !bytes.Contains(saved, []byte(`"schemaVersion":5`)) {
+					t.Fatal("missing v5 fixture")
+				}
+				if err = os.WriteFile(previous, saved, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if tc == "absent" {
 				if err = os.Remove(previous); err != nil {
 					t.Fatal(err)
 				}
 			}
-			collision := map[string][]byte{"alpha collision": legacyCatalogFixture(), "future": []byte(`{"schemaVersion":999,"configurations":[]}`), "corrupt": []byte("bad")}[tc]
+			collision := map[string][]byte{"alpha collision": legacyCatalogFixture(), "alpha changed": legacyCatalogFixture(), "future": []byte(`{"schemaVersion":999,"configurations":[]}`), "corrupt": []byte("bad")}[tc]
 			if collision != nil {
 				if err = os.WriteFile(active, collision, 0600); err != nil {
 					t.Fatal(err)
@@ -68,9 +79,9 @@ func TestActiveCatalogFallback(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc == "source changed" || tc == "target appeared" {
+			if tc == "source changed" || tc == "target appeared" || tc == "alpha changed" {
 				file := previous
-				if tc == "target appeared" {
+				if tc != "source changed" {
 					file = active
 				}
 				changed := append(saved, ' ')
@@ -99,13 +110,13 @@ func TestActiveCatalogFallback(t *testing.T) {
 			}
 			if tc == "alpha collision" {
 				matches, _ := filepath.Glob(filepath.Join(dir, ".configurations.backup-*.json"))
-				if len(matches) != 1 {
-					t.Fatal(matches)
+				if len(matches) != 0 {
+					t.Fatal("unexpected permanent plaintext backup", matches)
 				}
-				backup, _ := os.ReadFile(matches[0])
-				if !bytes.Equal(backup, collision) {
-					t.Fatal("lost historical catalog")
-				}
+			}
+			current, err := os.ReadFile(active)
+			if err != nil || !bytes.Contains(current, []byte(`"schemaVersion":7`)) || bytes.Contains(current, []byte("synthetic-password")) {
+				t.Fatal("active catalog not replaced with version 7")
 			}
 			before, err := os.ReadFile(previous)
 			if err != nil || !bytes.Equal(before, saved) {
@@ -116,5 +127,57 @@ func TestActiveCatalogFallback(t *testing.T) {
 				t.Fatal("did not prefer active catalog", err)
 			}
 		})
+	}
+}
+
+type interruptedAlphaStore struct {
+	*securefile.SecureStore
+	failure error
+}
+
+func (s *interruptedAlphaStore) ReplaceSensitive(ctx context.Context, path string, data []byte, limit int64, allow bool) error {
+	if s.failure != nil {
+		return s.failure
+	}
+	return s.SecureStore.ReplaceSensitive(ctx, path, data, limit, allow)
+}
+
+func TestAlphaReplacementOnlyOnSuccessfulDesktopCommit(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	target := filepath.Join(root, layout.ConfigurationsFileName)
+	previous := filepath.Join(root, layout.PreviousConfigurationsFileName)
+	original := legacyCatalogFixture()
+	if err := os.WriteFile(target, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	secure, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &interruptedAlphaStore{SecureStore: secure, failure: errors.New("interrupted")}
+	_, _, wallet, _ := newCredentialCatalogTest(t)
+	c, err := OpenActiveCatalog(ctx, store, target, previous, wallet, false)
+	if err != nil || len(c.records) != 0 {
+		t.Fatal("unexpected alpha import", err)
+	}
+	off := false
+	update := OrdinaryAutomationUpdate{AutoLogin: &off}
+	if _, err = c.UpdateOrdinaryAutomation(ctx, update, false); !errors.Is(err, store.failure) {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(target); err != nil || !bytes.Equal(got, original) {
+		t.Fatal("lost old file after failed replacement")
+	}
+	store.failure = nil
+	if _, err = c.UpdateOrdinaryAutomation(ctx, update, false); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenActiveCatalog(ctx, store, target, previous, wallet, false)
+	if err != nil || !reopened.HasOrdinaryAutomation() || len(reopened.records) != 0 {
+		t.Fatal("retry did not settle", err)
+	}
+	if _, err = os.Stat(filepath.Join(root, layout.AlphaBackupName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("unexpected permanent backup", err)
 	}
 }

@@ -146,7 +146,7 @@ func TestRemovingUnselectedLegacyLoginConflictPreservesOrdinaryPolicy(t *testing
 		record.configuration.AutoLogin = true
 		catalog.records[id] = record
 	}
-	store.data, err = encodeCatalogDocument(catalog.records, nil)
+	store.data, err = encodeCatalogDocument(catalog.records, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,10 +15,10 @@ import (
 	"sidravia/internal/document/jsondoc"
 )
 
-const ordinaryCredentialCatalogSchemaVersion uint64 = 7
+const catalogSchemaVersion uint64 = 7
 const ordinaryCatalogSchemaVersion uint64 = 6
 const credentialCatalogSchemaVersion uint64 = 5
-const catalogSchemaVersion uint64 = 4
+const catalogSchemaVersion4 uint64 = 4
 const catalogSchemaVersion3 uint64 = 3
 const catalogSchemaVersion2 uint64 = 2
 
@@ -66,6 +66,7 @@ type catalogDocumentOutput struct {
 	OrdinaryAutomation *OrdinaryAutomation             `json:"ordinaryAutomation,omitempty"`
 	SchemaVersion      uint64                          `json:"schemaVersion"`
 	Configurations     []persistentConfigurationOutput `json:"configurations"`
+	CredentialCleanup  []credentialCleanup             `json:"credentialCleanup"`
 }
 
 func (entry *credentialCleanup) UnmarshalJSON(data []byte) error {
@@ -114,7 +115,7 @@ func decodeCatalog(data []byte, withCredentials bool) (map[connectionconfig.ID]c
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	records, err := decodeCatalogConfigurations(*document.Configurations, *document.SchemaVersion)
+	records, err := decodeCatalogConfigurations(*document.Configurations, *document.SchemaVersion, withCredentials)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -136,6 +137,7 @@ func decodeCatalogEnvelope(data []byte, withCredentials bool) (catalogDocumentEn
 	var empty catalogDocumentEnvelope
 	var preliminary struct {
 		Configurations []json.RawMessage `json:"configurations"`
+		Cleanup        json.RawMessage   `json:"credentialCleanup"`
 	}
 	if err := json.Unmarshal(data, &preliminary); err != nil {
 		return empty, persistence.NewFailure(persistence.FailureInvalidDocument, err)
@@ -144,10 +146,7 @@ func decodeCatalogEnvelope(data []byte, withCredentials bool) (catalogDocumentEn
 	for i := range pointers {
 		pointers[i] = fmt.Sprintf("/configurations/%d/protocolContextOverride", i)
 	}
-	allowed := []string{"schemaVersion", "configurations", "ordinaryAutomation"}
-	if withCredentials {
-		allowed = append(allowed, "credentialCleanup")
-	}
+	allowed := []string{"schemaVersion", "configurations", "ordinaryAutomation", "credentialCleanup"}
 	var document catalogDocumentEnvelope
 	if err := decodeCatalogObject(data, &document, allowed, pointers...); err != nil {
 		return empty, err
@@ -155,32 +154,41 @@ func decodeCatalogEnvelope(data []byte, withCredentials bool) (catalogDocumentEn
 	if document.SchemaVersion == nil || document.Configurations == nil {
 		return empty, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
 	}
-	switch *document.SchemaVersion {
-	case catalogSchemaVersion2, catalogSchemaVersion3, catalogSchemaVersion, ordinaryCatalogSchemaVersion:
-		if withCredentials {
-			return empty, persistence.NewFailure(persistence.FailureUnsupportedSchemaVersion, nil)
+	version := *document.SchemaVersion
+	switch version {
+	case catalogSchemaVersion:
+		// Version 7 has one shape. An absent ordinary policy inherits
+		// per-configuration flags; an explicit policy takes precedence.
+		if document.CredentialCleanup == nil || (!withCredentials && len(*document.CredentialCleanup) != 0) {
+			return empty, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
 		}
-	case credentialCatalogSchemaVersion, ordinaryCredentialCatalogSchemaVersion:
+	case credentialCatalogSchemaVersion:
 		if !withCredentials {
 			return empty, persistence.NewFailure(persistence.FailureUnsupportedSchemaVersion, nil)
 		}
-		if document.CredentialCleanup == nil {
+		if document.CredentialCleanup == nil || len(document.OrdinaryAutomation) != 0 {
+			return empty, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
+		}
+	case catalogSchemaVersion2, catalogSchemaVersion3, catalogSchemaVersion4, ordinaryCatalogSchemaVersion:
+		if withCredentials {
+			return empty, persistence.NewFailure(persistence.FailureUnsupportedSchemaVersion, nil)
+		}
+		if preliminary.Cleanup != nil || (version == ordinaryCatalogSchemaVersion) != (len(document.OrdinaryAutomation) != 0) {
 			return empty, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
 		}
 	default:
 		return empty, persistence.NewFailure(persistence.FailureUnsupportedSchemaVersion, nil)
 	}
-	hasOrdinary := *document.SchemaVersion == ordinaryCatalogSchemaVersion || *document.SchemaVersion == ordinaryCredentialCatalogSchemaVersion
-	if hasOrdinary != (len(document.OrdinaryAutomation) > 0) {
-		return empty, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
-	}
 	return document, nil
 }
 
-func decodeCatalogConfigurations(rawConfigurations []json.RawMessage, schemaVersion uint64) (map[connectionconfig.ID]catalogRecord, error) {
+func decodeCatalogConfigurations(rawConfigurations []json.RawMessage, schemaVersion uint64, withCredentials bool) (map[connectionconfig.ID]catalogRecord, error) {
 	result := make(map[connectionconfig.ID]catalogRecord, len(rawConfigurations))
-	allowed := []string{"configurationId", "displayName", "institutionProfileId", "username", "password", "networkBindingPolicy", "protocolContextOverride", "autoLogin", "autoReconnect"}
-	if schemaVersion == credentialCatalogSchemaVersion || schemaVersion == ordinaryCredentialCatalogSchemaVersion {
+	allowed := []string{"configurationId", "displayName", "institutionProfileId", "username", "password", "networkBindingPolicy", "protocolContextOverride"}
+	if schemaVersion != catalogSchemaVersion2 {
+		allowed = append(allowed, "autoLogin", "autoReconnect")
+	}
+	if withCredentials {
 		allowed = append(allowed, "credentialReference")
 	}
 	for _, raw := range rawConfigurations {
@@ -211,30 +219,23 @@ func decodeCatalogConfigurations(rawConfigurations []json.RawMessage, schemaVers
 		if err := json.Unmarshal(in.NetworkBindingPolicy, &policyFields); err != nil {
 			return nil, persistence.NewFailure(persistence.FailureInvalidDocument, err)
 		}
-		if schemaVersion < catalogSchemaVersion {
-			if len(policyFields) != 1 || storedBinding.InterfaceID != nil || storedBinding.LocalIPv4Address != nil || policy.Mode != binding.AutomaticallySelectLatestAvailable {
+		switch policy.Mode {
+		case binding.AutomaticallySelectLatestAvailable:
+			if len(policyFields) != 1 {
 				return nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
 			}
-		} else {
-			var fields map[string]json.RawMessage
-			if err := json.Unmarshal(in.NetworkBindingPolicy, &fields); err != nil {
+		case binding.ExplicitInterfaceAndLocalIPv4:
+			if schemaVersion < catalogSchemaVersion4 || len(policyFields) != 3 || storedBinding.InterfaceID == nil || storedBinding.LocalIPv4Address == nil {
+				return nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
+			}
+			address, err := netip.ParseAddr(*storedBinding.LocalIPv4Address)
+			if err != nil || address.String() != *storedBinding.LocalIPv4Address {
 				return nil, persistence.NewFailure(persistence.FailureInvalidDocument, err)
 			}
-			if policy.Mode == binding.AutomaticallySelectLatestAvailable {
-				if len(fields) != 1 {
-					return nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
-				}
-			} else {
-				if policy.Mode != binding.ExplicitInterfaceAndLocalIPv4 || len(fields) != 3 || storedBinding.InterfaceID == nil || storedBinding.LocalIPv4Address == nil {
-					return nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
-				}
-				address, err := netip.ParseAddr(*storedBinding.LocalIPv4Address)
-				if err != nil || address.String() != *storedBinding.LocalIPv4Address {
-					return nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
-				}
-				policy.InterfaceID = *storedBinding.InterfaceID
-				policy.LocalIPv4Address = address
-			}
+			policy.InterfaceID = *storedBinding.InterfaceID
+			policy.LocalIPv4Address = address
+		default:
+			return nil, persistence.NewFailure(persistence.FailureInvalidDocument, nil)
 		}
 		if err := jsondoc.ValidateOpaqueObjectOrNull(in.ProtocolContextOverride); err != nil {
 			return nil, err
@@ -288,19 +289,7 @@ func decodeCatalogConfigurations(rawConfigurations []json.RawMessage, schemaVers
 	return result, nil
 }
 
-func encodeCatalogDocument(records map[connectionconfig.ID]catalogRecord, ordinary *OrdinaryAutomation) ([]byte, error) {
-	configurations, err := encodeCatalogConfigurations(records)
-	if err != nil {
-		return nil, err
-	}
-	version := catalogSchemaVersion
-	if ordinary != nil {
-		version = ordinaryCatalogSchemaVersion
-	}
-	return jsondoc.MarshalDeterministic(catalogDocumentOutput{SchemaVersion: version, Configurations: configurations, OrdinaryAutomation: ordinary})
-}
-
-func encodeCredentialCatalogDocument(records map[connectionconfig.ID]catalogRecord, cleanup []credentialCleanup, ordinary *OrdinaryAutomation) ([]byte, error) {
+func encodeCatalogDocument(records map[connectionconfig.ID]catalogRecord, cleanup []credentialCleanup, ordinary *OrdinaryAutomation) ([]byte, error) {
 	if !validCredentialReferences(records, cleanup) {
 		return nil, persistence.NewFailure(persistence.FailureInvalidArgument, nil)
 	}
@@ -311,16 +300,9 @@ func encodeCredentialCatalogDocument(records map[connectionconfig.ID]catalogReco
 	if cleanup == nil {
 		cleanup = []credentialCleanup{}
 	}
-	version := credentialCatalogSchemaVersion
-	if ordinary != nil {
-		version = ordinaryCredentialCatalogSchemaVersion
-	}
-	return jsondoc.MarshalDeterministic(struct {
-		catalogDocumentOutput
-		CredentialCleanup []credentialCleanup `json:"credentialCleanup"`
-	}{
-		catalogDocumentOutput{SchemaVersion: version, Configurations: configurations, OrdinaryAutomation: ordinary},
-		cleanup,
+	return jsondoc.MarshalDeterministic(catalogDocumentOutput{
+		SchemaVersion: catalogSchemaVersion, Configurations: configurations,
+		OrdinaryAutomation: ordinary, CredentialCleanup: cleanup,
 	})
 }
 
