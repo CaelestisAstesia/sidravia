@@ -171,13 +171,12 @@ def build(root, archive, output, release, env, source, current_source, *, core=F
         portable['source'] = source
     else:
         from linux_development import read_portable_receipt
-        portable = read_portable_receipt(archive)
+        portable = read_portable_receipt(archive, version)
     if portable['target'] != target or portable['payloadKind'] != ('core' if core else 'gui'):
         raise ValueError('RPM input target or package kind mismatch')
     expected_archive_hash = portable['artifactHashes'].get(archive.name)
     if not same_source(portable['source'], source) or expected_archive_hash is None:
         raise ValueError('RPM input must be the exact clean-source verified portable')
-    version = portable['version']
     rpmver = rpm_version(version)
     local = root / '.local'
     local.mkdir(exist_ok=True)

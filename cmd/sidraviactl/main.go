@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"sidravia"
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/logging"
 	"sidravia/internal/cli"
@@ -18,10 +19,7 @@ import (
 	"sidravia/internal/update/invocation"
 )
 
-var (
-	ProductVersion = "0.5.0-alpha.1"
-	BuildID        = "dev"
-)
+var BuildID = "dev"
 
 func main() {
 	if len(os.Args) == 2 && (os.Args[1] == "rpm-erase-user-registration" || os.Args[1] == "deb-erase-user-registration") {
@@ -78,7 +76,7 @@ func run(args []string, stderr io.Writer) int {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
-		if err := daemonctl.CheckPackageServiceIPC(ctx, daemonctl.Identity{ProductVersion: ProductVersion, BuildID: BuildID}, pid, strings.TrimSuffix(args[0], "-user-service-ready")); err != nil {
+		if err := daemonctl.CheckPackageServiceIPC(ctx, daemonctl.Identity{ProductVersion: sidravia.ProductVersion, BuildID: BuildID}, pid, strings.TrimSuffix(args[0], "-user-service-ready")); err != nil {
 			return 1
 		}
 		return 0
@@ -98,7 +96,7 @@ func run(args []string, stderr io.Writer) int {
 		}
 		return 0
 	}
-	err := cli.RunWithIdentity(args, ProductVersion, BuildID)
+	err := cli.RunWithIdentity(args, sidravia.ProductVersion, BuildID)
 	if err != nil {
 		_ = cli.WriteError(stderr, err)
 	}

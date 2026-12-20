@@ -36,6 +36,8 @@ def classify(path):
         return ('gui',), 'bundled GUI resource, including runtime-loaded license text', 'Affected-page visual/interaction review'
     if path.startswith('docs/') or p.suffix.lower() == '.md' or path in ('LICENSE', 'NOTICE', '.gitignore'):
         return (), 'documentation or repository metadata; no executable check inferred', None
+    if path in ('VERSION', 'version.go'):
+        return SCOPES, 'shared product version', 'Verify packaged application and installer versions'
     if path in ('go.mod', 'go.sum'):
         return ('go',), 'Go dependency/toolchain change', None
     if path.startswith(('packaging/', 'scripts/', 'tools/build/')):
@@ -79,7 +81,7 @@ def recommend(root, args, identity):
         scopes, reason, manual = classify(path)
         selected.update(scopes)
         # Platform-specific source and module changes warrant compile contracts.
-        cross |= path in ('go.mod', 'go.sum') or (
+        cross |= path in ('go.mod', 'go.sum', 'VERSION', 'version.go') or (
             path.endswith('.go') and any(token in PurePosixPath(path).stem
                                        for token in ('_windows', '_linux', '_darwin', '_unix', '_amd64', '_arm64')))
         decisions.append({'path': path, 'scopes': list(scopes), 'reason': reason, 'manual': manual})

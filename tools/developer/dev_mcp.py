@@ -84,7 +84,7 @@ class Manifest(Request):
 
 class Package(Request):
     """Build and verify a Core archive on Linux from clean source. Use new .local output."""
-    version: str
+    version: str | None = None
     output: str
     target: Literal["linux-amd64", "linux-arm64", "windows-amd64", "windows-arm64"]
 
@@ -93,7 +93,7 @@ class Linux(Request):
     """Build a Linux GUI archive or wrap an existing portable as RPM/DEB. Use new .local output."""
     artifact: Literal["package", "rpm", "rpm-core", "deb", "deb-core"]
     output: str
-    version: str
+    version: str | None = None
     archive: str | None = None
     with_core: bool = False
     desktop_only: bool = False

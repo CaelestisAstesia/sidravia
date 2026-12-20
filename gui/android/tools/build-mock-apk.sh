@@ -18,10 +18,9 @@ cd "$root"
 git diff --quiet
 git diff --cached --quiet
 commit=$(git rev-parse HEAD)
-# Match the embedded Core's probe version instead of the shared pubspec placeholder.
-version=$(awk -F'"' '/^[[:space:]]*ProductVersion[[:space:]]*=/ {print $2}' cmd/sidravia-android/main_android.go)
+version=$(cat VERSION)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+[-.a-zA-Z0-9]*$ ]] || {
-    echo "cannot identify the Android Core probe version" >&2
+    echo "cannot identify the product version from VERSION" >&2
     exit 1
 }
 CC="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang" \

@@ -1,6 +1,6 @@
 # Development commands
 
-Run from the repository root with Python 3 and the Go version pinned in `go.mod` on PATH. For GUI commands, pass the pinned Flutter executable with `--flutter /absolute/path/to/flutter` unless you have already configured the local default. In packaging examples, the supplied version labels the resulting local artifacts.
+Run from the repository root with Python 3 and the Go version pinned in `go.mod` on PATH. For GUI commands, pass the pinned Flutter executable with `--flutter /absolute/path/to/flutter` unless you have already configured the local default. Edit only the root `VERSION` to change the product version (one line, no leading `v`). Go embeds it. The build commands pass it to Flutter and derive Windows build numbers from it. For source builds, optional `--version` checks the expected value and cannot override it.
 `dev.py` uses the existing verifier and distribution producer/consumer. It does
 not install, authenticate, sign, upload or publish. `release download` makes only
 the explicitly requested public HTTPS reads. Only explicit development
@@ -98,11 +98,10 @@ starting the build matrix. The preflight emits the Windows PE build number used
 by both Windows architectures and exercises the combined Windows ZIP and MSI
 input producer with fixtures before any Flutter build. Native Windows payload
 construction, portable archive acceptance, Wixl setup, MSI authoring, and Linux
-portable and system packaging each have their own step results. Fix invalid
-dispatch inputs in a new dispatch.
+portable and system packaging each have their own step results. Package reads `VERSION` from the selected commit.
 
 When a change affects the shared payload, its manifests, or release-input
-handoff, use a valid version to exercise Package on the candidate commit and
+handoff, exercise Package on the candidate commit and
 inspect the affected archives and receipts. Verify covers source tests and
 compilation. Native installer acceptance covers the installed form and its
 lifecycle.
@@ -119,7 +118,7 @@ whose source or build inputs changed.
 runs Release GUI/backend IPC smoke, native close-to-tray and explicit exit, and
 the Flutter Windows integration test. `-Stage Smoke|Exit|Integration` selects
 one phase. Use a native Flutter SDK and matching binaries in a separate sandbox
-for each x86_64 or ARM64 host. Smoke checks the GUI relay process and the
+for each x86_64 or ARM64 host. Include the source commit’s `VERSION` next to `gui/`. Smoke checks the GUI relay process and the
 legacy WebSocket snapshot separately. Integration exercises real pipe traffic,
 stale generation rejection and idle reuse. The default All builds the production Release bundle. Running Smoke
 or Exit alone requires an existing Release bundle from a prior build. The harness uses the existing sandbox ownership marker and loopback
@@ -195,7 +194,7 @@ Run from Windows or WSL with Windows PowerShell interop:
 ```bash
 python3 tools/developer/dev.py windows
 python3 tools/developer/dev.py windows --check-gui
-python3 tools/developer/dev.py windows --package --version 0.6.0-alpha.1 --windows-python 'C:\Python314\python.exe'
+python3 tools/developer/dev.py windows --package --windows-python 'C:\Python314\python.exe'
 ```
 
 The Python path is an example. Supply your installed native executable. Defaults are `D:\Tools\Flutter\3.47.0\flutter\bin\flutter.bat`,
@@ -311,10 +310,10 @@ From a clean Linux amd64 checkout, choose an absent output directory whose paren
 exists (the repository's ignored `dist/` path is suitable):
 
 ```bash
-python3 tools/developer/dev.py package --version 0.5.0-alpha.1 --output dist/linux-amd64
-python3 tools/developer/dev.py package --target linux-arm64 --version 0.5.0-alpha.1 --output dist/linux-arm64
-python3 tools/developer/dev.py package --target windows-arm64 --version 0.5.0-alpha.1 --output dist/windows-arm64
-python3 tools/developer/dev.py package --target windows-amd64 --version 0.5.0-alpha.1 --output dist/windows-amd64-core
+python3 tools/developer/dev.py package --output dist/linux-amd64
+python3 tools/developer/dev.py package --target linux-arm64 --output dist/linux-arm64
+python3 tools/developer/dev.py package --target windows-arm64 --output dist/windows-arm64
+python3 tools/developer/dev.py package --target windows-amd64 --output dist/windows-amd64-core
 ```
 
 The Go core producer omits CGO and uses an ARMv8.0 baseline on ARM64. Linux
@@ -396,10 +395,10 @@ From a clean isolated candidate on Fedora 45 x86_64:
 ```sh
 python3 tools/developer/dev.py linux --check-gui
 mkdir -p .local
-python3 tools/developer/dev.py linux --package --version 0.5.0-alpha.1 --output .local/linux-portable-output
+python3 tools/developer/dev.py linux --package --output .local/linux-portable-output
 ```
 
-The fixed Flutter SDK builds the GUI with the requested build name. The existing
+The fixed Flutter SDK builds the GUI with the name from `VERSION`. The existing
 Go distribution producer rebuilds version-bound sibling tools and owns public
 profiles/portable marker; the consumer verifies exact bytes and executable modes.
 Formal packaging skips development CTL/daemon builds. Desktop path_provider does
@@ -423,7 +422,7 @@ After producing the archive, accept that exact clean-source package on the
 current KDE/Wayland desktop with:
 
 ```sh
-python3 tools/developer/dev.py linux --verify-package .local/linux-portable-output/sidravia-v0.5.0-alpha.1-linux-amd64-gui-portable.tar.xz
+python3 tools/developer/dev.py linux --verify-package .local/linux-portable-output/sidravia-v$(cat VERSION)-linux-amd64-gui-portable.tar.xz
 ```
 
 This checks the local producer receipt before extracting into an owned directory
@@ -464,9 +463,9 @@ and user-data/upgrade rules: [linux-rpm.md](../../docs/linux-rpm.md).
 
 ```sh
 mkdir -p .local
-python3 tools/developer/dev.py linux --package --version 0.5.0-alpha.1 --output .local/rpm-portable-input
-python3 tools/developer/dev.py linux --rpm .local/rpm-portable-input/sidravia-v0.5.0-alpha.1-linux-amd64-gui-portable.tar.xz --rpm-release 1 --output .local/rpm-r1
-python3 tools/developer/dev.py linux --rpm .local/rpm-portable-input/sidravia-v0.5.0-alpha.1-linux-amd64-gui-portable.tar.xz --rpm-release 2 --output .local/rpm-r2
+python3 tools/developer/dev.py linux --package --output .local/rpm-portable-input
+python3 tools/developer/dev.py linux --rpm .local/rpm-portable-input/sidravia-v$(cat VERSION)-linux-amd64-gui-portable.tar.xz --rpm-release 1 --output .local/rpm-r1
+python3 tools/developer/dev.py linux --rpm .local/rpm-portable-input/sidravia-v$(cat VERSION)-linux-amd64-gui-portable.tar.xz --rpm-release 2 --output .local/rpm-r2
 python3 tools/developer/dev.py linux --verify-rpm-upgrade .local/rpm-r1/sidravia-0.5.0~alpha.1-1.x86_64.rpm .local/rpm-r2/sidravia-0.5.0~alpha.1-2.x86_64.rpm --flutter /absolute/path/to/flutter
 ```
 
@@ -510,7 +509,7 @@ the full `sidravia` package because both own the same installation paths.
 Use the exact verified core portable archive from the current clean source:
 
 ```bash
-python3 tools/developer/dev.py linux --rpm-core dist/linux-amd64/sidravia-v0.5.0-alpha.1-linux-amd64-core-portable.tar.xz --version 0.5.0-alpha.1 --output dist/rpm-core
+python3 tools/developer/dev.py linux --rpm-core dist/linux-amd64/sidravia-v$(cat VERSION)-linux-amd64-core-portable.tar.xz --output dist/rpm-core
 ```
 
 Use an absent output directory with an existing parent. Core RPM lifecycle
@@ -523,7 +522,7 @@ Use Debian 13 on the target architecture. Install the build dependencies in the 
 
 ```sh
 python3 tools/developer/dev.py linux --deb "$GUI_PORTABLE" --output "$NEW_GUI_DEB_OUTPUT"
-python3 tools/developer/dev.py linux --deb-core "$CORE_PORTABLE" --version "$PRODUCT_VERSION" --output "$NEW_CORE_DEB_OUTPUT"
+python3 tools/developer/dev.py linux --deb-core "$CORE_PORTABLE" --output "$NEW_CORE_DEB_OUTPUT"
 ```
 
 The repository keeps the Debian recipe in `packaging/linux/debian/`. The
@@ -1071,7 +1070,7 @@ window/tray/DPI behavior, installation, campus or release acceptance.
 
 ## Linux XZ portable archives
 
-For a paired build, use `dev.py linux --package --with-core --version VERSION --output OUTPUT` with the pinned Flutter SDK.
+For a paired build, use `dev.py linux --package --with-core --output OUTPUT` with the pinned Flutter SDK.
 The GUI and Core archives are in `OUTPUT/portable` and `OUTPUT/core`. Both verification receipts and
 the Flutter input are in `OUTPUT/portable.producer`. Each archive has its own inventory and checksums.
 Linux and Windows package jobs batch the Go commands and reuse the resulting binaries within
@@ -1080,7 +1079,7 @@ one target environment. The Windows MSI updater and service checker stay out of 
 To build Core alone, run the following command.
 
 ```bash
-python3 tools/developer/dev.py package --target linux-amd64 --version VERSION --output OUTPUT_XZ
+python3 tools/developer/dev.py package --target linux-amd64 --output OUTPUT_XZ
 ```
 
 Encoding requires the verified build-only XZ Utils **5.8.3**, using four threads,
@@ -1173,7 +1172,7 @@ x64 system MSI and receipt directly under
 `inputs/sidravia-v<VERSION>-windows-amd64-system/`.
 
 ```sh
-python3 tools/developer/stage_release.py --directory "$CANDIDATE" --version "$VERSION" --build-id "$BUILD_ID" --publisher-key "$PUBLIC_KEY"
+python3 tools/developer/stage_release.py --directory "$CANDIDATE" --build-id "$BUILD_ID" --publisher-key "$PUBLIC_KEY"
 ```
 
 Staging verifies the package inventory, build identity and artifact hashes.

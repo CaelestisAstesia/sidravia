@@ -162,7 +162,7 @@ def binary_identity(path: Path, role: str, target: str, version: str, build_id: 
         return False
     flags = shlex.split(settings.get('-ldflags', ''))
     assignments = [flags[i + 1] for i, value in enumerate(flags[:-1]) if value == '-X']
-    for key, value in (('main.ProductVersion', version), ('main.BuildID', build_id)):
+    for key, value in (('sidravia.ProductVersion', version), ('main.BuildID', build_id)):
         require([entry for entry in assignments if entry.startswith(key + '=')] == [key + '=' + value], 'binary_identity_mismatch')
     return True
 

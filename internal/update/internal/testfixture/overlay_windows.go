@@ -54,7 +54,7 @@ func (o *WindowsOverlay) BuildProduct(overlayPath, target, version, build string
 // BuildCommands builds selected entry points with synthetic publisher and download inputs.
 func (o *WindowsOverlay) BuildCommands(overlayPath, target, version, build string, roles ...string) {
 	o.t.Helper()
-	ldflags := "-X main.ProductVersion=" + version + " -X main.BuildID=" + build
+	ldflags := "-X sidravia.ProductVersion=" + version + " -X main.BuildID=" + build
 	for _, role := range roles {
 		cmd := exec.Command(filepath.Join(runtime.GOROOT(), "bin/go.exe"),
 			"build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-overlay", overlayPath,

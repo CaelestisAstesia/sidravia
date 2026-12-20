@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 
+	"sidravia"
 	"sidravia/internal/background/logging"
 	"sidravia/internal/background/management"
 	"sidravia/internal/installation/layout"
@@ -21,7 +22,6 @@ import (
 	"sidravia/internal/update/query"
 )
 
-var ProductVersion = "0.5.0-alpha.1"
 var BuildID = "dev"
 
 const usage = "sidraviamanager: status [--directory absolute-path | --layout] | path enable | path disable | autostart set gui | autostart set daemon | autostart disable\nOn Windows, the machine MSI supports service status, start and stop for the designated operator.\nFrom the installed manager as an elevated administrator, preview service operator grant|revoke|automatic|manual for your own account with the service stopped. Only the designated operator may change startup. Grant and revoke require manual startup. Verify operatorSID, productCode, productVersion and executable before repeating with --confirm TOKEN. Alternatively, service operator grant|revoke|automatic|manual --interactive asks for confirmation in Windows and returns only an exit code (3 if declined).\nLinux also supports service <action>, including restart --log-level LEVEL.\nResults: UTF-8 JSON version 1. Exit codes: 0 success, 1 operation failed, 2 invalid arguments.\nThis tool manages the current user’s integration and supported background services. Installation, upgrade and uninstall belong to the installer. Use cleanup status or cleanup apply --confirm TOKEN for installed user data.\n"
@@ -52,7 +52,7 @@ func runCommand(ctx context.Context, args []string) int {
 			return 1
 		}
 		defer release()
-		return query.Run(ctx, nil, ProductVersion, os.Stdout)
+		return query.Run(ctx, nil, sidravia.ProductVersion, os.Stdout)
 	}
 	if len(args) > 0 && args[0] == "cleanup" {
 		return runCleanup(ctx, args[1:], os.Stdout)

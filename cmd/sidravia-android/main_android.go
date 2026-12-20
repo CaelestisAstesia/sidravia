@@ -24,14 +24,12 @@ import (
 	"time"
 	"unsafe"
 
+	"sidravia"
 	"sidravia/internal/daemon"
 	"sidravia/internal/ipc/transport"
 )
 
-var (
-	ProductVersion = "0.8.0-android-probe"
-	BuildID        = "android-probe"
-)
+var BuildID = "android-probe"
 
 type coreRun struct {
 	ctx        context.Context
@@ -78,7 +76,7 @@ func Java_io_github_astesia_sidravia_CoreService_startCore(env *C.JNIEnv, obj C.
 	}
 	options := daemon.AndroidOptions{
 		Directory: utf8(env, directory), Interface: utf8(env, iface),
-		Address: netip.PrefixFrom(ip, int(prefix)), Version: ProductVersion, BuildID: BuildID,
+		Address: netip.PrefixFrom(ip, int(prefix)), Version: sidravia.ProductVersion, BuildID: BuildID,
 	}
 	owner.Lock()
 	running := owner.runs[int64(id)]

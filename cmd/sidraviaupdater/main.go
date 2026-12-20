@@ -6,13 +6,13 @@ import (
 	"os"
 	"os/signal"
 
+	"sidravia"
 	"sidravia/internal/background/logging"
 	"sidravia/internal/installation/startgate"
 	"sidravia/internal/update"
 	"sidravia/internal/update/invocation"
 )
 
-var ProductVersion = "0.5.0-alpha.1"
 var BuildID = "dev"
 
 func main() {
@@ -36,7 +36,7 @@ func main() {
 		}
 		release = lease
 	}
-	code := update.Run(ctx, args, ProductVersion, BuildID, os.Stdout)
+	code := update.Run(ctx, args, sidravia.ProductVersion, BuildID, os.Stdout)
 	release()
 	cancel()
 	os.Exit(code)

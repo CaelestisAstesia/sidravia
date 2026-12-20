@@ -17,6 +17,15 @@ import release_artifacts
 
 
 class DeveloperCommands(unittest.TestCase):
+    def test_portable_receipt_cannot_override_version(self):
+        from linux_development import producer_directory, read_portable_receipt
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'portable'
+            producer_directory(output).mkdir()
+            (producer_directory(output) / 'receipt.json').write_text('{"version":"1.2.3"}')
+            with self.assertRaisesRegex(ValueError, 'differs from VERSION'):
+                read_portable_receipt(output / 'example.tar.xz', '1.2.4')
+
     def test_paired_linux_archives_require_full_gui_package(self):
         for flags in ([], ['--package', '--desktop-only'], ['--deb-core', 'unused']):
             args = dev.parse_args(['linux', '--with-core', *flags])

@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory=$true)][string]$Flutter,
     [Parameter(Mandatory=$true)][string]$Go,
     [string]$Python = '',
-    [string]$Version = '0.5.0-alpha.1',
+    [string]$Version = '',
     [switch]$Package,
     [switch]$CheckGUI,
     [ValidateRange(1,86400)][int]$StageTimeoutSeconds = 900
@@ -168,7 +168,7 @@ try {
         $next[$item.path] = $item.sha256
         $null = Get-OwnedPath $repo $item.path
     }
-    foreach ($required in @('go.mod', 'gui/.flutter-version', 'gui/pubspec.yaml', 'gui/pubspec.lock', 'gui/lib/main.dart', 'tools/build/main.go', 'tools/developer/verify_distribution.py')) {
+    foreach ($required in @('VERSION', 'version.go', 'go.mod', 'gui/.flutter-version', 'gui/pubspec.yaml', 'gui/pubspec.lock', 'gui/lib/main.dart', 'tools/build/main.go', 'tools/developer/verify_distribution.py')) {
         if (!$next.ContainsKey($required)) { throw ('Source manifest missing ' + $required) }
     }
     $previousFiles = @()
@@ -237,14 +237,14 @@ try {
             throw ('Flutter Dart SDK does not match ' + $payloadTarget)
         }
     } finally { $reader.Dispose() }
-    $buildNumber = '1'
-    if ($Package) {
-        Push-Location $repo
-        try {
-            $buildNumber = & $Go run -mod=readonly ./tools/build --windows-build-number $Version
-            if ($LASTEXITCODE -ne 0 -or $buildNumber -cnotmatch '^[0-9]+$') { throw 'Windows installer version invalid' }
-        } finally { Pop-Location }
-    }
+    $current = [IO.File]::ReadAllText((Join-Path $repo 'VERSION')).TrimEnd("`n")
+    if ($Version -and $Version -cne $current) { throw 'Expected version does not match VERSION' }
+    $Version = $current
+    Push-Location $repo
+    try {
+        $buildNumber = & $Go run -mod=readonly ./tools/build --windows-build-number $Version
+        if ($LASTEXITCODE -ne 0 -or $buildNumber -cnotmatch '^[0-9]+$') { throw 'Windows installer version invalid' }
+    } finally { Pop-Location }
     Push-Location (Join-Path $repo 'gui')
     try {
         Invoke-Stage 'dependencies' $Flutter @('pub','get','--enforce-lockfile')

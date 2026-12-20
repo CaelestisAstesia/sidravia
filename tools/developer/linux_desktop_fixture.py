@@ -480,9 +480,12 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
             preferences = json.loads((state / "preferences.json").read_text())
             if preferences["appearanceMode"] != "dark":
                 raise RuntimeError("persisted appearance mismatch")
-            command([flutter, "build", "linux", "--release", "--no-pub"], "release-build")
-            from linux_development import linux_gui_bundle
-            binary = linux_gui_bundle(root) / "sidravia_gui"
+            from verification_commands import product_version
+            from linux_development import build_linux_gui, linux_gui_bundle
+            bundle = linux_gui_bundle(root)
+            build_linux_gui(lambda args: command([flutter, *args], "release-build"),
+                            bundle, product_version(root))
+            binary = bundle / "sidravia_gui"
         else:
             binary = package_root / 'sidravia_gui'
             dart = str(Path(flutter).resolve().parent / 'cache/dart-sdk/bin/dart')

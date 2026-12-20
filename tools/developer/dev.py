@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 import verify_repository as verify
+from verification_commands import product_version
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -211,8 +212,8 @@ def linux_command(args, env):
         raise ValueError("--with-core requires a full Linux GUI --package")
     if getattr(args, "deb", None) or getattr(args, "deb_core", None):
         import debian_packaging
-        if args.check_gui or not args.output or (args.deb_core and not args.version):
-            raise ValueError("DEB requires --output, core also requires --version; run --check-gui separately")
+        if args.check_gui or not args.output:
+            raise ValueError("DEB requires --output; run --check-gui separately")
         source = metadata(args.go, env)
         if source["dirty"]:
             raise ValueError("DEB candidates require clean source")
@@ -263,7 +264,7 @@ def preview_command(args, env):
         if args.check:
             run(["analyze", "--no-pub"])
             run(["test", "--no-pub", "test/preview/offline_demo_test.dart", "test/preview/responsive_layout_test.dart"])
-            run(["build", "web", "--no-pub", "--no-web-resources-cdn", "--target", target, font_define])
+            run(["build", "web", "--build-name", product_version(ROOT), "--no-pub", "--no-web-resources-cdn", "--target", target, font_define])
         else:
             print(f"Offline GUI preview: http://127.0.0.1:{args.port} (fictional in-memory data only)", flush=True)
             run(["run", "--no-pub", "-d", "web-server", "--web-hostname", "127.0.0.1", "--web-port", str(args.port), "--no-web-resources-cdn", "--target", target, font_define])
@@ -364,10 +365,10 @@ def parse_args(argv=None):
             mode.add_argument("--package", action="store_true")
             mode.add_argument("--verify-package", help="owned native acceptance of a verified portable tar.xz")
             mode.add_argument("--deb", metavar="PORTABLE", help="build a Debian GUI package from a verified portable archive")
-            mode.add_argument("--deb-core", metavar="PORTABLE", help="build a Debian core package; requires --version")
+            mode.add_argument("--deb-core", metavar="PORTABLE", help="build a Debian core package")
             sub.add_argument("--deb-revision", default="1", help="positive Debian packaging revision")
             mode.add_argument("--rpm", metavar="PORTABLE", help="build RPM from the exact clean-source verified GUI portable")
-            mode.add_argument("--rpm-core", metavar="PORTABLE", help="build core-only RPM from an exact clean-source verified core portable; requires --version")
+            mode.add_argument("--rpm-core", metavar="PORTABLE", help="build core-only RPM from an exact clean-source verified core portable")
             mode.add_argument("--verify-rpm-upgrade", nargs=2, metavar=("OLD_RPM", "NEW_RPM"), help="isolated RPM install/upgrade/erase and installed GUI acceptance")
             sub.add_argument("--rpm-release", default="1", help="positive RPM packaging revision")
             sub.add_argument("--version")
@@ -382,12 +383,12 @@ def parse_args(argv=None):
             sub.add_argument("--flutter", default=r"D:\Tools\Flutter\3.47.0\flutter\bin\flutter.bat")
             sub.add_argument("--windows-go", default=r"C:\Program Files\Go\bin\go.exe")
             sub.add_argument("--windows-python")
-            sub.add_argument("--version", default="0.5.0-alpha.1")
+            sub.add_argument("--version", help="expected product version")
             sub.add_argument("--package", action="store_true")
             sub.add_argument("--check-gui", action="store_true")
         if command == "package":
             sub.add_argument("--target", choices=("linux-amd64", "linux-arm64", "windows-amd64", "windows-arm64"), default="linux-amd64")
-            sub.add_argument("--version", required=True)
+            sub.add_argument("--version", help="expected product version")
             sub.add_argument("--output", required=True)
     return parser.parse_args(argv)
 
@@ -398,6 +399,11 @@ def main(argv=None):
     args = parse_args(argv)
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
+        if args.command in ("package", "windows", "linux", "msi"):
+            current = product_version(ROOT)
+            if args.version is not None and args.version != current:
+                raise ValueError("expected version does not match VERSION")
+            args.version = current
         if args.command == "msi":
             return author_msi(args, env)
         if args.command == "report":

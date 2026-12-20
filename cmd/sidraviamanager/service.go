@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 
+	"sidravia"
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/logging"
 	"sidravia/internal/background/management"
@@ -69,7 +70,7 @@ func runService(ctx context.Context, args []string, out io.Writer) int {
 		operation = request.Action
 		logger.Info("开始后台服务操作", "event", "service_operation_started", "operation", operation)
 	}
-	identity, err := daemonctl.NewIdentity(ProductVersion, BuildID)
+	identity, err := daemonctl.NewIdentity(sidravia.ProductVersion, BuildID)
 	if err != nil {
 		return write("invalid_client_identity", 1)
 	}

@@ -17,7 +17,9 @@ import verification_commands as checks
 class CheckPlanning(unittest.TestCase):
     def test_gui_combination_has_one_analysis_and_one_test_stage(self):
         args=dev.parse_args(['check','--scope','gui','--scope','gui','--gui-test','test/preview/offline_demo_test.dart','--gui-test','test/preview/offline_demo_test.dart','--preview-build','--linux-build'])
-        request=checks.plan(Path('/repo'),args)
+        request=checks.plan(dev.ROOT,args)
+        preview = next(s['argv'] for s in request['stages'] if s['name'] == 'preview-web')
+        self.assertEqual(preview[preview.index('--build-name')+1], checks.product_version(dev.ROOT))
         names=[s['name'] for s in request['stages']]
         self.assertEqual(names,['gui-sdk','gui-dependencies','gui-analyze','gui-tests','preview-web','linux-bundle'])
         self.assertEqual(request['stages'][3]['argv'].count('test/preview/offline_demo_test.dart'),1)
@@ -68,9 +70,21 @@ class CheckPlanning(unittest.TestCase):
             self.assertEqual(result['stages'][0]['exit_code'],9)
             self.assertEqual((Path(result['report']).parent/'failure.stdout.log').read_text().strip(),'诊断')
 
+    def test_product_version_from_checkout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for value in ('1.2.3', '1.2.3-alpha.1'):
+                (root/'VERSION').write_text(value+'\n')
+                self.assertEqual(checks.product_version(root), value)
+            for value in ('v1.2.3', '1.2.3\n4.5.6', ''):
+                (root/'VERSION').write_text(value)
+                with self.assertRaises(ValueError):
+                    checks.product_version(root)
+
     def test_normal_linux_and_preview_entries_reject_a_busy_worktree(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
+            (root/'VERSION').write_text('1.2.3-alpha.1\n')
             developer = Path(dev.__file__).parent
             entry = (
                 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); '
@@ -117,6 +131,7 @@ class CheckPlanning(unittest.TestCase):
                 'check', '--scope', 'gui', '--linux-build', '--format', 'json',
                 '--reports', str(root / 'evidence'),
             ])
+            (root/'VERSION').write_text('1.2.3-alpha.1\n')
             developer = Path(dev.__file__).parent
             child = (
                 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); '

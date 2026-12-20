@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"sidravia"
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/management"
 	"sidravia/internal/background/management/servicecommand"
@@ -76,7 +77,7 @@ func operatorActionAvailable(action string, state userservice.ServiceState) bool
 }
 
 func installedOperatorManager(action string) (string, bool) {
-	identity, err := daemonctl.NewIdentity(ProductVersion, BuildID)
+	identity, err := daemonctl.NewIdentity(sidravia.ProductVersion, BuildID)
 	if err != nil {
 		return "", false
 	}

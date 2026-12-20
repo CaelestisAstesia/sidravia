@@ -5,12 +5,20 @@ import datetime
 import contextlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
 import validation_run as runner
+
+
+def product_version(root):
+    version = (root / "VERSION").read_text(encoding="ascii").removesuffix("\n")
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}(?:-[0-9A-Za-z.-]+)?", version):
+        raise ValueError("invalid product VERSION")
+    return version
 
 
 def plan(root, args):
@@ -57,7 +65,7 @@ def plan(root, args):
                 raise ValueError('GUI test files must use Dart paths under test/, relative to gui')
         add('gui-tests', [flutter,'test','--no-pub',*tests], gui)
         if args.preview_build:
-            add('preview-web', [flutter,'build','web','--no-pub','--no-web-resources-cdn','--target','lib/dev/interactive_demo_main.dart'], gui)
+            add('preview-web', [flutter,'build','web','--build-name',product_version(root),'--no-pub','--no-web-resources-cdn','--target','lib/dev/interactive_demo_main.dart'], gui)
         if args.linux_build:
             # Existing builder owns sibling binaries and platform build rules.
             # Its dependency validation remains intact; do not rerun GUI tests.

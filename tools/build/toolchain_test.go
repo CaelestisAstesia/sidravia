@@ -106,7 +106,7 @@ func containsExact(env []string, kv string) bool {
 
 func TestBuildArgvInjectsSharedProductIdentity(t *testing.T) {
 	got := buildArgv("/x/go", "/stage", "0.1.0-alpha.2", "abc", []string{"sidraviactl", "sidraviad"})
-	want := []string{"/x/go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w -buildid= -X main.ProductVersion=0.1.0-alpha.2 -X main.BuildID=abc -X sidravia/internal/installation/layout.releaseBuild=yes", "-o", "/stage", "./cmd/sidraviactl", "./cmd/sidraviad"}
+	want := []string{"/x/go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w -buildid= -X sidravia.ProductVersion=0.1.0-alpha.2 -X main.BuildID=abc -X sidravia/internal/installation/layout.releaseBuild=yes", "-o", "/stage", "./cmd/sidraviactl", "./cmd/sidraviad"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("batch argv = %v, want %v", got, want)
 	}

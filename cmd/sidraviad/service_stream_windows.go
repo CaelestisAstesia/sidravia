@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"sidravia"
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/launch"
 	"sidravia/internal/background/winservice"
@@ -33,7 +34,7 @@ func runPipeStream(action, expected string) int {
 	var stream net.Conn
 	switch action {
 	case "user-stream":
-		stream, err = daemonctl.OpenApplicationStream(ctx, daemonctl.Identity{BuildID: BuildID, ProductVersion: ProductVersion}, expected)
+		stream, err = daemonctl.OpenApplicationStream(ctx, daemonctl.Identity{BuildID: BuildID, ProductVersion: sidravia.ProductVersion}, expected)
 		if err != nil {
 			return 15
 		}
@@ -51,7 +52,7 @@ func runPipeStream(action, expected string) int {
 			return 19
 		}
 		var peer winservice.Peer
-		stream, peer, err = winservice.DialStream(ctx, BuildID, ProductVersion)
+		stream, peer, err = winservice.DialStream(ctx, BuildID, sidravia.ProductVersion)
 		if err != nil {
 			return 15
 		}

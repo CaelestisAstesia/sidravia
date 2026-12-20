@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 
+	"sidravia"
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/installation/startgate"
 )
@@ -96,7 +97,7 @@ func desktopRequest(args []string) (string, error) {
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || *owner <= 0 || (*service && *external) || (*observe && (*service || *external || args[0] != "bootstrap")) {
 		return "invalid_arguments", invalid
 	}
-	id, err := daemonctl.NewIdentity(ProductVersion, BuildID)
+	id, err := daemonctl.NewIdentity(sidravia.ProductVersion, BuildID)
 	if err != nil {
 		return "", err
 	}

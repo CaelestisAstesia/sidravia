@@ -16,6 +16,7 @@ $flutterArch = switch ($nativeArch) {
   'ARM64' { 'arm64' }
   default { throw "Unsupported native Windows architecture: $nativeArch" }
 }
+$productVersion = (Get-Content -Raw (Join-Path $Gui '../VERSION')).Trim()
 $runner = Join-Path $Gui "build\windows\$flutterArch\runner"
 $Evidence = Join-Path $OwnedRoot 'evidence'
 New-Item -ItemType Directory -Force $Evidence | Out-Null
@@ -147,7 +148,7 @@ function Run-ExitSmoke {
   $release = Join-Path $runner 'Release'
   $preserved = Join-Path $OwnedRoot 'production-release'
   if (!(Test-Path $preserved)) { Copy-Item $release $preserved -Recurse }
-  Invoke-Flutter @('build','windows','--release','-t','tool/windows_desktop_exit_harness.dart') 'exit-harness-build'
+  Invoke-Flutter @('build','windows','--build-name',$productVersion,'--release','-t','tool/windows_desktop_exit_harness.dart') 'exit-harness-build'
   $env:SIDRAVIA_NAMESPACE = 'r6-exit-20261006'
   Prepare-Bundle $release $env:SIDRAVIA_NAMESPACE
   $state = Join-Path $release 'namespaces\r6-exit-20261006'
@@ -177,14 +178,14 @@ function Run-ExitSmoke {
 try {
   if ($Stage -eq 'All' -or $Stage -eq 'Integration') {
   Invoke-Flutter @('pub','get') 'pub-get'
-  Invoke-Flutter @('build','windows','--debug','-t','lib/main.dart') 'debug-build'
+  Invoke-Flutter @('build','windows','--build-name',$productVersion,'--debug','-t','lib/main.dart') 'debug-build'
   $debug = Join-Path $runner 'Debug'
   $env:SIDRAVIA_NAMESPACE = 'r6-local-20261006'
   Prepare-Bundle $debug $env:SIDRAVIA_NAMESPACE
   Invoke-Flutter @('test','integration_test/windows_gui_ipc_test.dart','-d','windows') 'production-integration'
   if (Test-Path (Join-Path $debug 'namespaces\r6-local-20261006')) { throw 'Integration namespace residue' }
   Assert-Sentinels $debug
-  if ($Stage -eq 'All') { Invoke-Flutter @('build','windows','--release','-t','lib/main.dart') 'release-build' }
+  if ($Stage -eq 'All') { Invoke-Flutter @('build','windows','--build-name',$productVersion,'--release','-t','lib/main.dart') 'release-build' }
   }
   if ($Stage -eq 'All' -or $Stage -eq 'Smoke') {
     $bundle = Join-Path $runner 'Release'

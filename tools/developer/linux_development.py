@@ -21,12 +21,24 @@ def linux_gui_bundle(root):
     return root / 'gui/build/linux' / flutter_arch / 'release/bundle'
 
 
+def build_linux_gui(run, bundle, version):
+    run(["build", "linux", "--release", "--no-pub", "--build-name", version, "--build-number", "1"])
+    # Flutter 3.47 Linux assemble omits BuildName when writing version.json.
+    version_file = bundle / "data/flutter_assets/version.json"
+    metadata = json.loads(version_file.read_text())
+    metadata.update(version=version, build_number="1")
+    version_file.write_text(json.dumps(metadata, separators=(",", ":")))
+
+
 def producer_directory(output):
     return output.with_name(output.name + ".producer")
 
 
-def read_portable_receipt(archive):
-    return json.loads((producer_directory(archive.parent) / "receipt.json").read_text())
+def read_portable_receipt(archive, expected_version):
+    receipt = json.loads((producer_directory(archive.parent) / "receipt.json").read_text())
+    if receipt["version"] != expected_version:
+        raise ValueError("portable receipt version differs from VERSION")
+    return receipt
 
 
 def portable_guide(root, commit):
@@ -53,8 +65,6 @@ def run(root, args, env, *, metadata, same_source):
         import linux_rpm
         current_source = lambda: metadata(args.go, env)
         if args.rpm or args.rpm_core:
-            if args.rpm_core and not args.version:
-                raise ValueError('--rpm-core requires --version')
             return linux_rpm.build(root, Path(args.rpm or args.rpm_core).resolve(), args.output, args.rpm_release, env, source_before, current_source,
                                    core=bool(args.rpm_core), version=args.version, go=args.go)
         return linux_rpm.accept(root, [Path(p).resolve() for p in args.verify_rpm_upgrade], env, source_before,
@@ -67,8 +77,8 @@ def run(root, args, env, *, metadata, same_source):
             raise ValueError("package requires a clean tracked and untracked source tree")
         if args.integration:
             raise ValueError("GUI package requires a separate integration run")
-        if not args.version or not args.output:
-            raise ValueError("linux --package requires --version and --output")
+        if not args.output:
+            raise ValueError("linux --package requires --output")
         output = Path(args.output).resolve()
         if output.exists() or producer_directory(output).exists() or not output.parent.is_dir():
             raise ValueError("output and its producer evidence directory must not exist; parent must exist")
@@ -76,7 +86,7 @@ def run(root, args, env, *, metadata, same_source):
         if args.package or args.integration:
             raise ValueError("--verify-package is a separate acceptance run")
         archive = Path(args.verify_package).resolve()
-        receipt = read_portable_receipt(archive)
+        receipt = read_portable_receipt(archive, args.version)
         if receipt["target"] != f"linux-{native_arch()}":
             raise ValueError("GUI package acceptance requires a matching native host")
         if source_before["dirty"] or receipt["buildId"] != source_before["commit"] or receipt["source"]["source_fingerprint"] != source_before["source_fingerprint"]:
@@ -120,10 +130,7 @@ def run(root, args, env, *, metadata, same_source):
                                          lambda: metadata(args.go, env), business=args.business_integration)
     bundle = linux_gui_bundle(root)
     target = f"linux-{native_arch()}"
-    build = ["build", "linux", "--release", "--no-pub"]
-    if args.package:
-        build += ["--build-name", args.version]
-    flutter_run(build)
+    build_linux_gui(flutter_run, bundle, args.version)
     if args.package:
         # Exclude developer copies of core/profiles. The producer owns those.
         native_assets = (bundle / 'data/flutter_assets/NativeAssetsManifest.json').read_text()
@@ -139,13 +146,6 @@ def run(root, args, env, *, metadata, same_source):
                 shutil.copytree(origin, stage / name, symlinks=True)
             else:
                 shutil.copy2(origin, stage / name)
-        # Flutter 3.47's Linux tool_backend omits BuildName when invoking
-        # assemble; Dart's FLUTTER_BUILD_NAME is correct but version.json
-        # falls back to pubspec. Stamp this packaging-owned data resource.
-        version_file = stage / "data/flutter_assets/version.json"
-        gui_version = json.loads(version_file.read_text())
-        gui_version.update(version=args.version, build_number="1")
-        version_file.write_text(json.dumps(gui_version, separators=(",", ":")))
         shutil.copy2(Path(sdk["flutterRoot"]) / "LICENSE", stage / "FLUTTER-LICENSE")
         (stage / "data/linux-portable.md").write_text(portable_guide(root, source_before["commit"]))
         licenses = stage / "data/licenses"

@@ -192,8 +192,8 @@ class DistributionContract(unittest.TestCase):
                 with self.assertRaises(module.VerificationError): self.verify()
 
     def test_wrong_embedded_identity_and_target(self):
-        for key, value in (('GOOS', 'windows'), ('GOARCH', 'arm64'), ('CGO_ENABLED', '1'), ('-ldflags', '-X main.ProductVersion=other -X main.BuildID=' + SHA)):
-            settings = {'GOOS': 'linux', 'GOARCH': 'amd64', 'CGO_ENABLED': '0', '-ldflags': '-X main.ProductVersion=' + VERSION + ' -X main.BuildID=' + SHA}
+        for key, value in (('GOOS', 'windows'), ('GOARCH', 'arm64'), ('CGO_ENABLED', '1'), ('-ldflags', '-X sidravia.ProductVersion=other -X main.BuildID=' + SHA)):
+            settings = {'GOOS': 'linux', 'GOARCH': 'amd64', 'CGO_ENABLED': '0', '-ldflags': '-X sidravia.ProductVersion=' + VERSION + ' -X main.BuildID=' + SHA}
             settings[key] = value
             info = {'Path': 'sidravia/cmd/sidraviactl', 'Settings': [{'Key': k, 'Value': v} for k, v in settings.items()]}
             with mock.patch.object(module.subprocess, 'run', return_value=mock.Mock(stdout=json.dumps(info))):

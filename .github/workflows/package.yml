@@ -2,11 +2,6 @@ name: Package
 
 on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Canonical product version, no leading v'
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -20,6 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      version: ${{ steps.version.outputs.version }}
       windows-build-number: ${{ steps.version.outputs.windows-build-number }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -32,11 +28,11 @@ jobs:
       - name: Validate the shared package version
         id: version
         shell: bash
-        env:
-          BUILD_VERSION: ${{ inputs.version }}
         run: |
+          BUILD_VERSION=$(cat VERSION)
           number=$(go run -mod=readonly ./tools/build --windows-build-number "$BUILD_VERSION")
           [[ "$number" =~ ^[0-9]+$ ]]
+          printf 'version=%s\n' "$BUILD_VERSION" >> "$GITHUB_OUTPUT"
           printf 'windows-build-number=%s\n' "$number" >> "$GITHUB_OUTPUT"
       - name: Check the Windows ZIP and MSI input contract
         run: go test -mod=readonly -count=1 -v -run '^TestWindowsCombinedDistributionBuildInfo$' ./tools/build
@@ -59,7 +55,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
-      BUILD_VERSION: ${{ inputs.version }}
+      BUILD_VERSION: ${{ needs.preflight.outputs.version }}
       BUILD_ID: ${{ github.sha }}
       BUILD_TARGET: ${{ matrix.target }}
       FLUTTER_ARCH: ${{ matrix.flutterArch }}
@@ -184,7 +180,7 @@ jobs:
           if-no-files-found: error
 
   windows-msi:
-    needs: windows
+    needs: [preflight, windows]
     runs-on: ubuntu-24.04
     container: registry.fedoraproject.org/fedora@sha256:79a29f94101a104e1710b8b512df2b31121d9b2fa3963f925e0a939fd9154800
     timeout-minutes: 30
@@ -196,7 +192,7 @@ jobs:
       run:
         shell: bash
     env:
-      BUILD_VERSION: ${{ inputs.version }}
+      BUILD_VERSION: ${{ needs.preflight.outputs.version }}
       BUILD_TARGET: ${{ matrix.target }}
       BUILD_ID: ${{ github.sha }}
     steps:
@@ -229,12 +225,12 @@ jobs:
       # Collect machine scope separately from the per-user update lane.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: sidravia-v${{ inputs.version }}-${{ matrix.target }}-system
+          name: sidravia-v${{ needs.preflight.outputs.version }}-${{ matrix.target }}-system
           path: system-candidate
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: sidravia-v${{ inputs.version }}-${{ matrix.target }}
+          name: sidravia-v${{ needs.preflight.outputs.version }}-${{ matrix.target }}
           path: windows-candidate
           include-hidden-files: true
           if-no-files-found: error
@@ -261,7 +257,7 @@ jobs:
       run:
         shell: bash
     env:
-      BUILD_VERSION: ${{ inputs.version }}
+      BUILD_VERSION: ${{ needs.preflight.outputs.version }}
       BUILD_TARGET: ${{ matrix.platform.target }}
       PACKAGE_TYPE: ${{ matrix.distribution.package }}
     steps:
@@ -353,30 +349,30 @@ jobs:
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: sidravia-v${{ inputs.version }}-${{ matrix.platform.target }}-${{ matrix.distribution.package }}
+          name: sidravia-v${{ needs.preflight.outputs.version }}-${{ matrix.platform.target }}-${{ matrix.distribution.package }}
           path: .local/ci-artifacts/system
           include-hidden-files: true
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: matrix.distribution.package == 'rpm'
         with:
-          name: sidravia-v${{ inputs.version }}-${{ matrix.platform.target }}-portable
+          name: sidravia-v${{ needs.preflight.outputs.version }}-${{ matrix.platform.target }}-portable
           path: .local/ci-artifacts/portable
           include-hidden-files: true
           if-no-files-found: error
 
   release-inputs:
-    needs: [windows-msi, linux]
+    needs: [preflight, windows-msi, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: sidravia-v${{ inputs.version }}-*
+          pattern: sidravia-v${{ needs.preflight.outputs.version }}-*
           path: candidate/inputs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-inputs-v${{ inputs.version }}
+          name: release-inputs-v${{ needs.preflight.outputs.version }}
           path: candidate
           include-hidden-files: true
           compression-level: 0

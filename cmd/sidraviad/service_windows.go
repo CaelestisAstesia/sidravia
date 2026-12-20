@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"sidravia"
 	"sidravia/internal/background/winservice"
 	"sidravia/internal/daemon"
 )
@@ -20,7 +21,7 @@ func runWindowsService(args []string) (int, bool) {
 	}
 
 	err := winservice.Run(args[1], func(ctx context.Context, ready func()) error {
-		if code := daemon.RunWindowsService(ctx, ProductVersion, BuildID, ready); code != 0 {
+		if code := daemon.RunWindowsService(ctx, sidravia.ProductVersion, BuildID, ready); code != 0 {
 			return fmt.Errorf("managed daemon exit code: %d", code)
 		}
 		return nil

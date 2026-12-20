@@ -87,4 +87,4 @@ jobs:
       - name: Test GUI
         run: flutter test --no-pub --reporter expanded
       - name: Build Windows GUI
-        run: flutter build windows --debug --no-pub
+        run: flutter build windows --debug --no-pub --build-name (Get-Content -Raw ../VERSION).Trim()

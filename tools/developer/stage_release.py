@@ -8,6 +8,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from verification_commands import product_version
 from release_artifacts import (
     MSI_MANIFEST, WINDOWS_ARCHITECTURES, document, plain_path,
     public_check, public_identity_bytes, read_public, require,
@@ -153,14 +154,16 @@ def stage(directory, version, build_id, *, publisher_key, go='go'):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--directory', type=Path, required=True)
-    parser.add_argument('--version', required=True)
+    parser.add_argument('--version', help='expected product version from VERSION')
     parser.add_argument('--build-id', required=True)
     parser.add_argument('--publisher-key', type=Path, required=True,
                         help='trusted public key for offline MSI manifest preparation')
     parser.add_argument('--go', default='go')
     args = parser.parse_args()
     try:
-        count = stage(args.directory, args.version, args.build_id, publisher_key=args.publisher_key, go=args.go)
+        version = product_version(SOURCE)
+        require(args.version is None or args.version == version, 'expected version does not match VERSION')
+        count = stage(args.directory, version, args.build_id, publisher_key=args.publisher_key, go=args.go)
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(1, f'release candidate assembly failed: {error}\n')
     print(f'Assembled {count} verified packages and three unsigned manifest requests.')

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"sidravia"
 )
 
 const requiredGoVersion = "go1.26.11"
@@ -40,6 +42,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if err := validateProductVersion(cfg.version); err != nil {
 		fmt.Fprintln(stderr, "sidravia-build:", err)
+		return 2
+	}
+	if cfg.version != sidravia.ProductVersion {
+		fmt.Fprintln(stderr, "sidravia-build: expected version does not match VERSION")
 		return 2
 	}
 	if err := validateBuildID(cfg.buildID); err != nil {
@@ -169,7 +175,7 @@ func parseFlags(args []string) (config, error) {
 		return c, nil
 	}
 	if c.version == "" {
-		return c, errors.New("missing required flag --version")
+		c.version = sidravia.ProductVersion
 	}
 	if c.buildID == "" {
 		return c, errors.New("missing required flag --build-id")
@@ -197,7 +203,7 @@ func parseFlags(args []string) (config, error) {
 }
 
 func printHelp(w io.Writer) {
-	fmt.Fprint(w, `Usage: go run ./tools/build --version <version> --build-id <build-id> --output <dir> [--go <go>] [--artifact <kind>]
+	fmt.Fprint(w, `Usage: go run ./tools/build [--version <expected-version>] --build-id <build-id> --output <dir> [--go <go>] [--artifact <kind>]
 
        go run ./tools/build --windows-build-number <version>
 
@@ -206,7 +212,6 @@ project ownership codec.
 The tool runs only from the Sidravia repository root.
 
 Required flags:
-  --version    canonical product version, e.g. 0.1.0-alpha.2 (no leading v)
   --build-id   stable build identifier, 1-64 chars, [0-9A-Za-z][0-9A-Za-z._-]*
   --output     output directory; must not exist, its parent must exist
   --target     windows-amd64, linux-amd64, windows-arm64 or linux-arm64
@@ -214,6 +219,7 @@ Required flags:
 Linux distributions require XZ Utils 5.8.3.
 
 Optional flags:
+  --version    optional assertion against the repository VERSION
   --go         go executable to use (default: go); must report go1.26.11
   --artifact   optional explicit distribution selection
   --gui-directory  optional fresh Flutter Release directory for the chosen target
@@ -366,7 +372,7 @@ func buildEnv(parent []string) []string {
 }
 
 func buildArgv(goBin, directory, version, buildID string, programs []string) []string {
-	ldflags := "-s -w -buildid= -X main.ProductVersion=" + version + " -X main.BuildID=" + buildID + " -X sidravia/internal/installation/layout.releaseBuild=yes"
+	ldflags := "-s -w -buildid= -X sidravia.ProductVersion=" + version + " -X main.BuildID=" + buildID + " -X sidravia/internal/installation/layout.releaseBuild=yes"
 	argv := []string{goBin, "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags", ldflags, "-o", directory}
 	for _, program := range programs {
 		argv = append(argv, "./cmd/"+program)

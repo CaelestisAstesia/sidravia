@@ -6,12 +6,13 @@ import (
 	"encoding/json"
 	"io"
 
+	"sidravia"
 	"sidravia/internal/background/daemonctl"
 	"sidravia/internal/background/management"
 )
 
 func runCleanup(ctx context.Context, args []string, out io.Writer) int {
-	identity, err := daemonctl.NewIdentity(ProductVersion, BuildID)
+	identity, err := daemonctl.NewIdentity(sidravia.ProductVersion, BuildID)
 	if err != nil {
 		return writeCleanup(out, management.CleanupResult{Version: 1, Code: "cleanup_identity_failed"}, 1)
 	}

@@ -53,15 +53,12 @@ def portable_payload(root, archive, architecture, source, *, core, version, go):
     target = 'linux-' + architecture
     gui = None
     if not core:
-        receipt = read_portable_receipt(archive)
+        receipt = read_portable_receipt(archive, version)
         if (any(receipt['source'][key] != source[key] for key in ('commit', 'status', 'source_fingerprint'))
                 or receipt['buildId'] != source['commit']
                 or not baseline_matches(receipt.get('linuxBuildBaseline', {}))):
             raise ValueError('GUI DEB requires the exact clean-source Debian 13 GUI producer receipt')
         gui = producer_directory(archive.parent) / 'gui'
-        if version and version != receipt['version']:
-            raise ValueError('DEB version differs from its GUI producer receipt')
-        version = receipt['version']
         if digest(archive) != receipt['artifactHashes'].get(archive.name):
             raise ValueError('GUI portable differs from its Debian producer receipt')
     verified = verify_portable(archive.parent, root, target, version, source['commit'], gui, go)

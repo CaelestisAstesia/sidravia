@@ -4,16 +4,14 @@ import (
 	"fmt"
 	"os"
 
+	"sidravia"
 	"sidravia/internal/background/logdirectory"
 	"sidravia/internal/daemon"
 	"sidravia/internal/installation/startgate"
 )
 
 // Set via ldflags.
-var (
-	ProductVersion = "0.5.0-alpha.1"
-	BuildID        = "dev"
-)
+var BuildID = "dev"
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "gui" {
@@ -39,5 +37,5 @@ func main() {
 	if code, handled := runWindowsService(os.Args[1:]); handled {
 		os.Exit(code)
 	}
-	os.Exit(daemon.Run(ProductVersion, BuildID))
+	os.Exit(daemon.Run(sidravia.ProductVersion, BuildID))
 }

@@ -5,7 +5,21 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"sidravia"
 )
+
+func TestRepositoryVersion(t *testing.T) {
+	args := []string{"--build-id", "x", "--output", "o", "--target", "linux-amd64"}
+	cfg, err := parseFlags(args)
+	if err != nil || cfg.version != sidravia.ProductVersion || validateProductVersion(cfg.version) != nil {
+		t.Fatalf("invalid repository version %q: %v", cfg.version, err)
+	}
+	var stderr bytes.Buffer
+	if run(append(args, "--version", cfg.version+"-other"), io.Discard, &stderr) != 2 || !strings.Contains(stderr.String(), "does not match VERSION") {
+		t.Fatalf("unexpected result: %s", stderr.String())
+	}
+}
 
 func TestParseFlags(t *testing.T) {
 	t.Run("valid required", func(t *testing.T) {
@@ -49,7 +63,7 @@ func TestParseFlags(t *testing.T) {
 		}
 	})
 	for name, args := range map[string][]string{
-		"missing version":  {"--build-id", "x", "--output", "o"},
+
 		"missing build-id": {"--version", "1.0.0", "--output", "o"},
 		"missing output":   {"--version", "1.0.0", "--build-id", "x"},
 		"empty value":      {"--version", "", "--build-id", "x", "--output", "o"},
