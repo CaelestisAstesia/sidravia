@@ -97,8 +97,8 @@ func requestManagerService(ctx context.Context, invoke func(context.Context, []s
 	if len(data) == 0 && err != nil {
 		return result, err
 	}
-	if decodeErr := json.Unmarshal(data, &result); decodeErr != nil || result.Version != 1 || result.Code == "" ||
-		result.OK != (result.Code == "ok") || (err == nil) != result.OK {
+	result, decodeErr := servicecommand.Decode(data, err == nil)
+	if decodeErr != nil {
 		return servicecommand.Response{}, integrationFailure("维护工具返回了无效结果。", errors.Join(err, decodeErr))
 	}
 	return result, err

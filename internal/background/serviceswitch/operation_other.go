@@ -18,7 +18,18 @@ func platformServiceOperation(ctx context.Context, identity daemonctl.Identity, 
 	if action == "replace" {
 		return replaceService(ctx, identity, layout)
 	}
-	return userservice.Service(ctx, action, layout, func(ctx context.Context, target productlayout.Layout) error {
-		return daemonctl.WaitForService(ctx, identity, target)
+	var readyPID int
+	state, err := userservice.Service(ctx, action, layout, func(ctx context.Context, target productlayout.Layout) error {
+		probe, err := daemonctl.WaitForRegisteredService(ctx, identity, target)
+		readyPID = probe.Info.PID
+		return err
 	})
+	if action == "start" && err == nil && !matchesReadyService(state, readyPID) {
+		return state, userservice.ErrServiceConflict
+	}
+	return state, err
+}
+
+func matchesReadyService(state userservice.ServiceState, readyPID int) bool {
+	return state.Running && readyPID > 0 && state.MainPID == readyPID
 }

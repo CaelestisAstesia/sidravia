@@ -294,16 +294,5 @@ func daemonRestart(ctx context.Context, identity daemonctl.Identity, logLevel st
 }
 
 func serviceRestartFailure(result servicecommand.Response, err error) error {
-	state := result.State
-	configured, running := state.ConfiguredLogLevel, state.RunningLogLevel
-	if configured != "info" && configured != "debug" && configured != "trace" {
-		configured = "未知"
-	}
-	if running != "info" && running != "debug" && running != "trace" {
-		running = "未知"
-		if state.RegistrationKnown && !state.Running {
-			running = "后台已停止"
-		}
-	}
-	return integrationFailure(fmt.Sprintf("用户服务日志等级未确认。已保存等级为 %s，实际运行等级为 %s。请检查用户服务状态后重试。", configured, running), err)
+	return integrationFailure(result.RestartFailureMessage(), err)
 }

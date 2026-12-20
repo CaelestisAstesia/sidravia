@@ -16,6 +16,20 @@ void main() {
   const valid =
       '{"schemaVersion":1,"endpoint":"ws://127.0.0.1:4711/ipc","token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","productVersion":"0.2.0-dev","buildId":"fixture","daemonPid":42,"mode":"desktop"}';
 
+  test('service restart failure accepts only sanitized levels and exit 17', () {
+    const document =
+        '{"schemaVersion":1,"error":{"code":"service_restart_unconfirmed","message":"用户服务日志等级未确认。已保存等级为 debug，实际运行等级为 后台已停止。请检查用户服务状态后重试。"}}';
+    expect(
+      decodeGuiBootstrapFailure(document, 17).code,
+      'service_restart_unconfirmed',
+    );
+    expect(decodeGuiBootstrapFailure(document, 15).code, 'bootstrap_failed');
+    expect(
+      decodeGuiBootstrapFailure(document.replaceFirst('debug', 'raw'), 17).code,
+      'bootstrap_failed',
+    );
+  });
+
   test('strictly decodes the machine bootstrap success document', () {
     final result = decodeGuiBootstrap(valid);
 

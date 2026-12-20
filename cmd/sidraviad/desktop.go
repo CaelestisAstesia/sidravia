@@ -21,7 +21,14 @@ func runDesktop(args []string) int {
 	if err == nil {
 		return 0
 	}
+	return writeDesktopFailure(os.Stderr, code, err)
+}
+
+func writeDesktopFailure(out io.Writer, code string, err error) int {
+	var restart *restartFailure
 	switch {
+	case errors.As(err, &restart):
+		code = "service_restart_unconfirmed"
 	case errors.Is(err, daemonctl.ErrMultiSession):
 		code = "multi_session"
 	case errors.Is(err, daemonctl.ErrDaemonStopped):
@@ -40,10 +47,11 @@ func runDesktop(args []string) int {
 	if code == "" {
 		code = "bootstrap_failed"
 	}
-	failures := map[string]struct {
+	type failureDetail struct {
 		status  int
 		message string
-	}{
+	}
+	failures := map[string]failureDetail{
 		"invalid_arguments":       {2, "GUI bootstrap 参数无效"},
 		"invalid_client_identity": {10, "GUI bootstrap 客户端身份无效"},
 		"mode_conflict":           {12, "另一运行模式正在使用 daemon"},
@@ -55,12 +63,15 @@ func runDesktop(args []string) int {
 		"maintenance_active":      {20, "安装维护正在进行"},
 		"multi_session":           {21, "多 Session 后台正在运行，请通过 CTL 管理"},
 	}
+	if restart != nil {
+		failures[code] = failureDetail{17, restart.Error()}
+	}
 	failure, ok := failures[code]
 	if !ok {
 		code = "bootstrap_failed"
 		failure = failures[code]
 	}
-	_ = json.NewEncoder(os.Stderr).Encode(map[string]any{"schemaVersion": 1, "error": map[string]string{"code": code, "message": failure.message}})
+	_ = json.NewEncoder(out).Encode(map[string]any{"schemaVersion": 1, "error": map[string]string{"code": code, "message": failure.message}})
 	return failure.status
 }
 

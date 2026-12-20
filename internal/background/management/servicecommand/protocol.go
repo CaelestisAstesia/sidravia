@@ -3,7 +3,9 @@
 package servicecommand
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"runtime"
 
 	"sidravia/internal/installation/userservice"
@@ -41,4 +43,32 @@ func Actions() []string {
 	default:
 		return nil
 	}
+}
+
+// Decode checks both the manager exit status and its versioned receipt.
+func Decode(data []byte, success bool) (Response, error) {
+	var r Response
+	if err := json.Unmarshal(data, &r); err != nil {
+		return Response{}, err
+	}
+	if r.Version != 1 || r.Code == "" || r.OK != (r.Code == "ok") || r.OK != success {
+		return Response{}, errors.New("inconsistent service receipt")
+	}
+	return r, nil
+}
+
+// RestartFailureMessage exposes only known levels, never manager diagnostics.
+func (result Response) RestartFailureMessage() string {
+	state := result.State
+	configured, running := state.ConfiguredLogLevel, state.RunningLogLevel
+	if configured != "info" && configured != "debug" && configured != "trace" {
+		configured = "未知"
+	}
+	if running != "info" && running != "debug" && running != "trace" {
+		running = "未知"
+		if state.RegistrationKnown && !state.Running {
+			running = "后台已停止"
+		}
+	}
+	return fmt.Sprintf("用户服务日志等级未确认。已保存等级为 %s，实际运行等级为 %s。请检查用户服务状态后重试。", configured, running)
 }

@@ -83,9 +83,8 @@ func runService(ctx context.Context, args []string, out io.Writer) int {
 	defer release()
 	result, err := management.RunService(ctx, identity, request)
 	response.State = result.State
-	response.DaemonPID = result.Confirmed.Info.PID
-	if runtime.GOOS == "windows" && err == nil && result.State.Running && response.DaemonPID == 0 {
-		response.DaemonPID = result.State.MainPID
+	if err == nil {
+		response.DaemonPID = serviceReceiptPID(request.Action, result)
 	}
 	if code := layout.Diagnostic(err); code != "" {
 		return write(code, 1)
@@ -116,4 +115,15 @@ func runService(ctx context.Context, args []string, out io.Writer) int {
 	default:
 		return write("service_operation_failed", 1)
 	}
+}
+
+func serviceReceiptPID(action string, result management.ServiceResult) int {
+	if pid := result.Confirmed.Info.PID; pid > 0 {
+		return pid
+	}
+	// Both platform start operations have already checked MainPID against IPC.
+	if result.State.Running && (action == "start" || runtime.GOOS == "windows") {
+		return result.State.MainPID
+	}
+	return 0
 }

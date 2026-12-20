@@ -151,26 +151,9 @@ func constructProductionSystem(ctx context.Context, logger *slog.Logger, product
 		paths := defaultPaths{profiles: dir, configurations: service.ConfigurationsPath, credentialLayout: service}
 		return composeProductionRuntime(ctx, logger, productVersion, buildID, options, paths, nil)
 	}
-	launchOptions, err := launchcontract.Parse(
-		os.Getenv(launchcontract.EnvMode),
-		os.Getenv(launchcontract.EnvDesktopOwnerPID),
-		os.Getenv(launchcontract.EnvNamespace),
-	)
+	launchOptions, err := launchFromEnvironment()
 	if err != nil {
-		return nil, &runtimeFailure{"parse_launch", fmt.Errorf("sidraviad: parse launch options: %w", err)}
-	}
-	launchOptions.SessionMode = contract.SessionMode(os.Getenv(launchcontract.EnvSessionMode))
-	launchOptions.SkipAutoLogin = os.Getenv(launchcontract.EnvSkipAutoLogin) == "1"
-	launchOptions.MSIRecoveryOperation = os.Getenv(launchcontract.EnvMSIRecoveryOperation)
-	if launchOptions.Mode == launchcontract.ModeDesktop {
-		launchOptions.DesktopOwnerStart = os.Getenv(launchcontract.EnvDesktopOwnerStart)
-	}
-	if err := launchOptions.Validate(); err != nil {
-		return nil, &runtimeFailure{"parse_launch", err}
-	}
-	launchOptions.LogLevel = os.Getenv(launchcontract.EnvLogLevel)
-	if launchOptions.LogLevel == "" {
-		launchOptions.LogLevel = "debug"
+		return nil, err
 	}
 	var owner desktopowner.Watcher
 	if launchOptions.Mode == launchcontract.ModeDesktop {
@@ -411,4 +394,32 @@ func newProtocolRegistry() (*protocol.AuthenticationProtocolRegistry, error) {
 	}
 
 	return registry, nil
+}
+
+func launchFromEnvironment() (launchcontract.Options, error) {
+	launchOptions, err := launchcontract.Parse(
+		os.Getenv(launchcontract.EnvMode),
+		os.Getenv(launchcontract.EnvDesktopOwnerPID),
+		os.Getenv(launchcontract.EnvNamespace),
+	)
+	if err != nil {
+		return launchcontract.Options{}, &runtimeFailure{"parse_launch", fmt.Errorf("sidraviad: parse launch options: %w", err)}
+	}
+	// A user manager may inherit unrelated launch settings even for existing units.
+	if launchOptions.Mode != launchcontract.ModeSystemd {
+		launchOptions.SessionMode = contract.SessionMode(os.Getenv(launchcontract.EnvSessionMode))
+		launchOptions.MSIRecoveryOperation = os.Getenv(launchcontract.EnvMSIRecoveryOperation)
+	}
+	launchOptions.SkipAutoLogin = os.Getenv(launchcontract.EnvSkipAutoLogin) == "1"
+	if launchOptions.Mode == launchcontract.ModeDesktop {
+		launchOptions.DesktopOwnerStart = os.Getenv(launchcontract.EnvDesktopOwnerStart)
+	}
+	if err := launchOptions.Validate(); err != nil {
+		return launchcontract.Options{}, &runtimeFailure{"parse_launch", err}
+	}
+	launchOptions.LogLevel = os.Getenv(launchcontract.EnvLogLevel)
+	if launchOptions.LogLevel == "" {
+		launchOptions.LogLevel = "debug"
+	}
+	return launchOptions, nil
 }
