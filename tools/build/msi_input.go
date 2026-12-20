@@ -46,9 +46,10 @@ func windowsInstallerVersion(version string) (string, int, error) {
 	return fmt.Sprintf("%s.%s.%d", fields[0], fields[1], patch*256+uint64(rank)), rank, nil
 }
 
+const msiIntegration = "msiintegration.exe"
 const msiServiceCheck = "msiservicecheck.exe"
 
-func writeMSIInput(directory string, cfg config, entries []archiveEntry, serviceCheck []byte) error {
+func writeMSIInput(directory string, cfg config, entries []archiveEntry, stage string) error {
 	version, fileBuild, err := windowsInstallerVersion(cfg.version)
 	if err != nil {
 		return err
@@ -58,6 +59,7 @@ func writeMSIInput(directory string, cfg config, entries []archiveEntry, service
 		ProductVersion     string `json:"productVersion"`
 		FileBuild          int    `json:"fileBuild"`
 		Target             string `json:"target"`
+		IntegrationSHA256  string `json:"integrationSha256"`
 		ServiceCheckSHA256 string `json:"serviceCheckSha256"`
 	}{Version: cfg.version, ProductVersion: version, FileBuild: fileBuild, Target: cfg.target}
 	for _, entry := range entries {
@@ -69,14 +71,20 @@ func writeMSIInput(directory string, cfg config, entries []archiveEntry, service
 			return err
 		}
 	}
-	// Only the machine MSI embeds this program. Keep it out of the shared cabinet.
-	if len(serviceCheck) == 0 {
-		return errors.New("missing MSI service integrity checker")
+	// Keep embedded actions out of the shared application cabinet.
+	for name, hash := range map[string]*string{msiIntegration: &input.IntegrationSHA256, msiServiceCheck: &input.ServiceCheckSHA256} {
+		binary, err := os.ReadFile(filepath.Join(stage, name))
+		if err != nil {
+			return err
+		}
+		if len(binary) == 0 {
+			return fmt.Errorf("empty MSI action %s", name)
+		}
+		if err := os.WriteFile(filepath.Join(directory, name), binary, 0755); err != nil {
+			return err
+		}
+		*hash = sha256Hex(binary)
 	}
-	if err := os.WriteFile(filepath.Join(directory, msiServiceCheck), serviceCheck, 0755); err != nil {
-		return err
-	}
-	input.ServiceCheckSHA256 = sha256Hex(serviceCheck)
 	data, err := json.Marshal(input)
 	if err != nil {
 		return err

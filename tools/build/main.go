@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"sidravia"
@@ -373,7 +374,12 @@ func buildEnv(parent []string) []string {
 
 func buildArgv(goBin, directory, version, buildID string, programs []string) []string {
 	ldflags := "-s -w -buildid= -X sidravia.ProductVersion=" + version + " -X main.BuildID=" + buildID + " -X sidravia/internal/installation/layout.releaseBuild=yes"
-	argv := []string{goBin, "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags", ldflags, "-o", directory}
+	argv := []string{goBin, "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags", ldflags}
+	if slices.Contains(programs, "msiintegration") {
+		// The last matching linker flags replace the defaults for this command only.
+		argv = append(argv, "-ldflags=sidravia/cmd/msiintegration="+ldflags+" -H=windowsgui")
+	}
+	argv = append(argv, "-o", directory)
 	for _, program := range programs {
 		argv = append(argv, "./cmd/"+program)
 	}

@@ -24,6 +24,8 @@ FILES_KEY = r"Software\Sidravia\Installer\Files"
 GENERATION_PROPERTY = "SIDRAVIAINSTALLGENERATION"
 NAMESPACE = "http://schemas.microsoft.com/wix/2006/wi"
 SERVICE_CHECK_MANAGER = "SidraviaServiceCheckManager"
+INTEGRATION_EXE = "msiintegration.exe"
+INTEGRATION_BINARY = "SidraviaIntegrationHelper"
 INTEGRITY_EXE = "msiservicecheck.exe"
 INTEGRITY_BINARY = "SidraviaServiceIntegrity"
 INTEGRITY_ACTION = "CheckServiceIntegrity"
@@ -209,20 +211,17 @@ def author_choice_defaults(product, ui_sequence):
 
 
 def integration_actions(machine):
-    return INTEGRATION_ACTIONS[1:] if machine else INTEGRATION_ACTIONS
+    manager = "f" + component_id("sidraviamanager.exe", MACHINE_UPGRADE if machine else UPGRADE)
+    for action, command, condition in (INTEGRATION_ACTIONS[1:] if machine else INTEGRATION_ACTIONS):
+        yield action, f'"[#{manager}]" {command}', condition
 
 
-def author_integration(product, sequence, ui_sequence, machine):
+def author_integration(product, ui_sequence, machine):
     namespace = MACHINE_UPGRADE if machine else UPGRADE
     element(product, "Property", Id="SidraviaLaunchAfterInstall", Value="1")
     element(product, "CustomAction", Id="LaunchSidravia", FileKey="f" + component_id("Sidravia.exe", namespace),
             ExeCommand="", Return="asyncNoWait")
-    previous = "InstallFinalize" if machine else "RemoveExistingProducts"
-    for action, command, condition in integration_actions(machine):
-        element(product, "CustomAction", Id=action, FileKey="f" + component_id("sidraviamanager.exe", namespace),
-                ExeCommand=command, Return="ignore")
-        element(sequence, "Custom", Action=action, After=previous).text = f'{FIRST_INSTALL} AND {condition}'
-        previous = action
+    element(product, "Binary", Id=INTEGRATION_BINARY, SourceFile=INTEGRATION_EXE)
     if machine:
         element(product, "CustomAction", Id="DefaultSystemPath", Property="SIDRAVIASYSTEMPATH", Value="1")
         element(ui_sequence, "Custom", Action="DefaultSystemPath", Sequence="747").text = FIRST_INSTALL_UI + " AND NOT SIDRAVIASYSTEMPATH"
@@ -344,7 +343,12 @@ def author(payload, inputs, desktop_paths, work, *, machine=False):
         element(product, "Binary", Id=INTEGRITY_BINARY, SourceFile=INTEGRITY_EXE)
     else:
         element(sequence, "RemoveExistingProducts", After="InstallFinalize")
-    author_integration(product, sequence, ui_sequence, machine)
+    helper = payload.parent / INTEGRATION_EXE
+    if (helper.is_symlink() or not helper.is_file() or not helper.stat().st_size or
+            digest(helper) != inputs.get("integrationSha256")):
+        raise ValueError("MSI integration action missing or changed")
+    (work / INTEGRATION_EXE).symlink_to(helper.resolve())
+    author_integration(product, ui_sequence, machine)
 
     target = element(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     if machine:
@@ -470,10 +474,9 @@ def verify_wizard(msiinfo, package, *, machine=False):
     if (launch not in events or actions["LaunchSidravia"] != ["210", "f" + component_id("Sidravia.exe", namespace), ""]
             or "LaunchSidravia" in execute):
         raise ValueError("MSI launch must be asynchronous and run only after a successful interactive installation")
-    manager = "f" + component_id("sidraviamanager.exe", namespace)
     for action, command, condition in integration_actions(machine):
-        if actions[action] != ["82", manager, command] or execute[action][0] != f"{FIRST_INSTALL} AND {condition}" or (
-                int(execute[action][1]) <= int(execute["InstallFinalize"][1])):
+        if actions[action] != ["66", INTEGRATION_BINARY, command] or execute[action][0] != f"{FIRST_INSTALL} AND {condition}" or (
+                int(execute[action][1]) <= max(int(execute[key][1]) for key in ("InstallFinalize", "RemoveExistingProducts"))):
             raise ValueError("MSI must run user integration only after committing a first installation")
     features = {row[0]: row for row in msi_table(msiinfo, package, "Feature")}
     if any(features[name][1] != "Desktop" or features[name][5] != level
@@ -482,6 +485,9 @@ def verify_wizard(msiinfo, package, *, machine=False):
 
 
 def verify_tables(msiinfo, package, inputs, payload, *, machine=False):
+    embedded = subprocess.check_output([msiinfo, "extract", package, "Binary." + INTEGRATION_BINARY])
+    if hashlib.sha256(embedded).hexdigest() != inputs.get("integrationSha256"):
+        raise ValueError("Embedded integration action differs from the build input")
     namespace = MACHINE_UPGRADE if machine else UPGRADE
     files = {row[0]: row for row in msi_table(msiinfo, package, "File")}
     hashed = {row[0] for row in msi_table(msiinfo, package, "MsiFileHash")}
@@ -648,7 +654,7 @@ def verify_machine(msiinfo, package, files, generation, payload, sequence, *, ch
     expected["DefaultSystemPath"] = ["51", "SIDRAVIASYSTEMPATH", "1", ""]
     expected["LaunchSidravia"] = ["210", "f" + component_id("Sidravia.exe", MACHINE_UPGRADE), "", ""]
     for action, command, _ in integration_actions(True):
-        expected[action] = ["82", "f" + component_id("sidraviamanager.exe", MACHINE_UPGRADE), command, ""]
+        expected[action] = ["66", INTEGRATION_BINARY, command, ""]
     expected["RemoveLoginTask"] = [str(UNINSTALL_ACTION_TYPE), SERVICE_CHECK_MANAGER, "msi uninstall-system-task [ProductCode]", ""]
     if steps.get("RemoveLoginTask") != [SYSTEM_REMOVE, "1502"]:
         raise ValueError("Only remove the current user's login task on committed removal")
@@ -700,6 +706,20 @@ SYSTEM_REMOVE = 'Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE'
 
 def environment_row():
     return ["SystemPath", "=-*PATH", f"[~];[{INSTALL_DIRECTORY}]", "c" + component_id("SystemPath", MACHINE_UPGRADE)]
+
+
+def add_integration_actions(msibuild, package, machine):
+    # Wixl misclassifies embedded EXEs. Type 2 + Continue keeps these optional
+    # actions synchronous and non-fatal after commit and user replacement (6601).
+    queries = []
+    for position, (action, command, condition) in enumerate(integration_actions(machine), start=6602):
+        queries.extend([
+            "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES "
+            f"('{action}',66,'{INTEGRATION_BINARY}','{command}')",
+            "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
+            f"('{action}','{FIRST_INSTALL} AND {condition}',{position})",
+        ])
+    subprocess.run([msibuild, package, *(arg for query in queries for arg in ("-q", query))], check=True)
 
 
 def add_service_checks(msibuild, package):
@@ -866,6 +886,7 @@ def main():
                             f"('{CLEANUP_AUTHORIZE}',{CLEANUP_AUTHORIZE_TYPE},'{UNINSTALL_MANAGER}','{CLEANUP_AUTHORIZE_COMMAND}')",
                             "-q", "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
                             f"('{CLEANUP_AUTHORIZE}','{CLEANUP_CONDITION}',{CLEANUP_AUTHORIZE_SEQUENCE})"], check=True)
+        add_integration_actions(args.msibuild.resolve(), package, machine)
         verify_tables(args.msiinfo.resolve(), package, inputs, payload, machine=machine)
         path_prefix = "Sidravia/" if machine else "Programs/Sidravia/"
         expected = {path_prefix + path.relative_to(payload).as_posix() for path in payload.rglob("*") if path.is_file()}

@@ -100,6 +100,9 @@ class InstallerPair(unittest.TestCase):
     def test_only_machine_package_embeds_the_validated_checker(self):
         build = runpy.run_path(str(Path(__file__).resolve().parents[3] / "packaging/windows/msi/build.py"))
         source = self.args.input
+        helper = source / "msiintegration.exe"
+        helper.write_bytes(b"integration")
+        self.inputs["integrationSha256"] = hashlib.sha256(helper.read_bytes()).hexdigest()
         checker = source / "msiservicecheck.exe"
         checker.write_bytes(b"checker")
         self.inputs["serviceCheckSha256"] = hashlib.sha256(checker.read_bytes()).hexdigest()
@@ -114,6 +117,7 @@ class InstallerPair(unittest.TestCase):
                 build["author"](source / "payload", self.inputs, {"Sidravia.exe"}, work,
                                 machine=machine)
                 xml = (work / "package.wxs").read_text()
+                self.assertIn('SourceFile="msiintegration.exe"', xml)
                 self.assertEqual('SourceFile="msiservicecheck.exe"' in xml, machine)
                 ns = {"w": build["NAMESPACE"]}
                 product = ET.fromstring(xml).find("w:Product", ns)

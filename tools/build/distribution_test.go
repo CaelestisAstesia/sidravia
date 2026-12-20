@@ -537,7 +537,8 @@ func TestWindowsCombinedDistributionBuildInfo(t *testing.T) {
 				t.Fatal(err)
 			}
 			var input struct {
-				Hash string `json:"serviceCheckSha256"`
+				Integration string `json:"integrationSha256"`
+				Hash        string `json:"serviceCheckSha256"`
 			}
 			if err := json.Unmarshal(metadata, &input); err != nil {
 				t.Fatal(err)
@@ -546,8 +547,18 @@ func TestWindowsCombinedDistributionBuildInfo(t *testing.T) {
 			if err != nil || string(check) != "FAKE-BINARY-./cmd/msiservicecheck" || input.Hash != sha256Hex(check) {
 				t.Fatalf("incorrect machine MSI checker or digest: %v", err)
 			}
+			helper, err := os.ReadFile(filepath.Join(inputDir, msiIntegration))
+			if err != nil || string(helper) != "FAKE-BINARY-./cmd/msiintegration" || input.Integration != sha256Hex(helper) {
+				t.Fatalf("incorrect integration action or digest: %v", err)
+			}
 			if len(builder.calls) != 1 {
 				t.Fatalf("combined distribution used %d builds, want one", len(builder.calls))
+			}
+
+			if !slices.ContainsFunc(builder.calls[0], func(arg string) bool {
+				return strings.HasPrefix(arg, "-ldflags=sidravia/cmd/msiintegration=") && strings.HasSuffix(arg, " -H=windowsgui")
+			}) {
+				t.Fatal("MSI integration must link without a console")
 			}
 
 			portableName := "sidravia-v" + cfg.version + "-" + cfg.target + "-gui-portable.zip"
@@ -577,12 +588,12 @@ func TestWindowsCombinedDistributionBuildInfo(t *testing.T) {
 			}
 
 			names := []string{"sidraviactl.exe", "sidraviad.exe", "sidraviamanager.exe"}
-			if portable[msiServiceCheck] != nil || installer[msiServiceCheck] != nil {
-				t.Fatal("machine-only checker leaked into a distribution payload")
+			if portable[msiIntegration] != nil || installer[msiIntegration] != nil || portable[msiServiceCheck] != nil || installer[msiServiceCheck] != nil {
+				t.Fatal("MSI action leaked into a distribution payload")
 			}
 			core := readZipContents(t, filepath.Join(cfg.output, "core", strings.Replace(portableName, "-gui-", "-core-", 1)))
 			coreInventory := assertWindowsDistributionInventory(t, cfg, core, names)
-			if coreInventory.PayloadKind != "core" || len(coreInventory.DesktopFiles) != 0 || string(core[layout.DescriptionName]) != layout.PortableCoreDescription || core["Sidravia.exe"] != nil || core[msiServiceCheck] != nil || core["sidraviaupdater.exe"] != nil {
+			if coreInventory.PayloadKind != "core" || len(coreInventory.DesktopFiles) != 0 || string(core[layout.DescriptionName]) != layout.PortableCoreDescription || core["Sidravia.exe"] != nil || core[msiIntegration] != nil || core[msiServiceCheck] != nil || core["sidraviaupdater.exe"] != nil {
 				t.Fatal("wrong Core payload")
 			}
 			for _, name := range names {

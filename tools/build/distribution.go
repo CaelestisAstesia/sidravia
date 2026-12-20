@@ -94,7 +94,7 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	}
 	targets := programs
 	if t.cfg.installer {
-		targets = append(targets, "sidraviaupdater", "msiservicecheck")
+		targets = append(targets, "sidraviaupdater", "msiservicecheck", "msiintegration")
 	}
 	fmt.Fprintln(stderr, "building", strings.Join(targets, ", "))
 	if err := t.build(env, buildArgv(t.cfg.goBin, stage, t.cfg.version, t.cfg.buildID, targets)); err != nil {
@@ -178,11 +178,7 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 		sums += coreSums
 	}
 	if t.cfg.installer {
-		serviceCheck, err := os.ReadFile(filepath.Join(stage, msiServiceCheck))
-		if err != nil {
-			return err
-		}
-		if err := writeMSIInput(filepath.Join(final, "msi-input"), t.cfg, installer, serviceCheck); err != nil {
+		if err := writeMSIInput(filepath.Join(final, "msi-input"), t.cfg, installer, stage); err != nil {
 			return err
 		}
 	}
