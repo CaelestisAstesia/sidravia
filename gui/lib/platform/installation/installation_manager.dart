@@ -51,7 +51,14 @@ class IntegrationStatus {
     bool serviceChecked = false,
     UserServiceStatus? userService,
   }) {
-    final result = requireIntegrationResponse(response);
+    final result = requireIntegrationResponse(
+      response,
+      requiredCapabilities: const ['user_autostart'],
+    );
+    final hasUserPath = (result['capabilities'] as List).contains('user_path');
+    if (!hasUserPath && userService?.operatorAction != 'install') {
+      throw const IntegrationFailure('维护工具版本不兼容。');
+    }
     if (result['pathEnabled'] is! bool ||
         result['guiAvailable'] is! bool ||
         !const [
@@ -65,7 +72,7 @@ class IntegrationStatus {
     return IntegrationStatus(
       serviceChecked: serviceChecked,
       userService: userService,
-      userPathSupported: userService == null,
+      userPathSupported: hasUserPath && userService == null,
       pathEnabled: result['pathEnabled'] as bool,
       autostart: result['autostart'] as String,
       guiAvailable: result['guiAvailable'] as bool,

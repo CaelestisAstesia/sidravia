@@ -165,7 +165,14 @@ class WindowsInstallationManager
                 change == IntegrationChange.pathDisable))) {
       throw const IntegrationFailure('此安装不支持用户集成操作。');
     }
-    requireIntegrationResponse(await _run(change.managerArguments));
+    requireIntegrationResponse(
+      await _run(change.managerArguments),
+      requiredCapabilities: switch (change) {
+        IntegrationChange.pathEnable ||
+        IntegrationChange.pathDisable => const ['user_path'],
+        _ => const ['user_autostart'],
+      },
+    );
   }
 
   Future<Map<String, dynamic>> _invoke(List<String> args) async {

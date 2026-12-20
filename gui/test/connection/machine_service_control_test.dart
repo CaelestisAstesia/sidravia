@@ -155,6 +155,44 @@ class OperatorManager extends Machine {
 
 void main() {
   test(
+    'system MSI login task receipt does not require an editable user PATH',
+    () {
+      final state = decodeMachineService(
+        operatorReceipt('install'),
+        directory,
+        'status',
+      );
+      final response = <String, dynamic>{
+        'version': 1,
+        'ok': true,
+        'code': 'ok',
+        'capabilities': ['user_autostart'],
+        'pathEnabled': false,
+        'guiAvailable': true,
+        'autostart': 'gui',
+      };
+      final status = IntegrationStatus.fromResponse(
+        response,
+        userService: state,
+        serviceChecked: true,
+      );
+      expect(status.autostart, 'gui');
+      expect(status.userPathSupported, isFalse);
+      expect(status.userService?.operatorAction, 'install');
+      expect(
+        () => IntegrationStatus.fromResponse(response),
+        throwsA(isA<IntegrationFailure>()),
+      );
+      expect(
+        () => IntegrationStatus.fromResponse({
+          ...response,
+          'capabilities': ['user_path'],
+        }, userService: state),
+        throwsA(isA<IntegrationFailure>()),
+      );
+    },
+  );
+  test(
     'system MSI defaults to application management until explicit installation',
     () {
       final state = decodeMachineService(
