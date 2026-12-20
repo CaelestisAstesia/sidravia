@@ -145,7 +145,7 @@ void main() {
     prefs.reduceMotion = false;
     await prefs.settled;
     expect(prefs.feedback, isNull);
-    expect(jsonDecode(await file.readAsString())['schemaVersion'], 7);
+    expect(jsonDecode(await file.readAsString())['schemaVersion'], 9);
     prefs.dispose();
   });
 
@@ -313,7 +313,7 @@ if ($Mode -eq 'set') {
       );
       expect(await historical.readAsString(), 'historical');
       expect((await store.read())?.appearanceMode, GuiAppearanceMode.dark);
-      expect(jsonDecode(await File(path).readAsString())['schemaVersion'], 6);
+      expect(jsonDecode(await File(path).readAsString())['schemaVersion'], 9);
     },
   );
 
@@ -616,7 +616,7 @@ if ($Mode -eq 'set') {
       final restored = await FileGuiSettingsStore(path).read();
       expect(restored?.appearanceMode, GuiAppearanceMode.dark);
       expect(restored?.diagnosticsExpanded, true);
-      expect(File(path).readAsStringSync(), contains('"schemaVersion":6'));
+      expect(File(path).readAsStringSync(), contains('"schemaVersion":9'));
       expect(
         File(path).readAsStringSync(),
         contains('"diagnosticsExpanded":true'),

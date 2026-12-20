@@ -1,3 +1,4 @@
+import '../../support/pump_pending.dart';
 import '../../support/configuration_editing.dart';
 
 import 'dart:async';
@@ -277,7 +278,7 @@ void main() {
       }
       await tester.pump();
       await tester.tap(find.byTooltip('返回'));
-      await tester.pumpAndSettle();
+      await pumpPending(tester);
       client.gate.complete();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -417,7 +418,7 @@ void main() {
         }
         await tester.pumpAndSettle();
         if (await tapConfigurationSaveConfirmation(tester)) {
-          await tester.pumpAndSettle();
+          await pumpPending(tester);
         }
         expect(find.text('允许本次保存未受保护的凭据？'), findsOneWidget);
         expect(find.text(op.securityWarning), findsOneWidget);

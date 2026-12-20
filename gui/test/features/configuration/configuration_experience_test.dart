@@ -1,6 +1,9 @@
 import '../../support/configuration_editing.dart';
 
+import 'dart:async';
 import 'dart:ui' show SemanticsAction;
+
+import '../../support/pump_pending.dart';
 
 import 'package:flutter/material.dart';
 import 'package:sidravia_gui/shared/theme/app_theme.dart';
@@ -362,7 +365,7 @@ void main() {
     'suspended',
   ]) {
     testWidgets('save choices and atomic order for $scenario', (tester) async {
-      final client = OfflineDemoClient()..selectScenario(scenario);
+      final client = _DelayedStartClient()..selectScenario(scenario);
       final c = GuiController(
         bootstrapper: OfflineDemoBootstrap(),
         connector: (_) async => client,
@@ -416,6 +419,10 @@ void main() {
         await tester.tap(find.text('保存修改'));
         await tester.pumpAndSettle();
         await tester.tap(find.text(active ? '保存并重新连接' : '保存并连接'));
+        await pumpPending(tester);
+        expect(find.byType(HomePage), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        client.resume.complete();
         await tester.pumpAndSettle();
         expect(find.byType(HomePage), findsOneWidget);
         expect(
@@ -708,5 +715,14 @@ class _FaultClient extends OfflineDemoClient {
     starts++;
     if (mode == 'connection') throw const IpcRequestFailure('invalid_state');
     return super.sessionStartConfiguration(configurationId);
+  }
+}
+
+class _DelayedStartClient extends OfflineDemoClient {
+  final resume = Completer<void>();
+  @override
+  Future<SessionSummary> sessionStartConfiguration(String id) async {
+    await resume.future;
+    return super.sessionStartConfiguration(id);
   }
 }

@@ -1,3 +1,4 @@
+import '../support/pump_pending.dart';
 import '../support/runtime_snapshot.dart';
 import '../support/announcement_shell_fixture.dart' as school_dispatch;
 
@@ -173,7 +174,11 @@ Future<void> render(
       await tester.ensureVisible(find.byType(HomeAnnouncementEntryView));
       await tester.tap(find.byType(HomeAnnouncementEntryView));
     }
-    await tester.pumpAndSettle();
+    if (scenario == 'authenticating') {
+      await pumpPending(tester);
+    } else {
+      await tester.pumpAndSettle();
+    }
     expect(tester.takeException(), isNull);
     if (page == 'home' && scenario == 'blocked_by_error') {
       expect(

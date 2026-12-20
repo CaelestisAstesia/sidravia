@@ -1,3 +1,5 @@
+import '../../support/pump_pending.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -65,7 +67,8 @@ void main() {
       await tester.tap(find.widgetWithText(MenuItemButton, 'systemd'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('确认'));
-      await tester.pumpAndSettle();
+      await pumpPending(tester);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
       expect(manager.actions, ['takeover']);
       expect(manager.statusReads, 1);
 
@@ -130,7 +133,8 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, '停止后台'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('确认'));
-    await tester.pumpAndSettle();
+    await pumpPending(tester);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(manager.actions, ['stop']);
 
     const message = '后台服务操作失败，请检查实际状态。';

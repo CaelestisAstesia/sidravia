@@ -37,6 +37,8 @@ class HomeViewData {
     required this.onSecondary,
     required this.onPrimary,
     this.authenticating = false,
+    this.primaryWaiting = false,
+    this.secondaryWaiting = false,
     this.signal = HomeSignal.normal,
     this.actionError,
     this.overrideStatus,
@@ -52,7 +54,7 @@ class HomeViewData {
   final HomeSignal signal;
   final String secondaryLabel, primaryLabel;
   final HomeButtonKind primaryKind;
-  final bool primaryEnabled, authenticating;
+  final bool primaryEnabled, authenticating, primaryWaiting, secondaryWaiting;
   final VoidCallback onHeader, onSettings;
   final VoidCallback? onSecondary;
   final VoidCallback? onPrimary;
@@ -266,6 +268,7 @@ class _HomeActions extends StatelessWidget {
                 Expanded(
                   child: _HomeButton(
                     label: data.secondaryLabel,
+                    waiting: data.secondaryWaiting,
                     onPressed: data.onSecondary,
                     primary: false,
                   ),
@@ -274,6 +277,7 @@ class _HomeActions extends StatelessWidget {
                 Expanded(
                   child: _HomeButton(
                     label: data.primaryLabel,
+                    waiting: data.primaryWaiting || data.authenticating,
                     onPressed: data.onPrimary,
                     primary: primary,
                   ),
@@ -380,10 +384,11 @@ class _HomeButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     required this.primary,
+    required this.waiting,
   });
   final String label;
   final VoidCallback? onPressed;
-  final bool primary;
+  final bool primary, waiting;
   @override
   Widget build(BuildContext context) {
     final style = DesktopLayout.active(context)
@@ -393,7 +398,11 @@ class _HomeButton extends StatelessWidget {
             ),
           )
         : null;
-    final text = Text(label, textAlign: TextAlign.center);
+    final text = DelayedActivity(
+      active: waiting,
+      beside: true,
+      child: Text(label, textAlign: TextAlign.center),
+    );
     return ConstrainedBox(
       constraints: BoxConstraints(
         minHeight: DesignMetrics.actionTargetSize(Theme.of(context).platform),
@@ -509,29 +518,35 @@ class _StatusLabel extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             ExcludeSemantics(
-              child: TweenAnimationBuilder<double>(
-                key: ValueKey((signal, authenticating)),
-                tween: Tween(
-                  begin: authenticating || signal == HomeSignal.starting
-                      ? -.5
-                      : 0,
-                  end: 0,
-                ),
-                duration: DesignMotion.enabled(context)
-                    ? const Duration(milliseconds: 420)
-                    : Duration.zero,
-                curve: Curves.easeOut,
-                builder: (_, turns, child) =>
-                    Transform.rotate(angle: turns * 2 * math.pi, child: child),
-                child: Icon(
-                  switch (signal) {
-                    HomeSignal.backend => Icons.link_off_rounded,
-                    HomeSignal.retry => Icons.update_rounded,
-                    HomeSignal.offline => Icons.wifi_off_rounded,
-                    _ => icon,
-                  },
-                  color: color,
-                  size: 34,
+              child: DelayedActivity(
+                active: signal == HomeSignal.starting,
+                size: 26,
+                child: TweenAnimationBuilder<double>(
+                  key: ValueKey((signal, authenticating)),
+                  tween: Tween(
+                    begin: authenticating || signal == HomeSignal.starting
+                        ? -.5
+                        : 0,
+                    end: 0,
+                  ),
+                  duration: DesignMotion.enabled(context)
+                      ? const Duration(milliseconds: 420)
+                      : Duration.zero,
+                  curve: Curves.easeOut,
+                  builder: (_, turns, child) => Transform.rotate(
+                    angle: turns * 2 * math.pi,
+                    child: child,
+                  ),
+                  child: Icon(
+                    switch (signal) {
+                      HomeSignal.backend => Icons.link_off_rounded,
+                      HomeSignal.retry => Icons.update_rounded,
+                      HomeSignal.offline => Icons.wifi_off_rounded,
+                      _ => icon,
+                    },
+                    color: color,
+                    size: 34,
+                  ),
                 ),
               ),
             ),
@@ -571,7 +586,11 @@ class _StatusLabel extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               ExcludeSemantics(
-                child: Icon(icon, color: color, size: iconSize),
+                child: DelayedActivity(
+                  active: signal == HomeSignal.starting,
+                  size: iconSize,
+                  child: Icon(icon, color: color, size: iconSize),
+                ),
               ),
               const SizedBox(width: gap),
               Flexible(

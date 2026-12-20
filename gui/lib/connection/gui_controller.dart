@@ -64,6 +64,9 @@ class GuiController extends ChangeNotifier {
   Timer? _timer;
   Future<void>? _transition;
   bool _userBusy = false;
+  GuiConnectionActionKind? _pendingConnection;
+  GuiConnectionActionKind? get pendingConnection => _pendingConnection;
+  bool get managingService => _userServiceAction != null;
   UserServiceManager? _userService;
   UserServiceStatus? _userServiceStatus;
   Future<bool>? _userServiceAction;
@@ -250,6 +253,7 @@ class GuiController extends ChangeNotifier {
         GuiConnectionActionKind.stop => client.sessionStop(id),
         _ => throw StateError('Non-mutation connection action'),
       },
+      connection: action.kind,
       allowed: (_) {
         final p = connectionPresentation;
         return (p.primaryEnabled && action.matches(p.primaryAction)) ||
@@ -652,6 +656,7 @@ class GuiController extends ChangeNotifier {
     final ok = await _mutate(
       (client, _) => (client as SidraviaOverrideClient)
           .startConfigurationVersion(target.id, target.version!),
+      connection: GuiConnectionActionKind.chooseConfiguration,
       allowed: (_) =>
           canConnectSelectedConfiguration(target, generation: generation),
     );
@@ -746,6 +751,7 @@ class GuiController extends ChangeNotifier {
 
   Future<bool> startConfiguration(String configurationId) => _mutate(
     (client, allow) => client.sessionStartConfiguration(configurationId),
+    connection: GuiConnectionActionKind.start,
     allowed: (caps) =>
         caps.canConnect &&
         caps.matchesConfiguration(configurationId) &&
@@ -753,15 +759,18 @@ class GuiController extends ChangeNotifier {
   );
   Future<bool> stopSession(String sessionId) => _mutate(
     (client, allow) => client.sessionStop(sessionId),
+    connection: GuiConnectionActionKind.stop,
     allowed: (caps) => caps.canStop && caps.matchesSession(sessionId),
   );
   Future<bool> ensureSessionRunning(String sessionId) => _mutate(
     (client, allow) => client.sessionEnsureRunning(sessionId),
+    connection: GuiConnectionActionKind.reconnect,
     allowed: (caps) =>
         caps.canConnect && caps.matchesSession(sessionId) && !sessionNeedsReset,
   );
   Future<bool> restartSession(String sessionId) => _mutate(
     (client, allow) => client.sessionRestart(sessionId),
+    connection: GuiConnectionActionKind.reconnect,
     allowed: (caps) =>
         caps.canConnect && caps.matchesSession(sessionId) && !sessionNeedsReset,
   );
@@ -1087,6 +1096,7 @@ class GuiController extends ChangeNotifier {
 
   Future<bool> _mutate(
     Future<Object?> Function(SidraviaIpcClient, bool) action, {
+    GuiConnectionActionKind? connection,
     void Function(GuiMutationResult)? onResult,
     String fallback = '操作失败，请刷新后重试。',
     GuiOperation operation = GuiOperation.connection,
@@ -1110,6 +1120,7 @@ class GuiController extends ChangeNotifier {
     }
     if (allowed != null && !allowed(capabilities)) return false;
     _userBusy = true;
+    _pendingConnection = connection;
     final generation = _generation;
     final completer = Completer<GuiMutationResult>();
     _transition = _runMutation(
@@ -1196,6 +1207,7 @@ class GuiController extends ChangeNotifier {
       }
       completer.complete(const GuiMutationResult(false, null, false, true));
     } finally {
+      _pendingConnection = null;
       if (_generation == generation) {
         _transition = null;
         _userBusy = false;

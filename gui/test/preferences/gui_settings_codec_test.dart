@@ -4,6 +4,36 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/preferences/gui_settings.dart';
 
 void main() {
+  test('renderer defaults on in legacy preferences and is strictly typed', () {
+    final current = jsonDecode(
+      encodeGuiSettings(const GuiSettings(hardwareAcceleration: false)),
+    ) as Map<String, dynamic>;
+    expect(
+      decodeGuiSettings(jsonEncode(current)).hardwareAcceleration,
+      isFalse,
+    );
+    for (final bad in [null, 0, 'false']) {
+      expect(
+        () => decodeGuiSettings(
+          jsonEncode({...current, 'hardwareAcceleration': bad}),
+        ),
+        throwsFormatException,
+      );
+    }
+    current.remove('hardwareAcceleration');
+    for (final version in [8, 7, 6]) {
+      current['schemaVersion'] = version;
+      if (version == 7) {
+        current.remove('palette');
+        current.remove('reduceMotion');
+      }
+      if (version == 6) current.remove('startBackend');
+      expect(
+        decodeGuiSettings(jsonEncode(current)).hardwareAcceleration,
+        isTrue,
+      );
+    }
+  });
   test('palettes round trip independently of appearance and motion', () {
     for (final palette in GuiPalette.values) {
       for (final mode in GuiAppearanceMode.values) {
@@ -67,10 +97,10 @@ void main() {
       if (schema == 5) expect(migrated.logLevel, 'debug');
     }
   });
-  test('schema6 roundtrip accepts only exact typed modes', () {
+  test('schema9 roundtrip accepts only exact typed modes', () {
     for (final mode in GuiNotificationMode.values) {
       final encoded = encodeGuiSettings(GuiSettings(notificationMode: mode));
-      expect(jsonDecode(encoded)['schemaVersion'], 6);
+      expect(jsonDecode(encoded)['schemaVersion'], 9);
       expect(decodeGuiSettings(encoded).notificationMode, mode);
     }
     final base = jsonDecode(

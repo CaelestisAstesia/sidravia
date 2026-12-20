@@ -8,6 +8,7 @@ project(runner LANGUAGES CXX)
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME}
   "main.cc"
+  "renderer_preference.cc"
   "installation_gate.cc"
   "layout_description.cc"
   "flutter_application.cc"

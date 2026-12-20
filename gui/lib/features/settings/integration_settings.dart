@@ -51,6 +51,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
   String? _serviceError;
   bool _serviceUnavailable = false;
   bool _busy = false;
+  String? _serviceAction;
 
   @override
   void initState() {
@@ -195,6 +196,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
     }
     setState(() {
       _busy = true;
+      _serviceAction = action;
       _serviceError = null;
     });
     String? failure;
@@ -209,7 +211,12 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
     } on Object catch (error) {
       failure = error is IntegrationFailure ? error.message : '后台服务操作失败。';
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _serviceAction = null;
+        });
+      }
     }
     if (!mounted) return;
     if (widget.machineService == null) await _perform(null, true);
@@ -220,6 +227,13 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
   }
 
   List<Widget> _serviceRows(UserServiceStatus state, Widget loginStartup) {
+    final switching =
+        _serviceAction == 'takeover' || _serviceAction == 'release';
+    final runningAction = switch (_serviceAction) {
+      'start' => '正在启动后台…',
+      'stop' => '正在停止后台…',
+      _ => null,
+    };
     final canChoose =
         state.available &&
         !state.recoveryBlocked &&
@@ -233,8 +247,10 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
       if (!state.controlOnly)
         DesignRow(
           title: '后台管理方式',
-          subtitle:
-              _serviceError ?? (needsRecovery ? '请前往「连接与诊断」中的「高级排障」' : null),
+          subtitleBusy: switching,
+          subtitle: switching
+              ? '正在切换后台管理方式…'
+              : _serviceError ?? (needsRecovery ? '请前往「连接与诊断」中的「高级排障」' : null),
           trailing: SettingsDropdown<String>(
             title: '选择后台管理方式',
             frameKey: const ValueKey('user-service-frame'),
@@ -271,14 +287,17 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
       if (state.canControl)
         DesignRow(
           title: '后台运行状态',
-          subtitle: state.controlOnly
-              ? [
-                  state.running ? '上次查询时运行中' : '已停止',
-                  if (state.operatorAction == null) ?_serviceError,
-                ].join('\n')
-              : state.running
-              ? '正在运行'
-              : '已停止',
+          subtitleBusy: runningAction != null,
+          subtitle:
+              runningAction ??
+              (state.controlOnly
+                  ? [
+                      state.running ? '上次查询时运行中' : '已停止',
+                      if (state.operatorAction == null) ?_serviceError,
+                    ].join('\n')
+                  : state.running
+                  ? '正在运行'
+                  : '已停止'),
           trailing: OutlinedButton(
             style: AppButtonStyles.inlineAction(context),
             onPressed: _busy
@@ -350,6 +369,14 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
             for (final MapEntry(:key, :value) in actions.entries)
               DesignRow(
                 title: value,
+                subtitleBusy: _serviceAction == key,
+                subtitle: _serviceAction != key
+                    ? null
+                    : switch (key) {
+                        'restart' => '正在重启后台…',
+                        'replace' => '正在切换到当前安装…',
+                        _ => '正在处理…',
+                      },
                 onTap: _busy ? null : () => _changeService(key),
               ),
           ],

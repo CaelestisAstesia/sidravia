@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sidravia_gui/connection/gui_controller.dart';
@@ -43,6 +44,19 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final acceleration = find.byWidgetPredicate(
+        (w) => w is DesignSwitch && w.label == '硬件加速',
+      );
+      if (defaultTargetPlatform == TargetPlatform.linux) {
+        await tester.ensureVisible(acceleration);
+        await tester.pumpAndSettle();
+        expect(prefs.hardwareAcceleration, isTrue);
+        await tester.tap(acceleration);
+        await tester.pumpAndSettle();
+        expect(prefs.hardwareAcceleration, isFalse);
+      } else {
+        expect(acceleration, findsNothing);
+      }
       final picker = find.byKey(const ValueKey('palette-selector'));
       await tester.ensureVisible(picker);
       await tester.pumpAndSettle();

@@ -42,6 +42,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
   }
 
   int _reduceMotionRevision = 0;
+  int _hardwareAccelerationRevision = 0;
   int _paletteRevision = 0;
   int _closeRevision = 0, _startHiddenRevision = 0, _startBackendRevision = 0;
   int _frequencyRevision = 0,
@@ -55,6 +56,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
   GuiCloseBehavior _closeBehavior = GuiCloseBehavior.hideToTray;
   bool _startHidden = false;
   bool _reduceMotion = false;
+  bool _hardwareAcceleration = true;
   GuiPalette _palette = GuiPalette.classic;
   bool _startBackend = true;
   bool _disposed = false, _canSave = true;
@@ -103,6 +105,17 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     final revision = ++_revision;
     final changed = _reduceMotion != next;
     _reduceMotion = next;
+    if (!_disposed && changed) notifyListeners();
+    _queueCurrent(loading, revision);
+  }
+
+  bool get hardwareAcceleration => _hardwareAcceleration;
+  set hardwareAcceleration(bool next) {
+    final loading = initialize();
+    _hardwareAccelerationRevision++;
+    final revision = ++_revision;
+    final changed = _hardwareAcceleration != next;
+    _hardwareAcceleration = next;
     if (!_disposed && changed) notifyListeners();
     _queueCurrent(loading, revision);
   }
@@ -178,6 +191,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     closeBehavior: _closeBehavior,
     startHidden: _startHidden,
     reduceMotion: _reduceMotion,
+    hardwareAcceleration: _hardwareAcceleration,
     palette: _palette,
     startBackend: _startBackend,
     announcementFrequency: _announcementFrequency,
@@ -194,6 +208,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     _closeRevision,
     _startHiddenRevision,
     _reduceMotionRevision,
+    _hardwareAccelerationRevision,
     _paletteRevision,
     _startBackendRevision,
     _frequencyRevision,
@@ -211,6 +226,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     final closeRevision = _closeRevision;
     final startHiddenRevision = _startHiddenRevision;
     final reduceMotionRevision = _reduceMotionRevision;
+    final hardwareAccelerationRevision = _hardwareAccelerationRevision;
     final paletteRevision = _paletteRevision;
     final startBackendRevision = _startBackendRevision;
     final frequencyRevision = _frequencyRevision;
@@ -253,6 +269,12 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
         diagnosticsChanged =
             diagnosticsChanged || _reduceMotion != stored.reduceMotion;
         _reduceMotion = stored.reduceMotion;
+      }
+      if (hardwareAccelerationRevision == _hardwareAccelerationRevision) {
+        diagnosticsChanged =
+            diagnosticsChanged ||
+            _hardwareAcceleration != stored.hardwareAcceleration;
+        _hardwareAcceleration = stored.hardwareAcceleration;
       }
       if (paletteRevision == _paletteRevision) {
         diagnosticsChanged = diagnosticsChanged || _palette != stored.palette;
@@ -308,6 +330,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
     int closeRevision,
     int startHiddenRevision,
     int reduceMotionRevision,
+    int hardwareAccelerationRevision,
     int paletteRevision,
     int startBackendRevision,
     int frequencyRevision,
@@ -341,6 +364,9 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
             reduceMotion: reduceMotionRevision == 0
                 ? _reduceMotion
                 : queued.reduceMotion,
+            hardwareAcceleration: hardwareAccelerationRevision == 0
+                ? _hardwareAcceleration
+                : queued.hardwareAcceleration,
             palette: paletteRevision == 0 ? _palette : queued.palette,
             startBackend: startBackendRevision == 0
                 ? _startBackend
@@ -395,6 +421,7 @@ class GuiPreferences extends ValueNotifier<ThemeMode> {
       _closeBehavior = GuiCloseBehavior.hideToTray;
       _startHidden = false;
       _reduceMotion = false;
+      _hardwareAcceleration = true;
       _palette = GuiPalette.classic;
       _startBackend = true;
       _announcementFrequency = GuiAnnouncementFrequency.dailyFirstConnection;

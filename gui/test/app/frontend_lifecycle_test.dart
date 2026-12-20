@@ -1,3 +1,4 @@
+import '../support/pump_pending.dart';
 import '../support/configuration_editing.dart';
 
 import 'dart:async';
@@ -296,7 +297,8 @@ void main() {
           expect(client.submittedPassword, 'fake-password');
         }
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pumpAndSettle();
+        await pumpPending(tester);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
         expect(find.byType(ConfigurationPage), findsOneWidget);
         client.updateGate.complete();
         client.passwordGate.complete();
@@ -339,7 +341,7 @@ void main() {
     expect(find.text('放弃修改'), findsNothing);
     expect(
       tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '正在保存…'))
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '正在保存'))
           .onPressed,
       isNull,
     );

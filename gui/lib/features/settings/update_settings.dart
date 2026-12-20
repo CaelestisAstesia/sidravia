@@ -142,7 +142,10 @@ class _UpdateSettingsState extends State<UpdateSettings> {
           trailing: OutlinedButton(
             style: AppButtonStyles.inlineAction(context),
             onPressed: _checking || _installing ? null : _check,
-            child: const Text('检查更新'),
+            child: DelayedActivity(
+              active: _checking && _result == null && _status == null,
+              child: const Text('检查更新'),
+            ),
           ),
         ),
         if (!_checking && !_installing && version != null) ...[

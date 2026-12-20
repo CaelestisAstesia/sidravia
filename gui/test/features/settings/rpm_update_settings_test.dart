@@ -1,3 +1,5 @@
+import '../../support/pump_pending.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -137,7 +139,8 @@ void main() {
         await tester.ensureVisible(check);
         await tester.pump();
         await tester.tap(check);
-        await tester.pumpAndSettle();
+        await pumpPending(tester);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
         expect(find.text('正在检查…'), findsOneWidget);
         expect(tester.widget<OutlinedButton>(check).onPressed, isNull);
         expect(manager.checks, 1);

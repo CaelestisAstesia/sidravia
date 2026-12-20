@@ -3,6 +3,8 @@ import 'package:sidravia_gui/shared/theme/design_effects.dart';
 import 'package:flutter/material.dart';
 import 'package:sidravia_gui/shared/theme/design_metrics.dart';
 
+import 'delayed_activity.dart';
+
 /// Short display hints omit terminal full stops; paragraphs and values keep
 /// their original punctuation at their own presentation boundary.
 String shortUiText(String text) =>
@@ -95,6 +97,7 @@ class DesignRow extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.subtitleBusy = false,
     this.value,
     this.leading,
     this.trailing,
@@ -108,7 +111,7 @@ class DesignRow extends StatelessWidget {
   final Widget? leading, trailing;
   final VoidCallback? onTap;
   final IconData valueActionIcon;
-  final bool danger, diagnostic;
+  final bool danger, diagnostic, subtitleBusy;
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -141,12 +144,17 @@ class DesignRow extends StatelessWidget {
                   ),
                   if (subtitle != null) ...[
                     const SizedBox(height: DesignMetrics.subtitleGap),
-                    Text(
-                      shortUiText(subtitle!),
-                      style: TextStyle(
-                        fontSize: DesignMetrics.captionFont,
-                        height: 1.35,
-                        color: scheme.onSurfaceVariant,
+                    DelayedActivity(
+                      active: subtitleBusy,
+                      beside: true,
+                      size: 12,
+                      child: Text(
+                        shortUiText(subtitle!),
+                        style: TextStyle(
+                          fontSize: DesignMetrics.captionFont,
+                          height: 1.35,
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ],

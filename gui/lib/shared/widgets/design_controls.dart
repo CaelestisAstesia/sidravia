@@ -45,7 +45,6 @@ class DesignSwitch extends StatelessWidget {
                   color: value
                       ? scheme.primary
                       : scheme.surfaceContainerHighest,
-                  border: value ? null : Border.all(color: scheme.outline),
                   borderRadius: BorderRadius.circular(22),
                 ),
                 child: AnimatedAlign(
@@ -62,10 +61,7 @@ class DesignSwitch extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: value
                             ? scheme.onPrimary
-                            : scheme.surfaceContainerLow,
-                        border: value
-                            ? null
-                            : Border.all(color: scheme.outline),
+                            : scheme.onSurfaceVariant,
                         shape: BoxShape.circle,
                       ),
                     ),

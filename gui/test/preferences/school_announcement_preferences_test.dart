@@ -68,6 +68,10 @@ void main() {
     () async {
       final legacy =
           jsonDecode(encodeGuiSettings(stored)) as Map<String, dynamic>
+            ..remove('hardwareAcceleration')
+            ..remove('palette')
+            ..remove('reduceMotion')
+            ..remove('startBackend')
             ..remove('logLevel')
             ..remove('notificationMode');
       legacy['schemaVersion'] = 4;
@@ -91,7 +95,7 @@ void main() {
       await store.save(restored);
       final upgraded =
           jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
-      expect(upgraded['schemaVersion'], 6);
+      expect(upgraded['schemaVersion'], 9);
       expect(upgraded['logLevel'], 'debug');
       final migratedStore = MemoryGuiSettingsStore()..settings = restored;
       final owner = GuiPreferences(store: migratedStore);
@@ -105,7 +109,7 @@ void main() {
     },
   );
 
-  test('schema6 exact fields roundtrip announcements and log level, canonical dates', () async {
+  test('schema9 exact fields roundtrip announcements and log level, canonical dates', () async {
     for (final frequency in GuiAnnouncementFrequency.values) {
       for (final hidden in GuiHiddenAnnouncementBehavior.values) {
         for (final date in [
@@ -133,6 +137,10 @@ void main() {
               jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
           expect(raw.keys.toSet(), {
             'schemaVersion',
+            'startBackend',
+            'hardwareAcceleration',
+            'palette',
+            'reduceMotion',
             'logLevel',
             'notificationMode',
             'appearanceMode',
@@ -143,7 +151,7 @@ void main() {
             'hiddenAnnouncementBehavior',
             'lastAutomaticAnnouncementDate',
           });
-          expect(raw['schemaVersion'], 6);
+          expect(raw['schemaVersion'], 9);
           expect(raw['logLevel'], 'debug');
           final restored = (await FileGuiSettingsStore(path).read())!;
           expect(restored.logLevel, 'debug');
@@ -165,7 +173,7 @@ void main() {
       final base =
           jsonDecode(encodeGuiSettings(stored)) as Map<String, dynamic>;
       final invalid = <Map<String, dynamic>>[
-        {...base, 'schemaVersion': 7},
+        {...base, 'schemaVersion': 10},
         for (final level in ['unknown', 'verbose', null, true, 1])
           {...base, 'logLevel': level},
         {...base, 'announcementFrequency': 'unknown'},

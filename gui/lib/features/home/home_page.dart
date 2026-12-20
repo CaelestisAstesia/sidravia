@@ -53,6 +53,8 @@ class HomePage extends StatelessWidget {
   Widget _build(BuildContext context) {
     final p = controller.connectionPresentation;
     final caps = controller.capabilities;
+    final pending = controller.pendingConnection;
+    final secondaryWaiting = pending == p.secondaryAction.kind;
     final current = caps.isReady && p.tone == HomeTone.success;
     final detail = current ? '' : p.statusDetail;
     final configurationId = caps.configuration?.id;
@@ -98,7 +100,11 @@ class HomePage extends StatelessWidget {
         context: p.statusContext,
         tone: p.tone,
         authenticating: p.authenticating,
-        signal: p.signal,
+        primaryWaiting:
+            (pending != null && !secondaryWaiting) ||
+            caps.retainedSession?.state == SessionState.stopping,
+        secondaryWaiting: secondaryWaiting,
+        signal: controller.managingService ? HomeSignal.starting : p.signal,
         secondaryLabel: p.secondaryLabel,
         primaryLabel: p.primaryLabel,
         primaryEnabled: p.primaryEnabled,

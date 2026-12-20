@@ -1,3 +1,5 @@
+import '../support/pump_pending.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -111,9 +113,17 @@ Future<(GuiController, ExitClient, DesktopPresence)> mount(
   await tester.pumpWidget(
     SidraviaApp(controller: controller, desktopPresence: presence),
   );
-  await tester.pumpAndSettle();
+  await _pumpExit(tester, scenario);
   addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
   return (controller, client, presence);
+}
+
+Future<void> _pumpExit(WidgetTester tester, String? scenario) async {
+  if (scenario == 'authenticating') {
+    await pumpPending(tester);
+  } else {
+    await tester.pumpAndSettle();
+  }
 }
 
 Future<void> cleanup(
@@ -170,7 +180,7 @@ void main() {
         scenario: scenario,
       );
       unawaited(requestExit(maintenance: true));
-      await tester.pumpAndSettle();
+      await _pumpExit(tester, scenario);
       expect(find.text('断开连接并退出？'), findsNothing);
       expect(events, ['beginExit', 'stop', 'destroy']);
       await cleanup(tester, controller, client);
@@ -210,7 +220,7 @@ void main() {
         scenario: scenario,
       );
       unawaited(requestExit());
-      await tester.pumpAndSettle();
+      await _pumpExit(tester, scenario);
       expect(find.text('断开连接并退出？'), findsOneWidget);
       await tester.pump(const Duration(seconds: 7));
       expect(events, isEmpty);
@@ -218,17 +228,17 @@ void main() {
       await tester.pump();
       expect(find.byType(AlertDialog), findsOneWidget);
       await tester.tap(find.text('取消'));
-      await tester.pumpAndSettle();
+      await _pumpExit(tester, scenario);
       expect(events, ['cancelExit']);
       unawaited(requestExit());
-      await tester.pumpAndSettle();
+      await _pumpExit(tester, scenario);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
+      await _pumpExit(tester, scenario);
       expect(events, ['cancelExit', 'cancelExit']);
       unawaited(requestExit());
-      await tester.pumpAndSettle();
+      await _pumpExit(tester, scenario);
       await tester.tap(find.text('断开并退出'));
-      await tester.pumpAndSettle();
+      await _pumpExit(tester, scenario);
       expect(events, [
         'cancelExit',
         'cancelExit',

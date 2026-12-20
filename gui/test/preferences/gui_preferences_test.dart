@@ -7,7 +7,30 @@ import 'package:sidravia_gui/preferences/gui_settings.dart';
 
 void main() {
   test(
-    'motion change during load preserves startup and restores old format',
+    'renderer edits during load and saves of other fields survive restart',
+    () async {
+      final store = ControlledStore();
+      final prefs = GuiPreferences(store: store);
+      prefs.hardwareAcceleration = false;
+      store.readResult.complete(const GuiSettings(startHidden: true));
+      await prefs.settled;
+      expect(store.saved.last.hardwareAcceleration, isFalse);
+      expect(store.saved.last.startHidden, isTrue);
+      prefs.dispose();
+      final persisted = MemoryGuiSettingsStore()..settings = store.saved.last;
+      final restored = GuiPreferences(store: persisted);
+      await restored.initialize();
+      restored.reduceMotion = true;
+      await restored.settled;
+      expect(persisted.settings!.hardwareAcceleration, isFalse);
+      restored.hardwareAcceleration = true;
+      await restored.settled;
+      expect(persisted.settings!.hardwareAcceleration, isTrue);
+      restored.dispose();
+    },
+  );
+  test(
+    'motion change during load preserves startup and restores original values',
     () async {
       for (final backend in [true, false]) {
         final store = ControlledStore();

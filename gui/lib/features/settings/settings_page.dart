@@ -157,6 +157,19 @@ class SettingsPage extends StatelessWidget {
                     : (value) => appearance.palette = value,
               ),
             ),
+            if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux)
+              DesignRow(
+                title: '硬件加速',
+                subtitle:
+                    preferencesReason ?? '使用 GPU 加速界面渲染。遇到显示异常时可尝试关闭，重启应用后生效。',
+                trailing: DesignSwitch(
+                  label: '硬件加速',
+                  value: appearance?.hardwareAcceleration ?? true,
+                  onChanged: appearance == null
+                      ? null
+                      : (v) => appearance.hardwareAcceleration = v,
+                ),
+              ),
             if (!DesignMetrics.isTouchPlatform(Theme.of(context).platform))
               DesignRow(
                 title: '减少动效',

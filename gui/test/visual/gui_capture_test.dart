@@ -1,3 +1,5 @@
+import '../support/pump_pending.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -25,11 +27,24 @@ late String currentFrame;
 late List<String> ordinaryFamilies;
 final captured = <Map<String, Object?>>[];
 
-Future<void> tap(WidgetTester t, Finder f) async {
+Future<void> tap(
+  WidgetTester t,
+  Finder f, {
+  bool waitingBefore = false,
+  bool waitingAfter = false,
+}) async {
   await t.ensureVisible(f.last);
-  await t.pumpAndSettle();
+  if (waitingBefore) {
+    await pumpPending(t);
+  } else {
+    await t.pumpAndSettle();
+  }
   await t.tap(f.last);
-  await t.pumpAndSettle();
+  if (waitingAfter) {
+    await pumpPending(t);
+  } else {
+    await t.pumpAndSettle();
+  }
 }
 
 Future<void> back(WidgetTester t) async {
@@ -41,7 +56,11 @@ Future<void> back(WidgetTester t) async {
 }
 
 Future<void> shot(WidgetTester t, String name) async {
-  await t.pumpAndSettle();
+  if (name.endsWith('-authenticating')) {
+    await pumpPending(t);
+  } else {
+    await t.pumpAndSettle();
+  }
   expect(t.takeException(), isNull, reason: name);
   expect(
     fixedTime.toLocal().timeZoneOffset,
@@ -272,9 +291,20 @@ void main() {
             ('正在认证', '32-authenticating'),
             ('等待重试', '33-retry'),
           ]) {
-            await tap(t, find.text(scenario).last);
+            final waiting = id == '32-authenticating';
+            await tap(
+              t,
+              find.text(scenario).last,
+              waitingBefore: id == "33-retry",
+              waitingAfter: waiting,
+            );
             await shot(t, '$prefix-$id');
-            await tap(t, find.byTooltip('演示场景'));
+            await tap(
+              t,
+              find.byTooltip('演示场景'),
+              waitingBefore: waiting,
+              waitingAfter: waiting,
+            );
           }
           await tap(t, find.text('认证失败'));
           await shot(t, '$prefix-28-home-error');

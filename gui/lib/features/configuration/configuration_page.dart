@@ -591,7 +591,10 @@ class ConfigurationPageState extends State<ConfigurationPage> {
           onPressed: _saving || !_canSave || !_dirty || !_validOverrideDraft
               ? null
               : _submit,
-          child: Text(_saving ? '正在保存…' : '保存修改'),
+          child: DelayedActivity(
+            active: _saving,
+            child: Text(_saving ? '正在保存' : '保存修改'),
+          ),
         );
         if (desktop) return _desktopActions(save);
         return Center(

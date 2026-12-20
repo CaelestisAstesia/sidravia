@@ -23,6 +23,7 @@ class GuiSettings {
     this.closeBehavior = GuiCloseBehavior.hideToTray,
     this.startHidden = false,
     this.reduceMotion = false,
+    this.hardwareAcceleration = true,
     this.palette = GuiPalette.classic,
     this.startBackend = true,
     this.announcementFrequency = GuiAnnouncementFrequency.dailyFirstConnection,
@@ -37,6 +38,7 @@ class GuiSettings {
   final GuiCloseBehavior closeBehavior;
   final bool startHidden;
   final bool reduceMotion;
+  final bool hardwareAcceleration;
   final GuiPalette palette;
   final bool startBackend;
   final GuiAnnouncementFrequency announcementFrequency;
@@ -92,14 +94,15 @@ GuiSettings decodeGuiSettings(String source) {
     );
   }
   if ((version == 3 && value.length == 5 ||
-          (version >= 4 && version <= 8) &&
-              value.length == (version == 8 ? 13 : version + 4) &&
+          (version >= 4 && version <= 9) &&
+              value.length == (version >= 8 ? version + 5 : version + 4) &&
               value.containsKey('lastAutomaticAnnouncementDate')) &&
       value['diagnosticsExpanded'] is bool &&
       value['closeBehavior'] is String &&
       value['startHidden'] is bool &&
       (version < 7 || value['startBackend'] is bool) &&
-      (version < 8 || value['reduceMotion'] is bool)) {
+      (version < 8 || value['reduceMotion'] is bool) &&
+      (version < 9 || value['hardwareAcceleration'] is bool)) {
     return GuiSettings(
       appearanceMode: mode,
       diagnosticsExpanded: value['diagnosticsExpanded'] as bool,
@@ -115,13 +118,15 @@ GuiSettings decodeGuiSettings(String source) {
         (behavior) => behavior.name == value['closeBehavior'],
         orElse: () => throw const FormatException('Invalid close behavior'),
       ),
-      palette: version == 8
+      palette: version >= 8
           ? GuiPalette.values.firstWhere(
               (palette) => palette.name == value['palette'],
               orElse: () => throw const FormatException('Invalid palette'),
             )
           : GuiPalette.classic,
-      reduceMotion: version == 8 && value['reduceMotion'] == true,
+      hardwareAcceleration:
+          version < 9 || value['hardwareAcceleration'] == true,
+      reduceMotion: version >= 8 && value['reduceMotion'] == true,
       startHidden: value['startHidden'] as bool,
       startBackend: version < 7 || value['startBackend'] == true,
       announcementFrequency: version == 3
@@ -170,20 +175,12 @@ String? _announcementDate(Object? date) {
 }
 
 String encodeGuiSettings(GuiSettings settings) {
-  // Keep the previous wire format unless the new preference is used.
-  final version =
-      settings.reduceMotion || settings.palette != GuiPalette.classic
-      ? 8
-      : settings.startBackend
-      ? 6
-      : 7;
   final fields = {
-    'schemaVersion': version,
-    if (version >= 7) 'startBackend': settings.startBackend,
-    if (version == 8) ...{
-      'reduceMotion': settings.reduceMotion,
-      'palette': settings.palette.name,
-    },
+    'schemaVersion': 9,
+    'startBackend': settings.startBackend,
+    'reduceMotion': settings.reduceMotion,
+    'palette': settings.palette.name,
+    'hardwareAcceleration': settings.hardwareAcceleration,
     'notificationMode': settings.notificationMode.name,
     'logLevel': _logLevel(settings.logLevel),
     'appearanceMode': settings.appearanceMode.name,
