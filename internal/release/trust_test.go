@@ -132,7 +132,7 @@ func TestVerifiedOwnershipCannotChangeTargetOrBuild(t *testing.T) {
 	}
 }
 
-func TestSetupAssetBindsItsCoreOrGUIPayloadExplicitly(t *testing.T) {
+func TestWindowsPortableAssetBindsItsPayload(t *testing.T) {
 	for _, kind := range []string{"core", "gui"} {
 		t.Run(kind, func(t *testing.T) {
 			key, m, c, files := signedReleaseFixture(t)
@@ -149,8 +149,8 @@ func TestSetupAssetBindsItsCoreOrGUIPayloadExplicitly(t *testing.T) {
 			sum := sha256.Sum256(files)
 			a := &m.Assets[0]
 			a.OS = "windows"
-			a.Kind = "setup"
-			a.Name = "sidravia-v1.0.0-windows-amd64-setup.exe"
+			a.Kind = kind + "-portable"
+			a.Name = "sidravia-v1.0.0-windows-amd64-" + a.Kind + ".zip"
 			a.PayloadKind = kind
 			a.FilesSHA256 = hex.EncodeToString(sum[:])
 			c.Name = a.Name
@@ -161,7 +161,7 @@ func TestSetupAssetBindsItsCoreOrGUIPayloadExplicitly(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, err := verified.VerifyFiles(c, files); err != nil {
-				t.Fatal("setup payload was not consumable", err)
+				t.Fatal("portable payload was not consumable", err)
 			}
 			m.Assets[0].Kind = "core-portable"
 			m.Assets[0].Name = "sidravia-v1.0.0-windows-amd64-core-portable.zip"
@@ -172,5 +172,24 @@ func TestSetupAssetBindsItsCoreOrGUIPayloadExplicitly(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRejectRetiredWindowsSetup(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		_, m, _, _ := signedReleaseFixture(t)
+		a := &m.Assets[0]
+		a.OS, a.Arch, a.Kind = "windows", arch, "setup"
+		a.Name = "sidravia-v" + m.Version + "-windows-" + arch + "-setup.exe"
+		if _, err := AssetSelection(m.Version, a.Name); err == nil {
+			t.Errorf("selected %s", a.Name)
+		}
+		data, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ValidateReleaseManifest(data); err == nil {
+			t.Errorf("accepted %s in manifest", a.Name)
+		}
 	}
 }

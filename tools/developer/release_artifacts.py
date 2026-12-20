@@ -177,7 +177,7 @@ def public_check(repo, go, mode, manifest_data, public_data, signature_data=None
 
 def encoding_compatibility(manifest, path):
     extended_name = 'sidravia-release-extended.json'
-    extended = [a for a in manifest['assets'] if a['arch'] == 'arm64' and a['kind'] in ('gui-portable', 'setup')]
+    extended = [a for a in manifest['assets'] if a['arch'] == 'arm64' and a['kind'] == 'gui-portable']
     if extended or path.name == extended_name:
         require(len(extended) == len(manifest['assets']), 'mixed_legacy_and_extended_manifest')
         require(path.name == extended_name, 'extended_manifest_requires_separate_name')

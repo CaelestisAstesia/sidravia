@@ -23,7 +23,6 @@ func TestSeparatedReleaseChannelsUseOnlyTheirSignedMetadata(t *testing.T) {
 		{"linux", "gui-portable", "gui-portable.tar.gz"},
 		{"linux", "gui-portable", "gui-portable.tar.xz"},
 		{"windows", "gui-portable", "gui-portable.zip"},
-		{"windows", "setup", "setup.exe"},
 		{"windows", release.MSIInstaller, "setup.msi"},
 	} {
 		t.Run(target.os+"/"+target.suffix, func(t *testing.T) {

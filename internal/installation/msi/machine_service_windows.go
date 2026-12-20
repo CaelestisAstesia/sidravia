@@ -19,15 +19,6 @@ var (
 	ErrMachineServiceActive       = errors.New("machine service is not stopped")
 )
 
-// Ordinary installs and removals never inherit or change an operator grant.
-// Even when SCM has no service, a stale registration blocks installation.
-func checkUnprovisionedMachine(executable string, owners ...Product) error {
-	if err := checkMachineService(executable, owners...); err != nil {
-		return err
-	}
-	return requireRegistrationAbsent(registry.LOCAL_MACHINE, `SOFTWARE\Sidravia\Service`)
-}
-
 func requireRegistrationAbsent(root registry.Key, path string) error {
 	key, err := registry.OpenKey(root, path, registry.READ|registry.WOW64_64KEY)
 	if errors.Is(err, registry.ErrNotExist) {
@@ -42,11 +33,7 @@ func requireRegistrationAbsent(root registry.Key, path string) error {
 // CheckStoppedMachineService requires one registered product owning a stopped
 // service. Operator authorization is separate from installation ownership.
 func CheckStoppedMachineService(code, executable string) error {
-	return checkMachineService(executable, Product{Code: code})
-}
-
-func checkMachineService(executable string, owners ...Product) error {
-	return checkServiceTarget(executable, requireManual, owners...)
+	return checkServiceTarget(executable, requireManual, code)
 }
 
 // A grant must not create, and a revocation must not leave, an
@@ -58,7 +45,7 @@ func requireManual(automatic bool) error {
 	return nil
 }
 
-func checkServiceTarget(executable string, checkStartup func(bool) error, owners ...Product) error {
+func checkServiceTarget(executable string, checkStartup func(bool) error, code string) error {
 	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
 	if err != nil {
 		return err
@@ -68,23 +55,12 @@ func checkServiceTarget(executable string, checkStartup func(bool) error, owners
 		return errors.Join(errors.New("machine service check requires an elevated administrator"), err)
 	}
 	return inspectMachineService(executable, checkStartup, func(products map[string]Product) error {
-		if len(products) != len(owners) {
+		product, found := products[code]
+		if len(products) != 1 || !found || !machineProduct(product) {
 			return ErrMachineOwnerMismatch
 		}
-		for _, owner := range owners {
-			product, found := products[owner.Code]
-			if !found || (owner.Version != "" && owner != product) {
-				return ErrMachineOwnerMismatch
-			}
-			desktop, err := PerMachine.HasDesktop(product)
-			if err != nil {
-				return err
-			}
-			if owner.Version != "" && desktop {
-				return errors.New("upgrade trial requires the exact Core-only product")
-			}
-		}
-		return nil
+		_, err := PerMachine.HasDesktop(product)
+		return err
 	})
 }
 
@@ -221,7 +197,7 @@ func installedTarget(checkStartup func(bool) error) (Product, string, error) {
 		if !machineProduct(product) {
 			return Product{}, "", ErrMachineOwnerMismatch
 		}
-		if err := checkServiceTarget(executable, checkStartup, Product{Code: product.Code}); err != nil {
+		if err := checkServiceTarget(executable, checkStartup, product.Code); err != nil {
 			return Product{}, "", err
 		}
 		return product, executable, nil

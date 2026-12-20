@@ -16,6 +16,12 @@ func TestMachineUpgradePair(t *testing.T) {
 		b.Code = "{DFB47790-CD2C-5852-B807-576A0BA12A9A}"
 		c.Code = "{7433BBD5-632F-54F2-A9F3-DC48B0EB7870}"
 	}
+	const trialA = "{E624FA0B-CB26-5112-83BD-2279B570F3F2}"
+	const trialB = "{12074DE4-B8D3-55F5-AD9E-5FF4E2881EA0}"
+	user := Product{"{2919CE0D-2123-5494-9DF7-61BC7DF21B84}", a.Version}
+	if runtime.GOARCH == "arm64" {
+		user.Code = "{18DA9D7E-83F6-5D5A-B928-36FD3935FE9D}"
+	}
 	trial := Product{trialA, a.Version}
 	mismatched := Product{a.Code, b.Version}
 	for _, tt := range []struct {
@@ -43,6 +49,8 @@ func TestMachineUpgradePair(t *testing.T) {
 		{"downgrade", "install", a, b.Code, []Product{b}, false},
 		{"nested-downgrade", "replace", b, a.Code, []Product{a, b}, false},
 		{"same", "install", a, a.Code, []Product{a}, false},
+		{"user-predecessor", "install", b, user.Code, []Product{user}, false},
+		{"trial-remove", "remove", Product{trialB, b.Version}, "", []Product{{trialB, b.Version}}, false},
 		{"trial-as-prior", "install", b, trial.Code, []Product{trial}, false},
 		{"trial-as-successor", "replace", a, trialB, []Product{a, {trialB, b.Version}}, false},
 		{"trial-install", "install", trial, "", nil, false},

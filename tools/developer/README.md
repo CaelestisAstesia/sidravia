@@ -180,7 +180,7 @@ GUI interaction, installation, notification delivery or campus behavior.
 
 On Linux use a clean checkout of the exact native build commit. Copy the
 `msi-input` directory from the Windows distribution above, preserving its
-`installer.json`, `payload/` and the x64-only `msiservicecheck.exe`. The latter is a read-only, no-argument deferred machine action. It must never be installed into the application directory or included in the user MSI. Reuse the pinned toolchain from
+`installer.json`, `payload/` and the architecture-matched `msiservicecheck.exe`. The latter is a read-only, no-argument deferred machine action. It must never be installed into the application directory or included in the user MSI. Reuse the pinned toolchain from
 `bash packaging/windows/msi/build-toolchain.sh /path/to/msi-tools`.
 
 ```bash

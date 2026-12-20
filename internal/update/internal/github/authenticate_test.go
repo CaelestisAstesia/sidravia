@@ -79,7 +79,7 @@ func TestCandidateAuthenticationUsesPinnedRootsAndExactRelease(t *testing.T) {
 }
 
 func TestCheckVerifiesSignedCandidatesIndependentlyOfHost(t *testing.T) {
-	for _, item := range []struct{ platform, kind string }{{"linux", "core-portable"}, {"windows", "setup"}, {"windows", "core-portable"}, {"windows", "gui-portable"}} {
+	for _, item := range []struct{ platform, kind string }{{"linux", "core-portable"}, {"windows", "core-portable"}, {"windows", "gui-portable"}} {
 		platform, kind := item.platform, item.kind
 		t.Run(platform+"-"+kind, func(t *testing.T) {
 			key, m, c, _ := signedReleaseFixture(t)
@@ -91,9 +91,6 @@ func TestCheckVerifiesSignedCandidatesIndependentlyOfHost(t *testing.T) {
 			}
 			m.Assets[0].PayloadKind = payload
 			suffix := kind + ".zip"
-			if kind == "setup" {
-				suffix = "setup.exe"
-			}
 			if platform == "linux" {
 				suffix = kind + ".tar.gz"
 			}
@@ -170,7 +167,7 @@ func TestCheckRejectsCanceledBufferedAPIPage(t *testing.T) {
 		data, _ := json.Marshal([]githubRelease{fixtureRelease("1.0.0", 1)})
 		return &http.Response{StatusCode: 200, Header: make(http.Header), ContentLength: -1, Body: io.NopCloser(cancelAtEOF{Reader: bytes.NewReader(data), cancel: cancel})}, nil
 	})})
-	result, err := source.Check(ctx, release.Selection{OS: "windows", Arch: "amd64", Kind: "setup", Channel: "stable", CurrentVersion: "0.9.0"})
+	result, err := source.Check(ctx, release.Selection{OS: "windows", Arch: "amd64", Kind: "gui-portable", Channel: "stable", CurrentVersion: "0.9.0"})
 	if !errors.Is(err, context.Canceled) || result.Candidate != nil {
 		t.Fatal("canceled API page returned a candidate", err)
 	}

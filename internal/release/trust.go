@@ -197,7 +197,7 @@ func ManifestNames(arch, kind string, xz bool) (manifest, signature string) {
 	if kind == MSIInstaller {
 		return MSIReleaseManifestName, MSIReleaseSignatureName
 	}
-	if arch == "arm64" && (kind == "gui-portable" || kind == "setup") {
+	if arch == "arm64" && kind == "gui-portable" {
 		return ExtendedReleaseManifestName, ExtendedReleaseSignatureName
 	}
 	if xz {

@@ -25,24 +25,3 @@ func checkMachinePackage(action, code, executable, version, related string) int 
 	}
 	return 0
 }
-
-func checkMSIService(action, product, executable string) int {
-	var err error
-	switch action {
-	case "check-trial-install", "check-trial-remove", "check-trial-replace":
-		err = msi.CheckUpgradeTrial(product, executable, action, func() error {
-			sid, err := winservice.ElevatedOperatorSID()
-			if err != nil {
-				return err
-			}
-			_, err = winservice.CheckOperatorRegistration(sid)
-			return err
-		})
-	default:
-		return 2
-	}
-	if err != nil {
-		return 1
-	}
-	return 0
-}

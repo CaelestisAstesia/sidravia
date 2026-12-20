@@ -20,6 +20,7 @@ type Installed struct {
 
 func InspectInstalled(userCacheRoot, executableDirectory string) (Installed, error) {
 	result := Installed{base: filepath.Join(userCacheRoot, "updates")}
+	// Retired Inno Setup entries remain eligible for user-requested cleanup.
 	for _, kind := range []string{release.MSIInstaller, "setup", "core-rpm", "gui-rpm", "core-deb", "gui-deb"} {
 		for _, channel := range []string{"stable", "preview"} {
 			for _, root := range candidatecache.Directories(result.base, executableDirectory, release.Selection{Kind: kind, Channel: channel}) {

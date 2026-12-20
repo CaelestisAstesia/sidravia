@@ -101,3 +101,11 @@ func TestStatusDirectoryIsReadOnlyAndUsesSameJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestRejectRetiredMSIActions(t *testing.T) {
+	for _, action := range []string{"check-trial-install", "check-trial-remove", "check-trial-replace"} {
+		if got := runCommand(t.Context(), []string{"msi", action, "product", "executable"}); got != 2 {
+			t.Errorf("%s returned %d, want usage error", action, got)
+		}
+	}
+}

@@ -61,10 +61,6 @@ func PackageSuffix(s Selection) (string, error) {
 		if s.OS == "windows" {
 			return "setup.msi", nil
 		}
-	case "setup":
-		if s.OS == "windows" {
-			return s.Kind + ".exe", nil
-		}
 	case "gui-portable":
 		if s.OS == "windows" {
 			return "gui-portable.zip", nil

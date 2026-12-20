@@ -4,6 +4,7 @@ import runpy
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
@@ -102,15 +103,27 @@ class InstallerPair(unittest.TestCase):
         checker = source / "msiservicecheck.exe"
         checker.write_bytes(b"checker")
         self.inputs["serviceCheckSha256"] = hashlib.sha256(checker.read_bytes()).hexdigest()
-        for arch, machine, trial in (("amd64", False, False), ("amd64", True, True),
-                                     ("amd64", True, False), ("arm64", False, False), ("arm64", True, False)):
+        for arch, machine, expected in (
+                ("amd64", False, "{DA5EFA36-1E7E-5C64-8F95-1A8D912E3124}"),
+                ("amd64", True, "{56BF3C83-39AC-5F9C-AD0F-AE94151AA347}"),
+                ("arm64", False, "{77B99680-D0FA-58D0-88A0-507110149891}"),
+                ("arm64", True, "{DFB47790-CD2C-5852-B807-576A0BA12A9A}")):
             self.inputs["target"] = "windows-" + arch
-            with self.subTest(arch=arch, machine=machine, trial=trial), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(arch=arch, machine=machine), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp)
                 build["author"](source / "payload", self.inputs, {"Sidravia.exe"}, work,
-                                machine=machine, upgrade_trial=trial)
+                                machine=machine)
                 xml = (work / "package.wxs").read_text()
-                self.assertEqual('SourceFile="msiservicecheck.exe"' in xml, machine and not trial)
+                self.assertEqual('SourceFile="msiservicecheck.exe"' in xml, machine)
+                ns = {"w": build["NAMESPACE"]}
+                product = ET.fromstring(xml).find("w:Product", ns)
+                self.assertEqual(product.get("Id"), expected)
+                conditions = {node.text for node in product.findall("w:Condition", ns)}
+                own, other = "SIDRAVIAEXISTINGFILES", "SIDRAVIAEXISTINGMACHINEFILES"
+                if machine:
+                    own, other = other, own
+                self.assertIn(f"Installed OR NOT {other}", conditions)
+                self.assertIn(f"Installed OR SIDRAVIA_REPLACED_PRODUCTS OR NOT {own}", conditions)
         checker.write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "integrity checker"):
             build["author"](source / "payload", self.inputs, {"Sidravia.exe"}, source.parent, machine=True)

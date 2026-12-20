@@ -16,7 +16,7 @@ import (
 )
 
 func fixtureRelease(version string, id int64) githubRelease {
-	name := "sidravia-v" + version + "-windows-amd64-setup.exe"
+	name := "sidravia-v" + version + "-windows-amd64-gui-portable.zip"
 	return githubRelease{ID: id, Tag: "v" + version, Prerelease: strings.Contains(version, "-"), Assets: []asset{{ID: id, Name: name, State: "uploaded", Size: 3, Digest: "sha256:" + strings.Repeat("a", 64), URL: "https://github.com/" + release.Repository + "/releases/download/v" + version + "/" + name}}}
 }
 
@@ -89,11 +89,11 @@ func TestCheckSelectsSemVerAcrossPagesAndDoesNotAuthorizeExecution(t *testing.T)
 	// Discovery-only fixtures never access public signature endpoints.
 	source.publisherKeys = nil
 	source.apiBase = server.URL
-	got, err := source.Check(context.Background(), release.Selection{OS: "windows", Arch: "amd64", Kind: "setup", Channel: "preview", CurrentVersion: "1.0.0-alpha.1"})
+	got, err := source.Check(context.Background(), release.Selection{OS: "windows", Arch: "amd64", Kind: "gui-portable", Channel: "preview", CurrentVersion: "1.0.0-alpha.1"})
 	if err != nil || got.State != "available" || got.Candidate.Version != "1.0.0-alpha.10" || got.Candidate.CanApply {
 		t.Fatalf("%+v %v", got, err)
 	}
-	got, err = source.Check(context.Background(), release.Selection{OS: "windows", Arch: "amd64", Kind: "setup", Channel: "stable", CurrentVersion: "1.0.0"})
+	got, err = source.Check(context.Background(), release.Selection{OS: "windows", Arch: "amd64", Kind: "gui-portable", Channel: "stable", CurrentVersion: "1.0.0"})
 	if err != nil || got.State != "ahead_of_channel" || got.Candidate.Version != "0.9.0" {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -118,7 +118,7 @@ func TestCheckFailsClosedOnBrokenPagesMetadataAndRateLimits(t *testing.T) {
 				case "duplicate":
 					item.Assets = append(item.Assets, item.Assets[0])
 				case "foreign-url":
-					item.Assets[0].URL = "https://other.invalid/setup.exe"
+					item.Assets[0].URL = "https://other.invalid/gui-portable.zip"
 				}
 				if mode == "failed-page" || mode == "cycle" {
 					w.Header().Set("Link", fmt.Sprintf(`<%s/repos/%s/releases?per_page=100&page=2>; rel="next"`, server.URL, release.Repository))
@@ -130,7 +130,7 @@ func TestCheckFailsClosedOnBrokenPagesMetadataAndRateLimits(t *testing.T) {
 			// Discovery-only fixtures never access public signature endpoints.
 			source.publisherKeys = nil
 			source.apiBase = server.URL
-			got, err := source.Check(context.Background(), release.Selection{OS: "windows", Arch: "amd64", Kind: "setup", Channel: "stable", CurrentVersion: "0.9.0"})
+			got, err := source.Check(context.Background(), release.Selection{OS: "windows", Arch: "amd64", Kind: "gui-portable", Channel: "stable", CurrentVersion: "0.9.0"})
 			if err == nil || got.Candidate != nil {
 				t.Fatalf("%s: %+v %v", mode, got, err)
 			}
