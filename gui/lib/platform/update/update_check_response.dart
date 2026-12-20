@@ -4,6 +4,8 @@ import '../integration_failure.dart';
 import 'package_update_checker.dart';
 import 'update_release_version.dart';
 
+const _cacheUnavailable = '更新缓存不可用，请检查缓存目录和权限。';
+
 PackageUpdate decodeUpdateCheckResponse(int exitCode, String output) {
   final response = jsonDecode(output);
   if (response is! Map<String, dynamic> || response['schemaVersion'] != 1) {
@@ -13,6 +15,7 @@ PackageUpdate decodeUpdateCheckResponse(int exitCode, String output) {
   if (code is! String || code.isEmpty) throw const FormatException();
   if (response['ok'] == false && code != 'ok') {
     throw IntegrationFailure(switch (code) {
+      'cache_unavailable' => _cacheUnavailable,
       'rate_limited' => 'GitHub 请求受限，请稍后重试。',
       'update_busy' => '正在执行另一项更新操作，请稍后重试。',
       'maintenance_active' => '安装或更新正在进行，请稍后重试。',
@@ -91,6 +94,7 @@ void requireUpdateOperationResponse(
   }
   throw IntegrationFailure(switch (code) {
     'candidate_changed' => '可用版本已变化，请重新检查更新。',
+    'cache_unavailable' => _cacheUnavailable,
     'rate_limited' => 'GitHub 请求受限，请稍后重试。',
     'source_proof_unavailable' => '无法验证当前安装，请从发行页手动更新。',
     'update_busy' || 'maintenance_active' => '正在执行另一项更新操作，请等待当前操作完成后再检查更新。',

@@ -110,3 +110,53 @@ func TestDownloadCanceledBeforePublicationLeavesNoPackage(t *testing.T) {
 		})
 	}
 }
+
+func TestDownloadRateLimitSignals(t *testing.T) {
+	name := "sidravia-v1.0.0-windows-amd64-setup.exe"
+	candidate := release.Candidate{Version: "1.0.0", Name: name, Size: 1, SHA256: strings.Repeat("a", 64), DownloadURL: "https://github.com/" + release.Repository + "/releases/download/v1.0.0/" + name}
+	for _, tc := range []struct {
+		name       string
+		status     int
+		key, value string
+		limited    bool
+	}{
+		{"throttled", 429, "", "", true},
+		{"quota", 403, "X-RateLimit-Remaining", "0", true},
+		{"retry", 403, "Retry-After", "90", true},
+		{"denied", 403, "", "", false},
+		{"bad-retry", 403, "Retry-After", "bad", false},
+		{"reset-only", 403, "X-RateLimit-Reset", "2000000000", false},
+		{"outage", 503, "Retry-After", "90", false},
+	} {
+		for _, route := range []string{"direct", "redirect"} {
+			t.Run(tc.name+"/"+route, func(t *testing.T) {
+				calls := 0
+				client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+					calls++
+					h := make(http.Header)
+					status := tc.status
+					if route == "redirect" && calls == 1 {
+						status = 302
+						h.Set("Location", "https://release-assets.githubusercontent.com/fixture")
+					} else if tc.key != "" {
+						h.Set(tc.key, tc.value)
+					}
+					return &http.Response{StatusCode: status, Header: h, Body: http.NoBody}, nil
+				})}
+				root := t.TempDir()
+				_, err := Download(t.Context(), client, candidate, root)
+				var limited *RateLimitError
+				wantCalls := 1
+				if route == "redirect" {
+					wantCalls++
+				}
+				if err == nil || errors.As(err, &limited) != tc.limited || calls != wantCalls {
+					t.Fatal(err, calls)
+				}
+				if files, err := os.ReadDir(root); err != nil || len(files) != 0 {
+					t.Fatal("unexpected output", files, err)
+				}
+			})
+		}
+	}
+}

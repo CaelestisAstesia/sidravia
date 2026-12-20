@@ -107,8 +107,8 @@ func (g *GitHub) releaseMetadata(ctx context.Context, version, name string, maxi
 	if response.StatusCode == http.StatusNotFound {
 		return nil, ErrSignatureMissing
 	}
-	if response.StatusCode == http.StatusForbidden || response.StatusCode == http.StatusTooManyRequests {
-		return nil, sourceRateLimit(response.Header)
+	if limited := sourceRateLimit(response); limited != nil {
+		return nil, limited
 	}
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("release metadata source returned HTTP %d", response.StatusCode)

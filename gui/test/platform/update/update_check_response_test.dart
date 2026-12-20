@@ -43,6 +43,26 @@ void main() {
     }
   });
 
+  test('cache access failures guide checks, downloads and installs', () {
+    const output =
+        '{"schemaVersion":1,"ok":false,"code":"cache_unavailable",'
+        '"message":"untrusted child output"}';
+    final failure = throwsA(
+      isA<IntegrationFailure>().having(
+        (error) => error.message,
+        'message',
+        '更新缓存不可用，请检查缓存目录和权限。',
+      ),
+    );
+    expect(() => decodeUpdateCheckResponse(1, output), failure);
+    for (final installing in [true, false]) {
+      expect(
+        () => requireUpdateOperationResponse(1, output, installing: installing),
+        failure,
+      );
+    }
+  });
+
   test('maintenance blocks checks with a retry hint', () {
     const output =
         '{"schemaVersion":1,"ok":false,"code":"maintenance_active",'

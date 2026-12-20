@@ -203,6 +203,14 @@ func TestSystemPackageCheckSharesBackoffWithoutReadingDeployment(t *testing.T) {
 	if out = store.WithSource(ctx, noQuery); out.Code != "rate_limited" {
 		t.Fatalf("missing backoff: %+v", out)
 	}
+	// Expire the actual persisted record without waiting on the wall clock.
+	expired := []byte(`{"schemaVersion":1,"until":"2000-01-01T00:00:00Z"}`)
+	if err := store.secure.Replace(ctx, filepath.Join(store.base, "github", "backoff.json"), expired); err != nil {
+		t.Fatal(err)
+	}
+	if out = store.WithSource(ctx, func(Source) request.Outcome { return request.Success(nil) }); !out.OK {
+		t.Fatal(out)
+	}
 	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(before, data) {
 		t.Fatalf("deployment receipt changed: %q %v", data, err)
 	}
@@ -227,4 +235,40 @@ func TestChangeBetweenInspectionAndLock(t *testing.T) {
 		t.Fatal(e)
 	}
 	s.WithMutation(t.Context(), func(m Mutation) request.Outcome { t.Fatal("stale selection"); return request.Outcome{} })
+}
+
+func TestSourceLockIOFailureAndRecovery(t *testing.T) {
+	for _, name := range []string{"github", "github/operation.lock", "github-operation.lock"} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			for _, key := range []string{"XDG_CACHE_HOME", "LOCALAPPDATA", "HOME"} {
+				t.Setenv(key, home)
+			}
+			s, failure := Open(t.TempDir(), release.Selection{Kind: "gui-rpm", Channel: "stable"})
+			if failure != nil {
+				t.Fatal(failure)
+			}
+			path := filepath.Join(s.base, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if name == "github" {
+				if err := os.WriteFile(path, []byte("owned"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			run := func(Source) request.Outcome { return request.Success(nil) }
+			if out := s.WithSource(t.Context(), run); out.Code != "cache_unavailable" {
+				t.Fatal(out)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if out := s.WithSource(t.Context(), run); !out.OK {
+				t.Fatal(out)
+			}
+		})
+	}
 }

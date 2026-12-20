@@ -208,8 +208,8 @@ func (g *GitHub) page(ctx context.Context, endpoint string) ([]githubRelease, st
 	if err := ctx.Err(); err != nil {
 		return nil, "", err
 	}
-	if response.StatusCode == 403 || response.StatusCode == 429 {
-		return nil, "", sourceRateLimit(response.Header)
+	if limited := sourceRateLimit(response); limited != nil {
+		return nil, "", limited
 	}
 	if response.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("release source returned HTTP %d", response.StatusCode)
@@ -333,9 +333,14 @@ func releaseNotes(text string) string {
 	return string(runes) + "\n发行说明较长，请打开版本页面查看全文。"
 }
 
-// Both the release API and signed-metadata downloads use the same bounded
-// source backoff; callers must not immediately retry one endpoint via the other.
-func sourceRateLimit(header http.Header) *RateLimitError {
+// Release queries, signatures and packages share one bounded backoff.
+// A forbidden asset can simply be inaccessible. Only explicit throttling
+// signals justify blocking other checks and downloads in the shared cache.
+func sourceRateLimit(response *http.Response) *RateLimitError {
+	if response.StatusCode != http.StatusForbidden && response.StatusCode != http.StatusTooManyRequests {
+		return nil
+	}
+	header := response.Header
 	now := time.Now().UTC()
 	retry := now.Add(time.Hour)
 	if value, err := strconv.ParseInt(header.Get("X-RateLimit-Reset"), 10, 64); err == nil && value > now.Unix() {
@@ -348,6 +353,8 @@ func sourceRateLimit(header http.Header) *RateLimitError {
 		retry = now.Add(time.Duration(seconds) * time.Second)
 	} else if date, err := http.ParseTime(header.Get("Retry-After")); err == nil && date.After(now) {
 		retry = date
+	} else if response.StatusCode == http.StatusForbidden && header.Get("X-RateLimit-Remaining") != "0" {
+		return nil
 	}
 	if maximum := now.Add(24 * time.Hour); retry.After(maximum) {
 		retry = maximum

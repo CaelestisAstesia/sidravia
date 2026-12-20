@@ -59,7 +59,13 @@ func Download(ctx context.Context, client *http.Client, c release.Candidate, cac
 		return "", err
 	}
 	defer response.Body.Close()
-	if response.StatusCode != 200 {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if limited := sourceRateLimit(response); limited != nil {
+		return "", limited
+	}
+	if response.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("package source returned HTTP %d", response.StatusCode)
 	}
 	if response.ContentLength >= 0 && response.ContentLength != c.Size {

@@ -15,6 +15,9 @@ func lockCache(path string) (func(), error) {
 	}
 	if err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		f.Close()
+		if err == unix.EWOULDBLOCK {
+			return nil, errLockBusy
+		}
 		return nil, err
 	}
 	return func() { _ = unix.Flock(int(f.Fd()), unix.LOCK_UN); _ = f.Close() }, nil

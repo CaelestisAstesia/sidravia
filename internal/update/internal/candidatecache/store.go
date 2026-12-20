@@ -116,10 +116,15 @@ func (s *Store) WithSource(ctx context.Context, run func(Source) request.Outcome
 	})
 }
 
+var errLockBusy = errors.New("update cache lock held")
+
 func (s *Store) withSourceLock(ctx context.Context, run func(Source) request.Outcome) request.Outcome {
 	releaseLock, err := lockSource(s.base)
-	if err != nil {
+	if errors.Is(err, errLockBusy) {
 		return request.Fail("update_busy", "另一项更新操作正在进行。", nil)
+	}
+	if err != nil {
+		return request.Fail("cache_unavailable", "无法锁定更新缓存，请检查缓存目录和权限。", nil)
 	}
 	defer releaseLock()
 	backoffPath, err := productlayout.MaintenanceRecord(filepath.Join(s.base, "github", "backoff.json"), filepath.Join(s.base, "github-backoff.json"))
