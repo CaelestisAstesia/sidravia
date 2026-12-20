@@ -38,12 +38,16 @@ func locations(all bool) ([]location, error) {
 	if err != nil {
 		return nil, err
 	}
-	return fileLocations(l, facts, updates, all), nil
+	service, err := facts.UsesMachineService()
+	if err != nil {
+		return nil, err
+	}
+	return fileLocations(l, facts, updates, all, service && ns.IsProduction()), nil
 }
 
-func fileLocations(l layout.Layout, facts layout.Installation, updates string, all bool) []location {
+func fileLocations(l layout.Layout, facts layout.Installation, updates string, all, service bool) []location {
 	preferences := filepath.Join(filepath.Dir(l.ConfigurationsPath), layout.PreferencesFileName)
-	service := facts.Package == "msi" && facts.CommandOwner == "system" && l.Namespace.IsProduction()
+
 	if service {
 		l = serviceLocations(l)
 	}

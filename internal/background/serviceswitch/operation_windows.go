@@ -45,6 +45,16 @@ func platformServiceOperation(ctx context.Context, identity daemonctl.Identity, 
 	if len(products) != 1 {
 		return state, userservice.ErrServiceConflict
 	}
+	if action == "status" {
+		present, err := facts.UsesMachineService()
+		if err != nil {
+			return state, err
+		}
+		if !present {
+			_, eligibleErr := winservice.EligibleOperatorSID()
+			return userservice.ServiceState{Supported: eligibleErr == nil, RegistrationKnown: true, Directory: directory, OperatorAction: "install"}, nil
+		}
+	}
 	controller, err := winservice.NewInstalledController(filepath.Join(directory, "sidraviad.exe"))
 	if err != nil {
 		return state, err

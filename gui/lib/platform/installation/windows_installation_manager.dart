@@ -76,13 +76,14 @@ class WindowsInstallationManager
   @override
   Future<IntegrationStatus> status() async {
     final service = await userService('status');
-    if (service == null) {
+    if (service?.controlOnly != true) {
       return IntegrationStatus.fromResponse(
         await _run(const ['status']),
         serviceChecked: true,
+        userService: service,
       );
     }
-    // Machine installations do not own per-user PATH or login tasks.
+    // Service startup follows SCM policy, independent of the user login task.
     return IntegrationStatus(
       pathEnabled: false,
       autostart: 'disabled',
@@ -96,16 +97,25 @@ class WindowsInstallationManager
   @override
   Future<UserServiceStatus?> userService(String action) async {
     final startup = action == 'automatic' || action == 'manual';
-    if (startup || action == 'grant' || action == 'revoke') {
+    if (startup ||
+        action == 'install' ||
+        action == 'grant' ||
+        action == 'revoke') {
       return _exclusive(() async {
         final before = await userService('status');
-        if ((startup ? before?.startupAction : before?.operatorAction) !=
-            action) {
+        if (before?.available != true ||
+            (startup ? before?.startupAction : before?.operatorAction) !=
+                action) {
           throw const ServiceStatusFailure('后台服务状态已变化，请重新读取。');
         }
         final result = await _managerProcess.run(
           _updateExecutable('sidraviamanager.exe'),
-          ['service', 'operator', action, '--interactive'],
+          [
+            'service',
+            'operator',
+            action == 'install' ? 'grant' : action,
+            '--interactive',
+          ],
           timeout: const Duration(minutes: 5),
         );
         final change = startup ? '启动方式变更' : '权限变更';
@@ -117,8 +127,8 @@ class WindowsInstallationManager
         final confirmed =
             current != null &&
             switch (action) {
-              'grant' => current.canControl,
-              'revoke' => current.operatorAction == 'grant',
+              'install' || 'grant' => current.canControl,
+              'revoke' => current.operatorAction == 'install',
               _ =>
                 current.canControl &&
                     current.enabled == (action == 'automatic'),
@@ -148,7 +158,11 @@ class WindowsInstallationManager
 
   @override
   Future<void> change(IntegrationChange change) async {
-    if (await userService('status') != null) {
+    final service = await userService('status');
+    if (service?.controlOnly == true ||
+        (service != null &&
+            (change == IntegrationChange.pathEnable ||
+                change == IntegrationChange.pathDisable))) {
       throw const IntegrationFailure('此安装不支持用户集成操作。');
     }
     requireIntegrationResponse(await _run(change.managerArguments));
@@ -216,9 +230,11 @@ UserServiceStatus decodeMachineService(
   const invalid = ServiceStatusFailure('维护工具返回了无效的后台服务状态。');
   if (state is! Map<String, dynamic>) throw invalid;
   final operatorAction = state['operatorAction'];
+  final application = operatorAction == 'install';
   final startupAction = state['startupAction'];
   final enabled = state['enabled'];
-  if (state['supported'] != true ||
+  if (state['supported'] is! bool ||
+      (!application && state['supported'] != true) ||
       enabled is! bool ||
       (enabled && operatorAction != null) ||
       (startupAction != null &&
@@ -227,11 +243,13 @@ UserServiceStatus decodeMachineService(
               state['registered'] != true ||
               startupAction != (enabled ? 'manual' : 'automatic'))) ||
       state['registrationKnown'] != true ||
-      state['registered'] != (operatorAction != 'grant') ||
+      state['registered'] != (!application && operatorAction != 'grant') ||
       (operatorAction != null &&
           (action != 'status' ||
               state['running'] != false ||
-              (operatorAction != 'grant' && operatorAction != 'revoke'))) ||
+              (!application &&
+                  operatorAction != 'grant' &&
+                  operatorAction != 'revoke'))) ||
       state['directory'] is! String ||
       (state['directory'] as String).toLowerCase() != directory.toLowerCase() ||
       state['running'] is! bool ||
@@ -241,17 +259,17 @@ UserServiceStatus decodeMachineService(
     throw invalid;
   }
   return UserServiceStatus(
-    available: true,
-    directory: directory,
+    available: state['supported'] as bool,
+    directory: application ? null : directory,
     running: state['running'] as bool,
     enabled: enabled,
     linger: false,
-    matchesInstallation: true,
+    matchesInstallation: !application,
     recoveryPending: false,
     canDiscardReplacement: false,
     recoveryBlocked: false,
     canDiscardDamaged: false,
-    controlOnly: true,
+    controlOnly: !application,
     operatorAction: operatorAction as String?,
     startupAction: startupAction as String?,
   );

@@ -404,7 +404,7 @@ func TestMachineServiceBlocksApplicationDiscoveryAndLaunch(t *testing.T) {
 	deps.runtimeInfoPath = func(productlayout.Namespace) (string, error) {
 		return installedRuntimePath(productlayout.Layout{RuntimeInfoPath: "stale"}, productlayout.Installation{
 			DataMode: productlayout.ModeInstalled, Package: "msi", UpdateMethod: "unavailable", CommandOwner: "system",
-		})
+		}, true)
 	}
 	deps.launch = func(launchcontract.Options, string) (daemonLaunch, error) {
 		t.Fatal("launched application daemon for machine service")
@@ -419,14 +419,19 @@ func TestMachineServiceBlocksApplicationDiscoveryAndLaunch(t *testing.T) {
 	}
 }
 
-func TestMSIApplicationRuntimeRequiresUserOwnership(t *testing.T) {
+func TestMSIApplicationRuntimeRequiresKnownOwnerAndNoService(t *testing.T) {
 	layout := productlayout.Layout{RuntimeInfoPath: "user-runtime"}
 	facts := productlayout.Installation{DataMode: productlayout.ModeInstalled, Package: "msi", UpdateMethod: "application", CommandOwner: "user"}
-	if got, err := installedRuntimePath(layout, facts); err != nil || got != layout.RuntimeInfoPath {
+	if got, err := installedRuntimePath(layout, facts, false); err != nil || got != layout.RuntimeInfoPath {
 		t.Fatalf("user path: %q, %v", got, err)
 	}
+	facts.CommandOwner = "system"
+	facts.UpdateMethod = "unavailable"
+	if got, err := installedRuntimePath(layout, facts, false); err != nil || got != layout.RuntimeInfoPath {
+		t.Fatalf("system application: %q %v", got, err)
+	}
 	facts.CommandOwner = ""
-	if got, err := installedRuntimePath(layout, facts); !errors.Is(err, ErrInstallationMismatch) || got != "" {
+	if got, err := installedRuntimePath(layout, facts, false); !errors.Is(err, ErrInstallationMismatch) || got != "" {
 		t.Fatalf("ambiguous ownership: %q, %v", got, err)
 	}
 }

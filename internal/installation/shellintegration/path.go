@@ -45,6 +45,7 @@ const (
 	StartDaemon          Operation = "autostart set daemon"
 	DisableAutostart     Operation = "autostart disable"
 	ReconcileAutostart   Operation = "autostart reconcile"
+	RemoveSystemTask     Operation = "msi uninstall-system-task"
 	RemoveMSIIntegration Operation = "msi uninstall-integration"
 )
 

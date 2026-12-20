@@ -12,7 +12,7 @@ import (
 func TestFileLocationsReadOnly(t *testing.T) {
 	dir := t.TempDir()
 	l := layout.Layout{ConfigurationsPath: filepath.Join(dir, "config", layout.ConfigurationsFileName), ExecutableDirectory: dir, RuntimeInfoPath: filepath.Join(dir, "runtime", "runtime.json"), DaemonLogPath: filepath.Join(dir, "logs", "sidraviad.log"), InstitutionProfilesDirectory: filepath.Join(dir, "institution-profiles")}
-	list := fileLocations(l, layout.Installation{Profile: "gui"}, filepath.Join(dir, "updates"), true)
+	list := fileLocations(l, layout.Installation{Profile: "gui"}, filepath.Join(dir, "updates"), true, false)
 	var out bytes.Buffer
 	if err := writeLocations(&out, list, nil, true); err != nil {
 		t.Fatal(err)

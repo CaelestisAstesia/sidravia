@@ -30,10 +30,35 @@ func requireRegistrationAbsent(root registry.Key, path string) error {
 	return errors.Join(ErrMachineRegistrationPresent, key.Close())
 }
 
+// MachineServiceInstalled treats only confirmed absence as application mode.
+// An inaccessible service must never cause a second daemon to be launched.
+func MachineServiceInstalled() (present bool, result error) {
+	scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return false, err
+	}
+	defer func() { result = errors.Join(result, windows.CloseServiceHandle(scm)) }()
+	h, err := windows.OpenService(scm, msiString(machineService), windows.SERVICE_QUERY_STATUS)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return false, requireRegistrationAbsent(registry.LOCAL_MACHINE, `SOFTWARE\Sidravia\Service`)
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, windows.CloseServiceHandle(h)
+}
+
 // CheckStoppedMachineService requires one registered product owning a stopped
 // service. Operator authorization is separate from installation ownership.
 func CheckStoppedMachineService(code, executable string) error {
-	return checkServiceTarget(executable, requireManual, code)
+	if err := checkServiceTarget(executable, requireManual, code); err != nil {
+		return err
+	}
+	present, err := MachineServiceInstalled()
+	if err == nil && !present {
+		return windows.ERROR_SERVICE_DOES_NOT_EXIST
+	}
+	return err
 }
 
 // A grant must not create, and a revocation must not leave, an
@@ -101,8 +126,8 @@ func inspectMachineService(executable string, checkStartup func(bool) error, che
 		access |= windows.SERVICE_QUERY_STATUS
 	}
 	handle, err := windows.OpenService(scm, msiString(machineService), access)
-	if !requireOwner && errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
-		return nil
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return requireRegistrationAbsent(registry.LOCAL_MACHINE, `SOFTWARE\Sidravia\Service`)
 	}
 	if err != nil {
 		return err
@@ -164,6 +189,9 @@ func InstalledServiceTarget() (Product, string, error) {
 // InstalledStartupTarget also accepts an already provisioned automatic service.
 // The caller must check the registered operator before offering a change.
 func InstalledStartupTarget() (Product, string, bool, error) {
+	if present, err := MachineServiceInstalled(); err != nil || !present {
+		return Product{}, "", false, errors.Join(ErrMachineOwnerMismatch, err)
+	}
 	var automatic bool
 	product, exe, err := installedTarget(func(value bool) error { automatic = value; return nil })
 	return product, exe, automatic, err

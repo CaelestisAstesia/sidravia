@@ -4,6 +4,13 @@ package layout
 
 import "sidravia/internal/installation/msi"
 
+func (i Installation) UsesMachineService() (bool, error) {
+	if i.DataMode != ModeInstalled || i.Package != "msi" || i.CommandOwner != "system" {
+		return false, nil
+	}
+	return msi.MachineServiceInstalled()
+}
+
 func msiInstallation(directory string) (Installation, error) {
 	// Inventory rejects conflicting updater ownership in the other scope.
 	// Never try another scope after a failure to validate the first.

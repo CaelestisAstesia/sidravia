@@ -41,13 +41,13 @@ func confirmOperator(target operatorTarget, active func() bool) (bool, error) {
 			return false, windows.ERROR_INVALID_DATA
 		}
 	}
-	caption := "Sidravia 系统服务授权"
+	caption := "Sidravia 后台管理方式"
 	var question string
 	switch target.Action {
 	case "grant":
-		question = "允许以下管理员账户管理 Sidravia 系统服务吗？\n授权后，该账户无需再次提升权限即可启停服务、管理认证配置和连接。"
+		question = "启用 Sidravia 系统服务并授权以下管理员账户吗？\n授权后，该账户无需再次提升权限即可启停服务、管理认证配置和连接。"
 	case "revoke":
-		question = "撤销以下账户对 Sidravia 系统服务的管理权限吗？\n撤销后，该账户需要重新授权才能管理服务、认证配置和连接。"
+		question = "切回应用管理吗？\n将移除系统服务及以下账户的管理权限，保留服务账户的数据。"
 	case "automatic":
 		caption = "Sidravia 系统服务启动方式"
 		question = "将 Sidravia 系统服务从手动启动改为自动启动吗？\n下次 Windows 启动时，即使尚未登录，服务也会自动启动。本次服务保持停止。"

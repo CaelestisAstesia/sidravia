@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"path/filepath"
+	"sidravia/internal/installation/shellintegration"
 
 	"sidravia/internal/background/winservice"
 	"sidravia/internal/installation/msi"
@@ -26,7 +28,11 @@ func currentOperatorTarget(action string) (operatorTarget, string) {
 	if err != nil {
 		return operatorTarget{}, "machine_installation_unverified"
 	}
-	registered, err := winservice.CheckOperatorRegistration(sid)
+	present, err := msi.MachineServiceInstalled()
+	var registered bool
+	if err == nil && present {
+		registered, err = winservice.CheckOperatorRegistration(sid)
+	}
 	if code := operatorRegistrationCode(action, registered, err); code != "" {
 		return operatorTarget{}, code
 	}
@@ -69,7 +75,7 @@ func operatorRegistrationCode(action string, registered bool, err error) string 
 func applyOperator(target operatorTarget) error {
 	switch target.Action {
 	case "grant":
-		return winservice.GrantOperator(target.Product, target.Executable, target.SID)
+		return shellintegration.WithLoginStartupDisabled(filepath.Dir(target.Executable), func() error { return winservice.GrantOperator(target.Product, target.Executable, target.SID) })
 	case "revoke":
 		return winservice.RevokeOperator(target.Product, target.Executable, target.SID)
 	case "automatic", "manual":

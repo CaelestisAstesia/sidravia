@@ -37,6 +37,8 @@ func invokePowerShell(script string, input []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Elevated operator enrollment must load only Windows modules.
+	script = "$env:PSModulePath = $PSHOME + '\\Modules'\n" + script
 	units := utf16.Encode([]rune(script))
 	encoded := make([]byte, 2*len(units))
 	for i, u := range units {

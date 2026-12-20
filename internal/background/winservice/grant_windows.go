@@ -7,28 +7,46 @@ import (
 
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc/mgr"
 
+	"sidravia/internal/background/instancelock"
 	"sidravia/internal/installation/msi"
 )
 
 // GrantOperator provisions a fresh operator registration. The elevated caller
 // must explicitly confirm its own local administrator SID before calling.
 func GrantOperator(productCode, executable, confirmedSID string) error {
-	return changeOperator(productCode, executable, confirmedSID, grantOperator)
+	return changeOperator(productCode, executable, confirmedSID, true)
 }
 
 // RevokeOperator removes only this operator's grant. A change of operator
 // requires a separate successful revocation before a fresh grant.
 func RevokeOperator(productCode, executable, confirmedSID string) error {
-	return changeOperator(productCode, executable, confirmedSID, revokeOperator)
+	return changeOperator(productCode, executable, confirmedSID, false)
 }
 
-func changeOperator(code, exe, sid string, change func(windows.Handle, string, *windows.SID) error) (result error) {
+func changeOperator(code, exe, sid string, grant bool) (result error) {
 	current, err := ElevatedOperatorSID()
 	if err != nil || sid != current {
 		return errors.Join(ErrAccessDenied, err)
 	}
-	scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if grant {
+		release, err := instancelock.Acquire()
+		if err != nil {
+			return err
+		}
+		defer func() { result = errors.Join(result, release()) }()
+	}
+	guard, err := reserveOperatorChange()
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, guard.Close()) }()
+	access := uint32(windows.SC_MANAGER_CONNECT)
+	if grant {
+		access |= windows.SC_MANAGER_CREATE_SERVICE
+	}
+	scm, err := windows.OpenSCManager(nil, nil, access)
 	if err != nil {
 		return err
 	}
@@ -38,16 +56,38 @@ func changeOperator(code, exe, sid string, change func(windows.Handle, string, *
 		return err
 	}
 	// Pin the registration before the MSI owner inspects the service by name.
-	h, err := windows.OpenService(scm, name, windows.READ_CONTROL|windows.WRITE_DAC|windows.SERVICE_QUERY_STATUS)
-	if err != nil {
+	h, err := windows.OpenService(scm, name, windows.READ_CONTROL|windows.WRITE_DAC|windows.SERVICE_QUERY_STATUS|windows.DELETE)
+	defer func() {
+		if h != 0 {
+			result = errors.Join(result, windows.CloseServiceHandle(h))
+		}
+	}()
+	if grant && errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		product, path, verifyErr := msi.InstalledServiceTarget()
+		if verifyErr != nil || product.Code != code || path != exe {
+			return errors.Join(msi.ErrMachineOwnerMismatch, verifyErr)
+		}
+		manager := mgr.Mgr{Handle: scm}
+		created, createErr := manager.CreateService(serviceName, exe, mgr.Config{
+			ServiceType: windows.SERVICE_WIN32_OWN_PROCESS, StartType: mgr.StartManual, ErrorControl: mgr.ErrorNormal,
+			ServiceStartName: `NT SERVICE\Sidravia`,
+		}, "--windows-service", serviceName)
+		if createErr != nil {
+			return createErr
+		}
+		h = created.Handle
+		defer func() {
+			if result != nil {
+				// Keep partial grants and uncertain state recoverable via revoke.
+				if registered, e := CheckOperatorRegistration(sid); e == nil && !registered && requireStopped(h) == nil {
+					result = errors.Join(result, windows.DeleteService(h))
+				}
+			}
+		}()
+	} else if err != nil {
 		return err
 	}
-	defer func() { result = errors.Join(result, windows.CloseServiceHandle(h)) }()
-	guard, err := reserveOperatorChange()
-	if err != nil {
-		return err
-	}
-	defer func() { result = errors.Join(result, guard.Close()) }()
+
 	if err := msi.CheckStoppedMachineService(code, exe); err != nil {
 		return err
 	}
@@ -58,7 +98,13 @@ func changeOperator(code, exe, sid string, change func(windows.Handle, string, *
 	if err != nil {
 		return err
 	}
-	return change(h, sid, service)
+	if grant {
+		return grantOperator(h, sid, service)
+	}
+	if err := revokeOperator(h, sid, service); err != nil {
+		return err
+	}
+	return windows.DeleteService(h)
 }
 
 // Serialize grant, revocation and startup changes before checking mutable

@@ -23,7 +23,6 @@
   "Installation complete": "安装完成",
   "Sidravia is ready to use.": "Sidravia 已安装，可以开始使用",
   "&Open Sidravia": "打开 Sidravia(&O)",
-  "To check your sign-in startup and PATH settings, open PowerShell in the installation folder and run .\\sidraviactl.exe integration status.": "如需核对登录自启和 PATH，请在安装目录打开 PowerShell，运行 .\\sidraviactl.exe integration status",
   "Sidravia uninstalled": "已卸载 Sidravia",
   "Sidravia was uninstalled. Check the cleanup record in Local AppData\\Sidravia\\maintenance\\msi\\cleanup. It must show request [SIDRAVIACLEANUPREQUEST]. If this request has no result or is pending, reinstall and retry with sidraviactl cleanup.": "请在 Local AppData\\Sidravia\\maintenance\\msi\\cleanup 查询清理记录。若请求没有结果或仍在等待，请重新安装后用 sidraviactl cleanup 重试。请求编号：[SIDRAVIACLEANUPREQUEST]。请以该编号核对结果",
   "&Finish": "完成(&F)",

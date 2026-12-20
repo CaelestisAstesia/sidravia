@@ -116,9 +116,6 @@
                          ShowCondition="SidraviaFirstInstallAccepted AND NOT SIDRAVIACOREONLY"
                          DisableCondition="NOT SidraviaFirstInstallAccepted OR SIDRAVIACOREONLY"
                          EnableCondition="SidraviaFirstInstallAccepted AND NOT SIDRAVIACOREONLY" />
-                <Control Id="IntegrationHelp" Type="Text" X="20" Y="128" Width="350" Height="43" Hidden="yes"
-                         Text="To check your sign-in startup and PATH settings, open PowerShell in the installation folder and run .\sidraviactl.exe integration status."
-                         ShowCondition="SidraviaFirstInstallAccepted AND (SIDRAVIAAUTOSTART = &quot;1&quot; OR SIDRAVIAUSERPATH = &quot;1&quot;)" />
                 <Control Id="UninstalledHeading" Type="Text" X="55" Y="15" Width="315" Height="26"
                          Text="{\SidraviaHeading}Sidravia uninstalled"
                          HideCondition="SidraviaFirstInstallAccepted" ShowCondition="NOT SidraviaFirstInstallAccepted" />

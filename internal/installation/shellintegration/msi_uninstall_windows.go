@@ -26,10 +26,17 @@ type msiUninstallOutcome struct {
 
 // The commit action executes a temporary copy of manager after removing the
 // installed copy. Derive the fixed root from the action's impersonated user.
-func removeMSIIntegration(productCode string) (Result, error) {
+func removeMSIIntegration(productCode string, system bool) (Result, error) {
 	product, err := windows.GUIDFromString(productCode)
 	if err != nil || product == (windows.GUID{}) || product.String() != productCode {
 		return Result{Version: 1}, &Failure{Code: "msi_uninstall_scope_invalid", Cause: errors.New("invalid ProductCode")}
+	}
+	if system {
+		root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFilesX64, 0)
+		if err != nil {
+			return Result{Version: 1}, err
+		}
+		return cleanupCommittedMSIIntegration(filepath.Join(root, "Sidravia"), productCode, msi.PerMachine, &msiUninstallOutcome{})
 	}
 	userCache, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
 	if err != nil {
@@ -37,7 +44,7 @@ func removeMSIIntegration(productCode string) (Result, error) {
 	}
 	directory := filepath.Join(userCache, "Programs", "Sidravia")
 	outcome := msiUninstallOutcome{ProductCode: productCode}
-	result, err := cleanupCommittedMSIIntegration(directory, productCode, &outcome)
+	result, err := cleanupCommittedMSIIntegration(directory, productCode, msi.PerUser, &outcome)
 	outcome.FinishedAt = time.Now().UTC()
 	outcome.Code = result.Code
 	if err != nil {
@@ -49,7 +56,7 @@ func removeMSIIntegration(productCode string) (Result, error) {
 	return result, err
 }
 
-func cleanupCommittedMSIIntegration(directory, productCode string, outcome *msiUninstallOutcome) (Result, error) {
+func cleanupCommittedMSIIntegration(directory, productCode string, scope msi.Scope, outcome *msiUninstallOutcome) (Result, error) {
 	result := Result{Version: 1, Directory: directory, Capabilities: []string{"user_path", "user_autostart"}}
 	// MSI may already have removed the directory. Reject reparse points in
 	// the remaining path before comparing or changing current-user ownership.
@@ -63,7 +70,7 @@ func cleanupCommittedMSIIntegration(directory, productCode string, outcome *msiU
 			return result, &Failure{Code: "msi_uninstall_scope_invalid", Cause: err}
 		}
 	}
-	products, err := msi.Inventory(directory)
+	products, err := scope.Inventory(directory)
 	if err != nil {
 		return result, &Failure{Code: "msi_uninstall_registration_uncertain", Cause: err}
 	}
@@ -75,6 +82,9 @@ func cleanupCommittedMSIIntegration(directory, productCode string, outcome *msiU
 		return result, nil
 	}
 
+	if scope == msi.PerMachine {
+		return taskOperation(directory, DisableAutostart)
+	}
 	path, pathErr := operate(registryPath{}, directory, DisablePath, "")
 	task, taskErr := taskOperation(directory, DisableAutostart)
 	outcome.Path = path.Code

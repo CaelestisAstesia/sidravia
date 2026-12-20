@@ -155,6 +155,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
     if (_busy || manager is! UserServiceManager) return;
     final services = manager as UserServiceManager;
     if (const {
+      'install',
       'replace',
       'takeover',
       'release',
@@ -170,6 +171,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
       final confirmed = await showDesignConfirmation(
         context,
         title: Text(switch (action) {
+          'install' => '启用系统服务',
           'stop' => '停止后台',
           'restart' => '重启后台',
           _ => '确认修改用户服务',
@@ -181,6 +183,8 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
               ? '清除损坏的切换记录，保留当前后台、登记信息和账号配置。'
               : action == 'discard'
               ? '放弃恢复会停止后台并解除登记。各安装的账号配置都会保留。'
+              : action == 'install'
+              ? '将停止应用后台并中断当前连接。系统服务使用独立配置，启用后需手动启动。'
               : action == 'takeover' || action == 'release'
               ? '切换会短暂中断认证。一次性认证需要重新输入。'
               : action == 'stop'
@@ -203,7 +207,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
     try {
       final managedAction = widget.onManagedAction;
       if (managedAction != null &&
-          const {'start', 'stop', 'restart'}.contains(action)) {
+          const {'start', 'stop', 'restart', 'install'}.contains(action)) {
         if (!await managedAction(action)) failure = '后台操作未完成，请查看当前状态。';
       } else {
         await services.userService(action);
@@ -223,10 +227,33 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
     if (mounted && failure != null) setState(() => _serviceError = failure);
     if (mounted) {
       await widget.onServiceChanged?.call(failure == null ? action : null);
+      if (mounted && action == 'revoke' && failure == null) {
+        await _perform(null, true);
+      }
     }
   }
 
   List<Widget> _serviceRows(UserServiceStatus state, Widget loginStartup) {
+    if (state.operatorAction == 'install') {
+      if (!state.available) {
+        return [loginStartup];
+      }
+      final canSwitch = _status?.autostart == 'disabled';
+      return [
+        DesignRow(
+          title: '后台管理方式',
+          subtitle: _serviceError ?? (canSwitch ? '应用管理' : '请先关闭当前用户的自动启动'),
+          trailing: OutlinedButton(
+            style: AppButtonStyles.inlineAction(context),
+            onPressed: _busy || !canSwitch
+                ? null
+                : () => _changeService('install'),
+            child: const Text('启用系统服务'),
+          ),
+        ),
+        loginStartup,
+      ];
+    }
     final switching =
         _serviceAction == 'takeover' || _serviceAction == 'release';
     final runningAction = switch (_serviceAction) {
@@ -274,14 +301,13 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
         operatorAction: final String action,
       ))
         DesignRow(
-          title: '后台管理权限',
+          title: action == 'grant' ? '后台管理权限' : '后台管理方式',
           subtitle:
-              _serviceError ??
-              (action == 'grant' ? '由管理员本人确认后管理此服务' : '当前账户可管理此服务'),
+              _serviceError ?? (action == 'grant' ? '由管理员本人确认后管理此服务' : '系统服务'),
           trailing: OutlinedButton(
             style: AppButtonStyles.inlineAction(context),
             onPressed: _busy ? null : () => _changeService(action),
-            child: Text(action == 'grant' ? '授权管理' : '撤销授权'),
+            child: Text(action == 'grant' ? '授权管理' : '切回应用管理'),
           ),
         ),
       if (state.canControl)
@@ -314,7 +340,7 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
               : state.startupAction == null
               ? '当前无法修改启动方式'
               : state.enabled
-              ? '撤销管理权限前需先关闭自动启动'
+              ? '切回应用管理前需先关闭自动启动'
               : '开启后，无需登录 Windows 即可启动后台',
           trailing: DesignSwitch(
             label: '开机自动启动后台',
@@ -342,7 +368,11 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
 
   Widget _advancedServiceRows() {
     final state = _service;
-    if (state == null || state.controlOnly) return const SizedBox.shrink();
+    if (state == null ||
+        state.controlOnly ||
+        state.operatorAction == 'install') {
+      return const SizedBox.shrink();
+    }
     final actions = <String, String>{
       if (state.recoveryBlocked) ...{
         if (state.canDiscardDamaged) 'discard-damaged': '清除损坏的切换记录',
@@ -528,6 +558,10 @@ class _IntegrationSettingsState extends State<IntegrationSettings> {
     }
     if (service?.controlOnly == true) {
       return buildSettings?.call(startupRows, null, null, null, true) ??
+          DesignGroup(children: startupRows);
+    }
+    if (service?.operatorAction == 'install') {
+      return buildSettings?.call(startupRows, null, update, null, false) ??
           DesignGroup(children: startupRows);
     }
     if (buildSettings == null) {

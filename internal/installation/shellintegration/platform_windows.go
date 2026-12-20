@@ -11,6 +11,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"sidravia/internal/installation/layout"
 )
 
 func (registryPath) notify() error {
@@ -31,6 +33,26 @@ func (registryPath) notify() error {
 // Other applications do not participate in this lock; a verification mismatch
 // reports failure rather than overwriting their later edits with a rollback.
 func Run(directory string, operation Operation, confirmation string) (Result, error) {
+	return withIntegrationLock(func() (Result, error) { return runLocked(directory, operation, confirmation) })
+}
+
+// WithLoginStartupDisabled serializes operator enrollment with current-user
+// startup changes. A conflicting task is never removed automatically.
+func WithLoginStartupDisabled(directory string, grant func() error) error {
+	_, err := withIntegrationLock(func() (Result, error) {
+		state, err := taskOperation(directory, Status)
+		if err != nil {
+			return state, err
+		}
+		if state.Autostart != "disabled" {
+			return state, &Failure{Code: "scheduled_task_conflict"}
+		}
+		return state, grant()
+	})
+	return err
+}
+
+func withIntegrationLock(run func() (Result, error)) (Result, error) {
 	if err := ensureManagerJob(); err != nil {
 		return Result{Version: 1, Code: "integration_process_boundary_failed", Capabilities: []string{}}, &Failure{Code: "integration_process_boundary_failed", Cause: err}
 	}
@@ -61,12 +83,33 @@ func Run(directory string, operation Operation, confirmation string) (Result, er
 		return fail(errors.New("integration lock timed out"))
 	}
 	defer windows.ReleaseMutex(mutex)
+	return run()
+}
+
+func runLocked(directory string, operation Operation, confirmation string) (Result, error) {
+	if operation == RemoveMSIIntegration || operation == RemoveSystemTask {
+		return removeMSIIntegration(confirmation, operation == RemoveSystemTask)
+	}
+	facts, err := layout.Inspect(directory)
+	if err != nil {
+		return Result{Version: 1, Directory: directory}, &Failure{Code: layout.ErrorCode(err), Cause: err}
+	}
+	system := facts.Package == "msi" && facts.CommandOwner == "system"
+	active, err := facts.UsesMachineService()
+	if err != nil {
+		return Result{Version: 1}, &Failure{Code: "service_conflict", Cause: err}
+	}
+	if active && (operation == StartDaemon || operation == StartGUI) {
+		return Result{Version: 1}, &Failure{Code: "service_conflict"}
+	}
 	gui, guiErr := os.Stat(filepath.Join(directory, "Sidravia.exe"))
 	guiAvailable := guiErr == nil && gui.Mode().IsRegular()
 	var result Result
-	if operation == RemoveMSIIntegration {
-		return removeMSIIntegration(confirmation)
-	} else if operation == Status || operation == EnablePath || operation == DisablePath || operation == RemoveUnownedPath {
+	pathChange := operation == EnablePath || operation == DisablePath || operation == RemoveUnownedPath
+	if system && pathChange {
+		return Result{Version: 1}, &Failure{Code: "unsupported"}
+	}
+	if pathChange || (!system && operation == Status) {
 		result, err = operate(registryPath{}, directory, operation, confirmation)
 		if err == nil && operation == Status {
 			state, taskErr := taskOperation(directory, Status)
@@ -81,6 +124,17 @@ func Run(directory string, operation Operation, confirmation string) (Result, er
 		result, err = taskOperation(directory, operation)
 	}
 	result.Capabilities = []string{"user_path", "user_autostart"}
+	if system {
+		result.Capabilities = []string{"user_autostart"}
+	}
+	result.Installation = &facts
+	if result.OK {
+		result.ManagementMode = "application"
+		if active {
+			result.ManagementMode = "windows_service"
+		}
+		result.DaemonAutostartSupported = !active
+	}
 	result.GUIAvailable = guiAvailable
 	return result, err
 }

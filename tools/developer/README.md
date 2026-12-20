@@ -812,6 +812,9 @@ separate installation evidence.
 
 For a Windows service ZIP, supply `--expected-sha`, the independent author
 job's `--expected-machine-sha256` and the original `--artifact-digest`.
+Both scopes require a fresh installation with no service, explicit operator
+enrollment, and a return to application management after revocation. A
+setup that pre-registers the service cannot certify this lifecycle.
 Use `--kind windows-service-setup` for elevated installation, service profile
 and an empty protected configuration list with IPC shutdown denied. Older
 setup receipts expecting list denial cannot certify this behavior. The

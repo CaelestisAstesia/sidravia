@@ -123,6 +123,12 @@ Map<String, dynamic> startupReceipt(bool enabled) {
   return value;
 }
 
+class ApplicationManager extends Machine {
+  @override
+  Future<UserServiceStatus> userService(String action) async =>
+      decodeMachineService(operatorReceipt('install'), directory, action);
+}
+
 class OperatorManager extends Machine {
   bool automatic = false;
   bool registered = false;
@@ -148,6 +154,28 @@ class OperatorManager extends Machine {
 }
 
 void main() {
+  test(
+    'system MSI defaults to application management until explicit installation',
+    () {
+      final state = decodeMachineService(
+        operatorReceipt('install'),
+        directory,
+        'status',
+      );
+      expect(state.controlOnly, isFalse);
+      expect(state.canControl, isFalse);
+      expect(state.directory, isNull);
+      for (final invalid in [
+        operatorReceipt('install', registered: true),
+        operatorReceipt('install', running: true),
+      ]) {
+        expect(
+          () => decodeMachineService(invalid, directory, 'status'),
+          throwsA(isA<ServiceStatusFailure>()),
+        );
+      }
+    },
+  );
   test('operator actions require matching stopped registration and explicit status', () {
     for (final value in [
       operatorReceipt('grant', registered: true),
@@ -198,6 +226,32 @@ void main() {
   });
   for (final wide in [true, false]) {
     testWidgets(
+      'system installation retains login startup before service opt-in wide=$wide',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(wide ? 1000 : 360, 640);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: wide ? ThemeData.light() : ThemeData.dark(),
+            home: Scaffold(
+              body: IntegrationSettings(manager: ApplicationManager()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        for (final label in ['启用系统服务', '自动启动', '应用管理']) {
+          expect(find.text(label), findsOneWidget);
+        }
+        for (final label in ['授权管理', '加入用户 PATH', '注销后保留用户服务', '开机自动启动后台']) {
+          expect(find.text(label), findsNothing);
+        }
+      },
+    );
+  }
+  for (final wide in [true, false]) {
+    testWidgets(
       'explicit operator approval, cancellation and removal wide=$wide',
       (tester) async {
         tester.view.devicePixelRatio = 1;
@@ -236,11 +290,11 @@ void main() {
         await tester.tap(startup);
         await tester.pumpAndSettle();
         expect(tester.widget<DesignSwitch>(startup).value, isTrue);
-        expect(find.text('撤销授权'), findsNothing);
+        expect(find.text('切回应用管理'), findsNothing);
         await tester.tap(startup);
         await tester.pumpAndSettle();
         expect(tester.widget<DesignSwitch>(startup).value, isFalse);
-        await tester.tap(find.text('撤销授权'));
+        await tester.tap(find.text('切回应用管理'));
         await tester.pumpAndSettle();
         expect(find.text('启动后台'), findsNothing);
         expect(find.text('授权管理'), findsOneWidget);

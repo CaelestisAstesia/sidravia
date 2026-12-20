@@ -10,6 +10,27 @@ import 'package:sidravia_gui/platform/installation/installation_manager.dart';
 
 void main() {
   test(
+    'cancelled enrollment restores only the application stopped by the GUI',
+    () async {
+      final source = _Enrollment();
+      final client = _Client();
+      final controller = GuiController(
+        bootstrapper: source,
+        connector: (_) async => client,
+      )..bindUserService(source);
+      addTearDown(controller.close);
+      await controller.start();
+      expect(controller.ownsDesktopBackend, isTrue);
+      expect(await controller.performManagedServiceAction('install'), isFalse);
+      expect(client.daemonStopCalls, 1);
+      expect(source.attempts, 1);
+      expect(source.starts, 1);
+      expect(controller.machineService, isNull);
+      expect(controller.state, GuiConnectionState.ready);
+    },
+  );
+
+  test(
     'status refresh detaches from advanced daemon before reading business data',
     () async {
       final client = _Client()
@@ -904,6 +925,37 @@ class _Bootstrapper implements GuiBootstrapper {
       mode: mode,
     ),
   );
+}
+
+class _Enrollment extends _Bootstrapper
+    implements GuiExplicitStarter, UserServiceManager {
+  int starts = 0, attempts = 0;
+  @override
+  Future<GuiBootstrapResult> startExplicitly() {
+    starts++;
+    return bootstrap();
+  }
+
+  @override
+  Future<UserServiceStatus> userService(String action) async {
+    if (action == 'install') {
+      attempts++;
+      throw StateError('cancelled');
+    }
+    return const UserServiceStatus(
+      available: true,
+      directory: null,
+      running: false,
+      enabled: false,
+      linger: false,
+      matchesInstallation: false,
+      recoveryPending: false,
+      canDiscardReplacement: false,
+      recoveryBlocked: false,
+      canDiscardDamaged: false,
+      operatorAction: 'install',
+    );
+  }
 }
 
 class _ManagedService implements UserServiceManager {

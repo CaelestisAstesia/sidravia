@@ -73,6 +73,15 @@ func TestOperatorInitiatorGeneration(t *testing.T) {
 }
 
 func TestOperatorActionAvailable(t *testing.T) {
+	fresh := userservice.ServiceState{Supported: true, RegistrationKnown: true, OperatorAction: "install"}
+	if !operatorActionAvailable("grant", fresh) || operatorActionAvailable("revoke", fresh) {
+		t.Fatal("fresh application must allow only explicit service installation")
+	}
+	fresh.Registered = true
+	if operatorActionAvailable("grant", fresh) {
+		t.Fatal("contradictory install state")
+	}
+
 	state := userservice.ServiceState{Supported: true, RegistrationKnown: true, OperatorAction: "grant"}
 	if !operatorActionAvailable("grant", state) || operatorActionAvailable("automatic", state) {
 		t.Fatal("unregistered operator may only request a grant")

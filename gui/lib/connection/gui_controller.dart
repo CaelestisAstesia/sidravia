@@ -290,7 +290,12 @@ class GuiController extends ChangeNotifier {
     // SCM snapshot was stopped. Recover only on the edge, never on every read.
     final resumeObservation =
         _pauseServiceReconnect && _state == GuiConnectionState.failed;
-    _machineService |= denied || status?.controlOnly == true;
+    if (status?.operatorAction == 'install') {
+      _machineService = false;
+      _managedReconnect = false;
+    } else {
+      _machineService |= denied || status?.controlOnly == true;
+    }
     _userServiceStatus = status;
     // A retained pipe must not keep authorizing actions after loss of SCM access.
     final client = _client;
@@ -328,7 +333,12 @@ class GuiController extends ChangeNotifier {
     if (action == 'release' && _hasNoManagedRegistration) {
       _managedReconnect = false;
     }
-    if (action == 'takeover' || action == 'release') await retry();
+    if (action == 'revoke' && _userServiceStatus?.operatorAction == 'install') {
+      _explicitStart = true;
+    }
+    if (action == 'takeover' || action == 'release' || action == 'revoke') {
+      await retry();
+    }
   }
 
   bool get _hasNoManagedRegistration => switch (_userServiceStatus) {
@@ -348,7 +358,7 @@ class GuiController extends ChangeNotifier {
         busy ||
         _disposed ||
         _exitRequested ||
-        !const {'start', 'stop', 'restart'}.contains(action)) {
+        !const {'start', 'stop', 'restart', 'install'}.contains(action)) {
       return Future.value(false);
     }
     final work = _changeManagedService(manager, action);
@@ -361,8 +371,36 @@ class GuiController extends ChangeNotifier {
     UserServiceManager manager,
     String action,
   ) async {
+    var restoreApplication = false;
     try {
       final actual = await manager.userService('status');
+      if (action == 'install') {
+        if (_disposed ||
+            _exitRequested ||
+            actual?.operatorAction != 'install' ||
+            actual?.available != true ||
+            attachedToHeadless) {
+          return false;
+        }
+        final client = _client;
+        if (client != null) {
+          if (!ownsDesktopBackend || client is! SidraviaDesktopClient) {
+            return false;
+          }
+          _timer?.cancel();
+          ++_generation;
+          restoreApplication = true;
+          try {
+            await client.daemonStop().timeout(stopTimeout);
+          } finally {
+            await _releaseResources();
+            _snapshot = null;
+          }
+        }
+        if (_disposed || _exitRequested) return false;
+        final result = await manager.userService(action);
+        return result?.controlOnly == true && result?.canControl == true;
+      }
       if (_disposed ||
           _exitRequested ||
           actual?.canControl != true ||
@@ -393,6 +431,16 @@ class GuiController extends ChangeNotifier {
     } finally {
       _userServiceAction = null;
       await refreshUserService();
+      if (action == 'install' &&
+          !_disposed &&
+          !_exitRequested &&
+          _client == null) {
+        if (restoreApplication &&
+            _userServiceStatus?.operatorAction == 'install') {
+          _explicitStart = true;
+        }
+        await retry();
+      }
       _notify();
     }
   }

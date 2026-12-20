@@ -17,7 +17,7 @@ Sidravia 是适用于 Windows 和 Linux 的开源网络认证客户端，支持�
 
 Windows 和 Linux 均提供 x86_64 和 ARM64 版本。初次使用推荐选择带图形界面的包，其中已包含命令行工具。
 
-- **Windows** 推荐用户安装版。需要由 Windows 服务独立运行认证后台时，选择系统安装版。
+- **Windows** 推荐用户安装版。为所有用户安装时选择系统安装版。两者默认由应用管理后台，系统安装版还可以在设置中启用 Windows 服务。
 - **Linux** 可选择 [Fedora RPM](docs/linux-rpm.md) 或 [Debian DEB](docs/linux-deb.md)。
 - 两个平台都提供便携版。**便携版新配置默认在程序目录内明文保存密码**，请妥善保管目录和备份。
 

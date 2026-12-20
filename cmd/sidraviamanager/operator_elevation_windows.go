@@ -70,6 +70,9 @@ func operatorActionAvailable(action string, state userservice.ServiceState) bool
 	if !state.Supported || !state.RegistrationKnown || state.Running {
 		return false
 	}
+	if action == "grant" && state.OperatorAction == "install" {
+		return !state.Registered && !state.Enabled
+	}
 	if startupAction(action) {
 		return state.Registered && state.StartupAction == action && state.Enabled != (action == "automatic")
 	}

@@ -8,13 +8,13 @@
 
 便携版也可以选择「系统密钥环」。密钥环条目按配置文件路径区分。移动或复制到其他路径后，需要重新输入密码。从未区分路径的旧便携版升级时，也需要重新输入。程序不会自动读取或删除原路径的密码，原条目可能仍留在系统密钥环中。便携版主动选择密钥环后，保存失败不会改存明文。
 
-**普通安装版**默认使用 Windows 凭据管理器或 Linux 桌面的 Secret Service。密钥环暂时锁定时，后台等待解锁再认证。没有密钥环服务时，普通安装版可使用受文件权限保护的明文存储。**Windows 系统安装版**仅使用服务账户的凭据管理器。
+**普通安装版**默认使用 Windows 凭据管理器或 Linux 桌面的 Secret Service。密钥环暂时锁定时，后台等待解锁再认证。没有密钥环服务时，普通安装版可使用受文件权限保护的明文存储。**Windows 系统服务**仅使用服务账户的凭据管理器。
 
 文件权限无法阻止持有当前账户或更高权限的程序读取明文密码。请按凭据保管含密码的文件及备份。CTL 从终端输入密码时不会回显，脚本可用 `--password-stdin`。
 
 ## 数据位置
 
-在桌面版「设置 → 诊断与更多信息 → 文件位置」中可复制路径，或打开可访问的目录。命令行运行 `sidraviactl paths --all` 可查看当前安装的路径及兼容位置。路径可能尚未创建。Windows 系统安装版的连接配置受服务账户保护，界面偏好和工具日志仍属于当前用户。
+在桌面版「设置 → 诊断与更多信息 → 文件位置」中可复制路径，或打开可访问的目录。命令行运行 `sidraviactl paths --all` 可查看当前安装的路径及兼容位置。路径可能尚未创建。启用 Windows 系统服务后，连接配置受服务账户保护，界面偏好和工具日志仍属于当前用户。
 
 从 0.7.0-alpha.5 升级时，若尚未生成新版文件，程序会读取原有的 `configurations-v5.json` 和 `gui-settings.json`，分别在保存时写入新文件。连接配置保存到 `configurations.json`，文件内的格式版本统一为 7。旧文件不会同步后续修改。修改或删除密码后，旧文件中的凭据引用可能已失效。
 
@@ -22,16 +22,16 @@
 
 ### Windows
 
-下表列出 Windows 用户安装版与便携版的主要数据位置。`<程序目录>` 指程序文件所在的文件夹；开发和测试使用的数据位置另行隔离。
+下表列出 Windows 应用管理模式下两种安装版与便携版的主要数据位置。`<程序目录>` 指程序文件所在的文件夹；开发和测试使用的数据位置另行隔离。
 
-| 数据 | 用户安装版 | 便携版 |
+| 数据 | 安装版（应用管理） | 便携版 |
 | --- | --- | --- |
 | 账号配置 | `%APPDATA%\Sidravia\configurations.json` | `<程序目录>\config\configurations.json` |
 | GUI 设置 | `%APPDATA%\Sidravia\preferences.json` | `<程序目录>\config\preferences.json` |
 | 后台运行信息 | `%LOCALAPPDATA%\Sidravia\runtime.json` | `<程序目录>\runtime\runtime.json` |
 | 后台日志 | `%LOCALAPPDATA%\Sidravia\logs\` | `<程序目录>\logs\` |
 
-**Windows 系统安装版**的后台以独立服务账户运行。服务按已授权管理员的 Windows 安全标识符（SID）分开保存连接配置和自动登录设置，文件位于 `%SystemRoot%\ServiceProfiles\Sidravia\AppData\Local\Sidravia\operators\<SID>\configurations.json`。服务密码仅保存在服务账户的 Windows 凭据管理器中，不支持明文保存。服务不会自动导入桌面账户的配置或没有管理员标识的旧服务配置。
+**系统安装版启用 Windows 服务后**，后台以独立服务账户运行。服务按已授权管理员的 Windows 安全标识符（SID）分开保存连接配置和自动登录设置，文件位于 `%SystemRoot%\ServiceProfiles\Sidravia\AppData\Local\Sidravia\operators\<SID>\configurations.json`。服务密码仅保存在服务账户的 Windows 凭据管理器中，不支持明文保存。服务不会自动导入桌面账户的配置或没有管理员标识的旧服务配置。
 
 `institution-profiles` 是随版本提供的机构参数，不含用户账号密码；GUI 设置文件也不保存密码。不要用旧版机构配置替换新版随包资源。
 

@@ -70,6 +70,10 @@ func runProcess(ctx context.Context, productVersion, buildID string, runService 
 			}
 		}
 	}()
+	if service, err := installation.UsesMachineService(); err != nil || service {
+		fmt.Fprintln(os.Stderr, "无法确认系统服务已注销，应用后台未启动。")
+		return 1
+	}
 	logger, level, output, err := newProductionLogger()
 	if err != nil {
 		// Cannot log via slog yet; write the fixed safe line to stderr without

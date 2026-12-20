@@ -95,7 +95,14 @@ func CheckMachinePackage(action string, product Product, executable, related str
 	if err != nil {
 		return err
 	}
-	if related == "" {
+	present, err := MachineServiceInstalled()
+	if err != nil {
+		return err
+	}
+	if action == "check-service-remove" && present {
+		return ErrMachineRegistrationPresent
+	}
+	if !present || related == "" {
 		return requireRegistrationAbsent(registry.LOCAL_MACHINE, `SOFTWARE\Sidravia\Service`)
 	}
 	if checkOperator == nil {

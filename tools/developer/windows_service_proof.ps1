@@ -50,6 +50,27 @@ function Invoke-FixtureMSI([ValidateSet('/i','/x')][string]$Action, [string]$Log
     }
 }
 
+function Invoke-OperatorChange([ValidateSet('grant','revoke')][string]$Action) {
+    $manager = Join-Path $root sidraviamanager.exe
+    $preview = & $manager service operator $Action | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or !$preview.ok -or $preview.applied -or
+        $preview.action -ne $Action -or $preview.operatorSID -ne $account.Identity.User.Value -or
+        $preview.executable -ne (Join-Path $root sidraviad.exe) -or
+        $preview.confirmation -notmatch '^[0-9a-f]{64}$') { throw 'Unexpected service operator preview' }
+    $result = & $manager service operator $Action --confirm $preview.confirmation | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or !$result.ok -or !$result.applied) { throw 'Operator change failed' }
+}
+function Assert-ApplicationMode {
+    if ((Test-Path -LiteralPath $key) -or (Get-CimInstance Win32_Service -Filter "Name='Sidravia'")) {
+        throw 'Unexpected service in application mode'
+    }
+    $state = & (Join-Path $root sidraviamanager.exe) service status | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or !$state.ok -or $state.userService.registered -or
+        !$state.userService.supported -or $state.userService.operatorAction -ne 'install') {
+        throw 'Expected an optional Windows service'
+    }
+}
+
 Assert-EmptyInstallation 'Existing installation'
 New-Item -ItemType Directory -Path 'service-receipt' | Out-Null
 $proof = @{
@@ -74,6 +95,9 @@ try {
     }
     Invoke-FixtureMSI /i machine-install.log
     $installed = $true
+    Assert-ApplicationMode
+    $proof.applicationDefault = $true
+    Invoke-OperatorChange grant
     $svc = Get-CimInstance Win32_Service -Filter "Name='Sidravia'"
     if (!$svc -or $svc.State -ne 'Stopped' -or $svc.StartMode -ne 'Manual' -or
         $svc.StartName -ne 'NT SERVICE\Sidravia') { throw 'Unexpected service registration' }
@@ -82,6 +106,9 @@ try {
         throw 'Unexpected service command'
     }
     $proof.registered = $true
+    Invoke-OperatorChange revoke
+    Assert-ApplicationMode
+    $proof.applicationRestored = $true
     $env:SIDRAVIA_TEST_MACHINE_MSI_DIR = $root
     python tools/developer/windows_service_layout.py
     if ($LASTEXITCODE -ne 0) { throw 'Machine scope was not recognized' }

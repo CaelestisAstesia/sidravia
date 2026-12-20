@@ -101,14 +101,14 @@ def _inputs(path, expected, machine, digest, *, setup_only):
     if (type(meta.get('schema')) is not int or meta['schema'] != 1
             or meta.get('machine_sha256') != machine.lower()):
         raise ValueError('invalid service receipt or author digest mismatch')
-    for key in ('registered', 'observed', 'cleanup'):
+    for key in ('applicationDefault', 'registered', 'applicationRestored', 'observed', 'cleanup'):
         if meta.get(key) is not True:
             raise ValueError(f'missing service evidence: {key}')
     receipt.verify_events(ownership, 'sidravia/internal/installation/msi', OWNERSHIP)
     layout.verify(installed)
     receipt.verify_events(operator, 'sidravia/internal/background/winservice', OPERATOR_TESTS)
     facts['operator_tests'] = sorted(OPERATOR_TESTS)
-    facts.update(machine_sha256=machine.lower(), cleanup='passed', registered=True)
+    facts.update(machine_sha256=machine.lower(), cleanup='passed', registered=True, application_default=True, application_restored=True)
     return path, facts, probe
 
 

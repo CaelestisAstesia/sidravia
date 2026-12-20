@@ -58,7 +58,7 @@ class ServiceReceipt(unittest.TestCase):
         self.sha = 'a' * 40
         self.machine = 'b' * 64
         self.meta = dict(schema=1, sha=self.sha, runner='github-hosted', os='Windows', arch='X64',
-                         admin=True, registered=True, observed=True, cleanup=True,
+                         admin=True, applicationDefault=True, applicationRestored=True, registered=True, observed=True, cleanup=True,
                          machine_sha256=self.machine)
         self.operator_tests = (
             'TestInstalledControllerInput', 'TestGrantTransactionInterruption', 'TestOperatorControlPermissions',
@@ -70,6 +70,13 @@ class ServiceReceipt(unittest.TestCase):
                 'TestInstalledMSIScope/SIDRAVIA_TEST_MACHINE_MSI_DIR']),
             'probe.jsonl': events('background/winservice', service.PROBE),
         }
+
+    def test_require_application_mode_before_and_after(self):
+        for key in ('applicationDefault', 'applicationRestored'):
+            with self.subTest(key=key):
+                self.meta[key] = False
+                self.check()
+                self.meta[key] = True
 
     def write_receipt(self, archive=False):
         path = self.root

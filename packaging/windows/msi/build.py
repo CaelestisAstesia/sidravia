@@ -15,7 +15,6 @@ import xml.etree.ElementTree as ET
 UPGRADE = uuid.UUID("54eba942-659c-4599-b4c0-5099f2df81e6")
 MACHINE_UPGRADE = uuid.uuid5(UPGRADE, "perMachine")
 SERVICE_EXE = "sidraviad.exe"
-SERVICE_NAME = "Sidravia"
 USER_CONDITION = "NOT ALLUSERS AND NOT MSIINSTALLPERUSER"
 MACHINE_CONDITION = 'ALLUSERS = "1" AND NOT MSIINSTALLPERUSER'
 ARCHITECTURES = {"amd64": "x64", "arm64": "arm64"}
@@ -28,9 +27,6 @@ SERVICE_CHECK_MANAGER = "SidraviaServiceCheckManager"
 INTEGRITY_EXE = "msiservicecheck.exe"
 INTEGRITY_BINARY = "SidraviaServiceIntegrity"
 INTEGRITY_ACTION = "CheckServiceIntegrity"
-# Reinstalling the shared service component resets an operator's automatic
-# start selection to demand. Upgrades already require the exact stopped service.
-CREATE_SERVICE = "VersionNT AND NOT Installed AND NOT SIDRAVIA_REPLACED_PRODUCTS"
 INTEGRITY_CONDITION = "(NOT Installed AND SIDRAVIA_REPLACED_PRODUCTS) OR (Installed AND UPGRADINGPRODUCTCODE)"
 # Embedded EXE, deferred, NoImpersonate. Synchronous with exit status checked.
 INTEGRITY_TYPE = 2 | 1024 | 2048
@@ -68,6 +64,7 @@ CLEANUP_CONDITION = (UNINSTALL_CONDITION + ' AND UILevel >= 5'
 CLEANUP_ACTION_SEQUENCE = 1503
 
 FIRST_INSTALL = "NOT Installed AND NOT SIDRAVIA_REPLACED_PRODUCTS"
+SKIP_PATH = f'(SIDRAVIASYSTEMPATH = "0" OR (UILevel >= 5 AND NOT SIDRAVIASYSTEMPATH)) AND {FIRST_INSTALL}'
 FIRST_INSTALL_UI = f"UILevel >= 5 AND {FIRST_INSTALL} AND NOT Preselected"
 INTEGRATION_ACTIONS = (
     ("EnableUserPath", "path enable", 'SIDRAVIAUSERPATH = "1"'),
@@ -115,35 +112,27 @@ def brand_rule_bitmap():
 
 
 def machine_dialogs(fragment):
-    # Share the license, feature selection, navigation and completion UI.
-    # Per-user actions must never run from a system installation.
     for dialog in fragment.iter(f"{{{NAMESPACE}}}Dialog"):
-        name = dialog.get("Id")
-        if name != "SidraviaUninstall":
-            dialog.set("Title", "[ProductName] System Setup")
         for control in list(dialog):
             key = control.get("Id")
-            if key in {"Autostart", "Path", "Launch", "IntegrationHelp", "UninstalledHeading",
-                       "CleanupDescription", "Cleanup", "Scope"}:
+            if key in {"UninstalledHeading", "CleanupDescription", "Cleanup", "Scope"}:
                 dialog.remove(control)
             elif key == "AccountOptions":
-                control.set("Text", r"{\SidraviaSection}System service (administrator required)")
+                control.set("Text", r"{\SidraviaSection}Installation options")
+            elif key == "Autostart":
+                control.set("Text", "Start Sidravia when I sign &in (current user)")
+            elif key == "Path":
+                control.set("Property", "SIDRAVIASYSTEMPATH")
+                control.set("Text", "Add Sidravia to the system &PATH")
             elif key == "ShortcutOptions":
                 control.set("Text", r"{\SidraviaSection}Shortcuts for all users")
-            elif key == "Description" and name == "SidraviaSetupComplete":
-                control.set("Height", "98")
-                control.set("Text", "To manage the service, authorize your local administrator account in Settings or run .\\sidraviamanager.exe service operator grant --interactive in the installation folder.")
-            elif key == "Description" and name == "SidraviaUninstall":
+            elif key == "Description" and dialog.get("Id") == "SidraviaUninstall":
                 control.set("Height", "85")
-                control.set("Text", "Remove Sidravia for all users. Stop the service and revoke its authorization before removal. Local data is kept.")
-            elif key in {"Finish", "Remove"}:
+                control.set("Text", "Remove Sidravia for all users. If you enabled the system service, stop it and switch to application management first. Local data is kept.")
+            elif key == "Remove":
                 for publish in list(control):
                     if publish.get("Event") != "EndDialog":
                         control.remove(publish)
-        if name == "SidraviaIntegration":
-            element(dialog, "Control", Id="ServiceHelp", Type="Text", X="22", Y="78",
-                    Width="346", Height="43",
-                    Text="Install for all users. Stop the service before upgrading. Before uninstalling, also revoke service authorization.")
     for show in fragment.iter(f"{{{NAMESPACE}}}Show"):
         if show.get("Dialog") == "SidraviaSetupComplete":
             show.set("Condition", "SidraviaFirstInstallAccepted")
@@ -219,15 +208,25 @@ def author_choice_defaults(product, ui_sequence):
         )
 
 
-def author_user_actions(product, sequence, ui_sequence):
-    element(product, "CustomAction", Id="LaunchSidravia", FileKey="f" + component_id("Sidravia.exe"),
+def integration_actions(machine):
+    return INTEGRATION_ACTIONS[1:] if machine else INTEGRATION_ACTIONS
+
+
+def author_integration(product, sequence, ui_sequence, machine):
+    namespace = MACHINE_UPGRADE if machine else UPGRADE
+    element(product, "Property", Id="SidraviaLaunchAfterInstall", Value="1")
+    element(product, "CustomAction", Id="LaunchSidravia", FileKey="f" + component_id("Sidravia.exe", namespace),
             ExeCommand="", Return="asyncNoWait")
-    previous = "RemoveExistingProducts"
-    for action, command, condition in INTEGRATION_ACTIONS:
-        element(product, "CustomAction", Id=action, FileKey="f" + component_id("sidraviamanager.exe"),
+    previous = "InstallFinalize" if machine else "RemoveExistingProducts"
+    for action, command, condition in integration_actions(machine):
+        element(product, "CustomAction", Id=action, FileKey="f" + component_id("sidraviamanager.exe", namespace),
                 ExeCommand=command, Return="ignore")
         element(sequence, "Custom", Action=action, After=previous).text = f'{FIRST_INSTALL} AND {condition}'
         previous = action
+    if machine:
+        element(product, "CustomAction", Id="DefaultSystemPath", Property="SIDRAVIASYSTEMPATH", Value="1")
+        element(ui_sequence, "Custom", Action="DefaultSystemPath", Sequence="747").text = FIRST_INSTALL_UI + " AND NOT SIDRAVIASYSTEMPATH"
+        return
     element(product, "Binary", Id=UNINSTALL_MANAGER, SourceFile="payload/sidraviamanager.exe")
     element(product, "CustomAction", Id=CLEANUP_STAMP, Property="SIDRAVIACLEANUPREQUEST", Value=CLEANUP_STAMP_VALUE)
     element(ui_sequence, "Custom", Action=CLEANUP_STAMP, Sequence=str(CLEANUP_STAMP_SEQUENCE)).text = (
@@ -298,10 +297,9 @@ def author(payload, inputs, desktop_paths, work, *, machine=False):
     element(product, "Condition", Message="已经安装了更高版本的 Sidravia / A later Sidravia version is already installed.").text = f"Installed OR NOT {blocked}"
     element(product, "Property", Id="ARPNOMODIFY", Value="1")
     element(product, "Property", Id="SIDRAVIACOREONLY", Secure="yes")
-    for option in (SECURE_INSTALL_OPTIONS[:2] if machine else SECURE_INSTALL_OPTIONS):
+    for option in (SECURE_INSTALL_OPTIONS[:3] + ("SIDRAVIASYSTEMPATH",) if machine else SECURE_INSTALL_OPTIONS):
         element(product, "Property", Id=option, Secure="yes")
-    if not machine:
-        element(product, "Property", Id="SidraviaLaunchAfterInstall", Value="1")
+
     element(product, "Property", Id=GENERATION_PROPERTY, Value="manual", Secure="yes")
     if not machine:
         element(product, "Property", Id="SIDRAVIAPRESERVEUSERINTEGRATION", Secure="yes")
@@ -346,7 +344,7 @@ def author(payload, inputs, desktop_paths, work, *, machine=False):
         element(product, "Binary", Id=INTEGRITY_BINARY, SourceFile=INTEGRITY_EXE)
     else:
         element(sequence, "RemoveExistingProducts", After="InstallFinalize")
-        author_user_actions(product, sequence, ui_sequence)
+    author_integration(product, sequence, ui_sequence, machine)
 
     target = element(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     if machine:
@@ -356,6 +354,13 @@ def author(payload, inputs, desktop_paths, work, *, machine=False):
         programs = element(user, "Directory", Id="UserPrograms", Name="Programs")
     install = element(programs, "Directory", Id=INSTALL_DIRECTORY, Name="Sidravia")
     core = element(product, "Feature", Id="Core", Title="Sidravia Core", Level="1")
+    if machine:
+        path_feature = element(product, "Feature", Id="SystemPath", Level="1")
+        element(path_feature, "Condition", Level="200").text = SKIP_PATH
+        path_id = component_id("SystemPath", namespace)
+        path_owner = element(install, "Component", Id="c" + path_id, Guid=guid(uuid.UUID(path_id)), Win64="yes")
+        element(path_owner, "RegistryValue", Root="HKLM", Key=FILES_KEY, Name=path_id, Type="string", Value="1", KeyPath="yes")
+        element(path_feature, "ComponentRef", Id="c" + path_id)
     # Unlike the shared payload components, these registrations belong to one
     # ProductCode, so two versions can remain active after a failed removal.
     registry_id = component_id(product.attrib["Id"] + "/InstallGeneration", namespace)
@@ -387,11 +392,6 @@ def author(payload, inputs, desktop_paths, work, *, machine=False):
                            Source=str(Path("payload", relative)))
             if machine and relative.as_posix() == SERVICE_EXE:
                 file.set("KeyPath", "yes")
-                element(component, "ServiceInstall", Id="SidraviaService", Name=SERVICE_NAME,
-                        DisplayName=SERVICE_NAME, Type="ownProcess", Start="demand", ErrorControl="normal",
-                        Vital="yes", Account="NT SERVICE\\" + SERVICE_NAME, Arguments="--windows-service " + SERVICE_NAME)
-                element(component, "ServiceControl", Id="RemoveSidraviaService", Name=SERVICE_NAME,
-                        Stop="uninstall", Remove="uninstall", Wait="yes")
             else:
                 element(component, "RegistryValue", Root=registry_root, Key=FILES_KEY,
                         Name=stable_id, Type="string", Value="1", KeyPath="yes")
@@ -456,27 +456,25 @@ def verify_wizard(msiinfo, package, *, machine=False):
     if not {("SidraviaLicense", "Next", "NewDialog", "SidraviaComponents", 'SidraviaAcceptLicense = "1"', "1"),
             ("SidraviaComponents", "Next", "NewDialog", "SidraviaIntegration", "1", "1"),
             ("SidraviaIntegration", "Install", "EndDialog", "Return", 'SidraviaAcceptLicense = "1"', "6"),
-            ("SidraviaSetupComplete", "Finish", "EndDialog", "Return", "1", "1" if machine else "2")} <= events:
+            ("SidraviaSetupComplete", "Finish", "EndDialog", "Return", "1", "2")} <= events:
         raise ValueError("MSI must enforce license acceptance and offer a completion page")
     if [name for name, row in ui.items() if row[1] == "-1"] != ["SidraviaSetupComplete"]:
         raise ValueError("MSI must show the completion page only on success")
-    if machine:
-        if (any(r[2] == "DoAction" for r in events) or
-                ("SidraviaIntegration", "ServiceHelp") not in controls or
-                any(key in {"Launch", "Autostart", "Path", "Cleanup"} for _, key in controls) or
-                ui["SidraviaSetupComplete"][0] != "SidraviaFirstInstallAccepted"):
-            raise ValueError("System setup must not launch applications or offer per-user actions")
-    else:
-        launch = ("SidraviaSetupComplete", "Finish", "DoAction", "LaunchSidravia",
-                  'SidraviaFirstInstallAccepted AND NOT SIDRAVIACOREONLY AND SidraviaLaunchAfterInstall = "1"', "1")
-        if (launch not in events or actions["LaunchSidravia"] != ["210", "f" + component_id("Sidravia.exe"), ""]
-                or "LaunchSidravia" in execute):
-            raise ValueError("MSI launch must be asynchronous and run only after a successful interactive installation")
-        manager = "f" + component_id("sidraviamanager.exe")
-        for action, command, condition in INTEGRATION_ACTIONS:
-            if actions[action] != ["82", manager, command] or execute[action][0] != f"{FIRST_INSTALL} AND {condition}" or (
-                    int(execute[action][1]) <= int(execute["InstallFinalize"][1])):
-                raise ValueError("MSI must run user integration only after committing a first installation")
+    namespace = MACHINE_UPGRADE if machine else UPGRADE
+    if machine and (("SidraviaIntegration", "Path") not in controls or
+                    controls["SidraviaIntegration", "Path"][8] != "SIDRAVIASYSTEMPATH" or
+                    ui["SidraviaSetupComplete"][0] != "SidraviaFirstInstallAccepted"):
+        raise ValueError("System setup must offer system PATH and first-install completion")
+    launch = ("SidraviaSetupComplete", "Finish", "DoAction", "LaunchSidravia",
+              'SidraviaFirstInstallAccepted AND NOT SIDRAVIACOREONLY AND SidraviaLaunchAfterInstall = "1"', "1")
+    if (launch not in events or actions["LaunchSidravia"] != ["210", "f" + component_id("Sidravia.exe", namespace), ""]
+            or "LaunchSidravia" in execute):
+        raise ValueError("MSI launch must be asynchronous and run only after a successful interactive installation")
+    manager = "f" + component_id("sidraviamanager.exe", namespace)
+    for action, command, condition in integration_actions(machine):
+        if actions[action] != ["82", manager, command] or execute[action][0] != f"{FIRST_INSTALL} AND {condition}" or (
+                int(execute[action][1]) <= int(execute["InstallFinalize"][1])):
+            raise ValueError("MSI must run user integration only after committing a first installation")
     features = {row[0]: row for row in msi_table(msiinfo, package, "Feature")}
     if any(features[name][1] != "Desktop" or features[name][5] != level
            for name, level in (("StartMenuShortcut", "1"), ("DesktopShortcut", "200"))):
@@ -576,7 +574,7 @@ def verify_machine_ownership(msiinfo, package, files, generation):
     if directory[1:] != ["ProgramFiles64Folder", "Sidravia"]:
         raise ValueError("Machine MSI requires the fixed 64-bit Program Files directory")
     components = {row[0]: row[1:] for row in msi_table(msiinfo, package, "Component")}
-    identities = {generation} | {"c" + key[1:] for key in files}
+    identities = {generation, "c" + component_id("SystemPath", MACHINE_UPGRADE)} | {"c" + key[1:] for key in files}
     links = {row[0]: row for row in msi_table(msiinfo, package, "Shortcut")}
     associations = msi_table(msiinfo, package, "FeatureComponents")
     for shortcut, folder, name, feature in (
@@ -598,6 +596,7 @@ def verify_machine_ownership(msiinfo, package, files, generation):
             ["RemoveSidraviaProgramMenu", menu_owner, "", "SidraviaProgramMenu", "2"]]:
         raise ValueError("Only remove the empty Sidravia program menu on uninstall")
     if {tuple(row) for row in msi_table(msiinfo, package, "Condition")} != {
+            ("SystemPath", "200", SKIP_PATH),
             ("Desktop", "200", f"SIDRAVIACOREONLY AND {FIRST_INSTALL}"),
             ("DesktopShortcut", "1", f'(NOT SIDRAVIACOREONLY AND SIDRAVIADESKTOPSHORTCUT = "1") AND {FIRST_INSTALL}'),
             ("StartMenuShortcut", "200", f'(SIDRAVIACOREONLY OR SIDRAVIANOSTARTMENU = "1") AND {FIRST_INSTALL}')}:
@@ -646,14 +645,19 @@ def verify_machine(msiinfo, package, files, generation, payload, sequence, *, ch
             steps.get("RemoveExistingProducts") != ["", "6501"] or
             sequence.get("InstallFinalize") != 6600):
         raise ValueError("Machine upgrades must migrate features and replace inside the transaction")
-    if steps.get("InstallServices") != [CREATE_SERVICE, "5800"]:
-        raise ValueError("Only a fresh machine installation may configure the service")
+    expected["DefaultSystemPath"] = ["51", "SIDRAVIASYSTEMPATH", "1", ""]
+    expected["LaunchSidravia"] = ["210", "f" + component_id("Sidravia.exe", MACHINE_UPGRADE), "", ""]
+    for action, command, _ in integration_actions(True):
+        expected[action] = ["82", "f" + component_id("sidraviamanager.exe", MACHINE_UPGRADE), command, ""]
+    expected["RemoveLoginTask"] = [str(UNINSTALL_ACTION_TYPE), SERVICE_CHECK_MANAGER, "msi uninstall-system-task [ProductCode]", ""]
+    if steps.get("RemoveLoginTask") != [SYSTEM_REMOVE, "1502"]:
+        raise ValueError("Only remove the current user's login task on committed removal")
     integrity = subprocess.check_output([msiinfo, "extract", package, "Binary." + INTEGRITY_BINARY])
     if hashlib.sha256(integrity).hexdigest() != checker_sha256:
         raise ValueError("Embedded machine service integrity checker differs from the build input")
     expected[INTEGRITY_ACTION] = [str(INTEGRITY_TYPE), INTEGRITY_BINARY, "", ""]
     if (steps.get(INTEGRITY_ACTION) != [INTEGRITY_CONDITION, "1501"] or
-            not sequence["InstallInitialize"] < 1501 < min(sequence["ProcessComponents"], sequence["StopServices"])):
+            not sequence["InstallInitialize"] < 1501 < sequence["ProcessComponents"]):
         raise ValueError("Machine service integrity must be checked before transaction changes")
     verify_wizard(msiinfo, package, machine=True)
     expected["DefaultDesktopChoice"] = ["51", "SidraviaInstallGUI", "1", ""]
@@ -691,14 +695,30 @@ def service_check_command(command):
     return f'{base} [ProductVersion] "{related}"'
 
 
+SYSTEM_REMOVE = 'Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE'
+
+
+def environment_row():
+    return ["SystemPath", "=-*PATH", f"[~];[{INSTALL_DIRECTORY}]", "c" + component_id("SystemPath", MACHINE_UPGRADE)]
+
+
 def add_service_checks(msibuild, package):
+    table = package.with_name("Environment.idt")
+    table.write_text("Environment\tName\tValue\tComponent_\ns72\tl255\tL255\ts72\nEnvironment\tEnvironment\n"
+                     + "\t".join(environment_row()) + "\n", encoding="ascii")
+    subprocess.run([msibuild, package, "-i", table], check=True)
     # Wixl emits Type 50 instead of Type 2 for an EXE stored in Binary.
     queries = [
         "INSERT INTO CustomAction (Action, Type, Target) VALUES "
         "('RejectServiceChange',19,'Unsupported service transaction.')",
         "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
         f"('RejectServiceChange','{REJECT_SERVICE_CHANGE}',1450)",
-        f"UPDATE InstallExecuteSequence SET `Condition` = '{CREATE_SERVICE}' WHERE Action = 'InstallServices'",
+        "INSERT INTO InstallExecuteSequence (Action, Sequence) VALUES ('RemoveEnvironmentStrings',3300)",
+        "INSERT INTO InstallExecuteSequence (Action, Sequence) VALUES ('WriteEnvironmentStrings',5200)",
+        "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES "
+        f"('RemoveLoginTask',{UNINSTALL_ACTION_TYPE},'{SERVICE_CHECK_MANAGER}','msi uninstall-system-task [ProductCode]')",
+        "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
+        f"('RemoveLoginTask','{SYSTEM_REMOVE}',1502)",
         "INSERT INTO CustomAction (Action, Type, Source) VALUES "
         f"('{INTEGRITY_ACTION}',{INTEGRITY_TYPE},'{INTEGRITY_BINARY}')",
         "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES "
@@ -716,12 +736,17 @@ def add_service_checks(msibuild, package):
 
 def verify_service(msiinfo, package, files, actions):
     if not (actions["CostFinalize"] < actions["MigrateFeatureStates"] < actions["InstallValidate"] <
-            actions["ProcessComponents"] < actions["InstallServices"] < actions["PublishProduct"] <
+            actions["ProcessComponents"] < actions["InstallFiles"] < actions["PublishProduct"] <
             actions["InstallExecute"] < actions["RemoveExistingProducts"] < actions["InstallFinalize"]):
         raise ValueError("Machine upgrade must register the new product before removing its predecessor inside the transaction")
-    if not (actions["InstallInitialize"] < actions["StopServices"] < actions["DeleteServices"] <
-            actions["RemoveFiles"] < actions["InstallFiles"] < actions["InstallServices"] < actions["InstallFinalize"]):
-        raise ValueError("Unexpected service transaction order")
+    tables = set(subprocess.check_output([msiinfo, "tables", package], text=True).splitlines())
+    if {"ServiceInstall", "ServiceControl"} & tables:
+        raise ValueError("Only an explicit operator request can install or remove the service")
+    if (msi_table(msiinfo, package, "Environment") != [environment_row()] or
+            ["SystemPath", environment_row()[-1]] not in msi_table(msiinfo, package, "FeatureComponents") or
+            not actions["InstallInitialize"] < actions["RemoveEnvironmentStrings"] < actions["RemoveFiles"] <
+            actions["InstallFiles"] < actions["WriteEnvironmentStrings"] < actions["InstallFinalize"]):
+        raise ValueError("Unexpected system PATH ownership or transaction order")
     identity = component_id(SERVICE_EXE, MACHINE_UPGRADE)
     component, file = "c" + identity, "f" + identity
     keys = {row[0]: row[2:] for row in msi_table(msiinfo, package, "Component")}
@@ -729,15 +754,6 @@ def verify_service(msiinfo, package, files, actions):
             files[file][1] != component or files[file][2].split("|")[-1] != SERVICE_EXE or
             ["Core", component] not in msi_table(msiinfo, package, "FeatureComponents")):
         raise ValueError("Machine service requires the Core daemon executable as its component key path")
-    # Own process, manual start, normal error control with the vital bit set.
-    install = ["SidraviaService", "Sidravia", "Sidravia", "16", "3", "32769", "", "",
-               r"NT SERVICE\Sidravia", "", "--windows-service Sidravia", component, ""]
-    if msi_table(msiinfo, package, "ServiceInstall") != [install]:
-        raise ValueError("Unexpected machine service identity, startup mode or arguments")
-    # Only uninstall stop (32) and uninstall delete (128), no start event.
-    control = ["RemoveSidraviaService", "Sidravia", "160", "", "1", component]
-    if msi_table(msiinfo, package, "ServiceControl") != [control]:
-        raise ValueError("Machine service must only stop and wait for removal on uninstall")
 
 
 def verify_scope(msiinfo, package, machine, version):

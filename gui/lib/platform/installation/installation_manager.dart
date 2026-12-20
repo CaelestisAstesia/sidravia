@@ -49,6 +49,7 @@ class IntegrationStatus {
   factory IntegrationStatus.fromResponse(
     Map<String, dynamic> response, {
     bool serviceChecked = false,
+    UserServiceStatus? userService,
   }) {
     final result = requireIntegrationResponse(response);
     if (result['pathEnabled'] is! bool ||
@@ -63,6 +64,8 @@ class IntegrationStatus {
     }
     return IntegrationStatus(
       serviceChecked: serviceChecked,
+      userService: userService,
+      userPathSupported: userService == null,
       pathEnabled: result['pathEnabled'] as bool,
       autostart: result['autostart'] as String,
       guiAvailable: result['guiAvailable'] as bool,

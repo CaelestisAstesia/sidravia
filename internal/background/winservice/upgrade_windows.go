@@ -5,6 +5,8 @@ import (
 	"errors"
 	"unsafe"
 
+	"sidravia/internal/installation/msi"
+
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -31,6 +33,9 @@ func CheckUpgradeIntegrity() (result error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil || !user.User.Sid.IsWellKnown(windows.WinLocalSystemSid) {
 		return errors.Join(ErrAccessDenied, err)
+	}
+	if present, err := msi.MachineServiceInstalled(); err != nil || !present {
+		return err
 	}
 	stage = 44 // SCM connection
 	c, err := NewController(serviceName)

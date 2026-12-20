@@ -13,8 +13,7 @@ import (
 
 var errMachineService = errors.New("Windows 系统服务不使用应用后台记录")
 
-// A machine installation has no application runtime. Never read a stale
-// runtime record or start an application daemon in its place.
+// Only a registered Windows service supersedes the application runtime.
 func applicationRuntimePath(ns productlayout.Namespace) (string, error) {
 	if !ns.IsProduction() {
 		layout, err := productlayout.ResolveNamespace(ns)
@@ -24,15 +23,21 @@ func applicationRuntimePath(ns productlayout.Namespace) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return installedRuntimePath(layout, facts)
+	service, err := facts.UsesMachineService()
+	if err != nil {
+		return "", err
+	}
+	return installedRuntimePath(layout, facts, service)
 }
 
-func installedRuntimePath(layout productlayout.Layout, facts productlayout.Installation) (string, error) {
+func installedRuntimePath(layout productlayout.Layout, facts productlayout.Installation, service bool) (string, error) {
 	if facts.Package == "msi" && !facts.IsPerUserMSI() {
 		if facts.DataMode != productlayout.ModeInstalled || facts.CommandOwner != "system" {
 			return "", ErrInstallationMismatch
 		}
-		return "", errMachineService
+		if service {
+			return "", errMachineService
+		}
 	}
 	return layout.RuntimeInfoPath, nil
 }
