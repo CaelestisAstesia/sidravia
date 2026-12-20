@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "institutionProfileId": "jlu-experimental",
-  "displayName": "吉林大学（实验性）",
-  "authenticationProtocolId": "drcom520d-experimental",
+  "institutionProfileId": "jlu-521d",
+  "displayName": "吉林大学",
+  "authenticationProtocolId": "drcom521d",
   "announcement": {
     "url": "http://login.jlu.edu.cn/notice.php?id=",
     "clientWidth": 600,

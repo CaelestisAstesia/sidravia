@@ -35,16 +35,20 @@ func TestOfficialProfilesLoad(t *testing.T) {
 	for _, summary := range summaries {
 		byID[string(summary.InstitutionProfileID)] = summary.DisplayName
 	}
-	if byID["jlu"] == "" || byID["jlu-experimental"] != "吉林大学（实验性）" {
+	if summaries[0].InstitutionProfileID != "jlu-521d" || byID["jlu-compat-520d"] != "吉林大学（兼容版）" || byID["jlu-521d"] != "吉林大学" {
 		t.Fatalf("official profiles = %#v", summaries)
 	}
-	official, err := catalog.Get(context.Background(), "jlu-experimental")
+	official, err := catalog.Get(context.Background(), "jlu-521d")
 	if err != nil {
-		t.Fatalf("Get(jlu-experimental) error = %v", err)
+		t.Fatalf("Get(jlu-521d) error = %v", err)
 	}
 	if !bytes.Contains(official.InstitutionProtocolConfiguration, []byte(`"authVersionHex": "3200"`)) ||
-		official.AuthenticationProtocolID != "drcom520d-experimental" {
-		t.Fatalf("jlu-experimental configuration = %s", official.InstitutionProtocolConfiguration)
+		official.AuthenticationProtocolID != "drcom521d" {
+		t.Fatalf("jlu-521d configuration = %s", official.InstitutionProtocolConfiguration)
+	}
+	compat, err := catalog.Get(context.Background(), "jlu-compat-520d")
+	if err != nil || compat.AuthenticationProtocolID != "drcom520d" || !bytes.Contains(compat.InstitutionProtocolConfiguration, []byte(`"authVersionHex": "2c00"`)) {
+		t.Fatalf("compatibility profile mismatch: %v", err)
 	}
 	if a := summaries[0].Announcement; a == nil || a.URL != "http://login.jlu.edu.cn/notice.php?id=" || a.ClientWidth != 600 || a.ClientHeight != 460 {
 		t.Fatalf("official announcement = %#v", a)

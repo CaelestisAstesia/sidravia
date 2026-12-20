@@ -4,11 +4,11 @@ import (
 	"testing"
 
 	"sidravia/internal/connection/auth/drcom520d"
-	"sidravia/internal/connection/auth/drcom520dexperimental"
+	"sidravia/internal/connection/auth/drcom521d"
 )
 
 func TestCheckDriversRequiresExactlyTheReleasedProtocols(t *testing.T) {
-	if err := CheckDrivers(drcom520d.ProtocolID, drcom520dexperimental.ProtocolID); err != nil {
+	if err := CheckDrivers(drcom520d.ProtocolID, drcom521d.ProtocolID); err != nil {
 		t.Fatal(err)
 	}
 	if err := CheckDrivers(); err == nil {

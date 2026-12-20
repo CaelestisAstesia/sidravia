@@ -273,7 +273,7 @@ def run(root, flutter, environment, source_before, source_metadata, portable_arc
     profiles = state / "institution-profiles"
     profiles.mkdir(parents=True)
     # Use the public protocol shape, replace every network endpoint before use.
-    profile_name = "jlu-experimental.json" if business else "jlu.json"
+    profile_name = "jlu-521d.json" if business else "jlu-compat-520d.json"
     profile = json.loads((root / "internal/connection/profile/data" / profile_name).read_text())
     profile.update(institutionProfileId="linux-loopback", displayName="Linux synthetic loopback")
     profile.pop("announcement", None)

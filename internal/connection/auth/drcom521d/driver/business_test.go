@@ -82,7 +82,7 @@ func (o *businessTestObserver) ObserveTextNotification(s string) {
 	o.texts = append(o.texts, s)
 }
 func TestBusinessLoopbackDoesNotChangeAuthentication(t *testing.T) {
-	base := experimentalResponder()
+	base := d521Responder()
 	peer := newTestPeer(t, func(p []byte) [][]byte {
 		r := base(p)
 		if isLoginReq(p) {
@@ -90,7 +90,7 @@ func TestBusinessLoopbackDoesNotChangeAuthentication(t *testing.T) {
 		}
 		return r
 	})
-	run := experimentalTestRun(t, peer, defaultTestDurations())
+	run := d521TestRun(t, peer, defaultTestDurations())
 	ctx, cancel := context.WithCancel(context.Background())
 	o := &businessTestObserver{recordingObserver: newRecordingObserver(peer)}
 	done := make(chan *protocol.AuthenticationProtocolRunFailure, 1)
@@ -120,9 +120,9 @@ func TestBusinessLoopbackDoesNotChangeAuthentication(t *testing.T) {
 }
 
 func TestBusinessTokenIndependentVectors(t *testing.T) {
-	exec := execution{definition: runDefinition{login: fictionalExperimentalInput()}, salt: [4]byte{0x11, 0x22, 0x33, 0x44}}
+	exec := execution{definition: runDefinition{login: fictionalD521Input()}, salt: [4]byte{0x11, 0x22, 0x33, 0x44}}
 	for _, vector := range []struct{ flags, want uint16 }{{0, 56054}, {1, 64055}} {
-		exec.experimental.loginFlags = vector.flags
+		exec.module.loginFlags = vector.flags
 		got, err := exec.messageToken()
 		if err != nil || got != vector.want {
 			t.Fatalf("token flags %d: %d %v", vector.flags, got, err)

@@ -603,3 +603,47 @@ func currentCatalogVersion(t *testing.T, catalog *Catalog, id connectionconfig.I
 	}
 	return version
 }
+
+func TestJLUUpgradeAndExplicitCompatibilitySelection(t *testing.T) {
+	for _, old := range []profilevalue.ID{"jlu", "jlu-experimental"} {
+		t.Run(string(old), func(t *testing.T) {
+			ctx := context.Background()
+			store := &catalogMemoryStore{}
+			path := filepath.Join(t.TempDir(), "configurations.json")
+			open := func() *Catalog {
+				c, err := OpenCatalog(ctx, store, path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return c
+			}
+			value := catalogTestConfiguration("daily", "Daily")
+			value.InstitutionProfileID = old
+			fixed := profilevalue.ProtocolOverride(`{"authVersionHex":"3200","loginAuthExtensionPaddingHex":"0000","schemaVersion":1}`)
+			common := profilevalue.ProtocolOverride(`{"authVersionHex":"3200","schemaVersion":1}`)
+			value.ProtocolContextOverride = common
+			if old == "jlu" {
+				value.ProtocolContextOverride = fixed
+			}
+			if _, err := open().Create(ctx, value, "sample", false); err != nil {
+				t.Fatal(err)
+			}
+			check := func(want profilevalue.ID, expected profilevalue.ProtocolOverride) {
+				t.Helper()
+				got, err := open().Get(ctx, value.ConfigurationID)
+				if !bytes.Equal(got.ProtocolContextOverride, expected) {
+					t.Fatalf("override = %s, want %s", got.ProtocolContextOverride, expected)
+				}
+				if err != nil || got.InstitutionProfileID != want || got.Username != value.Username {
+					t.Fatalf("profile = %q, want %q, err = %v", got.InstitutionProfileID, want, err)
+				}
+			}
+			check("jlu-521d", common)
+			compat := profilevalue.ID("jlu-compat-520d")
+			if _, err := open().Update(ctx, value.ConfigurationID, Update{Patch: connectionconfig.Patch{InstitutionProfileID: &compat, ProtocolContextOverride: &fixed}}); err != nil {
+				t.Fatal(err)
+			}
+			check(compat, fixed)
+		})
+	}
+}

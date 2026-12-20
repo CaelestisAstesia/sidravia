@@ -20,8 +20,8 @@ const (
 	rejectionSessionDetail
 )
 
-func experimentalRejectionError(p []byte) *runError {
-	failure := &runError{operation: "login", kind: kindExperimentalRejection, reason: rejectionUnrecognized}
+func d521RejectionError(p []byte) *runError {
+	failure := &runError{operation: "login", kind: kindD521Rejection, reason: rejectionUnrecognized}
 	if len(p) < 5 || len(p) > maxResponseDatagramLength || p[0] != 5 {
 		return failure
 	}
@@ -86,7 +86,7 @@ func experimentalRejectionError(p []byte) *runError {
 	return failure
 }
 
-func (e *runError) experimentalRejectionDescription() (string, string) {
+func (e *runError) d521RejectionDescription() (string, string) {
 	switch e.reason {
 	case rejectionSessionDetail:
 		return "session_in_use", "The server reports an existing account session at another endpoint."

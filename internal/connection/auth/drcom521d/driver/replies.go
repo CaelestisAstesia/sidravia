@@ -46,9 +46,9 @@ type pendingModule struct {
 
 func (exec *execution) replyExpiry() time.Time {
 	now := time.Now()
-	expiry := now.Add(5 * exec.experimental.interval)
-	if !exec.experimental.lastEvidence.IsZero() {
-		expiry = minTime(expiry, exec.experimental.lastEvidence.Add(5*exec.experimental.interval))
+	expiry := now.Add(5 * exec.module.interval)
+	if !exec.module.lastEvidence.IsZero() {
+		expiry = minTime(expiry, exec.module.lastEvidence.Add(5*exec.module.interval))
 	}
 	return expiry
 }
@@ -60,7 +60,7 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 
-func parseExperimentalModule(p []byte, sent *pendingModule) (*moduleReply, exchangeResponse, error) {
+func parseD521Module(p []byte, sent *pendingModule) (*moduleReply, exchangeResponse, error) {
 	if len(p) < 5 || p[0] != 7 || p[4] != 0x0b {
 		return nil, responseIgnore, nil
 	}
@@ -88,7 +88,7 @@ func parseExperimentalModule(p []byte, sent *pendingModule) (*moduleReply, excha
 	return result, responseAccept, nil
 }
 
-func parseExperimentalPingChallenge(p []byte, serial byte) (*pingChallengeValue, exchangeResponse, error) {
+func parseD521PingChallenge(p []byte, serial byte) (*pingChallengeValue, exchangeResponse, error) {
 	if len(p) < 5 || p[0] != 7 || p[4] != 2 {
 		return nil, responseIgnore, nil
 	}
@@ -109,7 +109,7 @@ func parseExperimentalPingChallenge(p []byte, serial byte) (*pingChallengeValue,
 // ping replies have only a single outstanding send/window, not a fictitious
 // wire transaction ID; delayed duplicates after a new send remain ambiguous.
 func (exec *execution) receiveLateReply(p []byte) bool {
-	state := &exec.experimental
+	state := &exec.module
 	now := time.Now()
 	if flight := state.ping; flight != nil {
 		if !now.Before(flight.expires) {
@@ -126,7 +126,7 @@ func (exec *execution) receiveLateReply(p []byte) bool {
 		if !now.Before(flight.expires) {
 			state.pingChallenge = nil
 		} else if flight.late && flight.reply == nil {
-			reply, class, err := parseExperimentalPingChallenge(p, flight.serial)
+			reply, class, err := parseD521PingChallenge(p, flight.serial)
 			if err == nil && class == responseAccept {
 				flight.reply = reply
 				recordDecision(exec.diagnostics, "late_ping_challenge", 0)
@@ -138,7 +138,7 @@ func (exec *execution) receiveLateReply(p []byte) bool {
 		if !now.Before(flight.expires) {
 			state.module = nil
 		} else if flight.late && flight.reply == nil {
-			reply, class, err := parseExperimentalModule(p, flight)
+			reply, class, err := parseD521Module(p, flight)
 			if err == nil && class == responseAccept {
 				flight.reply = reply
 				if reply.typ == 4 {
@@ -153,9 +153,9 @@ func (exec *execution) receiveLateReply(p []byte) bool {
 }
 
 func (exec *execution) consumePingReply() bool {
-	flight := exec.experimental.ping
+	flight := exec.module.ping
 	if flight != nil && flight.received && time.Now().Before(flight.expires) {
-		exec.experimental.ping = nil
+		exec.module.ping = nil
 		exec.noteConsumedReply()
 		return true
 	}
@@ -165,5 +165,5 @@ func (exec *execution) consumePingReply() bool {
 // Receipt may cache a late result, but only consumption is actual progress.
 // Reusing a challenge for a retry and ignored duplicates never call this.
 func (exec *execution) noteConsumedReply() {
-	exec.experimental.consumedReplies++
+	exec.module.consumedReplies++
 }

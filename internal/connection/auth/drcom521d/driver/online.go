@@ -14,9 +14,9 @@ import (
 	"sidravia/internal/connection/auth/protocol"
 )
 
-// All mutable experimental wire state belongs to one execution. The socket is
+// All mutable d521 wire state belongs to one execution. The socket is
 // read by that execution both during requests and between heartbeat sends.
-type experimentalState struct {
+type moduleState struct {
 	interval         time.Duration
 	lastKA1          time.Time
 	lastEvidence     time.Time
@@ -84,7 +84,7 @@ func (exec *execution) roundTrip(ctx context.Context, timeout time.Duration, req
 		class, err := classify(packet)
 		if err == nil && class == responseAccept && exec.hasAuthInfo &&
 			(exec.acceptsPingReply(packet) || (len(packet) >= 40 && packet[0] == 7 && packet[4] == 0x0b && packet[5] == 4)) {
-			exec.experimental.lastEvidence = time.Now()
+			exec.module.lastEvidence = time.Now()
 		}
 		return class, err
 	}
@@ -97,10 +97,10 @@ func (exec *execution) acceptsPingReply(p []byte) bool {
 	if len(p) == 20 && p[0] == 7 && p[1] == 0 && p[2] == 0 && p[3] == 0 && p[4] == 0 {
 		return true
 	}
-	return isExperimentalPingReply(p)
+	return isD521PingReply(p)
 }
 
-func isExperimentalPingReply(p []byte) bool {
+func isD521PingReply(p []byte) bool {
 	if len(p) < 6 || len(p) > maxResponseDatagramLength || p[0] != 7 || p[4] != 6 {
 		return false
 	}
@@ -113,7 +113,7 @@ func isExperimentalPingReply(p []byte) bool {
 func (exec *execution) learnInterval(p []byte) {
 	seconds := p[5]
 	if seconds > 15 && seconds <= 60 {
-		exec.experimental.interval = time.Duration(seconds) * time.Second
+		exec.module.interval = time.Duration(seconds) * time.Second
 		recordDecision(exec.diagnostics, "heartbeat_interval_seconds", int(seconds))
 	}
 }
@@ -131,7 +131,7 @@ func (exec *execution) handleControl(ctx context.Context, p []byte) *runError {
 		recordDecision(exec.diagnostics, "server_offline", 0)
 		return &runError{operation: "server control", kind: kindServerOffline}
 	case 0x26:
-		if time.Since(exec.experimental.lastConfirmation) < 5*time.Second {
+		if time.Since(exec.module.lastConfirmation) < 5*time.Second {
 			return nil
 		}
 		// The login option selects the session token derivation. The 9-byte proof
@@ -142,7 +142,7 @@ func (exec *execution) handleControl(ctx context.Context, p []byte) *runError {
 		}
 		digestA := md5A(exec.salt[:], password)
 		token := binary.LittleEndian.Uint16(digestA)
-		if exec.experimental.loginFlags&1 == 0 {
+		if exec.module.loginFlags&1 == 0 {
 			input := append(append([]byte(nil), digestA...), password...)
 			digest := md5.Sum(input)
 			token = 0
@@ -171,7 +171,7 @@ func (exec *execution) handleControl(ctx context.Context, p []byte) *runError {
 		if _, err := exec.exchange.conn.Write(reply); err != nil {
 			return udpIOFailure(ctx, "online confirmation", err)
 		}
-		exec.experimental.lastConfirmation = time.Now()
+		exec.module.lastConfirmation = time.Now()
 		recordExchange(exec.diagnostics, "online_confirmation", protocol.ExchangeAccepted, len(p))
 	}
 	return nil
@@ -212,10 +212,10 @@ func challengeDigest(salt [4]byte, extended bool) [8]byte {
 
 func (exec *execution) sendChallengePing(ctx context.Context, phase string) *runError {
 	if exec.consumePingReply() {
-		exec.experimental.pingChallenge = nil
+		exec.module.pingChallenge = nil
 		return nil
 	}
-	state := &exec.experimental
+	state := &exec.module
 	flight := state.pingChallenge
 	var value *pingChallengeValue
 	if flight != nil && flight.reply != nil && time.Now().Before(flight.expires) {
@@ -227,14 +227,14 @@ func (exec *execution) sendChallengePing(ctx context.Context, phase string) *run
 		state.pingChallenge = flight
 		request := []byte{7, serial, 8, 0, 1, 0, 0, 0}
 		response, failure := exec.roundTrip(ctx, exec.definition.cfg.KeepaliveTimeout, request, func(p []byte) (exchangeResponse, error) {
-			_, class, err := parseExperimentalPingChallenge(p, serial)
+			_, class, err := parseD521PingChallenge(p, serial)
 			return class, err
 		}, phase)
 		if failure != nil {
 			flight.late = failure.kind == kindNetworkTimeout
 			return failure
 		}
-		value, _, _ = parseExperimentalPingChallenge(response, serial)
+		value, _, _ = parseD521PingChallenge(response, serial)
 		flight.reply = value
 	}
 	if !flight.consumed {
@@ -249,7 +249,7 @@ func (exec *execution) sendChallengePing(ctx context.Context, phase string) *run
 	if err != nil {
 		return contractViolationError("challenge ping build", err)
 	}
-	failure := exec.exchangeExperimentalPing(ctx, ping, phase)
+	failure := exec.exchangeD521Ping(ctx, ping, phase)
 	if failure == nil {
 		state.pingChallenge = nil
 	}
@@ -259,9 +259,9 @@ func (exec *execution) sendChallengePing(ctx context.Context, phase string) *run
 // Retain a timed-out ping until this send is replaced or its fixed evidence
 // window expires. The wire ACK contains no nonce; this bound is not strong
 // cross-Run replay protection.
-func (exec *execution) exchangeExperimentalPing(ctx context.Context, request []byte, phase string) *runError {
+func (exec *execution) exchangeD521Ping(ctx context.Context, request []byte, phase string) *runError {
 	flight := &pendingPing{expires: exec.replyExpiry()}
-	exec.experimental.ping = flight
+	exec.module.ping = flight
 	response, failure := exec.roundTrip(ctx, exec.definition.cfg.KeepaliveTimeout, request, func(p []byte) (exchangeResponse, error) {
 		if !exec.acceptsPingReply(p) {
 			return responseIgnore, nil
@@ -274,12 +274,12 @@ func (exec *execution) exchangeExperimentalPing(ctx context.Context, request []b
 	}
 	exec.learnInterval(response)
 	exec.noteConsumedReply()
-	exec.experimental.ping = nil
+	exec.module.ping = nil
 	return nil
 }
 
 func (exec *execution) heartbeatLoop(ctx context.Context) *runError {
-	state := &exec.experimental
+	state := &exec.module
 	if state.lastEvidence.IsZero() {
 		state.lastEvidence = time.Now()
 	}
@@ -380,7 +380,7 @@ func (exec *execution) waitBusyBackoff(ctx context.Context, duration time.Durati
 }
 
 func buildChallengePingRequest(digestA []byte, authInfo [16]byte, salt [4]byte, extended bool, timestamp uint16) ([]byte, error) {
-	ping, err := buildExperimentalPingRequest(digestA, authInfo, int64(timestamp))
+	ping, err := buildD521PingRequest(digestA, authInfo, int64(timestamp))
 	if err != nil {
 		return nil, err
 	}
@@ -393,7 +393,7 @@ func buildChallengePingRequest(digestA []byte, authInfo [16]byte, salt [4]byte, 
 	return ping, nil
 }
 
-func buildExperimentalPingRequest(digestA []byte, authInfo [16]byte, seconds int64) ([]byte, error) {
+func buildD521PingRequest(digestA []byte, authInfo [16]byte, seconds int64) ([]byte, error) {
 	ping, err := buildKA1Request(digestA, authInfo, uint16(seconds))
 	if err != nil {
 		return nil, err

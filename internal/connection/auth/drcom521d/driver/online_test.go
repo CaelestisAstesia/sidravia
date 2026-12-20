@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net"
-	"sidravia/internal/connection/auth/drcom520dexperimental"
+	"sidravia/internal/connection/auth/drcom521d"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,12 +20,12 @@ import (
 // Vectors use fictional credentials and documentation-only addresses. Expected
 // values were independently calculated with Python hashlib/struct and OpenSSL
 // MD4, without invoking these builders or importing packet captures.
-func fictionalExperimentalInput() loginInput {
+func fictionalD521Input() loginInput {
 	return loginInput{username: "alice", password: "example-password", mac: [6]byte{2, 1, 2, 3, 4, 5}, clientIPv4: [4]byte{192, 0, 2, 9}, hostName: "test-host", controlCheckStatus: 32, adapterNum: 1, ipdog: 1, authVersion: [2]byte{0x2c, 0}}
 }
 
-func TestExperimentalIndependentVectors(t *testing.T) {
-	in := fictionalExperimentalInput()
+func TestD521IndependentVectors(t *testing.T) {
+	in := fictionalD521Input()
 	salt := [4]byte{0x11, 0x22, 0x33, 0x44}
 	logout, err := buildLogoutRequest(in, salt, [16]byte{})
 	if err != nil {
@@ -39,7 +39,7 @@ func TestExperimentalIndependentVectors(t *testing.T) {
 			t.Fatal("logout MAC uses another digest")
 		}
 	}
-	module := buildExperimentalModule(250, 3, 732, [4]byte{0x12, 0x34, 0x56, 0x78}, [8]byte{1, 2, 3, 4, 5, 6, 7, 8}, in.clientIPv4)
+	module := buildD521Module(250, 3, 732, [4]byte{0x12, 0x34, 0x56, 0x78}, [8]byte{1, 2, 3, 4, 5, 6, 7, 8}, in.clientIPv4)
 	if hex.EncodeToString(module) != "07fa28000b03dc0212345678000000000102030405060708f2d7fa01c00002090000000000000000" {
 		t.Fatalf("module %x", module)
 	}
@@ -58,7 +58,7 @@ func TestExperimentalIndependentVectors(t *testing.T) {
 	}
 }
 
-func experimentalTestRun(t *testing.T, peer *testPeer, d testDurations) *drcom520dRun {
+func d521TestRun(t *testing.T, peer *testPeer, d testDurations) *drcom521dRun {
 	t.Helper()
 	raw := testConfigJSON(peer.port(), d)
 	var cfg map[string]any
@@ -73,10 +73,10 @@ func experimentalTestRun(t *testing.T, peer *testPeer, d testDurations) *drcom52
 	if err != nil {
 		t.Fatal(err)
 	}
-	return run.(*drcom520dRun)
+	return run.(*drcom521dRun)
 }
 
-func officialExperimentalTestRun(t *testing.T, peer *testPeer, d testDurations) *drcom520dRun {
+func officialD521TestRun(t *testing.T, peer *testPeer, d testDurations) *drcom521dRun {
 	t.Helper()
 	raw := testConfigJSON(peer.port(), d)
 	var cfg map[string]any
@@ -92,10 +92,10 @@ func officialExperimentalTestRun(t *testing.T, peer *testPeer, d testDurations) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return run.(*drcom520dRun)
+	return run.(*drcom521dRun)
 }
 
-func experimentalResponder() func([]byte) [][]byte {
+func d521Responder() func([]byte) [][]byte {
 	return func(req []byte) [][]byte {
 		switch {
 		case len(req) == 20 && req[0] == 1:
@@ -124,7 +124,7 @@ func experimentalResponder() func([]byte) [][]byte {
 	}
 }
 
-func TestExperimentalPasswordExtensionIndicatorAllowsExistingLogin(t *testing.T) {
+func TestD521PasswordExtensionIndicatorAllowsExistingLogin(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		indicator uint16
@@ -134,7 +134,7 @@ func TestExperimentalPasswordExtensionIndicatorAllowsExistingLogin(t *testing.T)
 		{"high_byte", 0x0100},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			base := experimentalResponder()
+			base := d521Responder()
 			peer := newTestPeer(t, func(req []byte) [][]byte {
 				responses := base(req)
 				if len(req) == 20 && req[0] == 1 {
@@ -146,7 +146,7 @@ func TestExperimentalPasswordExtensionIndicatorAllowsExistingLogin(t *testing.T)
 				}
 				return responses
 			})
-			run := experimentalTestRun(t, peer, defaultTestDurations())
+			run := d521TestRun(t, peer, defaultTestDurations())
 			observer := newRecordingObserver(peer)
 			_, cancel, done := startRun(t, run, observer)
 			defer cancel(context.Canceled)
@@ -172,7 +172,7 @@ func TestExperimentalPasswordExtensionIndicatorAllowsExistingLogin(t *testing.T)
 	}
 }
 
-func TestExperimentalPingReplyFramingAtBootstrap(t *testing.T) {
+func TestD521PingReplyFramingAtBootstrap(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
 		datagramLength int
@@ -188,7 +188,7 @@ func TestExperimentalPingReplyFramingAtBootstrap(t *testing.T) {
 		{"wrong_subtype", 72, 16, 4, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			base := experimentalResponder()
+			base := d521Responder()
 			peer := newTestPeer(t, func(req []byte) [][]byte {
 				if !isKA1Req(req) {
 					return base(req)
@@ -202,7 +202,7 @@ func TestExperimentalPingReplyFramingAtBootstrap(t *testing.T) {
 				}
 				return [][]byte{reply}
 			})
-			run := experimentalTestRun(t, peer, defaultTestDurations())
+			run := d521TestRun(t, peer, defaultTestDurations())
 			observer := newRecordingObserver(peer)
 			_, cancel, done := startRun(t, run, observer)
 			defer cancel(context.Canceled)
@@ -231,7 +231,7 @@ func TestExperimentalPingReplyFramingAtBootstrap(t *testing.T) {
 	}
 }
 
-func TestExperimentalProfilePolicy(t *testing.T) {
+func TestD521ProfilePolicy(t *testing.T) {
 	var cfg map[string]any
 	if err := json.Unmarshal(testConfigJSON(1234, defaultTestDurations()), &cfg); err != nil {
 		t.Fatal(err)
@@ -239,22 +239,22 @@ func TestExperimentalProfilePolicy(t *testing.T) {
 	for _, mode := range []any{"", nil, true, "future"} {
 		cfg["behavior"] = mode
 		raw, _ := json.Marshal(cfg)
-		if _, err := drcom520dexperimental.DecodeInstitution(raw); err == nil {
+		if _, err := drcom521d.DecodeInstitution(raw); err == nil {
 			t.Fatalf("mode accepted: %v", mode)
 		}
 	}
 	cfg["heartbeatInterval"] = "61s"
 	raw, _ := json.Marshal(cfg)
-	if _, err := drcom520dexperimental.DecodeInstitution(raw); err == nil {
+	if _, err := drcom521d.DecodeInstitution(raw); err == nil {
 		t.Fatal("unbounded interval")
 	}
 }
 
-func TestExperimentalModuleExchangeAndMetadata(t *testing.T) {
+func TestD521ModuleExchangeAndMetadata(t *testing.T) {
 	for _, counter := range []int{0, 10} {
 		for _, version := range []uint16{0, 732} {
 			t.Run(strings.Join([]string{time.Duration(counter).String(), time.Duration(version).String()}, "/"), func(t *testing.T) {
-				responder := experimentalResponder()
+				responder := d521Responder()
 				first := true
 				peer := newTestPeer(t, func(req []byte) [][]byte {
 					if first {
@@ -267,7 +267,7 @@ func TestExperimentalModuleExchangeAndMetadata(t *testing.T) {
 					}
 					return responder(req)
 				})
-				run := experimentalTestRun(t, peer, defaultTestDurations())
+				run := d521TestRun(t, peer, defaultTestDurations())
 				exec := newExecution(run, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
 				ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 				if err != nil {
@@ -275,13 +275,13 @@ func TestExperimentalModuleExchangeAndMetadata(t *testing.T) {
 				}
 				defer ex.close()
 				exec.exchange = ex
-				exec.experimental.moduleVersion = version
-				exec.experimental.completions = counter
+				exec.module.moduleVersion = version
+				exec.module.completions = counter
 				exec.serial = 255
 				if f := exec.sendKA2(context.Background(), 1, phaseBootstrapKA2); f != nil {
 					t.Fatal(f)
 				}
-				if exec.serial != 1 || exec.experimental.moduleVersion != 733 || exec.experimental.challenge != [8]byte{1, 2, 3, 4, 5, 6, 7, 8} {
+				if exec.serial != 1 || exec.module.moduleVersion != 733 || exec.module.challenge != [8]byte{1, 2, 3, 4, 5, 6, 7, 8} {
 					t.Fatal("metadata/challenge/serial transition")
 				}
 				if f := exec.sendKA2(context.Background(), 3, phaseKeepaliveKA2); f != nil {
@@ -304,7 +304,7 @@ func TestExperimentalModuleExchangeAndMetadata(t *testing.T) {
 				if !bytes.Equal(requests[2][16:24], []byte{1, 2, 3, 4, 5, 6, 7, 8}) {
 					t.Fatal("lost challenge bytes")
 				}
-				if exec.experimental.completions != 1 && counter == 10 {
+				if exec.module.completions != 1 && counter == 10 {
 					t.Fatal("completion counter")
 				}
 			})
@@ -312,8 +312,8 @@ func TestExperimentalModuleExchangeAndMetadata(t *testing.T) {
 	}
 }
 
-func TestExperimentalInterleavedAndLatePackets(t *testing.T) {
-	base := experimentalResponder()
+func TestD521InterleavedAndLatePackets(t *testing.T) {
+	base := d521Responder()
 	var oldModule []byte
 	peer := newTestPeer(t, func(req []byte) [][]byte {
 		responses := base(req)
@@ -336,7 +336,7 @@ func TestExperimentalInterleavedAndLatePackets(t *testing.T) {
 		}
 		return append(prefix, responses...)
 	})
-	run := experimentalTestRun(t, peer, defaultTestDurations())
+	run := d521TestRun(t, peer, defaultTestDurations())
 	observer := newRecordingObserver(peer)
 	_, cancel, done := startRun(t, run, observer)
 	defer cancel(context.Canceled)
@@ -349,13 +349,13 @@ func TestExperimentalInterleavedAndLatePackets(t *testing.T) {
 	}
 }
 
-func TestExperimentalIdleControlAndCancellation(t *testing.T) {
+func TestD521IdleControlAndCancellation(t *testing.T) {
 	for _, control := range []byte{0x26, 0x15, 0x38} {
 		t.Run(string(rune(control)), func(t *testing.T) {
-			peer := newTestPeer(t, experimentalResponder())
+			peer := newTestPeer(t, d521Responder())
 			d := defaultTestDurations()
 			d.heartbeat = time.Second
-			run := experimentalTestRun(t, peer, d)
+			run := d521TestRun(t, peer, d)
 			observer := &socketRecordingObserver{recordingObserver: newRecordingObserver(peer)}
 			_, cancel, done := startRun(t, run, observer)
 			defer cancel(context.Canceled)
@@ -413,8 +413,8 @@ func TestExperimentalIdleControlAndCancellation(t *testing.T) {
 	}
 }
 
-func TestExperimentalLossRecoversWithoutAnotherLogin(t *testing.T) {
-	base := experimentalResponder()
+func TestD521LossRecoversWithoutAnotherLogin(t *testing.T) {
+	base := d521Responder()
 	var pings atomic.Int32
 	peer := newTestPeer(t, func(req []byte) [][]byte {
 		if isKA1Req(req) && pings.Add(1) == 2 {
@@ -425,7 +425,7 @@ func TestExperimentalLossRecoversWithoutAnotherLogin(t *testing.T) {
 	d := defaultTestDurations()
 	d.keepalive = 15 * time.Millisecond
 	d.heartbeat = 30 * time.Millisecond
-	run := experimentalTestRun(t, peer, d)
+	run := d521TestRun(t, peer, d)
 	observer := newRecordingObserver(peer)
 	_, cancel, done := startRun(t, run, observer)
 	defer cancel(context.Canceled)
@@ -450,8 +450,8 @@ func TestExperimentalLossRecoversWithoutAnotherLogin(t *testing.T) {
 	}
 }
 
-func TestExperimentalIrrelevantTrafficCannotExtendDeadline(t *testing.T) {
-	base := experimentalResponder()
+func TestD521IrrelevantTrafficCannotExtendDeadline(t *testing.T) {
+	base := d521Responder()
 	var pings atomic.Int32
 	peer := newTestPeer(t, func(req []byte) [][]byte {
 		if isKA1Req(req) && pings.Add(1) > 1 {
@@ -463,7 +463,7 @@ func TestExperimentalIrrelevantTrafficCannotExtendDeadline(t *testing.T) {
 	d.keepalive = 10 * time.Millisecond
 	d.heartbeat = 20 * time.Millisecond
 	d.logout = 10 * time.Millisecond
-	run := experimentalTestRun(t, peer, d)
+	run := d521TestRun(t, peer, d)
 	observer := newRecordingObserver(peer)
 	_, cancel, done := startRun(t, run, observer)
 	defer cancel(context.Canceled)
@@ -474,8 +474,8 @@ func TestExperimentalIrrelevantTrafficCannotExtendDeadline(t *testing.T) {
 	}
 }
 
-func TestExperimentalWrongChallengeGenerationCannotEstablish(t *testing.T) {
-	base := experimentalResponder()
+func TestD521WrongChallengeGenerationCannotEstablish(t *testing.T) {
+	base := d521Responder()
 	var stale []byte
 	peer := newTestPeer(t, func(req []byte) [][]byte {
 		if len(req) == 20 && req[0] == 1 {
@@ -490,7 +490,7 @@ func TestExperimentalWrongChallengeGenerationCannotEstablish(t *testing.T) {
 	})
 	d := defaultTestDurations()
 	d.challenge = 20 * time.Millisecond
-	run := experimentalTestRun(t, peer, d)
+	run := d521TestRun(t, peer, d)
 	for i := 0; i < 2; i++ {
 		observer := newRecordingObserver(peer)
 		failure := run.Execute(context.Background(), observer)
@@ -504,12 +504,12 @@ func TestExperimentalWrongChallengeGenerationCannotEstablish(t *testing.T) {
 	}
 }
 
-func TestExperimentalLogoutUsesFreshChallengeAndTotalBudget(t *testing.T) {
-	base := experimentalResponder()
+func TestD521LogoutUsesFreshChallengeAndTotalBudget(t *testing.T) {
+	base := d521Responder()
 	peer := newTestPeer(t, base)
 	d := defaultTestDurations()
 	d.logout = 25 * time.Millisecond
-	run := experimentalTestRun(t, peer, d)
+	run := d521TestRun(t, peer, d)
 	observer := newRecordingObserver(peer)
 	_, cancel, done := startRun(t, run, observer)
 	observer.waitForEstablished(t, time.Second)
@@ -545,15 +545,15 @@ func TestExperimentalLogoutUsesFreshChallengeAndTotalBudget(t *testing.T) {
 	}
 }
 
-func TestExperimentalOnlineConfirmationVectors(t *testing.T) {
+func TestD521OnlineConfirmationVectors(t *testing.T) {
 	for flag, want := range []string{"fed0018f11bfd6fad6d4af5d93a6d293e27662ff000102030405060708090a0b0c0d0e0f", "fe310177230268df7175d8a8f9a29f8f7a3907ff000102030405060708090a0b0c0d0e0f"} {
 		peer := newTestPeer(t, nil)
-		run := experimentalTestRun(t, peer, defaultTestDurations())
+		run := d521TestRun(t, peer, defaultTestDurations())
 		exec := newExecution(run, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
-		exec.definition.login = fictionalExperimentalInput()
+		exec.definition.login = fictionalD521Input()
 		exec.salt = [4]byte{0x11, 0x22, 0x33, 0x44}
 		exec.hasAuthInfo = true
-		exec.experimental.loginFlags = uint16(flag)
+		exec.module.loginFlags = uint16(flag)
 		for i := range exec.authInfo {
 			exec.authInfo[i] = byte(i)
 		}
@@ -581,11 +581,11 @@ func TestExperimentalOnlineConfirmationVectors(t *testing.T) {
 	}
 }
 
-func TestExperimentalChallengePingNegotiation(t *testing.T) {
+func TestD521ChallengePingNegotiation(t *testing.T) {
 	for mode := byte(0); mode < 4; mode++ {
 		for _, extended := range []bool{false, true} {
 			t.Run(hex.EncodeToString([]byte{mode, byte(map[bool]int{false: 0, true: 1}[extended])}), func(t *testing.T) {
-				base := experimentalResponder()
+				base := d521Responder()
 				var challengeRequests atomic.Int32
 				peer := newTestPeer(t, func(req []byte) [][]byte {
 					if len(req) == 20 && req[0] == 1 {
@@ -608,7 +608,7 @@ func TestExperimentalChallengePingNegotiation(t *testing.T) {
 					}
 					return base(req)
 				})
-				run := experimentalTestRun(t, peer, defaultTestDurations())
+				run := d521TestRun(t, peer, defaultTestDurations())
 				observer := newRecordingObserver(peer)
 				_, cancel, done := startRun(t, run, observer)
 				defer cancel(context.Canceled)
@@ -633,10 +633,10 @@ func TestExperimentalChallengePingNegotiation(t *testing.T) {
 	}
 }
 
-func TestExperimentalModuleRejectsInvalidFramesAndRepeatedMetadata(t *testing.T) {
+func TestD521ModuleRejectsInvalidFramesAndRepeatedMetadata(t *testing.T) {
 	for _, variant := range []string{"length", "type", "metadata-size", "metadata-repeat", "zero-version"} {
 		t.Run(variant, func(t *testing.T) {
-			base := experimentalResponder()
+			base := d521Responder()
 			peer := newTestPeer(t, func(req []byte) [][]byte {
 				if len(req) == 40 && req[0] == 7 {
 					p := base(req)[0]
@@ -659,7 +659,7 @@ func TestExperimentalModuleRejectsInvalidFramesAndRepeatedMetadata(t *testing.T)
 				}
 				return base(req)
 			})
-			run := experimentalTestRun(t, peer, defaultTestDurations())
+			run := d521TestRun(t, peer, defaultTestDurations())
 			observer := newRecordingObserver(peer)
 			failure := run.Execute(context.Background(), observer)
 			want := protocol.AuthenticationProtocolFailureCode("protocol_response_invalid")
@@ -673,8 +673,8 @@ func TestExperimentalModuleRejectsInvalidFramesAndRepeatedMetadata(t *testing.T)
 	}
 }
 
-func TestExperimentalModuleSerialWrapRejectsOldRandomEcho(t *testing.T) {
-	base := experimentalResponder()
+func TestD521ModuleSerialWrapRejectsOldRandomEcho(t *testing.T) {
+	base := d521Responder()
 	var old []byte
 	peer := newTestPeer(t, func(req []byte) [][]byte {
 		p := base(req)[0]
@@ -684,7 +684,7 @@ func TestExperimentalModuleSerialWrapRejectsOldRandomEcho(t *testing.T) {
 		}
 		return [][]byte{old, p}
 	})
-	run := experimentalTestRun(t, peer, defaultTestDurations())
+	run := d521TestRun(t, peer, defaultTestDurations())
 	exec := newExecution(run, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
 	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
@@ -702,11 +702,11 @@ func TestExperimentalModuleSerialWrapRejectsOldRandomEcho(t *testing.T) {
 	}
 }
 
-func TestExperimentalCancelDuringProtocolWaits(t *testing.T) {
+func TestD521CancelDuringProtocolWaits(t *testing.T) {
 	for _, phase := range []string{"challenge", "login", "ka1", "ka2", "busy-backoff"} {
 		t.Run(phase, func(t *testing.T) {
 			reached := make(chan struct{}, 1)
-			base := experimentalResponder()
+			base := d521Responder()
 			peer := newTestPeer(t, func(req []byte) [][]byte {
 				op := peerRequestOp(req)
 				if len(req) == 20 && req[0] == 1 {
@@ -724,7 +724,7 @@ func TestExperimentalCancelDuringProtocolWaits(t *testing.T) {
 				}
 				return base(req)
 			})
-			run := experimentalTestRun(t, peer, defaultTestDurations())
+			run := d521TestRun(t, peer, defaultTestDurations())
 			observer := newRecordingObserver(peer)
 			_, cancel, done := startRun(t, run, observer)
 			defer cancel(context.Canceled)
@@ -746,15 +746,15 @@ func TestExperimentalCancelDuringProtocolWaits(t *testing.T) {
 	}
 }
 
-func TestExperimentalServerOfflineHasRetryAdviceAndNoLogout(t *testing.T) {
-	base := experimentalResponder()
+func TestD521ServerOfflineHasRetryAdviceAndNoLogout(t *testing.T) {
+	base := d521Responder()
 	peer := newTestPeer(t, func(req []byte) [][]byte {
 		if len(req) == 40 && req[0] == 7 && req[5] == 3 {
 			return [][]byte{{0x4d, 0x15, 0, 0}}
 		}
 		return base(req)
 	})
-	run := experimentalTestRun(t, peer, defaultTestDurations())
+	run := d521TestRun(t, peer, defaultTestDurations())
 	failure := run.Execute(context.Background(), newRecordingObserver(peer))
 	if failure == nil || failure.Code != "server_session_ended" || failure.HandlingRecommendation != protocol.RetryAfterStandardDelay {
 		t.Fatalf("%#v", failure)
@@ -766,22 +766,22 @@ func TestExperimentalServerOfflineHasRetryAdviceAndNoLogout(t *testing.T) {
 	}
 }
 
-func TestExperimentalNegotiatedIntervalBounds(t *testing.T) {
+func TestD521NegotiatedIntervalBounds(t *testing.T) {
 	exec := &execution{diagnostics: protocol.NoopAuthenticationProtocolDiagnostics{}}
 	for _, seconds := range []byte{0, 15, 16, 60, 61, 255} {
-		exec.experimental.interval = 20 * time.Second
+		exec.module.interval = 20 * time.Second
 		exec.learnInterval([]byte{7, 0, 6, 0, 6, seconds})
 		want := 20 * time.Second
 		if seconds >= 16 && seconds <= 60 {
 			want = time.Duration(seconds) * time.Second
 		}
-		if exec.experimental.interval != want {
+		if exec.module.interval != want {
 			t.Fatalf("interval %d", seconds)
 		}
 	}
 }
 
-func TestExperimentalChallengePingFullVectors(t *testing.T) {
+func TestD521ChallengePingFullVectors(t *testing.T) {
 	vectors := [][2]string{
 		{"ff37faab3ed558fdfae30547260c554545000000000102030405060708090a0b0c0d0e0f341200000000", "ff37faab3ed558fdfae30547260c554545000000000102030405060708090a0b0c0d0e0f341200000000"},
 		{"ff00000000000000012233444163e8a36a18b063000102030405060708090a0b0c0d0e0f341200000000", "ff00000000000000012233443c03e7888d9a0dbe000102030405060708090a0b0c0d0e0f341200000000"},
@@ -803,9 +803,9 @@ func TestExperimentalChallengePingFullVectors(t *testing.T) {
 	}
 }
 
-func TestExperimentalIdleDeadlineIsNotNetworkFailure(t *testing.T) {
+func TestD521IdleDeadlineIsNotNetworkFailure(t *testing.T) {
 	peer := newTestPeer(t, nil)
-	run := experimentalTestRun(t, peer, defaultTestDurations())
+	run := d521TestRun(t, peer, defaultTestDurations())
 	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
 		t.Fatal(err)
@@ -825,8 +825,8 @@ func TestExperimentalIdleDeadlineIsNotNetworkFailure(t *testing.T) {
 	}
 }
 
-func TestExperimentalChallengePingRejectsOtherGenerationSequence(t *testing.T) {
-	base := experimentalResponder()
+func TestD521ChallengePingRejectsOtherGenerationSequence(t *testing.T) {
+	base := d521Responder()
 	peer := newTestPeer(t, func(req []byte) [][]byte {
 		if len(req) == 8 && req[0] == 7 {
 			p := make([]byte, 16)
@@ -838,7 +838,7 @@ func TestExperimentalChallengePingRejectsOtherGenerationSequence(t *testing.T) {
 		}
 		return base(req)
 	})
-	run := experimentalTestRun(t, peer, defaultTestDurations())
+	run := d521TestRun(t, peer, defaultTestDurations())
 	exec := newExecution(run, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
 	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
@@ -850,7 +850,7 @@ func TestExperimentalChallengePingRejectsOtherGenerationSequence(t *testing.T) {
 		t.Fatal(f)
 	}
 	requests := peer.requests()
-	if exec.experimental.pingSerial != requests[0][1]+1 {
+	if exec.module.pingSerial != requests[0][1]+1 {
 		t.Fatal("ping sequence lost challenge correlation")
 	}
 	if f := exec.sendChallengePing(context.Background(), phaseBootstrapKA1); f == nil || f.kind != kindNetworkTimeout {
@@ -863,14 +863,14 @@ func TestExperimentalChallengePingRejectsOtherGenerationSequence(t *testing.T) {
 	}
 }
 
-func TestExperimentalPingTimestampLowWord(t *testing.T) {
+func TestD521PingTimestampLowWord(t *testing.T) {
 	for _, vector := range []struct {
 		seconds  int64
 		expected [2]byte
 	}{
 		{0x1234, [2]byte{0x34, 0x12}}, {65535, [2]byte{0xff, 0xff}}, {65536, [2]byte{0, 0}}, {65537, [2]byte{1, 0}},
 	} {
-		packet, err := buildExperimentalPingRequest(make([]byte, 16), [16]byte{}, vector.seconds)
+		packet, err := buildD521PingRequest(make([]byte, 16), [16]byte{}, vector.seconds)
 		if err != nil || !bytes.Equal(packet[36:38], vector.expected[:]) {
 			t.Fatalf("timestamp %d: %x %v", vector.seconds, packet, err)
 		}
@@ -897,7 +897,7 @@ func TestOfficialModuleExchangeFields(t *testing.T) {
 		}
 		return nil
 	})
-	run := officialExperimentalTestRun(t, peer, defaultTestDurations())
+	run := officialD521TestRun(t, peer, defaultTestDurations())
 	exec := newExecution(run, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
 	exchange, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
@@ -944,11 +944,11 @@ func TestOfficialModuleExchangeFields(t *testing.T) {
 }
 
 func TestModuleCountdownWithShortNetworkTimeouts(t *testing.T) {
-	peer := newTestPeer(t, experimentalResponder())
+	peer := newTestPeer(t, d521Responder())
 	d := defaultTestDurations()
 	d.challenge, d.login, d.keepalive = 50*time.Millisecond, 50*time.Millisecond, 50*time.Millisecond
 	d.heartbeat = 30 * time.Second
-	run := officialExperimentalTestRun(t, peer, d)
+	run := officialD521TestRun(t, peer, d)
 	observer := newRecordingObserver(peer)
 	_, cancel, done := startRun(t, run, observer)
 	defer cancel(context.Canceled)
@@ -958,10 +958,10 @@ func TestModuleCountdownWithShortNetworkTimeouts(t *testing.T) {
 }
 
 func TestOfficialHeartbeatDoesNotDuplicateBootstrapKA1(t *testing.T) {
-	peer := newTestPeer(t, experimentalResponder())
-	run := officialExperimentalTestRun(t, peer, defaultTestDurations())
+	peer := newTestPeer(t, d521Responder())
+	run := officialD521TestRun(t, peer, defaultTestDurations())
 	exec := newExecution(run, newRecordingObserver(peer), protocol.NoopAuthenticationProtocolDiagnostics{})
-	exec.experimental.interval = 30 * time.Second
+	exec.module.interval = 30 * time.Second
 	exchange, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
 		t.Fatal(err)
@@ -1029,7 +1029,7 @@ func TestOfficialRunEndToEnd(t *testing.T) {
 		}
 		return nil
 	})
-	run := officialExperimentalTestRun(t, peer, defaultTestDurations())
+	run := officialD521TestRun(t, peer, defaultTestDurations())
 	observer := newRecordingObserver(peer)
 	ctx, cancel := context.WithCancelCause(t.Context())
 	done := make(chan *protocol.AuthenticationProtocolRunFailure, 1)

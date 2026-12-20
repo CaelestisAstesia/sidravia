@@ -42,39 +42,11 @@ func RenderDaemonStatus(p *Presentation, result *contract.StatusResult) string {
 	return b.String()
 }
 
-// jluProfileID is the stable machine Profile ID and JSON value for the built-in
-// Jilin University profile. It stays lowercase in every machine contract.
-const jluProfileID = "jlu"
-
-// jluHumanLabel is the fixed human identifier for the built-in JLU profile. The
-// machine ID remains the lowercase jluProfileID; only ordinary human output
-// uses the capitalized institution abbreviation. It is static trusted text, so
-// it never passes through sanitization.
-const jluHumanLabel = "吉林大学（JLU）"
-
-// sessionInstitutionText renders the institution line for a Session: the built-in
-// JLU profile renders as its fixed human identifier; other profiles render the
-// display name followed by the profile id in full-width parentheses when a
-// display name is present, otherwise just the profile id. All non-JLU dynamic
-// values are sanitized. The detail and list renderers share it.
 func sessionInstitutionText(session contract.SessionResult) string {
-	if session.InstitutionProfileID == jluProfileID {
-		return jluHumanLabel
-	}
 	if session.InstitutionDisplayName == "" {
 		return Sanitize(session.InstitutionProfileID)
 	}
 	return Sanitize(session.InstitutionDisplayName) + "（" + Sanitize(session.InstitutionProfileID) + "）"
-}
-
-// InstitutionDisplayName returns the human display name for an institution
-// profile summary. The built-in JLU profile renders as its fixed human
-// identifier; other profiles use their safe display name unchanged.
-func InstitutionDisplayName(profileID, displayName string) string {
-	if profileID == jluProfileID {
-		return jluHumanLabel
-	}
-	return Sanitize(displayName)
 }
 
 // NetworkBindingText renders the selected network binding for humans: when a

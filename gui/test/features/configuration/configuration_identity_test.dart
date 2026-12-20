@@ -69,7 +69,7 @@ void main() {
     );
     await client.configurationCreate(
       networkBindingPolicy: policy,
-      institutionProfileId: 'jlu',
+      institutionProfileId: 'jlu-521d',
       username: 'u',
       password: 'p',
       autoLogin: false,

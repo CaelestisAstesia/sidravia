@@ -127,7 +127,7 @@ func TestOverrideAcceptedBoundariesAndClears(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		login := run.(*drcom520dRun).definition.login
+		login := run.(*drcom521dRun).definition.login
 		if login.secondaryDNS != ([4]byte{}) || login.dhcpServerIPv4 != ([4]byte{}) {
 			t.Fatal("clear did not replace base values")
 		}
@@ -156,7 +156,7 @@ func TestOverrideReachesExistingWireFieldsWithoutChangingInputs(t *testing.T) {
 	if !bytes.Equal(inputs.InstitutionProtocolConfiguration, originalConfig) || !bytes.Equal(inputs.ProtocolContextOverride, originalOverride) || inputs.SystemHostInformation != originalHost || inputs.SelectedSystemNetworkBinding.LocalIPv4AddressAssignment().Address.String() != "127.0.0.1" {
 		t.Fatal("Factory changed source inputs")
 	}
-	def := run.(*drcom520dRun).definition
+	def := run.(*drcom521dRun).definition
 	salt := [4]byte{1, 2, 3, 4}
 	login, err := buildLoginRequest(def.login, salt)
 	if err != nil {
@@ -204,11 +204,11 @@ func TestOverrideReachesExistingWireFieldsWithoutChangingInputs(t *testing.T) {
 	inputs.ProtocolContextOverride[0] = 0
 	inputs.SystemHostInformation.HostName = "mutated"
 	inputs.SelectedSystemNetworkBinding = buildBinding(t, "127.0.0.2", []byte{1, 2, 3, 4, 5, 6}, nil, nil)
-	if run.(*drcom520dRun).definition != def || def.socketSourceIPv4 != ([4]byte{127, 0, 0, 1}) {
+	if run.(*drcom521dRun).definition != def || def.socketSourceIPv4 != ([4]byte{127, 0, 0, 1}) {
 		t.Fatal("Run retained mutable input")
 	}
 	fresh, err := NewFactory().CreateAuthenticationProtocolRun(factoryInputs(validConfig(t), testCredential(), testBinding(t)))
-	if err != nil || fresh.(*drcom520dRun).definition.login.clientIPv4 != ([4]byte{127, 0, 0, 1}) {
+	if err != nil || fresh.(*drcom521dRun).definition.login.clientIPv4 != ([4]byte{127, 0, 0, 1}) {
 		t.Fatal("Factory retained override state")
 	}
 }

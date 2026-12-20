@@ -29,7 +29,7 @@ type Institution struct {
 
 	// ModuleVersion is the selected authentication module's 10-byte version
 	// record written at Login [182,192) unless an explicit OS override replaces
-	// that field. The experimental wire layout owns the encoding; the Profile
+	// that field. The D521 wire layout owns the encoding; the Profile
 	// supplies the record for the selected module build.
 	ModuleVersion [10]byte
 	// AuthModuleFileHash is the selected module file's 40-character

@@ -2,7 +2,7 @@ package driver
 
 import (
 	"encoding/json"
-	"sidravia/internal/connection/auth/drcom520dexperimental"
+	"sidravia/internal/connection/auth/drcom521d"
 	"testing"
 	"time"
 
@@ -97,7 +97,7 @@ func configWithFixedLocalPort(t *testing.T, value int) profilevalue.ProtocolConf
 }
 
 func TestConfigDecodesValidCompleteProfile(t *testing.T) {
-	cfg, err := drcom520dexperimental.DecodeInstitution(validConfig(t))
+	cfg, err := drcom521d.DecodeInstitution(validConfig(t))
 	if err != nil {
 		t.Fatalf("decode valid config: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestConfigRejectsInvalidInputs(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := drcom520dexperimental.DecodeInstitution(tc.raw); err == nil {
+			if _, err := drcom521d.DecodeInstitution(tc.raw); err == nil {
 				t.Fatalf("expected error, got nil")
 			}
 		})
@@ -221,7 +221,7 @@ func TestConfigRejectsUnknownField(t *testing.T) {
 	// Start from a complete valid Profile and add one unknown field, preserving
 	// every required field. Decoding must fail because of the unknown field.
 	raw := configWithOverride(t, map[string]any{"extraUnknownField": 1})
-	_, err := drcom520dexperimental.DecodeInstitution(raw)
+	_, err := drcom521d.DecodeInstitution(raw)
 	if err == nil {
 		t.Fatal("expected error for unknown field, got nil")
 	}
@@ -236,7 +236,7 @@ func TestConfigRejectsUnknownField(t *testing.T) {
 }
 
 func TestConfigAcceptsHexCaseInsensitively(t *testing.T) {
-	cfg, err := drcom520dexperimental.DecodeInstitution(configWithOverride(t, map[string]any{"authVersionHex": "2C00"}))
+	cfg, err := drcom521d.DecodeInstitution(configWithOverride(t, map[string]any{"authVersionHex": "2C00"}))
 	if err != nil {
 		t.Fatalf("decode uppercase hex: %v", err)
 	}
@@ -248,7 +248,7 @@ func TestConfigAcceptsHexCaseInsensitively(t *testing.T) {
 func TestConfigErrorsDoNotLeakRawJSON(t *testing.T) {
 	secret := "this-should-not-leak"
 	raw := configWithOverride(t, map[string]any{"serverAddress": secret})
-	_, err := drcom520dexperimental.DecodeInstitution(raw)
+	_, err := drcom521d.DecodeInstitution(raw)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -317,7 +317,7 @@ func TestConfigDecodesLocalPortBothForms(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg, err := drcom520dexperimental.DecodeInstitution(configWithLocalPortRaw(t, tc.raw))
+			cfg, err := drcom521d.DecodeInstitution(configWithLocalPortRaw(t, tc.raw))
 			if err != nil {
 				t.Fatalf("decode localPort %s: %v", tc.raw, err)
 			}
@@ -362,7 +362,7 @@ func TestConfigRejectsInvalidLocalPort(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := drcom520dexperimental.DecodeInstitution(configWithLocalPortRaw(t, tc.raw))
+			_, err := drcom521d.DecodeInstitution(configWithLocalPortRaw(t, tc.raw))
 			if err == nil {
 				t.Fatalf("localPort %q expected error, got nil", tc.raw)
 			}
@@ -380,7 +380,7 @@ func TestConfigRejectsInvalidLocalPort(t *testing.T) {
 // localPort are independent endpoint dimensions, including the configuration where
 // both equal 61440.
 func TestConfigServerAndLocalPortsDecodedIndependently(t *testing.T) {
-	fixed, err := drcom520dexperimental.DecodeInstitution(configWithFixedLocalPort(t, 61440))
+	fixed, err := drcom521d.DecodeInstitution(configWithFixedLocalPort(t, 61440))
 	if err != nil {
 		t.Fatalf("decode fixed port config: %v", err)
 	}
@@ -389,7 +389,7 @@ func TestConfigServerAndLocalPortsDecodedIndependently(t *testing.T) {
 			fixed.ServerPort, fixed.LocalPort.Mode, fixed.LocalPort.Value)
 	}
 
-	differ, err := drcom520dexperimental.DecodeInstitution(configWithOverride(t, map[string]any{
+	differ, err := drcom521d.DecodeInstitution(configWithOverride(t, map[string]any{
 		"serverPort": 2048,
 		"localPort":  map[string]any{"mode": "fixed", "value": 4096},
 	}))
@@ -405,7 +405,7 @@ func TestConfigServerAndLocalPortsDecodedIndependently(t *testing.T) {
 // TestConfigLoginPaddingFieldsCaseInsensitive proves the three Login padding
 // fields decode case-insensitively into their fixed-width values.
 func TestConfigLoginPaddingFieldsCaseInsensitive(t *testing.T) {
-	cfg, err := drcom520dexperimental.DecodeInstitution(configWithOverride(t, map[string]any{
+	cfg, err := drcom521d.DecodeInstitution(configWithOverride(t, map[string]any{
 		"loginIPDogPaddingHex": "AABBCCDD",
 		"loginDHCPPaddingHex":  "AABBCCDDEEFF0011",
 	}))

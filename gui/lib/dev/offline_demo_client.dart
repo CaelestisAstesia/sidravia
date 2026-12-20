@@ -67,9 +67,9 @@ class OfflineDemoClient extends ChangeNotifier
   );
 
   static const profile = InstitutionProfile(
-    id: 'jlu',
+    id: 'jlu-521d',
     displayName: '吉林大学',
-    protocolId: 'drcom520d',
+    protocolId: 'drcom521d',
     announcement: AnnouncementMetadata(
       url: 'http://login.jlu.edu.cn/notice.php?id=',
       clientWidth: 600,
@@ -81,9 +81,9 @@ class OfflineDemoClient extends ChangeNotifier
     id: 'demo-config',
     version: '0',
     displayName: '吉林大学',
-    institutionProfileId: 'jlu',
+    institutionProfileId: 'jlu-521d',
     institutionDisplayName: '吉林大学',
-    authenticationProtocolId: 'drcom520d',
+    authenticationProtocolId: 'drcom521d',
     username: 'student01',
     credentialStored: true,
     storageProtection: 'protected',
@@ -92,9 +92,9 @@ class OfflineDemoClient extends ChangeNotifier
     id: 'demo-lab',
     version: '0',
     displayName: '实验室有线',
-    institutionProfileId: 'jlu',
+    institutionProfileId: 'jlu-521d',
     institutionDisplayName: '吉林大学',
-    authenticationProtocolId: 'drcom520d',
+    authenticationProtocolId: 'drcom521d',
     username: 'student02',
     credentialStored: true,
     storageProtection: 'protected',

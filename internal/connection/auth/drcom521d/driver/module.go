@@ -19,7 +19,7 @@ func moduleChecksum(data []byte) uint32 {
 	return uint32(folded) * 711
 }
 
-func buildExperimentalModule(serial, typ byte, version uint16, nonce [4]byte, challenge [8]byte, ip [4]byte) []byte {
+func buildD521Module(serial, typ byte, version uint16, nonce [4]byte, challenge [8]byte, ip [4]byte) []byte {
 	p := make([]byte, 40)
 	p[0] = 7
 	p[1] = serial
@@ -37,7 +37,7 @@ func buildExperimentalModule(serial, typ byte, version uint16, nonce [4]byte, ch
 }
 
 func (exec *execution) sendKA2(ctx context.Context, typ byte, phase string) *runError {
-	state := &exec.experimental
+	state := &exec.module
 	for {
 		var reply *moduleReply
 		flight := state.module
@@ -54,7 +54,7 @@ func (exec *execution) sendKA2(ctx context.Context, typ byte, phase string) *run
 				version = state.moduleVersion - 1
 				state.completions = 0
 			}
-			request := buildExperimentalModule(exec.serial, typ, version, nonce, state.challenge, exec.definition.login.clientIPv4)
+			request := buildD521Module(exec.serial, typ, version, nonce, state.challenge, exec.definition.login.clientIPv4)
 			binary.LittleEndian.PutUint32(request[12:16], state.moduleOffset)
 			if typ == 3 {
 				clear(request[24:28])
@@ -63,14 +63,14 @@ func (exec *execution) sendKA2(ctx context.Context, typ byte, phase string) *run
 			flight = &pendingModule{serial: exec.serial, typ: typ, nonce: nonce, expires: exec.replyExpiry()}
 			state.module = flight
 			response, failure := exec.roundTrip(ctx, exec.definition.cfg.KeepaliveTimeout, request, func(p []byte) (exchangeResponse, error) {
-				_, class, err := parseExperimentalModule(p, flight)
+				_, class, err := parseD521Module(p, flight)
 				return class, err
 			}, phase)
 			if failure != nil {
 				flight.late = failure.kind == kindNetworkTimeout
 				return failure
 			}
-			reply, _, _ = parseExperimentalModule(response, flight)
+			reply, _, _ = parseD521Module(response, flight)
 		}
 		state.module = nil
 		exec.serial++

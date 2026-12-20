@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"sidravia/internal/connection/auth/drcom520dexperimental"
+	"sidravia/internal/connection/auth/drcom521d"
 	protocol "sidravia/internal/connection/auth/protocol"
 	credential "sidravia/internal/connection/credential"
 	environment "sidravia/internal/connection/environment"
@@ -61,8 +61,8 @@ func factoryInputs(config profilevalue.ProtocolConfiguration, cred credential.Au
 
 func TestFactoryCreatesRunWithValidInputs(t *testing.T) {
 	factory := NewFactory()
-	if factory.ProtocolID() != drcom520dexperimental.ProtocolID {
-		t.Fatalf("ProtocolID = %q, want %q", factory.ProtocolID(), drcom520dexperimental.ProtocolID)
+	if factory.ProtocolID() != drcom521d.ProtocolID {
+		t.Fatalf("ProtocolID = %q, want %q", factory.ProtocolID(), drcom521d.ProtocolID)
 	}
 	run, err := factory.CreateAuthenticationProtocolRun(factoryInputs(validConfig(t), testCredential(), testBinding(t)))
 	if err != nil {
@@ -204,7 +204,7 @@ func TestFactoryDeriveHostOS(t *testing.T) {
 }
 
 func TestFactoryCallerMutationSafety(t *testing.T) {
-	peer := newTestPeer(t, experimentalResponder())
+	peer := newTestPeer(t, d521Responder())
 	factory := NewFactory()
 	inputs := factoryInputs(testConfigJSON(peer.port(), defaultTestDurations()), testCredential(), testBinding(t))
 	run, err := factory.CreateAuthenticationProtocolRun(inputs)
@@ -257,11 +257,11 @@ func TestFactoryInjectsDiagnosticsIntoRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create run: %v", err)
 	}
-	drcom520d, ok := run.(*drcom520dRun)
+	drcom521d, ok := run.(*drcom521dRun)
 	if !ok {
-		t.Fatalf("run type = %T, want *drcom520dRun", run)
+		t.Fatalf("run type = %T, want *drcom521dRun", run)
 	}
-	if drcom520d.diagnostics != sink {
+	if drcom521d.diagnostics != sink {
 		t.Error("diagnostics not injected into run")
 	}
 }
@@ -275,11 +275,11 @@ func TestFactoryUsesNoopWhenDiagnosticsNil(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create run: %v", err)
 	}
-	drcom520d, ok := run.(*drcom520dRun)
+	drcom521d, ok := run.(*drcom521dRun)
 	if !ok {
-		t.Fatalf("run type = %T, want *drcom520dRun", run)
+		t.Fatalf("run type = %T, want *drcom521dRun", run)
 	}
-	if drcom520d.diagnostics == nil {
+	if drcom521d.diagnostics == nil {
 		t.Error("diagnostics is nil, want Noop implementation")
 	}
 }
@@ -319,14 +319,14 @@ func TestFactoryPartialOSOverrideValidatesFinalMergedText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.(*drcom520dRun).definition.login.hostOS != strings.Repeat("r", 20) || run.(*drcom520dRun).definition.login.hostName != "" {
+	if run.(*drcom521dRun).definition.login.hostOS != strings.Repeat("r", 20) || run.(*drcom521dRun).definition.login.hostName != "" {
 		t.Fatal("empty present field failed to clear")
 	}
 	inputs.SystemHostInformation.OperatingSystemFamily = " Windows "
 	inputs.SystemHostInformation.OperatingSystemRelease = " 10 "
 	inputs.ProtocolContextOverride = []byte(`{"schemaVersion":1,"osRelease":"11"}`)
 	run, err = NewFactory().CreateAuthenticationProtocolRun(inputs)
-	if err != nil || run.(*drcom520dRun).definition.login.hostOS != "Windows 11" {
+	if err != nil || run.(*drcom521dRun).definition.login.hostOS != "Windows 11" {
 		t.Fatal("partial merge lost observed trimmed counterpart")
 	}
 }
@@ -338,7 +338,7 @@ func TestFactoryAbsentAndEmptyOverridesPreserveDefinitionAndPackets(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy := run.(*drcom520dRun).definition
+	legacy := run.(*drcom521dRun).definition
 	expected, err := buildLoginRequest(legacy.login, [4]byte{1, 2, 3, 4})
 	if err != nil {
 		t.Fatal(err)
@@ -349,7 +349,7 @@ func TestFactoryAbsentAndEmptyOverridesPreserveDefinitionAndPackets(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		def := run.(*drcom520dRun).definition
+		def := run.(*drcom521dRun).definition
 		packet, err := buildLoginRequest(def.login, [4]byte{1, 2, 3, 4})
 		if err != nil || def != legacy || string(packet) != string(expected) {
 			t.Fatal("identity override changed legacy bytes or defaults")

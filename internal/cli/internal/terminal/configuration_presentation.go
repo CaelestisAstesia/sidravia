@@ -24,7 +24,7 @@ func RenderProfileList(p *Presentation, result *contract.ProfileListResult) stri
 		b.WriteString(Sanitize(profile.InstitutionProfileID))
 		b.WriteString(" | ")
 		b.WriteString(p.Label("名称："))
-		b.WriteString(InstitutionDisplayName(profile.InstitutionProfileID, profile.DisplayName))
+		b.WriteString(Sanitize(profile.DisplayName))
 		b.WriteString(" | ")
 		b.WriteString(p.Label("协议："))
 		b.WriteString(Sanitize(profile.AuthenticationProtocolID))

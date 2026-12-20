@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"crypto/md5"
 	"encoding/binary"
-	"sidravia/internal/connection/auth/drcom520dexperimental"
+	"sidravia/internal/connection/auth/drcom521d"
 	"strings"
 
 	"sidravia/internal/connection/auth/internal/drcom/settings"
@@ -13,7 +13,7 @@ import (
 )
 
 func (factory) BusinessCapabilities(raw profilevalue.ProtocolConfiguration) (protocol.BusinessCapabilities, error) {
-	_, err := drcom520dexperimental.DecodeInstitution(raw)
+	_, err := drcom521d.DecodeInstitution(raw)
 	return protocol.BusinessCapabilities{Statistics: true, TextNotifications: true}, err
 }
 
@@ -36,7 +36,7 @@ func (exec *execution) messageToken() (uint16, error) {
 		return 0, err
 	}
 	digest := md5A(exec.salt[:], password)
-	if exec.experimental.loginFlags&1 != 0 {
+	if exec.module.loginFlags&1 != 0 {
 		return binary.LittleEndian.Uint16(digest), nil
 	}
 	input := append(append([]byte(nil), digest...), password...)
@@ -90,7 +90,7 @@ func parseTextNotification(p []byte, token uint16) (string, bool) {
 }
 
 func (exec *execution) observeBusinessPacket(p []byte) {
-	if !true || !exec.hasAuthInfo {
+	if !exec.hasAuthInfo {
 		return
 	}
 	sink, ok := exec.observer.(protocol.BusinessObserver)

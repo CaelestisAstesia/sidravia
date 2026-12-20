@@ -9,7 +9,7 @@ import (
 	protocol "sidravia/internal/connection/auth/protocol"
 )
 
-// Fixed packet lengths used by the DrCOM520D wire codec.
+// Fixed packet lengths used by the DrCOM521D wire codec.
 const (
 	challengeRequestLength = 20
 
@@ -23,7 +23,7 @@ const (
 	macLength           = 6
 	authInfoLength      = 16
 
-	// Login module regions owned by the experimental layout. The module
+	// Login module regions owned by the d521 layout. The module
 	// version record replaces the ordinary host_os field unless an explicit OS
 	// override is present; the module file hash follows the OS suffix.
 	loginModuleVersionOffset  = 182
@@ -188,7 +188,7 @@ func buildLoginRequest(in loginInput, salt [4]byte) ([]byte, error) {
 	}
 
 	if len(password) > 32 {
-		return nil, fmt.Errorf("experimental password exceeds 32 encoded bytes")
+		return nil, fmt.Errorf("d521 password exceeds 32 encoded bytes")
 	}
 	digestA := md5A(salt[:], password)
 	macXORed, err := macXOR(in.mac, digestA)

@@ -12,10 +12,10 @@ import (
 // Auth Info, and accepts a structurally valid KA1 response.
 func (exec *execution) sendKA1(ctx context.Context, phase string) *runError {
 	if exec.consumePingReply() {
-		exec.experimental.pingChallenge = nil
+		exec.module.pingChallenge = nil
 		return nil
 	}
-	if exec.experimental.challengePing {
+	if exec.module.challengePing {
 		return exec.sendChallengePing(ctx, phase)
 	}
 	passwordBytes, err := settings.EncodeText(exec.definition.login.password)
@@ -29,5 +29,5 @@ func (exec *execution) sendKA1(ctx context.Context, phase string) *runError {
 		return contractViolationError("ka1 build", err)
 	}
 
-	return exec.exchangeExperimentalPing(ctx, req, phase)
+	return exec.exchangeD521Ping(ctx, req, phase)
 }

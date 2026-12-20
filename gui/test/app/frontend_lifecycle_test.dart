@@ -220,7 +220,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(creating ? '添加配置' : '编辑 吉林大学'));
       await tester.pumpAndSettle();
-      expect(_selectedProfile(tester), 'jlu');
+      expect(_selectedProfile(tester), 'jlu-521d');
       expect(_username(tester), creating ? '' : 'student01');
       await tester.enterText(find.byType(TextField).first, 'edited-account');
       await openPasswordEditor(tester);
@@ -259,7 +259,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
     await tester.pumpAndSettle();
     expect(_username(tester), 'unsaved-account');
-    expect(_selectedProfile(tester), 'jlu');
+    expect(_selectedProfile(tester), 'jlu-521d');
     expect(
       tester.widget<TextField>(find.byType(TextField).last).controller!.text,
       'unsaved-password',

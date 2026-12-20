@@ -41,7 +41,7 @@ type delayedRecoveryPeer struct {
 }
 
 func (s *delayedRecoveryPeer) responder(mode string) func([]byte) [][]byte {
-	base := experimentalResponder()
+	base := d521Responder()
 	metadataSent := false
 	var oldMetadata []byte
 	var oldChallenge []byte
@@ -100,13 +100,13 @@ func (s *delayedRecoveryPeer) responder(mode string) func([]byte) [][]byte {
 	}
 }
 
-func TestExperimentalRecoveryProgressWithChallengeAndLateMetadata(t *testing.T) {
+func TestD521RecoveryProgressWithChallengeAndLateMetadata(t *testing.T) {
 	policy := &delayedRecoveryPeer{replyDelay: 100 * time.Millisecond}
 	peer := newTestPeer(t, policy.responder("delayed"))
 	durations := defaultTestDurations()
 	durations.keepalive = 50 * time.Millisecond
 	durations.heartbeat = 150 * time.Millisecond
-	run := experimentalTestRun(t, peer, durations)
+	run := d521TestRun(t, peer, durations)
 	diagnostics := &recoveryDecisions{}
 	run.diagnostics = diagnostics
 	observer := newRecordingObserver(peer)
@@ -149,7 +149,7 @@ func TestExperimentalRecoveryProgressWithChallengeAndLateMetadata(t *testing.T) 
 	}
 }
 
-func TestExperimentalRecoveryStillExpiresWithoutOnlineEvidence(t *testing.T) {
+func TestD521RecoveryStillExpiresWithoutOnlineEvidence(t *testing.T) {
 	for _, mode := range []string{"silent", "challenge-only", "no-evidence"} {
 		t.Run(mode, func(t *testing.T) {
 			policy := &delayedRecoveryPeer{replyDelay: 20 * time.Millisecond}
@@ -159,7 +159,7 @@ func TestExperimentalRecoveryStillExpiresWithoutOnlineEvidence(t *testing.T) {
 			durations.keepalive = 50 * time.Millisecond
 			durations.heartbeat = 150 * time.Millisecond
 			durations.logout = time.Millisecond
-			run := experimentalTestRun(t, peer, durations)
+			run := d521TestRun(t, peer, durations)
 			diagnostics := &recoveryDecisions{}
 			run.diagnostics = diagnostics
 			observer := newRecordingObserver(peer)
@@ -211,13 +211,13 @@ func TestExperimentalRecoveryStillExpiresWithoutOnlineEvidence(t *testing.T) {
 	}
 }
 
-func TestExperimentalRecoveryCancellationWithDelayedProgress(t *testing.T) {
+func TestD521RecoveryCancellationWithDelayedProgress(t *testing.T) {
 	policy := &delayedRecoveryPeer{replyDelay: 20 * time.Millisecond}
 	peer := newTestPeer(t, policy.responder("delayed"))
 	durations := defaultTestDurations()
 	durations.keepalive = 10 * time.Millisecond
 	durations.heartbeat = 30 * time.Millisecond
-	run := experimentalTestRun(t, peer, durations)
+	run := d521TestRun(t, peer, durations)
 	observer := newRecordingObserver(peer)
 	_, cancel, done := startRun(t, run, observer)
 	defer cancel(context.Canceled)

@@ -47,18 +47,18 @@ class _OverrideClient extends OfflineDemoClient
   @override
   Future<List<InstitutionProfile>> profileList() async => [
     InstitutionProfile(
-      id: 'jlu',
+      id: 'jlu-521d',
       displayName: '吉林大学',
-      protocolId: 'drcom520d',
+      protocolId: 'drcom521d',
       overrideSchemaVersion: legacy ? 0 : 1,
     ),
   ];
   ConfigurationSummary _summary() => ConfigurationSummary(
     id: _id,
     displayName: '',
-    institutionProfileId: 'jlu',
+    institutionProfileId: 'jlu-521d',
     institutionDisplayName: '吉林大学',
-    authenticationProtocolId: 'drcom520d',
+    authenticationProtocolId: 'drcom521d',
     username: 'student01',
     credentialStored: true,
     storageProtection: 'protected',

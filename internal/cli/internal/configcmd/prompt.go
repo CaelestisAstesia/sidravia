@@ -27,7 +27,7 @@ func selectProfile(deps dependencies, connection daemonconn.Client) (string, err
 		return "", errors.New("没有可用的机构 Profile")
 	}
 	for index, profile := range result.Profiles {
-		if err := terminal.Write(deps.Stderr, fmt.Sprintf("%d. %s\n", index+1, terminal.Sanitize(terminal.InstitutionDisplayName(profile.InstitutionProfileID, profile.DisplayName)))); err != nil {
+		if err := terminal.Write(deps.Stderr, fmt.Sprintf("%d. %s\n", index+1, terminal.Sanitize(profile.DisplayName))); err != nil {
 			return "", terminal.Failure("写入 Profile 选择", err)
 		}
 	}

@@ -13,7 +13,7 @@ import (
 // a 350-byte login, the 21-byte password extension ending at 333, the real
 // checksum input and the aligned trailing checksum. It uses synthetic values.
 func TestOfficial350LoginLayout(t *testing.T) {
-	in := fictionalExperimentalInput()
+	in := fictionalD521Input()
 	in.authVersion = [2]byte{0x32, 0x00}
 	in.password = "local-test-password" // 19 encoded bytes, synthetic
 	in.moduleVersion = [10]byte{68, 114, 67, 79, 77, 0, 207, 7, 50, 0}
@@ -66,14 +66,14 @@ func TestOfficial350LoginLayout(t *testing.T) {
 	}
 }
 
-// TestProfileModuleIdentityReachesLogin proves the experimental Profile supplies
+// TestProfileModuleIdentityReachesLogin proves the d521 Profile supplies
 // the module version record and module file hash written by Login.
 func TestProfileModuleIdentityReachesLogin(t *testing.T) {
 	run, err := NewFactory().CreateAuthenticationProtocolRun(factoryInputs(validConfig(t), testCredential(), testBinding(t)))
 	if err != nil {
 		t.Fatalf("create run: %v", err)
 	}
-	in := run.(*drcom520dRun).definition.login
+	in := run.(*drcom521dRun).definition.login
 	packet, err := buildLoginRequest(in, [4]byte{})
 	if err != nil {
 		t.Fatalf("buildLoginRequest: %v", err)
@@ -168,7 +168,7 @@ func TestOfficialType3Checksum(t *testing.T) {
 
 func TestOfficialVariablePasswordLayout(t *testing.T) {
 	for _, size := range []int{1, 16, 19, 20, 32} {
-		in := fictionalExperimentalInput()
+		in := fictionalD521Input()
 		in.authVersion = [2]byte{0x32, 0}
 		in.password = strings.Repeat("x", size)
 		packet, err := buildLoginRequest(in, [4]byte{})
@@ -183,7 +183,7 @@ func TestOfficialVariablePasswordLayout(t *testing.T) {
 }
 
 func TestConfiguredAuthVersionChangesFieldAndChecksums(t *testing.T) {
-	input := fictionalExperimentalInput()
+	input := fictionalD521Input()
 	input.password = "local-test-password"
 	for _, version := range [][2]byte{{0x32, 0}, {0x2c, 0}, {0xab, 0x12}} {
 		input.authVersion = version

@@ -240,7 +240,7 @@ void main() {
     final unavailable = ConfigurationSummary(
       id: configuration.id,
       displayName: '',
-      institutionProfileId: 'jlu',
+      institutionProfileId: 'jlu-521d',
       institutionDisplayName: '吉林大学',
       authenticationProtocolId: 'd',
       username: 'u',
@@ -389,7 +389,7 @@ void main() {
     await c.start();
     expect(
       await c.createConfiguration(
-        institutionProfileId: 'jlu',
+        institutionProfileId: 'jlu-521d',
         username: 'u',
         password: 'p',
       ),
@@ -398,7 +398,7 @@ void main() {
     expect(
       await c.updateConfiguration(
         configurationId: 'demo-config',
-        institutionProfileId: 'jlu',
+        institutionProfileId: 'jlu-521d',
         username: 'u',
       ),
       isFalse,
@@ -455,7 +455,7 @@ class NavigationClient extends OfflineDemoClient {
   ConfigurationSummary configuration = const ConfigurationSummary(
     id: 'demo-config',
     displayName: '',
-    institutionProfileId: 'jlu',
+    institutionProfileId: 'jlu-521d',
     institutionDisplayName: '吉林大学',
     authenticationProtocolId: 'd',
     username: 'u',

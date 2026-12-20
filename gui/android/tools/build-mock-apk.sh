@@ -32,7 +32,7 @@ python3 - "$out/assets/mock-profile.json" <<'PY'
 import json
 import sys
 from pathlib import Path
-profile = json.loads(Path('internal/connection/profile/data/jlu.json').read_text())
+profile = json.loads(Path('internal/connection/profile/data/jlu-compat-520d.json').read_text())
 profile.update(institutionProfileId='mock', displayName='Wi-Fi 测试')
 profile.pop('announcement', None)
 settings = profile['institutionProtocolConfiguration']

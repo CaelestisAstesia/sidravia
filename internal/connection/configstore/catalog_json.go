@@ -243,7 +243,25 @@ func decodeCatalogConfigurations(rawConfigurations []json.RawMessage, schemaVers
 		if !bytes.Equal(bytes.TrimSpace(in.ProtocolContextOverride), []byte("null")) {
 			override = append(override, in.ProtocolContextOverride...)
 		}
-		value := connectionconfig.Configuration{ConfigurationID: *in.ConfigurationID, DisplayName: *in.DisplayName, InstitutionProfileID: *in.InstitutionProfileID, Username: *in.Username, NetworkBindingPolicy: policy, ProtocolContextOverride: override, AutoLogin: autoLogin, AutoReconnect: autoReconnect}
+		// Both pre-0.8 JLU selections upgrade to 5.2.1. An explicit
+		// versioned selection must survive subsequent loads unchanged.
+		profileID := *in.InstitutionProfileID
+		if profileID == "jlu" && len(override) != 0 {
+			// The fixed login padding has no representation in 5.2.1.
+			// Leave malformed overrides intact for normal protocol validation.
+			var fields map[string]json.RawMessage
+			if err := jsondoc.DecodeStrict(override, &fields); err == nil && fields["loginAuthExtensionPaddingHex"] != nil {
+				delete(fields, "loginAuthExtensionPaddingHex")
+				override, err = json.Marshal(fields)
+				if err != nil {
+					return nil, persistence.NewFailure(persistence.FailureInvalidDocument, err)
+				}
+			}
+		}
+		if profileID == "jlu" || profileID == "jlu-experimental" {
+			profileID = "jlu-521d"
+		}
+		value := connectionconfig.Configuration{ConfigurationID: *in.ConfigurationID, DisplayName: *in.DisplayName, InstitutionProfileID: profileID, Username: *in.Username, NetworkBindingPolicy: policy, ProtocolContextOverride: override, AutoLogin: autoLogin, AutoReconnect: autoReconnect}
 		if err := value.Validate(); err != nil {
 			return nil, persistence.NewFailure(persistence.FailureInvalidDocument, err)
 		}

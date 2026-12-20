@@ -6,7 +6,7 @@ import (
 	protocol "sidravia/internal/connection/auth/protocol"
 )
 
-// runErrorKind classifies a DrCOM520D execution failure for mapping to a stable
+// runErrorKind classifies a DrCOM521D execution failure for mapping to a stable
 // public AuthenticationProtocolRunFailure.
 type runErrorKind uint8
 
@@ -23,13 +23,13 @@ const (
 	kindServerReset
 	kindServerOffline
 	kindNegotiationUnsupported
-	kindExperimentalRejection
+	kindD521Rejection
 )
 
-// runError is the private typed execution failure carried inside drcom520d. It
+// runError is the private typed execution failure carried inside drcom521d. It
 // preserves the operation, a failure kind, an optional wire rejection code and
 // a wrapped cause. It is never exposed outside the package; only its mapped,
-// static public projection leaves drcom520d.
+// static public projection leaves drcom521d.
 type runError struct {
 	operation   string
 	kind        runErrorKind
@@ -45,9 +45,9 @@ func (e *runError) Error() string {
 		cause = ": " + e.cause.Error()
 	}
 	if e.hasWireCode {
-		return fmt.Sprintf("drcom520d %s failed (wire code 0x%02x)%s", e.operation, e.wireCode, cause)
+		return fmt.Sprintf("drcom521d %s failed (wire code 0x%02x)%s", e.operation, e.wireCode, cause)
 	}
-	return fmt.Sprintf("drcom520d %s failed%s", e.operation, cause)
+	return fmt.Sprintf("drcom521d %s failed%s", e.operation, cause)
 }
 
 func (e *runError) Unwrap() error { return e.cause }
@@ -80,8 +80,8 @@ func (e *runError) toFailure() *protocol.AuthenticationProtocolRunFailure {
 	var code, description string
 	var recommendation protocol.AuthenticationProtocolFailureHandlingRecommendation
 	switch e.kind {
-	case kindExperimentalRejection:
-		code, description = e.experimentalRejectionDescription()
+	case kindD521Rejection:
+		code, description = e.d521RejectionDescription()
 		recommendation = protocol.BlockUntilExplicitRestartOrRelevantInputChange
 	case kindServerReset:
 		code, description, recommendation = "server_session_reset", "The server reset this session; no confirmed account restriction was supplied.", protocol.RetryAfterBoundedRecovery

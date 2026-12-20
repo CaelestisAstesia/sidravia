@@ -121,10 +121,10 @@ sidraviactl paths --all --json
 
 ```powershell
 .\sidraviactl.exe profile list
-.\sidraviactl.exe auth start --profile jlu --username 'USER'
+.\sidraviactl.exe auth start --profile jlu-521d --username 'USER'
 ```
 
-将 `USER` 替换为实际账号。程序随后交互式读取密码，输入不会回显。`jlu` 是吉林大学的机构 Profile ID，其他机构应使用 `profile list` 中实际提供的 ID。
+将 `USER` 替换为实际账号。程序随后交互式读取密码，输入不会回显。`jlu-521d` 是吉林大学的机构 Profile ID，其他机构应使用 `profile list` 中实际提供的 ID。
 
 本次认证不会创建持久保存的账号配置，但会在当前后台保留会话记录。示例未指定网卡与 IPv4，采用自动选择，通常建议保留此方式。
 
@@ -224,13 +224,13 @@ sidraviactl auth start --session SESSION_ID
 以下示例创建 ID 为 `daily` 的配置，指定机构、账号、显示名称和自动连接偏好；密码仍通过隐藏提示输入。`daily` 是示例配置 ID，后续命令应替换为实际 ID。
 
 ```powershell
-.\sidraviactl.exe config create --id daily --profile jlu --username 'USER' --name '日常连接' --auto-login=false --auto-reconnect=true
+.\sidraviactl.exe config create --id daily --profile jlu-521d --username 'USER' --name '日常连接' --auto-login=false --auto-reconnect=true
 ```
 
 | 创建参数 | 说明 |
 | --- | --- |
 | `--id ID` | 自定义配置 ID；非交互创建必填 |
-| `--profile ID` | 内置机构 Profile ID；非交互创建必填，吉林大学为 `jlu` |
+| `--profile ID` | 内置机构 Profile ID；非交互创建必填，吉林大学为 `jlu-521d` |
 | `--username USER` | 认证账号；非交互创建必填 |
 | `--name NAME` | 可选显示名称 |
 | `--password-stdin` | 从标准输入读取密码，供非交互调用 |
@@ -246,7 +246,7 @@ sidraviactl auth start --session SESSION_ID
 
 自动化程序应通过标准输入传入一行 UTF-8 密码，不要将密码直接写入命令行参数、终端历史或公开脚本。Windows PowerShell 5.1 的默认管道编码可能改变非 ASCII 字符，使用时应确认传入编码。
 
-**输入限制**：标准输入密码上限为 4096 字节，末尾的 LF 或 CRLF 会被移除。账号和密码还需符合协议限制。D520 账号按严格 GBK 编码后最多 36 字节；账号、密码及主机文本不接受 NUL 或 GBK 无法表示的字符。长度按编码后的字节计算。
+**输入限制**：标准输入密码上限为 4096 字节，末尾的 LF 或 CRLF 会被移除。账号和密码还需符合协议限制。Dr.COM 账号按严格 GBK 编码后最多 36 字节；账号、密码及主机文本不接受 NUL 或 GBK 无法表示的字符。长度按编码后的字节计算。
 
 ## 更新密码与删除参数
 
@@ -269,7 +269,7 @@ sidraviactl config remove ID [--yes] [--allow-insecure-storage]
 | 更新参数 | 作用与限制 |
 | --- | --- |
 | `--name NAME` | 修改显示名称；`--name=` 清除名称，避免旧版 PowerShell 丢弃空字符串参数 |
-| `--profile PROFILE` | 修改机构 Profile；当前内置 `jlu`，可先用 `profile list` 查询 |
+| `--profile PROFILE` | 修改机构 Profile；吉林大学使用 `jlu-521d`，兼容版使用 `jlu-compat-520d`，可先用 `profile list` 查询 |
 | `--username USER` | 修改认证账号；密码通过 `set-password` 单独修改 |
 | `--auto-login true\|false` | 必须明确提供值；开启不会立即连接，且只能有一份配置开启自动登录 |
 | `--auto-reconnect true\|false` | 必须明确提供值；下次连接生效 |
@@ -388,7 +388,7 @@ Linux 可用相同的 `integration status`、`integration path` 和 `integration
 
 ## 协议上报覆写
 
-D520 支持通过 `--protocol-override-file PATH` 调整实现明确允许的认证报文上报字段及兼容参数。通常连接网络无需修改这些设置；GUI 可在「连接配置 → 高级」编辑持久覆写。
+Dr.COM 支持通过 `--protocol-override-file PATH` 调整实现明确允许的认证报文上报字段及兼容参数。通常连接网络无需修改这些设置；GUI 可在「连接配置 → 高级」编辑持久覆写。
 
 - **保存配置**：在 `config create` 或 `config update` 中传入覆写文件，后续使用该配置认证时继续生效，包括通过 GUI 建立的连接。
 - **修改与清除**：`config update CONFIGURATION_ID --protocol-override-file PATH` 整体替换原覆写；清除时使用 `config update CONFIGURATION_ID --clear-protocol-override`，不会与文件内容逐字段合并。

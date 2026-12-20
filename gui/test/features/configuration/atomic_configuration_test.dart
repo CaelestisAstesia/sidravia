@@ -19,7 +19,7 @@ void main() {
       expect(
         await controller.updateConfiguration(
           configurationId: 'demo-config',
-          institutionProfileId: 'jlu',
+          institutionProfileId: 'jlu-521d',
           username: 'new',
         ),
         isFalse,
@@ -50,7 +50,7 @@ void main() {
       expect(
         await controller.updateConfiguration(
           configurationId: 'demo-config',
-          institutionProfileId: 'jlu',
+          institutionProfileId: 'jlu-521d',
           username: 'replacement-user',
           password: 'replacement-secret',
         ),
@@ -89,7 +89,7 @@ void main() {
     expect(
       await controller.updateConfiguration(
         configurationId: 'demo-config',
-        institutionProfileId: 'jlu',
+        institutionProfileId: 'jlu-521d',
         username: controller.snapshot!.configurations.single.username,
         networkBindingPolicy: policy,
       ),
@@ -123,7 +123,7 @@ void main() {
     expect(
       await controller.updateConfiguration(
         configurationId: 'demo-config',
-        institutionProfileId: 'jlu',
+        institutionProfileId: 'jlu-521d',
         username: controller.snapshot!.configurations.single.username,
         networkBindingPolicy: policy,
       ),
@@ -133,7 +133,7 @@ void main() {
     expect(
       await controller.updateConfiguration(
         configurationId: 'demo-config',
-        institutionProfileId: 'jlu',
+        institutionProfileId: 'jlu-521d',
         username: controller.snapshot!.configurations.single.username,
       ),
       isTrue,

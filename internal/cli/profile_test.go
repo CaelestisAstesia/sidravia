@@ -31,9 +31,9 @@ func TestAuthListCallsExactMethodAndRendersAllSessions(t *testing.T) {
 	result := contract.SessionListResult{CleanupRequiredSessionIDs: []string{}, Sessions: []contract.SessionResult{
 		{
 			ProtocolSocket: contract.NetworkProtocolSocket{State: "not_observed"}, Revision: 1, Intent: "maintain_authentication", AuthenticationSessionID: "session-1",
-			InstitutionProfileID:     "jlu",
+			InstitutionProfileID:     "jlu-521d",
 			InstitutionDisplayName:   "吉林大学",
-			AuthenticationProtocolID: "drcom520d",
+			AuthenticationProtocolID: "drcom521d",
 			AccountName:              "alice2024",
 			State:                    "authenticated",
 			UpdatedAt:                "2026-07-27T02:25:38+08:00",
@@ -65,7 +65,7 @@ func TestAuthListCallsExactMethodAndRendersAllSessions(t *testing.T) {
 		t.Fatalf("runAuthList = %v", err)
 	}
 	want := "会话（2）：\n" +
-		"- session-1 | 状态：已认证（authenticated） | 机构：吉林大学（JLU） | 账号：alice2024 | 更新时间：2026-07-27T02:25:38+08:00\n" +
+		"- session-1 | 状态：已认证（authenticated） | 机构：吉林大学（jlu-521d） | 账号：alice2024 | 更新时间：2026-07-27T02:25:38+08:00\n" +
 		"- session-2 | 状态：已暂停（suspended） | 机构：other（other） | 账号：bob | 更新时间：2026-07-27T02:27:50+08:00\n"
 	if output.String() != want {
 		t.Errorf("output = %q, want %q", output.String(), want)
@@ -79,27 +79,27 @@ func TestAuthListGuidesBlockedAndRetryingSessionsToStatus(t *testing.T) {
 	result := contract.SessionListResult{CleanupRequiredSessionIDs: []string{}, Sessions: []contract.SessionResult{
 		{
 			ProtocolSocket: contract.NetworkProtocolSocket{State: "not_observed"}, Revision: 1, Intent: "maintain_authentication", AuthenticationSessionID: "session-blocked",
-			InstitutionProfileID:     "jlu",
+			InstitutionProfileID:     "jlu-521d",
 			InstitutionDisplayName:   "吉林大学",
-			AuthenticationProtocolID: "drcom520d",
+			AuthenticationProtocolID: "drcom521d",
 			AccountName:              "alice",
 			State:                    "blocked_by_error",
 			UpdatedAt:                "2026-08-03T10:00:00+08:00",
 		},
 		{
 			ProtocolSocket: contract.NetworkProtocolSocket{State: "not_observed"}, Revision: 1, Intent: "maintain_authentication", AuthenticationSessionID: "session-retrying",
-			InstitutionProfileID:     "jlu",
+			InstitutionProfileID:     "jlu-521d",
 			InstitutionDisplayName:   "吉林大学",
-			AuthenticationProtocolID: "drcom520d",
+			AuthenticationProtocolID: "drcom521d",
 			AccountName:              "bob",
 			State:                    "waiting_before_retry",
 			UpdatedAt:                "2026-08-03T10:01:00+08:00",
 		},
 		{
 			ProtocolSocket: contract.NetworkProtocolSocket{State: "not_observed"}, Revision: 1, Intent: "maintain_authentication", AuthenticationSessionID: "session-normal",
-			InstitutionProfileID:     "jlu",
+			InstitutionProfileID:     "jlu-521d",
 			InstitutionDisplayName:   "吉林大学",
-			AuthenticationProtocolID: "drcom520d",
+			AuthenticationProtocolID: "drcom521d",
 			AccountName:              "carol",
 			State:                    "authenticated",
 			UpdatedAt:                "2026-08-03T10:02:00+08:00",
@@ -142,9 +142,9 @@ func TestAuthListGuidesBlockedAndRetryingSessionsToStatus(t *testing.T) {
 func TestProfileListRendersProfilesAndEmptyLists(t *testing.T) {
 	t.Run("profiles", func(t *testing.T) {
 		data, _ := contract.MarshalProfileListResult(contract.ProfileListResult{Profiles: []contract.ProfileSummaryResult{{
-			InstitutionProfileID:     "jlu",
+			InstitutionProfileID:     "jlu-521d",
 			DisplayName:              "吉林大学",
-			AuthenticationProtocolID: "drcom520d",
+			AuthenticationProtocolID: "drcom521d",
 		}}})
 		connection := &clitest.FakeDaemonClient{CallFunc: func(method string, payload json.RawMessage) (contract.Response, error) {
 			if method != contract.MethodProfileList || string(payload) != `{}` {
@@ -156,7 +156,7 @@ func TestProfileListRendersProfilesAndEmptyLists(t *testing.T) {
 		if err := runProfileList(hotListDependencies(t, connection, &output)); err != nil {
 			t.Fatalf("runProfileList = %v", err)
 		}
-		want := "机构 Profile（1）：\n- jlu | 名称：吉林大学（JLU） | 协议：drcom520d\n"
+		want := "机构 Profile（1）：\n- jlu-521d | 名称：吉林大学 | 协议：drcom521d\n"
 		if output.String() != want {
 			t.Errorf("output = %q, want %q", output.String(), want)
 		}
@@ -197,7 +197,7 @@ func TestListRejectsMalformedResponsesWithoutWriting(t *testing.T) {
 		{"session unknown", runAuthList, json.RawMessage(`{"sessions":[],"secret":"marker"}`)},
 		{"session incomplete", runAuthList, json.RawMessage(`{"sessions":[{"sessionId":"session-1"}]}`)},
 		{"profile missing", runProfileList, json.RawMessage(`{}`)},
-		{"profile incomplete", runProfileList, json.RawMessage(`{"profiles":[{"institutionProfileId":"jlu"}]}`)},
+		{"profile incomplete", runProfileList, json.RawMessage(`{"profiles":[{"institutionProfileId":"jlu-521d"}]}`)},
 		{"profile trailing", runProfileList, json.RawMessage(`{"profiles":[]} {}`)},
 	}
 	for _, test := range cases {

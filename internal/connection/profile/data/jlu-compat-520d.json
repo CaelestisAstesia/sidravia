@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "institutionProfileId": "jlu",
-  "displayName": "吉林大学",
+  "institutionProfileId": "jlu-compat-520d",
+  "displayName": "吉林大学（兼容版）",
   "authenticationProtocolId": "drcom520d",
   "announcement": {
     "url": "http://login.jlu.edu.cn/notice.php?id=",

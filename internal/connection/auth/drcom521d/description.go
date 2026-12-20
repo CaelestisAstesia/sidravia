@@ -1,5 +1,5 @@
-// Package drcom520dexperimental describes the institution parameters supported by the DrCOM520D protocol.
-package drcom520dexperimental
+// Package drcom521d describes the institution parameters supported by the DrCOM521D protocol.
+package drcom521d
 
 import (
 	"fmt"
@@ -9,7 +9,7 @@ import (
 )
 
 // ProtocolID selects this driver in an institution profile.
-const ProtocolID profile.ProtocolID = "drcom520d-experimental"
+const ProtocolID profile.ProtocolID = "drcom521d"
 
 // ValidateInstitution applies the exact static rules used by the runtime.
 func ValidateInstitution(raw profile.ProtocolConfiguration) error {
@@ -23,7 +23,7 @@ func DecodeInstitution(raw []byte) (settings.Institution, error) {
 		return settings.Institution{}, err
 	}
 	if cfg.HeartbeatInterval > time.Minute || cfg.ChallengeTimeout > 10*time.Second || cfg.LoginTimeout > 10*time.Second || cfg.KeepaliveTimeout > 10*time.Second || cfg.LogoutTimeout > 2*time.Second || cfg.BusyMaxAttempts > 3 || cfg.BusyBackoffMax > 2*time.Second {
-		return settings.Institution{}, fmt.Errorf("experimental timing exceeds bounded policy")
+		return settings.Institution{}, fmt.Errorf("d521 timing exceeds bounded policy")
 	}
 	return cfg, nil
 }

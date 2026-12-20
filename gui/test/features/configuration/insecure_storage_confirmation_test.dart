@@ -169,14 +169,14 @@ Future<bool> invoke(
   InsecureStorageConfirmation? confirm,
 }) => switch (op) {
   GuiOperation.createConfiguration => c.createConfiguration(
-    institutionProfileId: 'jlu',
+    institutionProfileId: 'jlu-521d',
     username: 'new',
     password: 'fixture',
     onInsecureStorageConfirmation: confirm,
   ),
   GuiOperation.updateConfiguration => c.updateConfiguration(
     configurationId: 'demo-config',
-    institutionProfileId: 'jlu',
+    institutionProfileId: 'jlu-521d',
     username: 'new',
     onInsecureStorageConfirmation: confirm,
   ),

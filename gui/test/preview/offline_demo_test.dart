@@ -520,7 +520,7 @@ void main() {
       final policy = NetworkBindingPolicy.explicit('lo', '127.0.0.1');
       final created = await client.configurationCreate(
         networkBindingPolicy: policy,
-        institutionProfileId: 'jlu',
+        institutionProfileId: 'jlu-521d',
         username: 'u',
         password: 'p',
         autoLogin: false,
@@ -529,7 +529,7 @@ void main() {
       );
       final updated = await client.configurationUpdate(
         configurationId: created.id,
-        institutionProfileId: 'jlu',
+        institutionProfileId: 'jlu-521d',
         username: 'new',
         password: 'replacement',
       );
@@ -571,7 +571,7 @@ void main() {
       await c.start();
       expect(
         await c.createConfiguration(
-          institutionProfileId: 'jlu',
+          institutionProfileId: 'jlu-521d',
           username: 'u',
           password: 'p',
         ),
@@ -588,7 +588,7 @@ void main() {
       final explicit = OfflineDemoClient()..selectScenario('empty');
       final result = await explicit.configurationCreate(
         networkBindingPolicy: const NetworkBindingPolicy.automatic(),
-        institutionProfileId: 'jlu',
+        institutionProfileId: 'jlu-521d',
         username: 'u',
         password: 'p',
         autoLogin: true,

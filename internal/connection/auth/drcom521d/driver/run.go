@@ -18,10 +18,10 @@ import (
 
 const firstModuleCountdown = 2 * time.Second
 
-// drcom520dRun is the cancellable blocking DrCOM520D Run. Each Execute
+// drcom521dRun is the cancellable blocking DrCOM521D Run. Each Execute
 // creates fresh per-call execution state and owns one UDP socket for the
 // duration of that call.
-type drcom520dRun struct {
+type drcom521dRun struct {
 	// Count Challenge requests across executions of this run.
 	challengeCount atomic.Uint32
 	definition     runDefinition
@@ -45,10 +45,10 @@ type execution struct {
 	serial         byte
 	challengeCount *atomic.Uint32
 
-	experimental experimentalState
+	module moduleState
 }
 
-func newExecution(run *drcom520dRun, observer protocol.AuthenticationProtocolRunObserver, diagnostics protocol.AuthenticationProtocolDiagnostics) *execution {
+func newExecution(run *drcom521dRun, observer protocol.AuthenticationProtocolRunObserver, diagnostics protocol.AuthenticationProtocolDiagnostics) *execution {
 	return &execution{
 		definition:     run.definition,
 		challengeCount: &run.challengeCount,
@@ -57,12 +57,12 @@ func newExecution(run *drcom520dRun, observer protocol.AuthenticationProtocolRun
 	}
 }
 
-// Execute runs the blocking DrCOM520D lifecycle: Challenge, Login (with bounded
+// Execute runs the blocking DrCOM521D lifecycle: Challenge, Login (with bounded
 // server-busy retry), KA1 + KA2 1-1-3 bootstrap, one
 // AuthenticationEstablished notification, then periodic KA1 + KA2 1-3
 // heartbeats. It returns nil on cancellation after the requested cleanup, or a
 // stable public failure on any protocol failure.
-func (r *drcom520dRun) Execute(ctx context.Context, observer protocol.AuthenticationProtocolRunObserver) (result *protocol.AuthenticationProtocolRunFailure) {
+func (r *drcom521dRun) Execute(ctx context.Context, observer protocol.AuthenticationProtocolRunObserver) (result *protocol.AuthenticationProtocolRunFailure) {
 	exec := newExecution(r, observer, r.diagnostics)
 	cfg := r.definition.cfg
 	remoteIP, source, err := serveraddress.Resolve(ctx, net.DefaultResolver.LookupNetIP, cfg.ServerHostname, cfg.ServerAddress, cfg.ChallengeTimeout)
@@ -121,7 +121,7 @@ func (r *drcom520dRun) Execute(ctx context.Context, observer protocol.Authentica
 	var cancel context.CancelFunc
 	loginCtx, cancel = context.WithTimeout(ctx, budget)
 	defer cancel()
-	exec.experimental.interval = cfg.HeartbeatInterval
+	exec.module.interval = cfg.HeartbeatInterval
 
 	if failure = exec.challenge(loginCtx); failure == nil {
 		if failure = exec.login(loginCtx); failure == nil {
@@ -173,8 +173,8 @@ func (exec *execution) requestChallenge(ctx context.Context, timeout time.Durati
 	}
 	parsed, _ := parseChallengeResponse(resp)
 
-	exec.experimental.challengePing = len(resp) >= 44 && binary.LittleEndian.Uint16(resp[42:44])&0x8000 != 0
-	exec.experimental.pingSerial = resp[1] + 1
+	exec.module.challengePing = len(resp) >= 44 && binary.LittleEndian.Uint16(resp[42:44])&0x8000 != 0
+	exec.module.pingSerial = resp[1] + 1
 
 	exec.recordChallengeFeatures(resp)
 	return parsed.salt, nil
@@ -220,7 +220,7 @@ func (exec *execution) login(ctx context.Context) *runError {
 			if offset+2 > len(resp) {
 				return responseInvalidError("login negotiation", errors.New("login options truncated"))
 			}
-			exec.experimental.loginFlags = binary.LittleEndian.Uint16(resp[offset : offset+2])
+			exec.module.loginFlags = binary.LittleEndian.Uint16(resp[offset : offset+2])
 			if sink, ok := exec.observer.(protocol.BusinessObserver); ok {
 				if stats, valid := parseLoginStatistics(resp); valid {
 					sink.ObserveAccountStatistics(stats)
@@ -234,7 +234,7 @@ func (exec *execution) login(ctx context.Context) *runError {
 			recordDecision(exec.diagnostics, "login_rejection_detail_length", len(resp)-5)
 
 			if parsed.code != 0x02 {
-				failure := experimentalRejectionError(resp)
+				failure := d521RejectionError(resp)
 				recordDecision(exec.diagnostics, "login_rejection_class", int(failure.reason))
 				return failure
 
@@ -259,9 +259,9 @@ func (exec *execution) bootstrap(ctx context.Context) *runError {
 	}
 	// The Windows module starts a two-tick countdown at login. Preserve the
 	// phase between ping and module traffic while accepting control messages.
-	exec.experimental.lastKA1 = time.Now()
-	firstTick := exec.experimental.lastKA1.Truncate(time.Second).Add(firstModuleCountdown)
-	wait := min(time.Until(firstTick), exec.experimental.interval/2)
+	exec.module.lastKA1 = time.Now()
+	firstTick := exec.module.lastKA1.Truncate(time.Second).Add(firstModuleCountdown)
+	wait := min(time.Until(firstTick), exec.module.interval/2)
 	if _, failure := exec.roundTrip(ctx, wait, nil, func([]byte) (exchangeResponse, error) {
 		return responseIgnore, nil
 	}, phaseBootstrapKA2); failure != nil {

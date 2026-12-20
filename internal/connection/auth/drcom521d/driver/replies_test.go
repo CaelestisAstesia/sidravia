@@ -13,8 +13,8 @@ import (
 	"sidravia/internal/connection/auth/protocol"
 )
 
-func TestExperimentalLateRepliesKeepOnlineAndFinishOriginalStages(t *testing.T) {
-	base := experimentalResponder()
+func TestD521LateRepliesKeepOnlineAndFinishOriginalStages(t *testing.T) {
+	base := d521Responder()
 	var delay atomic.Bool
 	var delayed atomic.Int32
 	peer := newTestPeer(t, func(request []byte) [][]byte {
@@ -29,7 +29,7 @@ func TestExperimentalLateRepliesKeepOnlineAndFinishOriginalStages(t *testing.T) 
 	// Keep the same late-reply ratios without relying on 10ms host scheduling.
 	durations.keepalive = 50 * time.Millisecond
 	durations.heartbeat = 150 * time.Millisecond
-	run := experimentalTestRun(t, peer, durations)
+	run := d521TestRun(t, peer, durations)
 	observer := newRecordingObserver(peer)
 	_, cancel, done := startRun(t, run, observer)
 	defer cancel(context.Canceled)
@@ -71,53 +71,53 @@ func TestExperimentalLateRepliesKeepOnlineAndFinishOriginalStages(t *testing.T) 
 }
 
 func replyTestExecution() *execution {
-	exec := newExecution(&drcom520dRun{}, nil, protocol.NoopAuthenticationProtocolDiagnostics{})
+	exec := newExecution(&drcom521dRun{}, nil, protocol.NoopAuthenticationProtocolDiagnostics{})
 	exec.hasAuthInfo = true
-	exec.experimental.interval = time.Second
-	exec.experimental.lastEvidence = time.Now().Add(-time.Second)
+	exec.module.interval = time.Second
+	exec.module.lastEvidence = time.Now().Add(-time.Second)
 	return exec
 }
 
-func TestExperimentalLateReplyLifetimeDuplicatesAndSupersession(t *testing.T) {
+func TestD521LateReplyLifetimeDuplicatesAndSupersession(t *testing.T) {
 	ping := []byte{7, 0, 6, 0, 6, 0}
 	exec := replyTestExecution()
-	initial := exec.experimental.lastEvidence
-	if exec.receiveLateReply(ping) || exec.experimental.lastEvidence != initial {
+	initial := exec.module.lastEvidence
+	if exec.receiveLateReply(ping) || exec.module.lastEvidence != initial {
 		t.Fatal("unsolicited ping kept online")
 	}
-	exec.experimental.ping = &pendingPing{late: true, expires: time.Now().Add(time.Second)}
+	exec.module.ping = &pendingPing{late: true, expires: time.Now().Add(time.Second)}
 	if !exec.receiveLateReply(ping) {
 		t.Fatal("pending ping not recognized")
 	}
-	evidence := exec.experimental.lastEvidence
-	if exec.receiveLateReply(ping) || exec.experimental.lastEvidence != evidence {
+	evidence := exec.module.lastEvidence
+	if exec.receiveLateReply(ping) || exec.module.lastEvidence != evidence {
 		t.Fatal("duplicate ping refreshed evidence")
 	}
 	if !exec.consumePingReply() || exec.consumePingReply() {
 		t.Fatal("ping result consumed more than once")
 	}
-	exec.experimental.ping = &pendingPing{late: true, expires: time.Now().Add(-time.Second)}
-	if exec.receiveLateReply(ping) || exec.experimental.lastEvidence != evidence {
+	exec.module.ping = &pendingPing{late: true, expires: time.Now().Add(-time.Second)}
+	if exec.receiveLateReply(ping) || exec.module.lastEvidence != evidence {
 		t.Fatal("expired ping kept online")
 	}
-	exec.experimental.ping = &pendingPing{expires: time.Now().Add(time.Second)}
+	exec.module.ping = &pendingPing{expires: time.Now().Add(time.Second)}
 	if exec.receiveLateReply(ping) {
 		t.Fatal("active send handled as a late response")
 	}
 	for _, unknown := range [][]byte{{7}, {7, 0, 6, 0, 99, 0}, {7, 0, 6, 0, 4, 0}, {0x4d, 0x38, 0, 0}} {
-		if exec.receiveLateReply(unknown) || exec.experimental.lastEvidence != evidence {
+		if exec.receiveLateReply(unknown) || exec.module.lastEvidence != evidence {
 			t.Fatal("unrelated traffic renewed evidence")
 		}
 	}
 }
 
-func TestExperimentalLateModuleCorrelationAndEvidence(t *testing.T) {
+func TestD521LateModuleCorrelationAndEvidence(t *testing.T) {
 	for _, typ := range []byte{1, 3} {
 		exec := replyTestExecution()
-		initial := exec.experimental.lastEvidence
+		initial := exec.module.lastEvidence
 		flight := &pendingModule{serial: 9, typ: typ, nonce: [4]byte{1, 2, 3, 4}, late: true, expires: time.Now().Add(time.Second)}
-		exec.experimental.module = flight
-		packet := buildExperimentalModule(9, typ+1, 732, flight.nonce, [8]byte{8, 7, 6, 5, 4, 3, 2, 1}, [4]byte{})
+		exec.module.module = flight
+		packet := buildD521Module(9, typ+1, 732, flight.nonce, [8]byte{8, 7, 6, 5, 4, 3, 2, 1}, [4]byte{})
 		wrong := append([]byte(nil), packet...)
 		wrong[8]++
 		if exec.receiveLateReply(wrong) {
@@ -131,30 +131,30 @@ func TestExperimentalLateModuleCorrelationAndEvidence(t *testing.T) {
 		if !exec.receiveLateReply(packet) || flight.reply == nil {
 			t.Fatal("late module lost")
 		}
-		if typ == 1 && exec.experimental.lastEvidence != initial {
+		if typ == 1 && exec.module.lastEvidence != initial {
 			t.Fatal("Type2 became online evidence")
 		}
-		if typ == 3 && exec.experimental.lastEvidence == initial {
+		if typ == 3 && exec.module.lastEvidence == initial {
 			t.Fatal("Type4 not online evidence")
 		}
-		evidence := exec.experimental.lastEvidence
-		if exec.receiveLateReply(packet) || exec.experimental.lastEvidence != evidence {
+		evidence := exec.module.lastEvidence
+		if exec.receiveLateReply(packet) || exec.module.lastEvidence != evidence {
 			t.Fatal("duplicate module renewed evidence")
 		}
-		exec.experimental.module = &pendingModule{serial: 9, typ: typ, nonce: flight.nonce, late: true, expires: time.Now().Add(-time.Second)}
+		exec.module.module = &pendingModule{serial: 9, typ: typ, nonce: flight.nonce, late: true, expires: time.Now().Add(-time.Second)}
 		if exec.receiveLateReply(packet) {
 			t.Fatal("expired module accepted")
 		}
 		// Reusing the serial does not rescue a reply from a replaced request.
-		exec.experimental.module = &pendingModule{serial: 9, typ: typ, nonce: [4]byte{2, 2, 3, 4}, late: true, expires: time.Now().Add(time.Second)}
+		exec.module.module = &pendingModule{serial: 9, typ: typ, nonce: [4]byte{2, 2, 3, 4}, late: true, expires: time.Now().Add(time.Second)}
 		if exec.receiveLateReply(packet) {
 			t.Fatal("superseded module accepted")
 		}
 	}
 }
 
-func TestExperimentalLateReplyDoesNotCompleteDifferentRequest(t *testing.T) {
-	base := experimentalResponder()
+func TestD521LateReplyDoesNotCompleteDifferentRequest(t *testing.T) {
+	base := d521Responder()
 	peer := newTestPeer(t, func(request []byte) [][]byte {
 		if len(request) == 40 {
 			return [][]byte{{7, 0, 6, 0, 6, 0}}
@@ -163,7 +163,7 @@ func TestExperimentalLateReplyDoesNotCompleteDifferentRequest(t *testing.T) {
 	})
 	durations := defaultTestDurations()
 	durations.keepalive = 15 * time.Millisecond
-	run := experimentalTestRun(t, peer, durations)
+	run := d521TestRun(t, peer, durations)
 	exec := newExecution(run, nil, protocol.NoopAuthenticationProtocolDiagnostics{})
 	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
@@ -172,34 +172,34 @@ func TestExperimentalLateReplyDoesNotCompleteDifferentRequest(t *testing.T) {
 	defer ex.close()
 	exec.exchange = ex
 	exec.hasAuthInfo = true
-	exec.experimental.interval = time.Second
-	exec.experimental.lastEvidence = time.Now().Add(-time.Second)
-	exec.experimental.ping = &pendingPing{late: true, expires: time.Now().Add(time.Second)}
+	exec.module.interval = time.Second
+	exec.module.lastEvidence = time.Now().Add(-time.Second)
+	exec.module.ping = &pendingPing{late: true, expires: time.Now().Add(time.Second)}
 	failure := exec.sendKA2(context.Background(), 1, phaseKeepaliveKA2)
-	if failure == nil || failure.kind != kindNetworkTimeout || !exec.experimental.ping.received || exec.serial != 0 {
+	if failure == nil || failure.kind != kindNetworkTimeout || !exec.module.ping.received || exec.serial != 0 {
 		t.Fatal("late ping completed module request")
 	}
 }
 
-func TestExperimentalLatePingChallengeResumesWithoutBecomingOnlineEvidence(t *testing.T) {
+func TestD521LatePingChallengeResumesWithoutBecomingOnlineEvidence(t *testing.T) {
 	exec := replyTestExecution()
-	initial := exec.experimental.lastEvidence
+	initial := exec.module.lastEvidence
 	flight := &pendingPingChallenge{serial: 7, late: true, expires: time.Now().Add(time.Second)}
-	exec.experimental.pingChallenge = flight
+	exec.module.pingChallenge = flight
 	packet := make([]byte, 16)
 	packet[0] = 7
 	packet[1] = 7
 	packet[2] = 16
 	packet[4] = 2
 	copy(packet[8:12], []byte{1, 2, 3, 4})
-	if !exec.receiveLateReply(packet) || flight.reply == nil || exec.experimental.lastEvidence != initial {
+	if !exec.receiveLateReply(packet) || flight.reply == nil || exec.module.lastEvidence != initial {
 		t.Fatal("challenge classification/evidence")
 	}
 	if exec.receiveLateReply(packet) {
 		t.Fatal("duplicate challenge accepted")
 	}
-	peer := newTestPeer(t, experimentalResponder())
-	run := experimentalTestRun(t, peer, defaultTestDurations())
+	peer := newTestPeer(t, d521Responder())
+	run := d521TestRun(t, peer, defaultTestDurations())
 	exec.definition = run.definition
 	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
@@ -211,23 +211,23 @@ func TestExperimentalLatePingChallengeResumesWithoutBecomingOnlineEvidence(t *te
 		t.Fatal(failure)
 	}
 	requests := peer.requests()
-	if len(requests) != 1 || !isKA1Req(requests[0]) || exec.experimental.pingChallenge != nil {
+	if len(requests) != 1 || !isKA1Req(requests[0]) || exec.module.pingChallenge != nil {
 		t.Fatal("late challenge did not resume its original ping")
 	}
 }
 
-func TestExperimentalLateMetadataIsBoundedAndNotOnlineEvidence(t *testing.T) {
+func TestD521LateMetadataIsBoundedAndNotOnlineEvidence(t *testing.T) {
 	exec := replyTestExecution()
-	initial := exec.experimental.lastEvidence
+	initial := exec.module.lastEvidence
 	flight := &pendingModule{serial: 2, typ: 1, nonce: [4]byte{1, 3, 5, 7}, late: true, expires: time.Now().Add(time.Second)}
-	exec.experimental.module = flight
-	packet := buildExperimentalModule(2, 6, 733, flight.nonce, [8]byte{}, [4]byte{})
+	exec.module.module = flight
+	packet := buildD521Module(2, 6, 733, flight.nonce, [8]byte{}, [4]byte{})
 	binary.LittleEndian.PutUint32(packet[16:20], 128)
-	if !exec.receiveLateReply(packet) || exec.experimental.lastEvidence != initial {
+	if !exec.receiveLateReply(packet) || exec.module.lastEvidence != initial {
 		t.Fatal("metadata classification/evidence")
 	}
-	peer := newTestPeer(t, experimentalResponder())
-	run := experimentalTestRun(t, peer, defaultTestDurations())
+	peer := newTestPeer(t, d521Responder())
+	run := d521TestRun(t, peer, defaultTestDurations())
 	exec.definition = run.definition
 	ex, err := openUDPExchange(t.Context(), "", [4]byte{127, 0, 0, 1}, settings.LocalPort{Mode: settings.LocalPortSystemAssigned}, run.definition.cfg.ServerAddress, uint16(peer.port()))
 	if err != nil {
@@ -247,7 +247,7 @@ func TestExperimentalLateMetadataIsBoundedAndNotOnlineEvidence(t *testing.T) {
 	}
 }
 
-func TestExperimentalRejectionDetailsAndSafeFallback(t *testing.T) {
+func TestD521RejectionDetailsAndSafeFallback(t *testing.T) {
 	rejection := func(code byte, n int) []byte { p := make([]byte, n); p[0] = 5; p[4] = code; return p }
 	cases := []struct {
 		name   string
@@ -283,7 +283,7 @@ func TestExperimentalRejectionDetailsAndSafeFallback(t *testing.T) {
 	)
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			failure := experimentalRejectionError(test.packet).toFailure()
+			failure := d521RejectionError(test.packet).toFailure()
 			if string(failure.Code) != test.code || failure.HandlingRecommendation != protocol.BlockUntilExplicitRestartOrRelevantInputChange {
 				t.Fatalf("%#v", failure)
 			}
@@ -298,22 +298,22 @@ func TestExperimentalRejectionDetailsAndSafeFallback(t *testing.T) {
 	}
 }
 
-func TestExperimentalLoginUsesDetailClassification(t *testing.T) {
-	base := experimentalResponder()
+func TestD521LoginUsesDetailClassification(t *testing.T) {
+	base := d521Responder()
 	peer := newTestPeer(t, func(request []byte) [][]byte {
 		if isLoginReq(request) {
 			return [][]byte{{5, 0, 0, 0, 4}}
 		}
 		return base(request)
 	})
-	run := experimentalTestRun(t, peer, defaultTestDurations())
+	run := d521TestRun(t, peer, defaultTestDurations())
 	failure := run.Execute(context.Background(), newRecordingObserver(peer))
 	if failure == nil || failure.Code != "quota_exceeded" {
 		t.Fatalf("login details not used: %#v", failure)
 	}
 }
 
-func TestExperimentalAdminResetAdviceDoesNotTrustText(t *testing.T) {
+func TestD521AdminResetAdviceDoesNotTrustText(t *testing.T) {
 	for _, body := range []string{"AdminReset", "AdminReset>synthetic restriction", "AdminReset>"} {
 		exec := replyTestExecution()
 		packet := append([]byte{0x4d, 0x15, 0, 0}, body...)
@@ -333,15 +333,15 @@ func TestExperimentalAdminResetAdviceDoesNotTrustText(t *testing.T) {
 	}
 }
 
-func TestExperimentalReplyExpiryDoesNotMoveWithNewEvidence(t *testing.T) {
+func TestD521ReplyExpiryDoesNotMoveWithNewEvidence(t *testing.T) {
 	exec := replyTestExecution()
 	expiry := exec.replyExpiry()
-	exec.experimental.ping = &pendingPing{late: true, expires: expiry}
+	exec.module.ping = &pendingPing{late: true, expires: expiry}
 	// Other useful traffic may keep the session alive, but must not extend this
 	// old request's own absolute acceptance deadline.
-	exec.experimental.lastEvidence = time.Now().Add(time.Second)
-	exec.experimental.interval = 10 * time.Second
-	if exec.experimental.ping.expires != expiry {
+	exec.module.lastEvidence = time.Now().Add(time.Second)
+	exec.module.interval = 10 * time.Second
+	if exec.module.ping.expires != expiry {
 		t.Fatal("request lifetime moved")
 	}
 }

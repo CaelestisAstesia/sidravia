@@ -341,7 +341,7 @@ void main() {
       await tester.pump();
       expect(
         await controller.createConfiguration(
-          institutionProfileId: 'jlu',
+          institutionProfileId: 'jlu-521d',
           username: 'demo',
           password: 'secret',
         ),

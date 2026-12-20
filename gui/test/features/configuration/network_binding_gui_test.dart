@@ -319,9 +319,9 @@ ConfigurationSummary _configuration({
 }) => ConfigurationSummary(
   id: id,
   displayName: '',
-  institutionProfileId: 'jlu',
+  institutionProfileId: 'jlu-521d',
   institutionDisplayName: '吉林大学',
-  authenticationProtocolId: 'drcom520d',
+  authenticationProtocolId: 'drcom521d',
   username: 'u',
   credentialStored: true,
   storageProtection: 'protected',

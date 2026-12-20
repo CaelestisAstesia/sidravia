@@ -13,7 +13,7 @@ import (
 	launchcontract "sidravia/internal/background/launch"
 	"sidravia/internal/connection/auth"
 	drcom520d "sidravia/internal/connection/auth/drcom520d/driver"
-	experimental "sidravia/internal/connection/auth/drcom520dexperimental/driver"
+	drcom521d "sidravia/internal/connection/auth/drcom521d/driver"
 	"sidravia/internal/connection/auth/protocol"
 	"sidravia/internal/connection/environment"
 	app "sidravia/internal/daemon/internal/application"
@@ -401,11 +401,11 @@ func closeAfterCompositionFailure(shutdown shutdownBoundary, cause error) error 
 
 func newProtocolRegistry() (*protocol.AuthenticationProtocolRegistry, error) {
 	factory := drcom520d.NewFactory()
-	experiment := experimental.NewFactory()
-	if err := auth.CheckDrivers(factory.ProtocolID(), experiment.ProtocolID()); err != nil {
+	primary := drcom521d.NewFactory()
+	if err := auth.CheckDrivers(factory.ProtocolID(), primary.ProtocolID()); err != nil {
 		return nil, fmt.Errorf("sidraviad: match protocol descriptions and drivers: %w", err)
 	}
-	registry, err := protocol.NewAuthenticationProtocolRegistry(factory, experiment)
+	registry, err := protocol.NewAuthenticationProtocolRegistry(factory, primary)
 	if err != nil {
 		return nil, fmt.Errorf("sidraviad: create protocol registry: %w", err)
 	}

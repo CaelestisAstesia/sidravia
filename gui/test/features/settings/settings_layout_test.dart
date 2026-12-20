@@ -159,8 +159,8 @@ void main() {
           home: Scaffold(
             body: DesignChoice<String>(
               title: '机构',
-              value: 'jlu',
-              options: const [DesignChoiceOption('jlu', '吉林大学')],
+              value: 'jlu-521d',
+              options: const [DesignChoiceOption('jlu-521d', '吉林大学')],
               onChanged: (_) {},
               trigger: (open) =>
                   TextButton(onPressed: open, child: const Text('选择机构')),

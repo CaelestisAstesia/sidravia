@@ -208,7 +208,7 @@ void main() {
     expect(
       await c.updateConfiguration(
         configurationId: 'demo-config',
-        institutionProfileId: 'jlu',
+        institutionProfileId: 'jlu-521d',
         username: 'saved',
       ),
       false,
@@ -480,9 +480,9 @@ SessionSummary _session(
   configurationId: 'demo-config',
   displayName: '',
   accountName: 'u',
-  institutionProfileId: 'jlu',
+  institutionProfileId: 'jlu-521d',
   institutionDisplayName: '吉林大学',
-  authenticationProtocolId: 'drcom520d',
+  authenticationProtocolId: 'drcom521d',
   state: state,
   intent: SessionIntent.suspendAuthentication,
   revision: revision,

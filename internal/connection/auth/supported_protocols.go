@@ -5,13 +5,13 @@ import (
 	"fmt"
 
 	"sidravia/internal/connection/auth/drcom520d"
-	"sidravia/internal/connection/auth/drcom520dexperimental"
+	"sidravia/internal/connection/auth/drcom521d"
 	"sidravia/internal/connection/profile"
 )
 
 var descriptions = map[profile.ProtocolID]func(profile.ProtocolConfiguration) error{
-	drcom520d.ProtocolID:             drcom520d.ValidateInstitution,
-	drcom520dexperimental.ProtocolID: drcom520dexperimental.ValidateInstitution,
+	drcom520d.ProtocolID: drcom520d.ValidateInstitution,
+	drcom521d.ProtocolID: drcom521d.ValidateInstitution,
 }
 
 func ValidateInstitution(id profile.ProtocolID, raw profile.ProtocolConfiguration) error {

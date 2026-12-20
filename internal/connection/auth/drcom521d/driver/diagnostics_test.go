@@ -326,15 +326,14 @@ func (d *captureDiagnostics) DecisionEvent(name string, value int) {
 func TestLoginDecisionRecordsOnlyAcceptedChallengeFeaturesAndRejectionCode(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
-		experimental bool
 		replySize    int
 		extension    uint16
 		pingFlag     uint16
 		wantPassword int
 		wantPing     int
 	}{
-		{"experimental stale flags ignored", true, 44, 0, 0, 1, 1},
-		{"experimental set ping flag", true, 44, 0, 0x8000, 1, 2},
+		{"d521 stale flags ignored", 44, 0, 0, 1, 1},
+		{"d521 set ping flag", 44, 0, 0x8000, 1, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			peer := newTestPeer(t, func(req []byte) [][]byte {
@@ -345,12 +344,10 @@ func TestLoginDecisionRecordsOnlyAcceptedChallengeFeaturesAndRejectionCode(t *te
 					binary.LittleEndian.PutUint16(reply[8:10], tc.extension)
 					if len(reply) >= 44 {
 						binary.LittleEndian.PutUint16(reply[42:44], tc.pingFlag)
-						if tc.experimental {
-							stale := append([]byte(nil), reply...)
-							stale[1] ^= 1
-							stale[9], stale[43] = 1, 0x80
-							return [][]byte{stale, reply}
-						}
+						stale := append([]byte(nil), reply...)
+						stale[1] ^= 1
+						stale[9], stale[43] = 1, 0x80
+						return [][]byte{stale, reply}
 					}
 					return [][]byte{reply}
 				}
@@ -362,12 +359,7 @@ func TestLoginDecisionRecordsOnlyAcceptedChallengeFeaturesAndRejectionCode(t *te
 				return nil
 			})
 			sink := &captureDiagnostics{}
-			run := buildTestRun(t, peer, defaultTestDurations(), testCredential()).(*drcom520dRun)
-			rejection := "login_rejection_default"
-			if tc.experimental {
-				run = experimentalTestRun(t, peer, defaultTestDurations())
-				rejection = "login_rejection"
-			}
+			run := d521TestRun(t, peer, defaultTestDurations())
 			run.diagnostics = sink
 			failure := run.Execute(t.Context(), newRecordingObserver(peer))
 			if failure == nil || failure.Code != "credential_invalid" || countOps(peer.requestOpNames(), "login") != 1 {
@@ -377,10 +369,9 @@ func TestLoginDecisionRecordsOnlyAcceptedChallengeFeaturesAndRejectionCode(t *te
 				{"server_address_literal", 1},
 				{"challenge_password_extension_indicator", tc.wantPassword},
 				{"challenge_ping_indicator", tc.wantPing},
-				{rejection, 3},
-			}
-			if tc.experimental {
-				want = append(want, capturedDecision{"login_rejection_detail_length", 27}, capturedDecision{"login_rejection_class", 1})
+				{"login_rejection", 3},
+				{"login_rejection_detail_length", 27},
+				{"login_rejection_class", 1},
 			}
 			if !reflect.DeepEqual(sink.decisions, want) {
 				t.Fatalf("safe decisions = %+v, want %+v", sink.decisions, want)

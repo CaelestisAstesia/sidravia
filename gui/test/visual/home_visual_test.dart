@@ -230,18 +230,18 @@ final _homeSnapshot = GuiSnapshot(
   ),
   profiles: const [
     InstitutionProfile(
-      id: 'jlu',
+      id: 'jlu-521d',
       displayName: '吉林大学',
-      protocolId: 'drcom520d',
+      protocolId: 'drcom521d',
     ),
   ],
   configurations: const [
     ConfigurationSummary(
       id: 'cfg-a',
       displayName: '吉林大学',
-      institutionProfileId: 'jlu',
+      institutionProfileId: 'jlu-521d',
       institutionDisplayName: '吉林大学',
-      authenticationProtocolId: 'drcom520d',
+      authenticationProtocolId: 'drcom521d',
       username: 'student01',
       credentialStored: true,
       storageProtection: 'protected',

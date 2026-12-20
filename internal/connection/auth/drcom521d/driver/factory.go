@@ -4,27 +4,27 @@ import (
 	"errors"
 	"fmt"
 
-	"sidravia/internal/connection/auth/drcom520dexperimental"
+	"sidravia/internal/connection/auth/drcom521d"
 	"sidravia/internal/connection/auth/internal/drcom/settings"
 	protocol "sidravia/internal/connection/auth/protocol"
 	environment "sidravia/internal/connection/environment"
 	profilevalue "sidravia/internal/connection/profile"
 )
 
-// factory is the concrete DrCOM520D AuthenticationProtocolFactory. It is stateless;
+// factory is the concrete DrCOM521D AuthenticationProtocolFactory. It is stateless;
 // every Run is built fresh from the supplied inputs.
 type factory struct{}
 
-// NewFactory returns the DrCOM520D AuthenticationProtocolFactory. It is the only
+// NewFactory returns the DrCOM521D AuthenticationProtocolFactory. It is the only
 // public constructor in this package for the runtime driver.
 func NewFactory() protocol.AuthenticationProtocolFactory {
 	return factory{}
 }
 
-func (factory) ProtocolID() profilevalue.ProtocolID { return drcom520dexperimental.ProtocolID }
+func (factory) ProtocolID() profilevalue.ProtocolID { return drcom521d.ProtocolID }
 
 func (factory) ValidateInstitutionProtocolConfiguration(raw profilevalue.ProtocolConfiguration) error {
-	return drcom520dexperimental.ValidateInstitution(raw)
+	return drcom521d.ValidateInstitution(raw)
 }
 
 func (factory) OverrideSchemaVersion() int { return 1 }
@@ -43,7 +43,7 @@ func (factory) ValidateUsername(username string) error {
 }
 
 func (factory) CreateAuthenticationProtocolRun(inputs protocol.AuthenticationProtocolRunCreationInputs) (protocol.AuthenticationProtocolRun, error) {
-	cfg, err := drcom520dexperimental.DecodeInstitution(inputs.InstitutionProtocolConfiguration)
+	cfg, err := drcom521d.DecodeInstitution(inputs.InstitutionProtocolConfiguration)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +133,7 @@ func (factory) CreateAuthenticationProtocolRun(inputs protocol.AuthenticationPro
 			return nil, errors.New("explicit binding requires an interface ID")
 		}
 	}
-	return &drcom520dRun{
+	return &drcom521dRun{
 		definition: runDefinition{
 			interfaceID:      interfaceID,
 			login:            login,
