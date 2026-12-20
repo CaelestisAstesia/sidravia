@@ -27,6 +27,7 @@ const (
 
 var (
 	msiDLL               = windows.NewLazySystemDLL("msi.dll")
+	msiEnumProducts      = msiDLL.NewProc("MsiEnumProductsExW")
 	msiEnumClients       = msiDLL.NewProc("MsiEnumClientsExW")
 	msiEnumRelated       = msiDLL.NewProc("MsiEnumRelatedProductsW")
 	msiGetProductInfo    = msiDLL.NewProc("MsiGetProductInfoExW")
@@ -147,15 +148,15 @@ func (s Scope) Registration(code, directory string) (Product, bool, error) {
 	if err != nil {
 		return Product{}, false, err
 	}
-	// A ProductCode is passed to msiexec without a context argument. Refuse
-	// collisions in any other context that this Windows Installer client can see.
-	for _, scope := range []uintptr{msiUserManaged, msiMachine, msiUserUnmanaged} {
-		if scope == f.context {
-			continue
-		}
-		if _, err := msiInfo(code, scope, "State"); !errors.Is(err, syscall.Errno(msiUnknownProduct)) {
-			return Product{}, false, errors.Join(errors.New("MSI registration has another context"), err)
-		}
+	// Under LocalSystem, a per-user State query can return the machine
+	// registration. Enumerate the other visible contexts directly instead.
+	const visible = msiUserManaged | msiUserUnmanaged | msiMachine
+	err = msiCall(msiEnumProducts, uintptr(unsafe.Pointer(msiString(code))), 0, visible&^f.context, 0, 0, 0, 0, 0)
+	if err == nil {
+		return Product{}, false, errors.New("MSI registration has another context")
+	}
+	if !errors.Is(err, windows.ERROR_NO_MORE_ITEMS) {
+		return Product{}, false, fmt.Errorf("cannot check MSI registration contexts: %w", err)
 	}
 	state, err := msiInfo(code, f.context, "State")
 	if errors.Is(err, syscall.Errno(msiUnknownProduct)) {
