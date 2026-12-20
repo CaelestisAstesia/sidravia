@@ -266,15 +266,14 @@ try {
             if (!(Test-Path -LiteralPath $target -PathType Leaf) -or (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -cne $item.sha256) { throw ('Staged source changed during build: ' + $item.path) }
         }
         $out = Join-Path $runRoot 'distribution'
-        $coreOut = Join-Path $runRoot 'core-distribution'
+        $coreOut = Join-Path $out 'core'
         Push-Location $repo
         try {
             $packageArgs = @('run','-mod=readonly','./tools/build','--version',$Version,'--build-id',$manifest.source_commit,'--artifact','distribution','--target',$payloadTarget,'--output',$out,'--go',$Go,'--gui-directory',$gui)
-            $packageArgs += @('--installer-input','msi')
+            $packageArgs += @('--installer-input','msi','--with-core','true')
             $portableOut = Join-Path $out 'portable'
             Invoke-Stage 'package' $Go $packageArgs
             Invoke-Stage 'consume' $Python @('tools/developer/verify_distribution.py','--directory',$portableOut,'--target',$payloadTarget,'--version',$Version,'--build-id',$manifest.source_commit,'--gui-directory',$gui,'--go',$Go,'--smoke')
-            Invoke-Stage 'package-core' $Go @('run','-mod=readonly','./tools/build','--version',$Version,'--build-id',$manifest.source_commit,'--artifact','distribution','--target',$payloadTarget,'--output',$coreOut,'--go',$Go)
             Invoke-Stage 'consume-core' $Python @('tools/developer/verify_distribution.py','--directory',$coreOut,'--target',$payloadTarget,'--version',$Version,'--build-id',$manifest.source_commit,'--go',$Go,'--smoke')
         } finally { Pop-Location }
         $report.distribution = $out

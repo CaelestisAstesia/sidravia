@@ -112,10 +112,8 @@ jobs:
         shell: pwsh
         run: |
           $gui = (Resolve-Path ("gui/build/windows/$env:FLUTTER_ARCH/runner/Release")).Path
-          go run -mod=readonly ./tools/build --version $env:BUILD_VERSION --build-id $env:BUILD_ID --artifact distribution --target $env:BUILD_TARGET --output dist --go go --gui-directory $gui --installer-input msi
+          go run -mod=readonly ./tools/build --version $env:BUILD_VERSION --build-id $env:BUILD_ID --artifact distribution --target $env:BUILD_TARGET --output dist --go go --gui-directory $gui --installer-input msi --with-core true
           if ($LASTEXITCODE -ne 0) { throw 'windows_distribution_failed' }
-          go run -mod=readonly ./tools/build --version $env:BUILD_VERSION --build-id $env:BUILD_ID --artifact distribution --target $env:BUILD_TARGET --output dist-core --go go
-          if ($LASTEXITCODE -ne 0) { throw 'windows_core_distribution_failed' }
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: '0.13.7'
@@ -130,7 +128,7 @@ jobs:
         shell: pwsh
         run: |
           $gui = (Resolve-Path ("gui/build/windows/$env:FLUTTER_ARCH/runner/Release")).Path
-          task --exit-code accept:distribution -- --core-directory dist-core --gui-directory dist/portable --gui-input $gui --target $env:BUILD_TARGET --product-version $env:BUILD_VERSION --build-id $env:BUILD_ID --native-help --receipt-dir . -n 2 --junitxml distribution-acceptance.xml
+          task --exit-code accept:distribution -- --core-directory dist/core --gui-directory dist/portable --gui-input $gui --target $env:BUILD_TARGET --product-version $env:BUILD_VERSION --build-id $env:BUILD_ID --native-help --receipt-dir . -n 2 --junitxml distribution-acceptance.xml
           if ($LASTEXITCODE -ne 0) { throw 'windows_distribution_acceptance_failed' }
       - name: Preserve Windows distribution acceptance results
         if: ${{ !cancelled() && steps.windows_distribution.outcome != 'skipped' }}
@@ -143,7 +141,7 @@ jobs:
         if: ${{ !cancelled() && matrix.flutterArch == 'arm64' && steps.windows_distribution.outcome == 'success' }}
         shell: pwsh
         run: |
-          python tools/developer/windows_arm64_smoke.py --distribution dist/portable --core-distribution dist-core --version $env:BUILD_VERSION --build-id $env:BUILD_ID --evidence windows-native-smoke
+          python tools/developer/windows_arm64_smoke.py --distribution dist/portable --core-distribution dist/core --version $env:BUILD_VERSION --build-id $env:BUILD_ID --evidence windows-native-smoke
       - name: Preserve Windows ARM64 smoke evidence
         if: always() && matrix.flutterArch == 'arm64'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -165,7 +163,7 @@ jobs:
         run: |
           $base = "sidravia-v$env:BUILD_VERSION-$env:BUILD_TARGET"
           foreach ($file in @("dist/portable/$base-gui-portable.zip", 'dist/portable/SHA256SUMS.txt',
-                              "dist-core/$base-core-portable.zip", 'dist-core/SHA256SUMS.txt',
+                              "dist/core/$base-core-portable.zip", 'dist/core/SHA256SUMS.txt',
                               'dist/msi-input/installer.json', 'dist/msi-input/payload/sidravia-files.json',
                               'verification.json', 'core-verification.json')) {
             $item = Get-Item -LiteralPath $file
@@ -173,7 +171,7 @@ jobs:
           }
           New-Item -ItemType Directory -Path windows-candidate | Out-Null
           Move-Item -LiteralPath dist/portable -Destination windows-candidate/gui
-          Move-Item -LiteralPath dist-core -Destination windows-candidate/core
+          Move-Item -LiteralPath dist/core -Destination windows-candidate/core
           Move-Item -LiteralPath dist/msi-input -Destination windows-candidate/msi-input
           Move-Item -LiteralPath verification.json -Destination windows-candidate/
           Move-Item -LiteralPath core-verification.json -Destination windows-candidate/
@@ -315,18 +313,16 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           work="$GITHUB_WORKSPACE/.local/ci-artifacts/work"
-          mkdir -p "$work"
-          python3 tools/developer/dev.py linux --package --version "$BUILD_VERSION" \
-            --flutter "$(command -v flutter)" --output "$work/gui"
-          python3 tools/developer/dev.py package --target "$BUILD_TARGET" --version "$BUILD_VERSION" \
-            --output "$work/core" --reports "$work/checks"
+          mkdir -p "$(dirname "$work")"
+          python3 tools/developer/dev.py linux --package --with-core --version "$BUILD_VERSION" \
+            --flutter "$(command -v flutter)" --output "$work"
       - name: Build and verify the target Linux system packages
         run: |
           out="$GITHUB_WORKSPACE/.local/ci-artifacts"
           work="$out/work"
           mkdir -p "$out/system/gui" "$out/system/core"
           tarname="sidravia-v$BUILD_VERSION-$BUILD_TARGET"
-          python3 tools/developer/dev.py linux "--$PACKAGE_TYPE" "$work/gui/$tarname-gui-portable.tar.xz" \
+          python3 tools/developer/dev.py linux "--$PACKAGE_TYPE" "$work/portable/$tarname-gui-portable.tar.xz" \
             --output "$work/system-gui"
           python3 tools/developer/dev.py linux "--$PACKAGE_TYPE-core" "$work/core/$tarname-core-portable.tar.xz" \
             --version "$BUILD_VERSION" --output "$work/system-core"
@@ -340,8 +336,8 @@ jobs:
             cp "$package" "$package.json" "$work/system-$kind/SHA256SUMS" "$out/system/$kind/"
             test -s "$out/system/$kind/${package##*/}"
           done
-          cp "$work/gui.producer/receipt.json" "$out/system/gui/portable-verification.json"
-          cp "$work"/checks/*/verification.json "$out/system/core/portable-verification.json"
+          cp "$work/portable.producer/receipt.json" "$out/system/gui/portable-verification.json"
+          cp "$work/portable.producer/core-verification.json" "$out/system/core/portable-verification.json"
       - name: Stage the verified Linux XZ inputs
         if: matrix.distribution.package == 'rpm'
         run: |
@@ -349,9 +345,10 @@ jobs:
           work="$out/work"
           portable="$out/portable"
           mkdir "$portable"
-          mv "$work/gui.producer/gui" "$portable/gui-input"
+          mv "$work/portable.producer/gui" "$portable/gui-input"
+          mv "$work/portable" "$portable/gui"
+          mv "$work/core" "$portable/core"
           for kind in gui core; do
-            mv "$work/$kind" "$portable/$kind"
             mv "$out/system/$kind/portable-verification.json" "$portable/$kind-verification.json"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

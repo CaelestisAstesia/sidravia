@@ -68,6 +68,7 @@ type config struct {
 	target       string
 	guiDirectory string
 	desktopOnly  bool
+	withCore     bool
 	installer    bool
 	help         bool
 }
@@ -82,6 +83,7 @@ var knownValueFlags = map[string]bool{
 	"--gui-directory":   true,
 	"--installer-input": true,
 	"--desktop-only":    true,
+	"--with-core":       true,
 }
 
 // parseFlags parses the strict flag grammar. It rejects positional arguments,
@@ -151,6 +153,11 @@ func parseFlags(args []string) (config, error) {
 				return c, errors.New("installer input must be msi")
 			}
 			c.installer = true
+		case "--with-core":
+			if val != "true" {
+				return c, errors.New("with-core expects true")
+			}
+			c.withCore = true
 		case "--desktop-only":
 			if val != "true" {
 				return c, errors.New("desktop-only expects true")
@@ -172,6 +179,9 @@ func parseFlags(args []string) (config, error) {
 	}
 	if c.target != "windows-amd64" && c.target != "linux-amd64" && c.target != "windows-arm64" && c.target != "linux-arm64" {
 		return c, errors.New("distribution requires --target windows-amd64, linux-amd64, windows-arm64 or linux-arm64")
+	}
+	if c.withCore && (c.guiDirectory == "" || c.desktopOnly) {
+		return c, errors.New("with-core requires a full GUI distribution")
 	}
 	if c.desktopOnly && (c.guiDirectory == "" || c.installer || !strings.HasPrefix(c.target, "linux-")) {
 		return c, errors.New("desktop-only requires a Linux GUI portable payload")
@@ -207,6 +217,7 @@ Optional flags:
   --go         go executable to use (default: go); must report go1.26.11
   --artifact   optional explicit distribution selection
   --gui-directory  optional fresh Flutter Release directory for the chosen target
+  --with-core true  build portable/ and core/ together from one GUI input
   --installer-input msi  also stage the common Core and Desktop MSI payload
   --help       show this help and exit without building
 
@@ -354,31 +365,13 @@ func buildEnv(parent []string) []string {
 	return out
 }
 
-// buildArgv returns the full go build argv for one binary.
-func buildArgv(goBin, outPath, pkgPath, version, buildID string, symbols ...string) []string {
+func buildArgv(goBin, directory, version, buildID string, programs []string) []string {
 	ldflags := "-s -w -buildid= -X main.ProductVersion=" + version + " -X main.BuildID=" + buildID + " -X sidravia/internal/installation/layout.releaseBuild=yes"
-	for _, symbol := range symbols {
-		ldflags += " -X " + symbol
+	argv := []string{goBin, "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags", ldflags, "-o", directory}
+	for _, program := range programs {
+		argv = append(argv, "./cmd/"+program)
 	}
-	return []string{
-		goBin, "build",
-		"-mod=readonly",
-		"-trimpath",
-		"-buildvcs=false",
-		"-ldflags", ldflags,
-		"-o", outPath,
-		pkgPath,
-	}
-}
-
-// outputFromArgv returns the path of the -o flag value in a build argv.
-func outputFromArgv(argv []string) (string, error) {
-	for i := 1; i < len(argv); i++ {
-		if argv[i] == "-o" && i+1 < len(argv) {
-			return argv[i+1], nil
-		}
-	}
-	return "", errors.New("build argv missing -o output")
+	return argv
 }
 
 // verifyRepoInputs verifies the tool is running from the Sidravia repository
@@ -429,8 +422,7 @@ func moduleIsSidravia(b []byte) bool {
 	return false
 }
 
-// buildFunc builds one binary and returns its bytes.
-type buildFunc func(env []string, argv []string) ([]byte, error)
+type buildFunc func(env, argv []string) error
 
 // tool holds the configuration and injectable seams used by execute.
 type tool struct {
@@ -471,23 +463,17 @@ func (t *tool) execute(stdout, stderr io.Writer) error {
 	return t.executeDistribution(stdout, stderr)
 }
 
-// realBuildFunc returns a buildFunc that runs the go subprocess and reads the
-// produced binary. It preserves the command cause on failure.
 func realBuildFunc(repoRoot string) buildFunc {
-	return func(env []string, argv []string) ([]byte, error) {
-		outPath, err := outputFromArgv(argv)
-		if err != nil {
-			return nil, err
-		}
+	return func(env, argv []string) error {
 		cmd := exec.Command(argv[0], argv[1:]...)
 		cmd.Env = env
 		cmd.Dir = repoRoot
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {
-			return nil, fmt.Errorf("go build failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+			return fmt.Errorf("go build failed: %w: %s", err, strings.TrimSpace(stderr.String()))
 		}
-		return os.ReadFile(outPath)
+		return nil
 	}
 }
 

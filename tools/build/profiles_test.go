@@ -79,7 +79,7 @@ func TestOfficialProfilesUseValidatedSnapshot(t *testing.T) {
 	fb := &fakeBuilder{}
 	cfg := config{version: "0.1.0", buildID: "abc", output: output, goBin: "go", target: "windows-amd64"}
 	tool := newFakeTool(cfg, root, fb)
-	tool.build = func(env, argv []string) ([]byte, error) {
+	tool.build = func(env, argv []string) error {
 		writeTestFile(t, filepath.Join(root, "internal", "connection", "profile", "data", "jlu.json"), "invalid after snapshot")
 		return fb.build(env, argv)
 	}

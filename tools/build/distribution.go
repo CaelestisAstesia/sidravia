@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"sidravia/internal/installation/layout"
@@ -54,6 +53,7 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 			return fmt.Errorf("Linux GUI version does not match distribution")
 		}
 	}
+	common := entries
 	entries = append(entries, gui...)
 	out, err := filepath.Abs(t.cfg.output)
 	if err != nil {
@@ -88,14 +88,22 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	if targetOS == "linux" {
 		suffix = ""
 	}
+	programs := []string{"sidraviactl", "sidraviad", "sidraviamanager"}
+	if t.cfg.desktopOnly {
+		programs = programs[1:]
+	}
+	targets := programs
+	if t.cfg.installer {
+		targets = append(targets, "sidraviaupdater", "msiservicecheck")
+	}
+	fmt.Fprintln(stderr, "building", strings.Join(targets, ", "))
+	if err := t.build(env, buildArgv(t.cfg.goBin, stage, t.cfg.version, t.cfg.buildID, targets)); err != nil {
+		return err
+	}
 	var binaries []archiveEntry
-	for _, program := range []string{"sidraviactl", "sidraviad", "sidraviamanager"} {
-		if t.cfg.desktopOnly && program == "sidraviactl" {
-			continue
-		}
+	for _, program := range programs {
 		name := program + suffix
-		fmt.Fprintln(stderr, "building", name)
-		data, err := t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, name), "./cmd/"+program, t.cfg.version, t.cfg.buildID))
+		data, err := os.ReadFile(filepath.Join(stage, name))
 		if err != nil {
 			return err
 		}
@@ -124,15 +132,15 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	var installer []archiveEntry
 	if t.cfg.installer {
 		const name = "sidraviaupdater.exe"
-		fmt.Fprintln(stderr, "building", name)
-		data, err := t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, name), "./cmd/sidraviaupdater", t.cfg.version, t.cfg.buildID))
+		data, err := os.ReadFile(filepath.Join(stage, name))
 		if err != nil {
 			return err
 		}
+		installed := identity
 		for _, entry := range gui {
-			identity.DesktopFiles = append(identity.DesktopFiles, entry.name)
+			installed.DesktopFiles = append(installed.DesktopFiles, entry.name)
 		}
-		installer, err = distributionPayload(entries, append(binaries, archiveEntry{name, data, 0755}), identity, layout.InstalledDescription)
+		installer, err = distributionPayload(entries, append(binaries, archiveEntry{name, data, 0755}), installed, layout.InstalledDescription)
 		if err != nil {
 			return err
 		}
@@ -145,35 +153,35 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	if t.cfg.desktopOnly {
 		kind = "desktop-portable"
 	}
-	archive := base + "-" + kind + ".zip"
-	if targetOS == "linux" {
-		archive = base + "-" + kind + ".tar.xz"
-		if err := writeTarXZ(filepath.Join(stage, archive), base, portable); err != nil {
-			return err
-		}
-	} else if err := writeZip(filepath.Join(stage, archive), portable); err != nil {
-		return err
-	}
-	outputs := []string{archive}
 	final := filepath.Join(stage, "output")
 	portableDirectory := final
-	if t.cfg.installer {
+	if t.cfg.installer || t.cfg.withCore {
 		if err := os.Mkdir(final, 0755); err != nil {
 			return err
 		}
 		portableDirectory = filepath.Join(final, "portable")
 	}
-	sums, err := writeDistributionFiles(stage, portableDirectory, outputs)
+	sums, err := writePortable(stage, portableDirectory, base, kind, targetOS, portable)
 	if err != nil {
 		return err
 	}
-	if t.cfg.installer {
-		fmt.Fprintln(stderr, "building", msiServiceCheck)
-		serviceCheck, err := t.build(env, buildArgv(t.cfg.goBin, filepath.Join(stage, msiServiceCheck), "./cmd/msiservicecheck", t.cfg.version, t.cfg.buildID))
+	if t.cfg.withCore {
+		identity.PayloadKind = "core"
+		core, err := distributionPayload(common, binaries, identity, layout.PortableCoreDescription)
 		if err != nil {
 			return err
 		}
-
+		coreSums, err := writePortable(stage, filepath.Join(final, "core"), base, "core-portable", targetOS, core)
+		if err != nil {
+			return err
+		}
+		sums += coreSums
+	}
+	if t.cfg.installer {
+		serviceCheck, err := os.ReadFile(filepath.Join(stage, msiServiceCheck))
+		if err != nil {
+			return err
+		}
 		if err := writeMSIInput(filepath.Join(final, "msi-input"), t.cfg, installer, serviceCheck); err != nil {
 			return err
 		}
@@ -192,21 +200,27 @@ func (t *tool) executeDistribution(stdout, stderr io.Writer) error {
 	return nil
 }
 
-func writeDistributionFiles(stage, directory string, outputs []string) (string, error) {
+func writePortable(stage, directory, base, kind, targetOS string, payload []archiveEntry) (string, error) {
+	name := base + "-" + kind + ".zip"
+	if targetOS == "linux" {
+		name = base + "-" + kind + ".tar.xz"
+		if err := writeTarXZ(filepath.Join(stage, name), base, payload); err != nil {
+			return "", err
+		}
+	} else if err := writeZip(filepath.Join(stage, name), payload); err != nil {
+		return "", err
+	}
 	if err := os.Mkdir(directory, 0755); err != nil {
 		return "", err
 	}
-	sort.Strings(outputs)
-	var sums strings.Builder
-	for _, name := range outputs {
-		data, err := os.ReadFile(filepath.Join(stage, name))
-		if err != nil {
-			return "", err
-		}
-		fmt.Fprintf(&sums, "%s  %s\n", sha256Hex(data), name)
-		if err := os.Rename(filepath.Join(stage, name), filepath.Join(directory, name)); err != nil {
-			return "", err
-		}
+	path := filepath.Join(stage, name)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
 	}
-	return sums.String(), os.WriteFile(filepath.Join(directory, "SHA256SUMS.txt"), []byte(sums.String()), 0644)
+	sums := fmt.Sprintf("%s  %s\n", sha256Hex(data), name)
+	if err := os.Rename(path, filepath.Join(directory, name)); err != nil {
+		return "", err
+	}
+	return sums, os.WriteFile(filepath.Join(directory, "SHA256SUMS.txt"), []byte(sums), 0644)
 }

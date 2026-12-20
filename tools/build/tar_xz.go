@@ -54,7 +54,7 @@ func writeTarXZ(path, root string, entries []archiveEntry) (err error) {
 			err = closeErr
 		}
 	}()
-	command := xzCommand("--threads=1", "--check=crc64", "-6", "--lzma2=dict=8MiB", "--stdout", "--", input.Name())
+	command := xzCommand("--threads=4", "--check=crc64", "-6", "--lzma2=dict=8MiB", "--stdout", "--", input.Name())
 	command.Stdout = output
 	var stderr bytes.Buffer
 	command.Stderr = &stderr

@@ -164,7 +164,7 @@ on failure. Plain build-only success is not test acceptance. The package path
 requires a clean commit, rechecks staged source bytes after compilation, invokes
 `tools/build`, then `verify_distribution.py --smoke`. It also produces and verifies
 a separate Windows core portable archive without GUI or an installer. The
-report records `distribution` (GUI portable) and `core_distribution`. Smoke invokes only allowed
+report records `distribution` (containing `portable`, `core` and `msi-input`) and `core_distribution` (the Core directory). Smoke invokes only allowed
 help commands, never the installer or GUI. Reports/logs/artifacts are in the
 workspace's unique `runs/` directory. Each stage streams stdout and stderr to
 separate files. The helper bounds stage execution to 900 seconds and output
@@ -1017,13 +1017,19 @@ window/tray/DPI behavior, installation, campus or release acceptance.
 
 ## Linux XZ portable archives
 
-Linux Core and GUI producers each emit one verified `.tar.xz` per target environment.
+For a paired build, use `dev.py linux --package --with-core --version VERSION --output OUTPUT` with the pinned Flutter SDK.
+The GUI and Core archives are in `OUTPUT/portable` and `OUTPUT/core`. Both verification receipts and
+the Flutter input are in `OUTPUT/portable.producer`. Each archive has its own inventory and checksums.
+Linux and Windows package jobs batch the Go commands and reuse the resulting binaries within
+one target environment. The Windows MSI updater and service checker stay out of both portable archives.
+
+To build Core alone, run the following command.
 
 ```bash
 python3 tools/developer/dev.py package --target linux-amd64 --version VERSION --output OUTPUT_XZ
 ```
 
-Encoding requires the verified build-only XZ Utils **5.8.3**, using one thread,
+Encoding requires the verified build-only XZ Utils **5.8.3**, using four threads,
 CRC64 and an 8 MiB LZMA2 dictionary. `XZ_OPT` and `XZ_DEFAULTS` are ignored.
 The verifier checks archive contents, permissions, ownership index, hashes and target.
 The RPM and DEB jobs each consume their own verified XZ. The RPM job also supplies the

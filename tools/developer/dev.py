@@ -206,6 +206,8 @@ def linux_command(args, env):
     import linux_development
     from verification_commands import worktree_lock
 
+    if getattr(args, "with_core", False) and (not args.package or args.desktop_only):
+        raise ValueError("--with-core requires a full Linux GUI --package")
     if getattr(args, "deb", None) or getattr(args, "deb_core", None):
         import debian_packaging
         if args.check_gui or not args.output or (args.deb_core and not args.version):
@@ -354,6 +356,7 @@ def parse_args(argv=None):
             sub.add_argument("--require-clean", action="store_true")
         if command == "linux":
             mode = sub.add_mutually_exclusive_group()
+            sub.add_argument("--with-core", action="store_true", help="also produce a Core archive in the same package run")
             sub.add_argument("--desktop-only", action="store_true", help="produce Linux desktop portable without CTL")
             mode.add_argument("--package", action="store_true")
             mode.add_argument("--verify-package", help="owned native acceptance of a verified portable tar.xz")

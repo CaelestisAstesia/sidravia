@@ -146,12 +146,12 @@ func TestDistributionPreservesAnEmptyDestinationCreatedDuringBuild(t *testing.T)
 func TestDistributionFlags(t *testing.T) {
 	base := []string{"--version", "0.3.0-alpha.1", "--build-id", "test", "--output", "out"}
 	for _, target := range []string{"windows-amd64", "linux-amd64", "windows-arm64", "linux-arm64"} {
-		tail := []string{"--artifact", "distribution", "--target", target, "--gui-directory", "gui"}
+		tail := []string{"--artifact", "distribution", "--target", target, "--gui-directory", "gui", "--with-core", "true"}
 		if _, err := parseFlags(append(append([]string(nil), base...), tail...)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, tail := range [][]string{{"--target", "unsupported"}, {"--artifact", "distribution"}, {"--artifact", "distribution", "--target", "linux-arm64", "--installer-input", "msi"}} {
+	for _, tail := range [][]string{{"--target", "linux-amd64", "--with-core", "true"}, {"--target", "linux-amd64", "--with-core", "true", "--gui-directory", "gui", "--desktop-only", "true"}, {"--target", "unsupported"}, {"--artifact", "distribution"}, {"--artifact", "distribution", "--target", "linux-arm64", "--installer-input", "msi"}} {
 		if _, err := parseFlags(append(append([]string(nil), base...), tail...)); err == nil {
 			t.Fatal("accepted invalid target combination")
 		}
@@ -171,7 +171,7 @@ func TestDistributionContents(t *testing.T) {
 			if err := newFakeTool(cfg, root, fb).execute(io.Discard, io.Discard); err != nil {
 				t.Fatal(err)
 			}
-			if len(fb.calls) != 3 {
+			if len(fb.calls) != 1 {
 				t.Fatalf("builds=%d", len(fb.calls))
 			}
 			for _, env := range fb.envs {
@@ -334,7 +334,7 @@ func TestDistributionDoesNotDependOnLegacyWindowsScripts(t *testing.T) {
 	if err := newFakeTool(cfg, root, fb).execute(io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if len(fb.calls) != 3 {
+	if len(fb.calls) != 1 {
 		t.Fatalf("core builds = %d", len(fb.calls))
 	}
 }
@@ -388,7 +388,8 @@ func testELF(machine uint16) string {
 	return string(header)
 }
 
-func TestLinuxGUIBoundary(t *testing.T) {
+func linuxGUIFixture(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
 	for _, name := range []string{"sidravia_gui", "lib/libflutter_linux_gtk.so", "lib/libapp.so", "lib/libsidravia_announcement.so", "data/icudtl.dat", "data/flutter_assets/NOTICES.Z", "data/flutter_assets/version.json", "data/icons/sidravia.png", "FLUTTER-LICENSE"} {
 		data := name
@@ -397,6 +398,67 @@ func TestLinuxGUIBoundary(t *testing.T) {
 		}
 		writeTestFile(t, filepath.Join(root, name), data)
 	}
+	return root
+}
+
+func TestPairedLinuxArchivesMatchStandalone(t *testing.T) {
+	requireXZ(t)
+	root, gui := setupRepoRoot(t), linuxGUIFixture(t)
+	writeTestFile(t, filepath.Join(gui, "data/flutter_assets/version.json"), `{"version":"0.8.0-alpha.1","app_name":"sidravia_gui"}`)
+	cfg := config{version: "0.8.0-alpha.1", buildID: "test", goBin: "go", target: "linux-amd64", guiDirectory: gui, withCore: true, output: filepath.Join(t.TempDir(), "pair")}
+	fb := &fakeBuilder{}
+	paired := newFakeTool(cfg, root, fb)
+	helpers := 0
+	compile := paired.buildCredentialHelper
+	paired.buildCredentialHelper = func(root, output, arch string) ([]byte, error) { helpers++; return compile(root, output, arch) }
+	if err := paired.execute(io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if len(fb.calls) != 1 || helpers != 1 {
+		t.Fatalf("Go runs %d, helper builds %d", len(fb.calls), helpers)
+	}
+	for _, kind := range []string{"gui", "core"} {
+		single := cfg
+		single.withCore = false
+		single.output = filepath.Join(t.TempDir(), "single")
+		folder := "portable"
+		if kind == "core" {
+			single.guiDirectory = ""
+			folder = "core"
+		}
+		if err := newFakeTool(single, root, &fakeBuilder{}).execute(io.Discard, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"SHA256SUMS.txt", "sidravia-v" + cfg.version + "-" + cfg.target + "-" + kind + "-portable.tar.xz"} {
+			want, err := os.ReadFile(filepath.Join(single.output, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(filepath.Join(cfg.output, folder, name))
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("paired %s differs: %v", name, err)
+			}
+		}
+	}
+	// Fail only the second archive. Neither package may escape staging.
+	parent := t.TempDir()
+	cfg.output = filepath.Join(parent, "failed")
+	broken := newFakeTool(cfg, root, &fakeBuilder{})
+	build := broken.build
+	broken.build = func(env, argv []string) error {
+		if err := build(env, argv); err != nil {
+			return err
+		}
+		return os.Mkdir(filepath.Join(argv[slices.Index(argv, "-o")+1], "sidravia-v"+cfg.version+"-"+cfg.target+"-core-portable.tar.xz"), 0755)
+	}
+	if err := broken.execute(io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "core-portable.tar.xz") {
+		t.Fatalf("expected second archive failure, got %v", err)
+	}
+	assertOutputAbsentAndParentEmpty(t, cfg.output)
+}
+
+func TestLinuxGUIBoundary(t *testing.T) {
+	root := linuxGUIFixture(t)
 	entries, err := readLinuxGUI(root, nil, "amd64")
 	if err != nil {
 		t.Fatal(err)
@@ -463,13 +525,12 @@ func TestWindowsCombinedDistributionBuildInfo(t *testing.T) {
 			cfg := config{
 				version: "0.6.0-alpha.1", buildID: "test", goBin: "go",
 				target: "windows-" + target.arch, output: filepath.Join(t.TempDir(), "dist"),
-				guiDirectory: gui, installer: true,
+				guiDirectory: gui, installer: true, withCore: true,
 			}
 			builder := &fakeBuilder{}
 			if err := newFakeTool(cfg, setupRepoRoot(t), builder).execute(io.Discard, io.Discard); err != nil {
 				t.Fatal(err)
 			}
-			want := 5
 			inputDir := filepath.Join(cfg.output, "msi-input")
 			metadata, err := os.ReadFile(filepath.Join(inputDir, "installer.json"))
 			if err != nil {
@@ -485,8 +546,8 @@ func TestWindowsCombinedDistributionBuildInfo(t *testing.T) {
 			if err != nil || string(check) != "FAKE-BINARY-./cmd/msiservicecheck" || input.Hash != sha256Hex(check) {
 				t.Fatalf("incorrect machine MSI checker or digest: %v", err)
 			}
-			if len(builder.calls) != want {
-				t.Fatalf("combined distribution compiled %d programs, want %d", len(builder.calls), want)
+			if len(builder.calls) != 1 {
+				t.Fatalf("combined distribution used %d builds, want one", len(builder.calls))
 			}
 
 			portableName := "sidravia-v" + cfg.version + "-" + cfg.target + "-gui-portable.zip"
@@ -518,6 +579,16 @@ func TestWindowsCombinedDistributionBuildInfo(t *testing.T) {
 			names := []string{"sidraviactl.exe", "sidraviad.exe", "sidraviamanager.exe"}
 			if portable[msiServiceCheck] != nil || installer[msiServiceCheck] != nil {
 				t.Fatal("machine-only checker leaked into a distribution payload")
+			}
+			core := readZipContents(t, filepath.Join(cfg.output, "core", strings.Replace(portableName, "-gui-", "-core-", 1)))
+			coreInventory := assertWindowsDistributionInventory(t, cfg, core, names)
+			if coreInventory.PayloadKind != "core" || len(coreInventory.DesktopFiles) != 0 || string(core[layout.DescriptionName]) != layout.PortableCoreDescription || core["Sidravia.exe"] != nil || core[msiServiceCheck] != nil || core["sidraviaupdater.exe"] != nil {
+				t.Fatal("wrong Core payload")
+			}
+			for _, name := range names {
+				if !bytes.Equal(core[name], portable[name]) || !bytes.Equal(core[name], installer[name]) {
+					t.Fatal("program differs across packages", name)
+				}
 			}
 			portableInventory := assertWindowsDistributionInventory(t, cfg, portable, names)
 			installerInventory := assertWindowsDistributionInventory(t, cfg, installer, append(names, "sidraviaupdater.exe"))

@@ -105,31 +105,10 @@ func containsExact(env []string, kv string) bool {
 }
 
 func TestBuildArgvInjectsSharedProductIdentity(t *testing.T) {
-	cli := buildArgv("go", "/p/sidraviactl.exe", "./cmd/sidraviactl", "0.1.0-alpha.2", "abc")
-	wantCLI := []string{
-		"go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
-		"-ldflags", "-s -w -buildid= -X main.ProductVersion=0.1.0-alpha.2 -X main.BuildID=abc -X sidravia/internal/installation/layout.releaseBuild=yes", "-o", "/p/sidraviactl.exe", "./cmd/sidraviactl",
-	}
-	if !slices.Equal(cli, wantCLI) {
-		t.Errorf("cli argv = %v, want %v", cli, wantCLI)
-	}
-
-	daemon := buildArgv("/x/go", "/p/sidraviad.exe", "./cmd/sidraviad", "0.1.0-alpha.2", "abc")
-	wantDaemonLdflags := "-s -w -buildid= -X main.ProductVersion=0.1.0-alpha.2 -X main.BuildID=abc -X sidravia/internal/installation/layout.releaseBuild=yes"
-	if daemon[0] != "/x/go" || daemon[1] != "build" {
-		t.Errorf("daemon head = %v", daemon[:2])
-	}
-	if !slices.Equal(daemon[2:6], []string{"-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags"}) {
-		t.Errorf("daemon flags = %v", daemon[2:6])
-	}
-	if daemon[6] != wantDaemonLdflags {
-		t.Errorf("daemon ldflags = %q, want %q", daemon[6], wantDaemonLdflags)
-	}
-	if daemon[7] != "-o" || daemon[8] != "/p/sidraviad.exe" {
-		t.Errorf("daemon output = %v", daemon[7:9])
-	}
-	if daemon[9] != "./cmd/sidraviad" {
-		t.Errorf("daemon target = %q", daemon[9])
+	got := buildArgv("/x/go", "/stage", "0.1.0-alpha.2", "abc", []string{"sidraviactl", "sidraviad"})
+	want := []string{"/x/go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w -buildid= -X main.ProductVersion=0.1.0-alpha.2 -X main.BuildID=abc -X sidravia/internal/installation/layout.releaseBuild=yes", "-o", "/stage", "./cmd/sidraviactl", "./cmd/sidraviad"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("batch argv = %v, want %v", got, want)
 	}
 }
 
@@ -141,7 +120,7 @@ func TestErrorCauseCommand(t *testing.T) {
 	tmp := t.TempDir()
 	outFile := filepath.Join(tmp, "out.exe")
 	argv := []string{goBin, "build", "-o", outFile, "./nonexistent-sidravia-pkg"}
-	_, err := realBuildFunc(tmp)(nil, argv)
+	err := realBuildFunc(tmp)(nil, argv)
 	if err == nil {
 		t.Fatal("expected build error")
 	}

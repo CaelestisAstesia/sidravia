@@ -17,6 +17,12 @@ import release_artifacts
 
 
 class DeveloperCommands(unittest.TestCase):
+    def test_paired_linux_archives_require_full_gui_package(self):
+        for flags in ([], ['--package', '--desktop-only'], ['--deb-core', 'unused']):
+            args = dev.parse_args(['linux', '--with-core', *flags])
+            with self.assertRaisesRegex(ValueError, 'full Linux GUI'):
+                dev.linux_command(args, {})
+
     def test_release_reports_if_a_published_manifest_cannot_be_rechecked_or_reported(self):
         for failure in ('source', 'report'):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
@@ -68,7 +74,11 @@ class DeveloperCommands(unittest.TestCase):
                 with mock.patch.object(dev, 'ROOT', root), mock.patch.object(dev.platform, 'system', return_value='Linux'), mock.patch.object(dev.platform, 'machine', return_value='x86_64'), mock.patch.object(dev, 'metadata', return_value={'dirty': False}), mock.patch.object(dev.subprocess, 'check_output', return_value=sdk), mock.patch.object(dev.subprocess, 'run', side_effect=run):
                     with self.assertRaises(ReachedFlutter):
                         dev.linux_command(args, {})
-                self.assertEqual(len([argv for argv, _ in calls if argv[1] == 'build']), 0 if package else 3)
+                builds = [argv for argv, _ in calls if argv[1] == 'build']
+                self.assertEqual(len(builds), 0 if package else 1)
+                if not package:
+                    self.assertEqual(builds[0][-3:], ['./cmd/sidraviactl', './cmd/sidraviad', './cmd/sidraviamanager'])
+                    self.assertEqual(builds[0][builds[0].index('-o') + 1], str(root / '.local/linux-desktop-core'))
                 self.assertEqual(calls[-1][1]['SIDRAVIA_CORE_DIRECTORY'], '' if package else str(root / '.local/linux-desktop-core'))
 
     def test_rpm_wraps_verified_input_without_a_flutter_sdk(self):

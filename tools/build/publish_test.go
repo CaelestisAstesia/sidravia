@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -60,7 +61,7 @@ func TestBuildFailureCleans(t *testing.T) {
 	out := filepath.Join(outParent, "dist")
 	fb := &fakeBuilder{}
 	tt := newFakeTool(config{version: "0.1.0", buildID: "abc", output: out, goBin: "go", target: "linux-amd64"}, root, fb)
-	tt.build = func([]string, []string) ([]byte, error) { return nil, errBoom }
+	tt.build = func([]string, []string) error { return errBoom }
 	err := tt.execute(io.Discard, io.Discard)
 	if !errors.Is(err, errBoom) {
 		t.Fatalf("expected errBoom, got %v", err)
@@ -75,16 +76,10 @@ func TestArchiveFailureCleans(t *testing.T) {
 	out := filepath.Join(outParent, "dist")
 	fb := &fakeBuilder{}
 	tt := newFakeTool(config{version: "0.1.0", buildID: "abc", output: out, goBin: "go", target: "linux-amd64"}, root, fb)
-	tt.build = func(env []string, argv []string) ([]byte, error) {
-		binary, err := outputFromArgv(argv)
-		if err != nil {
-			return nil, err
-		}
-		if len(fb.calls) == 0 {
-			archive := filepath.Join(filepath.Dir(binary), "sidravia-v0.1.0-linux-amd64-core-portable.tar.xz")
-			if err := os.Mkdir(archive, 0755); err != nil {
-				return nil, err
-			}
+	tt.build = func(env, argv []string) error {
+		stage := argv[slices.Index(argv, "-o")+1]
+		if err := os.Mkdir(filepath.Join(stage, "sidravia-v0.1.0-linux-amd64-core-portable.tar.xz"), 0755); err != nil {
+			return err
 		}
 		return fb.build(env, argv)
 	}
@@ -92,8 +87,8 @@ func TestArchiveFailureCleans(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "core-portable.tar.xz") {
 		t.Fatalf("expected archive file open failure, got %v", err)
 	}
-	if len(fb.calls) != 3 {
-		t.Errorf("build calls = %d, want 3", len(fb.calls))
+	if len(fb.calls) != 1 {
+		t.Errorf("build calls = %d, want 1", len(fb.calls))
 	}
 	assertOutputAbsentAndParentEmpty(t, out)
 }

@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -76,18 +77,26 @@ func setupRepoRoot(t *testing.T) string {
 	return root
 }
 
-// fakeBuilder records every build call and returns deterministic bytes derived
-// from the package path so the two binaries differ.
+// fakeBuilder records every build call and writes a distinct file per command.
 type fakeBuilder struct {
 	calls [][]string
 	envs  [][]string
 }
 
-func (f *fakeBuilder) build(env []string, argv []string) ([]byte, error) {
+func (f *fakeBuilder) build(env []string, argv []string) error {
 	f.calls = append(f.calls, append([]string(nil), argv...))
 	f.envs = append(f.envs, append([]string(nil), env...))
-	pkg := argv[len(argv)-1]
-	return []byte("FAKE-BINARY-" + pkg), nil
+	i := slices.Index(argv, "-o")
+	suffix := ""
+	if target, _ := envGet(env, "GOOS"); target == "windows" {
+		suffix = ".exe"
+	}
+	for _, pkg := range argv[i+2:] {
+		if err := os.WriteFile(filepath.Join(argv[i+1], filepath.Base(pkg)+suffix), []byte("FAKE-BINARY-"+pkg), 0755); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func newFakeTool(cfg config, repoRoot string, fb *fakeBuilder) *tool {

@@ -100,8 +100,8 @@ def run(root, args, env, *, metadata, same_source):
         core = root / ".local" / "linux-desktop-core"
         core.mkdir(parents=True, exist_ok=True)
         env = dict(env, SIDRAVIA_CORE_DIRECTORY=str(core))
-        for name in ("sidraviactl", "sidraviad", "sidraviamanager"):
-            subprocess.run([args.go, "build", "-mod=readonly", "-trimpath", "-o", str(core / name), "./cmd/" + name], cwd=root, env=env, check=True)
+        subprocess.run([args.go, "build", "-mod=readonly", "-trimpath", "-o", str(core),
+                        "./cmd/sidraviactl", "./cmd/sidraviad", "./cmd/sidraviamanager"], cwd=root, env=env, check=True)
     def flutter_run(argv):
         subprocess.run([flutter, *argv], cwd=root / "gui", env=env, check=True)
     flutter_run(["pub", "get", "--enforce-lockfile"])
@@ -157,13 +157,25 @@ def run(root, args, env, *, metadata, same_source):
         producer = [args.go, "run", "-mod=readonly", "./tools/build", "--artifact", "distribution", "--target", target, "--version", args.version, "--build-id", source_before["commit"], "--go", args.go, "--gui-directory", str(stage), "--output", str(output)]
         if desktop_only:
             producer += ["--desktop-only", "true"]
+        paired = getattr(args, "with_core", False)
+        if paired:
+            producer += ["--with-core", "true"]
         subprocess.run(producer, cwd=root, env=env, check=True)
         import verify_distribution
+        if paired:
+            core = output / "core"
+            output = output / "portable"
+            evidence = evidence.rename(producer_directory(output))
+            stage = evidence / "gui"
+            core_receipt = verify_distribution.verify(core, root, target, args.version, source_before["commit"],
+                                                       go=args.go, smoke=True)
         receipt = verify_distribution.verify(output, root, target, args.version, source_before["commit"], stage, args.go, smoke=True, desktop_only=desktop_only)
         if not same_source(source_before, metadata(args.go, env)):
             raise ValueError("source changed during packaging; candidate not accepted")
         receipt.update(source=source_before, source_unchanged=True, flutter=sdk["frameworkVersion"],
                        guiBuildName=args.version, linuxBuildBaseline=platform.freedesktop_os_release())
+        if paired:
+            (evidence / "core-verification.json").write_text(json.dumps(core_receipt, indent=2) + "\n")
         (evidence / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
         print(f"Verified Linux GUI portable: {output}; producer input and receipt: {evidence}")
         return 0
