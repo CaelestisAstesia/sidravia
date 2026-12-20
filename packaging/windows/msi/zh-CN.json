@@ -10,7 +10,7 @@
   "Sidravia Core (required)": "Sidravia 核心（必装）",
   "Authentication daemon and command-line tools": "认证后台和命令行工具",
   "&Sidravia desktop app": "Sidravia 桌面应用(&S)",
-  "Graphical interface for connecting and managing configurations": "连接校园网并管理连接配置",
+  "Graphical interface for connecting and managing configurations": "连接网络并管理连接配置",
   "&Back": "上一步(&B)",
   "Windows integration": "Windows 集成",
   "Windows account": "当前 Windows 账户",

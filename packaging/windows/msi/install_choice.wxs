@@ -38,15 +38,17 @@
                          FixedSize="yes" IconSize="32" Text="SidraviaBrandIcon" />
                 <Control Id="Heading" Type="Text" X="55" Y="15" Width="315" Height="26"
                          Text="{\SidraviaHeading}Choose components" />
-                <Control Id="Core" Type="Text" X="22" Y="62" Width="346" Height="16"
-                         Text="{\SidraviaSection}Sidravia Core (required)" />
-                <Control Id="CoreDescription" Type="Text" X="22" Y="81" Width="346" Height="20"
-                         Text="Authentication daemon and command-line tools" />
-                <Control Id="ComponentDivider" Type="Line" X="22" Y="109" Width="346" Height="1" />
-                <Control Id="GUI" Type="CheckBox" X="22" Y="123" Width="346" Height="18"
+                <Control Id="ComponentList" Type="Bitmap" X="20" Y="53" Width="350" Height="138"
+                         Sunken="yes" Text="SidraviaListBackground" />
+                <Control Id="Core" Type="CheckBox" X="32" Y="67" Width="326" Height="18"
+                         Property="SidraviaCoreRequired" CheckBoxValue="1" Disabled="yes" TabSkip="yes"
+                         Text="Sidravia Core (required)" />
+                <Control Id="CoreDescription" Type="Text" X="45" Y="87" Width="313" Height="24"
+                         Transparent="yes" Text="Authentication daemon and command-line tools" />
+                <Control Id="GUI" Type="CheckBox" X="32" Y="126" Width="326" Height="18"
                          Property="SidraviaInstallGUI" CheckBoxValue="1" Text="&amp;Sidravia desktop app" />
-                <Control Id="GUIDescription" Type="Text" X="34" Y="144" Width="334" Height="24"
-                         Text="Graphical interface for connecting and managing configurations" />
+                <Control Id="GUIDescription" Type="Text" X="45" Y="146" Width="313" Height="32"
+                         Transparent="yes" Text="Graphical interface for connecting and managing configurations" />
                 <Control Id="Divider" Type="Line" X="0" Y="214" Width="390" Height="1" />
                 <Control Id="Back" Type="PushButton" X="158" Y="225" Width="65" Height="19" Text="&amp;Back">
                     <Publish Event="NewDialog" Value="SidraviaLicense">1</Publish>

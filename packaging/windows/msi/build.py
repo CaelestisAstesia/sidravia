@@ -105,9 +105,24 @@ def license_rtf():
     return r"{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}\fs18 " + r"\par ".join(escaped) + "}"
 
 
-def brand_rule_bitmap():
-    # A single navy pixel expanded by the native MSI bitmap control.
-    pixel = bytes((64, 43, 23, 0))
+def wizard_icon():
+    # MSI can scale the first ICO entry (16 px) even with IconSize="32".
+    # Repackage the original 32 px frame without resampling it.
+    icon = INSTALLER_ICON.read_bytes()
+    reserved, kind, count = struct.unpack_from("<HHH", icon)
+    if (reserved, kind) == (0, 1):
+        for index in range(count):
+            entry = 6 + 16 * index
+            width, height, size, offset = struct.unpack_from("<BB6xII", icon, entry)
+            if width == height == 32 and size and offset + size <= len(icon):
+                return (struct.pack("<HHH", 0, 1, 1) + icon[entry:entry + 12]
+                        + struct.pack("<I", 22) + icon[offset:offset + size])
+    raise ValueError("Installer requires a 32 px application icon")
+
+
+def solid_bitmap(red, green, blue):
+    # One padded BGR pixel expanded by the native MSI bitmap control.
+    pixel = bytes((blue, green, red, 0))
     return (struct.pack("<2sIHHI", b"BM", 54 + len(pixel), 0, 0, 54)
             + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, len(pixel), 0, 0, 0, 0)
             + pixel)
@@ -318,6 +333,8 @@ def author(payload, inputs, desktop_paths, work, *, machine=False):
     if not machine:
         element(product, "Property", Id="SIDRAVIACLEANUPACCEPTED", Secure="yes")
         element(product, "Property", Id="SIDRAVIACLEANUPREQUEST", Secure="yes")
+    element(product, "Property", Id="SidraviaCoreRequired", Value="1")
+    element(product, "Binary", Id="SidraviaListBackground", SourceFile="sidravia-list.bmp")
     element(product, "Binary", Id="SidraviaBrandRule", SourceFile="sidravia-brand-rule.bmp")
     element(product, "Binary", Id="SidraviaBrandIcon", SourceFile="sidravia-brand.ico")
     element(product, "UIRef", Id="SidraviaFirstInstall")
@@ -816,8 +833,9 @@ def verify_scope(msiinfo, package, machine, version):
 
 def prepare_wizard(work):
     (work / "sidravia-license.rtf").write_text(license_rtf(), encoding="ascii")
-    (work / "sidravia-brand-rule.bmp").write_bytes(brand_rule_bitmap())
-    (work / "sidravia-brand.ico").write_bytes(INSTALLER_ICON.read_bytes())
+    (work / "sidravia-brand-rule.bmp").write_bytes(solid_bitmap(23, 43, 64))
+    (work / "sidravia-list.bmp").write_bytes(solid_bitmap(255, 255, 255))
+    (work / "sidravia-brand.ico").write_bytes(wizard_icon())
     return WIZARD_FRAGMENTS
 
 
