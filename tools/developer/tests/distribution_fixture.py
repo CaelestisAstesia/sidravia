@@ -47,6 +47,7 @@ class DistributionFixture:
             'LICENSE',
             'THIRD-PARTY-NOTICES.txt',
             'gui/assets/fonts/MaterialIcons-LICENSE.txt',
+            'gui/assets/fonts/SourceCodePro-LICENSE.md',
             'internal/connection/profile/data/jlu.json',
             'gui/windows/runner/resources/app_icon.ico',
         )
@@ -80,6 +81,14 @@ class DistributionFixture:
             if name.endswith('FontManifest.json'):
                 data = b'[]'
             path.write_bytes(data)
+
+        self.add_font_notices()
+
+    def add_font_notices(self):
+        for source in (self.repo / 'gui/assets/fonts').iterdir():
+            target = self.gui / 'data/flutter_assets/assets/fonts' / source.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(source.read_bytes())
 
     def clear_output(self):
         for path in self.out.iterdir():

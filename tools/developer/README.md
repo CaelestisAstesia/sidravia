@@ -248,14 +248,14 @@ The command checks both receipts against the same native file manifest
 before exposing the per-user `-setup.msi` and system `-system-setup.msi`
 alongside their `.msi.json` receipts. A failed run may leave an empty
 directory. The default target is `windows-amd64`. Use `--target windows-arm64`
-for the per-user package alone. Pass `--version VERSION` to check the
-input against a specific release version.
+to build both ARM64 packages. Both architectures check the input against
+the root `VERSION`.
 
 The Package workflow uses this same command. Its separate
-`sidravia-vVERSION-windows-amd64-system` artifact contains the unsigned
-machine MSI and its receipt for native acceptance. Release staging requires
-both x64 packages to match the same payload and product version. It lists
-both in `SHA256SUMS.txt`. Only per-user packages enter the MSI update manifest.
+`sidravia-vVERSION-windows-ARCH-system` artifacts contain the unsigned
+machine MSI and receipt for each architecture (`amd64` and `arm64`). Release
+staging checks that each pair shares its payload and product version and
+lists all four packages in `SHA256SUMS.txt`. Only per-user packages enter the MSI update manifest.
 System installations use the system MSI for manual upgrades.
 These unsigned local packages still need isolated native
 installation and upgrade acceptance. This command does not publish them.
@@ -334,7 +334,7 @@ the GUI from synchronized source. A generic existing GUI directory is not accept
 as proof of current source. Go `trimpath`'s `embedded_identity=not_recorded`
 limitation remains; source/build receipts and byte hashes are not independent
 runtime identity proof.
-The `package` entry is always headless, including Windows x64: it has no GUI or
+The `package` entry is always headless, including Windows x86_64: it has no GUI or
 installer input. It builds without Flutter or a Windows graphics toolchain.
 
 Keep the latest useful build and evidence; do not automatically retain every log
@@ -1167,9 +1167,8 @@ including a failed profile when it cannot produce a successful receipt.
 
 Download the exact Package workflow artifact `release-inputs-v<VERSION>` from the
 desired build and unpack its lanes under `$CANDIDATE/inputs/`. Keep the per-user
-MSI and JSON receipt in each Windows lane's `msi/` directory. Keep the
-x64 system MSI and receipt directly under
-`inputs/sidravia-v<VERSION>-windows-amd64-system/`.
+MSI and JSON receipt in each Windows lane's `msi/` directory. Keep each system MSI and receipt directly under
+`inputs/sidravia-v<VERSION>-windows-<ARCH>-system/` for both `amd64` and `arm64`.
 
 ```sh
 python3 tools/developer/stage_release.py --directory "$CANDIDATE" --build-id "$BUILD_ID" --publisher-key "$PUBLIC_KEY"

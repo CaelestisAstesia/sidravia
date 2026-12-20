@@ -45,21 +45,34 @@ class DistributionContract(unittest.TestCase):
         with self.assertRaisesRegex(module.VerificationError, 'webview2_notice_missing'):
             self.verify('windows-amd64')
 
-    def test_gui_requires_the_bundled_material_icons_notice(self):
-        assets = self.fixture.gui / 'data/flutter_assets'
-        font = 'fonts/MaterialIcons-Regular.otf'
-        (assets / font).parent.mkdir()
-        (assets / font).write_bytes(b'font')
-        (assets / 'FontManifest.json').write_text(json.dumps([{'fonts': [{'asset': font}]}]))
-        notice = assets / 'assets/fonts/MaterialIcons-LICENSE.txt'
-        notice.parent.mkdir(parents=True)
-        notice.write_bytes(b'wrong notice')
-        self.fixture.package('windows-amd64', self.fixture.payload('windows-amd64'))
-        with self.assertRaisesRegex(module.VerificationError, 'material_icons_notice_missing_or_changed'):
-            self.verify('windows-amd64')
+    def test_gui_requires_both_font_notices_even_without_font_entries(self):
+        target = 'windows-amd64'
+        for filename, code in (('MaterialIcons-LICENSE.txt', 'material_icons'),
+                               ('SourceCodePro-LICENSE.md', 'source_code_pro')):
+            notice = self.fixture.gui / 'data/flutter_assets/assets/fonts' / filename
+            original = notice.read_bytes()
+            for replacement in (None, b'wrong notice', original):
+                with self.subTest(filename=filename, replacement=replacement):
+                    self.fixture.clear_output()
+                    if replacement is None:
+                        notice.unlink()
+                    else:
+                        notice.write_bytes(replacement)
+                    self.fixture.package(target, self.fixture.payload(target))
+                    if replacement != original:
+                        with self.assertRaisesRegex(module.VerificationError, code + '_notice_missing_or_changed'):
+                            self.verify(target)
+                    else:
+                        with mock.patch.object(module, 'binary_identity'):
+                            self.assertEqual(self.verify(target)['sourceContents'], 'passed')
 
-        self.fixture.clear_output()
-        notice.write_bytes((self.fixture.repo / 'gui/assets/fonts/MaterialIcons-LICENSE.txt').read_bytes())
+    def test_gui_accepts_both_declared_fonts_with_original_notices(self):
+        assets = self.fixture.gui / 'data/flutter_assets'
+        fonts = ('fonts/MaterialIcons-Regular.otf', 'assets/fonts/SourceCodePro-Regular.otf')
+        for font in fonts:
+            (assets / font).parent.mkdir(parents=True, exist_ok=True)
+            (assets / font).write_bytes(b'font')
+        (assets / 'FontManifest.json').write_text(json.dumps([{'fonts': [{'asset': f}]} for f in fonts]))
         self.fixture.package('windows-amd64', self.fixture.payload('windows-amd64'))
         with mock.patch.object(module, 'binary_identity'):
             self.assertEqual(self.verify('windows-amd64')['sourceContents'], 'passed')
@@ -266,6 +279,9 @@ class DistributionContract(unittest.TestCase):
             if name == 'sidravia_gui' or name.endswith('.so'):
                 path.write_bytes(b'\x7fELF\x02\x01' + b'\0' * 12 + b'\x3e\0')
             payload[name] = path.read_bytes()
+        self.fixture.add_font_notices()
+        for notice in (self.fixture.gui / 'data/flutter_assets/assets/fonts').iterdir():
+            payload[notice.relative_to(self.fixture.gui).as_posix()] = notice.read_bytes()
         payload['sidravia.layout'] = b'sidravia-layout-v1 portable gui\n'
         payload['sidravia-files.json'] = self.fixture.ownership('linux-amd64', payload, 'gui')
         self.fixture.package('linux-amd64', payload)

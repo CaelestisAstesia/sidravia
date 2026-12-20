@@ -58,7 +58,7 @@ _EVENT_TITLES = {
     "trace_opened": "追踪文件已打开",
     "configuration_loaded": "配置已加载",
     "server_secret_ready": "服务器密钥已就绪",
-    "server_started": "服务器已启动",
+    "server_ready": "服务器已就绪",
     "server_stopping": "服务器正在停止",
     "server_stopped": "服务器已停止",
     "datagram_received": "收到 UDP 报文",

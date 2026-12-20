@@ -225,10 +225,13 @@ def verify(directory: Path, repo: Path, target: str, version: str, build_id: str
                 expected[name] = data
                 gui_files[name] = data
         verify_gui_runtime(gui_files, windows, arch)
-        if 'data/flutter_assets/fonts/MaterialIcons-Regular.otf' in gui_files:
-            license_asset = 'assets/fonts/MaterialIcons-LICENSE.txt'
+        # The desktop license registry loads both notices even if a font
+        # was omitted or subsetted by the Flutter build.
+        for filename, code in (('MaterialIcons-LICENSE.txt', 'material_icons'),
+                               ('SourceCodePro-LICENSE.md', 'source_code_pro')):
+            license_asset = 'assets/fonts/' + filename
             require(gui_files.get('data/flutter_assets/' + license_asset) == (repo / 'gui' / license_asset).read_bytes(),
-                    'material_icons_notice_missing_or_changed')
+                    code + '_notice_missing_or_changed')
         if windows:
             for filename in ('LICENSE.txt', 'NOTICE.txt'):
                 require(gui_files.get('licenses/Microsoft.Web.WebView2/' + filename),

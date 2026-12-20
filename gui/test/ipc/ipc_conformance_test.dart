@@ -329,6 +329,13 @@ void main() {
     },
   );
 
+  test('daemon status includes SCM in addition to child launch modes', () {
+    final enums = readIpcConformanceFixture()['enums'] as Map<String, dynamic>;
+    final launchModes = (enums['daemonModes'] as List).cast<String>();
+    expect(launchModes, isNot(contains('windows_service')));
+    expect(daemonModes, {...launchModes, 'windows_service'});
+  });
+
   test('accepts the Windows SCM mode without a desktop owner', () {
     const status =
         '"productVersion":"v","buildId":"b","pid":1,"status":"running"';

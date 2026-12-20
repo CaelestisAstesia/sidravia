@@ -115,7 +115,9 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(terminal.calls, ["write", "flush"])
         self.assertEqual(jsonl.calls, ["write", "flush"])
 
-        recorder.emit("server_started")
+        recorder.emit("server_ready")
+        self.assertIn("服务器已就绪", terminal.getvalue())
+        self.assertEqual(json.loads(jsonl.getvalue().splitlines()[-1])["event"], "server_ready")
         self.assertEqual(terminal.calls, ["write", "flush", "write", "flush"])
         self.assertEqual(jsonl.calls, ["write", "flush", "write", "flush"])
 
