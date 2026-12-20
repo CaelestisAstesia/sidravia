@@ -9,9 +9,8 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
+
 	"path/filepath"
-	"syscall"
 
 	"golang.org/x/sys/unix"
 
@@ -20,8 +19,8 @@ import (
 )
 
 // Run starts the daemon host on Linux. It validates its inputs, acquires a
-// same-user single-instance flock for the whole host lifetime, listens only on
-// 127.0.0.1 and optionally an owner-only Unix socket, publishes the runtime
+// same-user single-instance flock for the whole host lifetime, requires a private Unix socket
+// alongside the legacy loopback listener, publishes the runtime
 // record through the secure store, and shuts down before releasing the lease.
 func Run(ctx context.Context, cfg Config) error {
 	return runLinuxHost(ctx, cfg, defaultLinuxHostDeps())
@@ -50,7 +49,7 @@ func defaultLinuxHostDeps() linuxHostDeps {
 	}
 }
 
-func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) (result error) {
+func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) error {
 	if err := validateLinuxConfig(ctx, cfg); err != nil {
 		return err
 	}
@@ -77,53 +76,11 @@ func runLinuxHost(ctx context.Context, cfg Config, deps linuxHostDeps) (result e
 	}
 	defer listener.Close()
 
-	hostCtx, cancelHost := context.WithCancel(ctx)
-	defer cancelHost()
-	local, err := listenLinuxCandidate(hostCtx, cfg)
+	local, err := listenLinuxCandidate(ctx, cfg)
 	if err != nil {
 		return &startupFailure{"ipc_listen", err}
 	}
-	var nativeDone <-chan struct{}
-	if local != nil {
-		nativeDone = local.done
-		defer func() { result = errors.Join(result, local.closeAndWait()) }()
-	}
-
-	info, err := publishRuntimeInfo(ctx, cfg, listener, store)
-	if err != nil {
-		return &startupFailure{"ipc_publish", err}
-	}
-
-	defer cleanupRuntimeInfo(cfg.RuntimeInfoPath, info, store, os.Remove)
-
-	if cfg.OnReady != nil {
-		cfg.OnReady()
-	}
-
-	server := &http.Server{Handler: cfg.Handler}
-	serverErr := make(chan error, 1)
-	go func() {
-		serverErr <- server.Serve(listener)
-	}()
-
-	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	select {
-	case <-sigCtx.Done():
-	case err := <-serverErr:
-		if err != nil && err != http.ErrServerClosed {
-			return fmt.Errorf("host: server: %w", err)
-		}
-	case <-nativeDone:
-		// Deferred closeAndWait collects the listener failure after HTTP shutdown.
-	}
-	cancelHost()
-
-	if err := deps.shutdown(server); err != nil {
-		return err
-	}
-	return nil
+	return servePublished(ctx, cfg, local, listener, store, deps.shutdown)
 }
 
 func validateLinuxConfig(ctx context.Context, cfg Config) error {

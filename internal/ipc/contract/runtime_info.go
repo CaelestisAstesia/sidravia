@@ -14,6 +14,7 @@ import (
 type RuntimeInfo struct {
 	SchemaVersion  int    `json:"schemaVersion"`
 	Endpoint       string `json:"endpoint"`
+	UnixSocket     string `json:"unixSocket,omitempty"`
 	PID            int    `json:"pid"`
 	Token          string `json:"token"`
 	ProductVersion string `json:"productVersion"`

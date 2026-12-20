@@ -54,7 +54,7 @@ func TestLinuxLocalHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	web, err := url.Parse(info.Endpoint)
-	if err != nil || web.Scheme != "ws" {
+	if err != nil || web.Scheme != "ws" || info.UnixSocket != path {
 		t.Fatalf("public runtime record was not kept in the existing form: %v", err)
 	}
 	for _, identity := range []struct{ token, build string }{

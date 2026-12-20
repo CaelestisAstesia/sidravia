@@ -24,10 +24,13 @@ func TestLinuxTransportSelection(t *testing.T) {
 	published := runtime(os.Getpid())
 	t.Setenv("FLATPAK_ID", "")
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	if got, err := localRuntimeInfo(record, published); err != nil || got != published {
-		t.Fatalf("headless compatibility: %v", err)
+	if got, err := localRuntimeInfo(record, published); err != nil || !strings.HasPrefix(got.Endpoint, "unix:///") {
+		t.Fatalf("headless Unix endpoint: %v", err)
 	}
 
+	if _, err := connectIPC(t.Context(), published, testIdentity(t)); err == nil || !strings.Contains(err.Error(), "Unix socket") {
+		t.Fatalf("accepted web endpoint: %v", err)
+	}
 	t.Setenv("FLATPAK_ID", "io.test.Sidravia")
 	if _, err := localRuntimeInfo(record, published); err == nil {
 		t.Fatal("accepted sandbox without runtime directory")

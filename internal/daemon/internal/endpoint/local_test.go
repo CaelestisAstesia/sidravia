@@ -6,6 +6,9 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -123,5 +126,53 @@ func TestLocalHostAcceptFailurePrecludesReadinessBeforeDrain(t *testing.T) {
 	close(listener.release)
 	if err := host.closeAndWait(); !errors.Is(err, listener.acceptErr) {
 		t.Fatalf("lost accept failure: %v", err)
+	}
+}
+
+type publishingStore struct {
+	runtimeInfoTestReader
+	duringCommit func()
+}
+
+func (s *publishingStore) Replace(_ context.Context, _ string, data []byte) error {
+	s.data = data
+	s.exists = true
+	s.duringCommit()
+	return nil
+}
+
+func TestPublishedHostRejectsFailureDuringPublication(t *testing.T) {
+	for _, failure := range []string{"accept", "cancel"} {
+		t.Run(failure, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			listen := func() net.Listener {
+				l, err := net.Listen("tcp", "127.0.0.1:0")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = l.Close() })
+				return l
+			}
+			web, native := listen(), listen()
+			cfg := Config{RuntimeInfoPath: filepath.Join(t.TempDir(), "runtime.json"), BuildID: "fixture", ProductVersion: "1.2.3", Token: strings.Repeat("a", 64), OnReady: func() { t.Error("signalled readiness during failed startup") }}
+			host := startLocal(ctx, native, nil, cfg)
+			store := &publishingStore{duringCommit: func() {
+				if failure == "cancel" {
+					cancel()
+				} else {
+					_ = native.Close()
+				}
+				select {
+				case <-host.done:
+				case <-time.After(time.Second):
+					t.Error("native listener failed to drain")
+				}
+			}}
+			err := servePublished(ctx, cfg, host, web, store, func(s *http.Server) error { return shutdownHTTPServer(s.Shutdown) })
+			if !store.exists || failure == "accept" && !errors.Is(err, net.ErrClosed) || failure == "cancel" && err != nil {
+				t.Fatalf("published=%t err=%v", store.exists, err)
+			}
+		})
 	}
 }

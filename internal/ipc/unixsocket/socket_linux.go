@@ -22,14 +22,6 @@ import (
 // parent directory, as expected after a normal daemon stop.
 var ErrEndpointMissing = errors.New("unix socket: endpoint missing")
 
-// Enabled selects Unix IPC before discovery, without probing the socket.
-// Keep WebSocket for headless hosts without a session runtime. Flatpak always
-// requires its private application directory. An invalid directory, missing
-// socket or failed handshake must not switch the client to another transport.
-func Enabled() bool {
-	return os.Getenv("XDG_RUNTIME_DIR") != "" || os.Getenv("FLATPAK_ID") != ""
-}
-
 // Listen opens the socket for a runtime record. Its caller holds the record's
 // singleton lease until the listener has closed.
 func Listen(runtimeInfoPath string) (net.Listener, error) {
@@ -75,6 +67,10 @@ func Path(runtimeInfoPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return socketPath(dir, runtimeInfoPath)
+}
+
+func socketPath(dir, runtimeInfoPath string) (string, error) {
 	key := sha256.Sum256([]byte(runtimeInfoPath))
 	path := filepath.Join(dir, fmt.Sprintf("%x.sock", key[:12]))
 	if len(path) >= len(unix.RawSockaddrUnix{}.Path) {
@@ -83,10 +79,26 @@ func Path(runtimeInfoPath string) (string, error) {
 	return path, nil
 }
 
+// PublishedPath validates the address against the installation and local roots.
+func PublishedPath(record, path string) (string, error) {
+	if path == "" {
+		return Path(record)
+	}
+	dir, err := endpointDirectory(path)
+	if err != nil {
+		return "", err
+	}
+	expected, err := socketPath(dir, record)
+	if err != nil || expected != path || !absoluteClean(record) {
+		return "", errors.New("unix socket: unexpected published path")
+	}
+	return path, nil
+}
+
 // dial verifies the UID and, when visible, the published process ID on the
 // same connection that will carry the generation handshake.
 func dial(ctx context.Context, path string, expectedPID int) (net.Conn, error) {
-	dir, err := socketDirectory()
+	dir, err := endpointDirectory(path)
 	if err != nil {
 		return nil, err
 	}
@@ -116,8 +128,25 @@ func dial(ctx context.Context, path string, expectedPID int) (net.Conn, error) {
 	return conn, nil
 }
 
+func temporaryDirectory() string { return fmt.Sprintf("/tmp/sidravia-%d", os.Geteuid()) }
+
+// A daemon may predate the login session. Honor its published socket, never
+// switch locations after a failed connection or leave a Flatpak sandbox.
+func endpointDirectory(path string) (string, error) {
+	if os.Getenv("FLATPAK_ID") == "" && filepath.Dir(path) == temporaryDirectory() {
+		return temporaryDirectory(), nil
+	}
+	return socketDirectory()
+}
+
 func socketDirectory() (string, error) {
 	root := os.Getenv("XDG_RUNTIME_DIR")
+	if root == "" && os.Getenv("FLATPAK_ID") == "" {
+		root = fmt.Sprintf("/run/user/%d", os.Geteuid())
+		if _, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) {
+			return temporaryDirectory(), nil
+		}
+	}
 	if !absoluteClean(root) {
 		return "", errors.New("unix socket: XDG_RUNTIME_DIR must be absolute and clean")
 	}

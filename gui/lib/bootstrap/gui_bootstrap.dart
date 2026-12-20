@@ -256,6 +256,7 @@ GuiBootstrapResult decodeGuiBootstrap(
       return const GuiBootstrapResult.failure(GuiBootstrapFailure.failed);
     }
     final localWebSocket =
+        !allowUnix &&
         endpoint.scheme == 'ws' &&
         endpoint.path == '/ipc' &&
         endpoint.port > 0 &&

@@ -55,6 +55,7 @@ void main() {
       endpoint,
     );
     for (final rejected in [
+      'ws://127.0.0.1:4711/ipc',
       'unix://remote/run/user/1000/endpoint.sock',
       'unix:relative.sock',
       'unix:///run/user/1000/endpoint.sock?unexpected=1',
@@ -312,7 +313,15 @@ void main() {
       resolvedExecutable: () => '/fixture/sidravia_gui',
       launch: (exe, args, _) async {
         path = exe;
-        return _Process.completed(0, stdout: utf8.encode(valid));
+        return _Process.completed(
+          0,
+          stdout: utf8.encode(
+            valid.replaceFirst(
+              'ws://127.0.0.1:4711/ipc',
+              'unix:///run/user/1000/sidravia/endpoint.sock',
+            ),
+          ),
+        );
       },
     ).bootstrap();
     expect(result.isSuccess, isTrue);

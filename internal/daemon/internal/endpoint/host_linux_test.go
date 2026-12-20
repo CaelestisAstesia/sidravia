@@ -15,11 +15,20 @@ import (
 
 	"sidravia/internal/document/securefile"
 	"sidravia/internal/ipc/contract"
+	"sidravia/internal/ipc/transport"
 )
 
 func validLinuxHostConfig(t *testing.T) Config {
 	t.Helper()
+	session, err := os.MkdirTemp("/tmp", "sdrv-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(session) })
+	t.Setenv("XDG_RUNTIME_DIR", session)
+	t.Setenv("FLATPAK_ID", "")
 	return Config{
+		ServeLocal:      func(_ context.Context, c transport.Connection) { _ = c.Close() },
 		ProductVersion:  "0.1.0-test",
 		BuildID:         "test-build",
 		Token:           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

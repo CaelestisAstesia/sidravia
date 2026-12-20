@@ -71,7 +71,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer listener.Close()
 
-	info, err := publishRuntimeInfo(ctx, cfg, listener, store)
+	info, err := publishRuntimeInfo(ctx, cfg, listener, store, "")
 	if err != nil {
 		return &startupFailure{"ipc_publish", err}
 	}

@@ -7,8 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"os"
+	"os/signal"
 	"sync"
+	"syscall"
 
+	"sidravia/internal/document/securefile"
 	"sidravia/internal/ipc/transport"
 )
 
@@ -17,10 +22,11 @@ import (
 type acceptPeer func(context.Context, net.Conn) (transport.Connection, error)
 
 type localHost struct {
-	readiness sync.Once
-	cancel    context.CancelFunc
-	done      chan struct{}
-	err       error // available once done is closed
+	unixSocket string
+	readiness  sync.Once
+	cancel     context.CancelFunc
+	done       chan struct{}
+	err        error // available once done is closed
 }
 
 func startLocal(ctx context.Context, listener net.Listener, authenticate acceptPeer, cfg Config) *localHost {
@@ -73,4 +79,56 @@ func (host *localHost) closeAndWait() error {
 	host.cancel()
 	<-host.done
 	return host.err
+}
+
+// servePublished keeps the old loopback record usable during migration. A
+// native listener failure always participates in readiness and shutdown.
+func servePublished(ctx context.Context, cfg Config, local *localHost, listener net.Listener, store securefile.Store, shutdown func(*http.Server) error) (result error) {
+	var nativeDone <-chan struct{}
+	var socket string
+	if local != nil {
+		nativeDone = local.done
+		socket = local.unixSocket
+		defer func() { result = errors.Join(result, local.closeAndWait()) }()
+	}
+
+	info, err := publishRuntimeInfo(ctx, cfg, listener, store, socket)
+	if err != nil {
+		return &startupFailure{"ipc_publish", err}
+	}
+
+	defer cleanupRuntimeInfo(cfg.RuntimeInfoPath, info, store, os.Remove)
+
+	if local != nil {
+		local.signalReady(ctx, cfg.OnReady)
+	} else if cfg.OnReady != nil && ctx.Err() == nil {
+		cfg.OnReady()
+	}
+
+	server := &http.Server{Handler: cfg.Handler}
+	serverErr := make(chan error, 1)
+	go func() {
+		serverErr <- server.Serve(listener)
+	}()
+
+	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	select {
+	case <-sigCtx.Done():
+	case err := <-serverErr:
+		if err != nil && err != http.ErrServerClosed {
+			return fmt.Errorf("host: server: %w", err)
+		}
+	case <-nativeDone:
+		// Deferred closeAndWait collects the listener failure after HTTP shutdown.
+	}
+	if local != nil {
+		local.cancel()
+	}
+
+	if err := shutdown(server); err != nil {
+		return err
+	}
+	return nil
 }

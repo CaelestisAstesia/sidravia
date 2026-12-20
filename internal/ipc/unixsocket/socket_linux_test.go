@@ -275,3 +275,22 @@ func assertMissing(t *testing.T, path string) {
 		t.Fatalf("expected missing node at %s: %v", path, err)
 	}
 }
+
+func TestPublishedSocketSurvivesLogin(t *testing.T) {
+	root := privateRuntime(t)
+	record := filepath.Join(root, "runtime.json")
+	path, err := socketPath(temporaryDirectory(), record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := PublishedPath(record, path); err != nil || got != path {
+		t.Fatalf("changed after login: %s %v", got, err)
+	}
+	if _, err := PublishedPath(record+"-other", path); err == nil {
+		t.Fatal("accepted another installation")
+	}
+	t.Setenv("FLATPAK_ID", "io.test.Sidravia")
+	if _, err := PublishedPath(record, path); err == nil {
+		t.Fatal("sandbox accepted temporary path")
+	}
+}

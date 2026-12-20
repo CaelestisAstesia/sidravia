@@ -47,10 +47,12 @@ class SidraviaPlatform {
     if (kind == SidraviaPlatformKind.android) {
       return connectAndroidIpc(bootstrap);
     }
-    if (Platform.isLinux &&
-        kind == SidraviaPlatformKind.linux &&
-        bootstrap is ApplicationBootstrap &&
-        bootstrap.endpoint.scheme == 'unix') {
+    if (kind == SidraviaPlatformKind.linux) {
+      if (!Platform.isLinux ||
+          bootstrap is! ApplicationBootstrap ||
+          bootstrap.endpoint.scheme != 'unix') {
+        return Future.error(const FormatException('Expected Unix socket'));
+      }
       return connectUnixSocketIpc(bootstrap);
     }
     return connectWebSocketIpc(bootstrap);

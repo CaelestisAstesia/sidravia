@@ -84,8 +84,7 @@ class _UnixAttempt implements IpcConnectionAttempt {
 }
 
 bool _privateSocketPath(String path) {
-  final root = Platform.environment['XDG_RUNTIME_DIR'];
-  if (root == null || !root.startsWith('/')) return false;
+  var root = Platform.environment['XDG_RUNTIME_DIR'] ?? '';
   final flatpakId = Platform.environment['FLATPAK_ID'];
   if (flatpakId != null &&
       flatpakId.isNotEmpty &&
@@ -93,15 +92,22 @@ bool _privateSocketPath(String path) {
     return false;
   }
   if (flatpakId == '.' || flatpakId == '..') return false;
+  final headless = root.isEmpty && (flatpakId == null || flatpakId.isEmpty);
+  if (headless) root = '/run/user/${_effectiveUid()}';
+  if (!root.startsWith('/')) return false;
   final runtime = flatpakId == null || flatpakId.isEmpty
       ? root
       : '$root/app/$flatpakId';
-  final directory = '$runtime/sidravia';
+  final tempDirectory = '/tmp/sidravia-${_effectiveUid()}';
+  final temporary =
+      (flatpakId == null || flatpakId.isEmpty) &&
+      File(path).parent.path == tempDirectory;
+  final directory = temporary ? tempDirectory : '$runtime/sidravia';
   if (File(path).parent.path != directory ||
       !RegExp(r'^[0-9a-f]{24}\.sock$').hasMatch(path.split('/').last)) {
     return false;
   }
-  for (final candidate in [runtime, directory]) {
+  for (final candidate in [if (!temporary) runtime, directory]) {
     if (FileSystemEntity.typeSync(candidate, followLinks: false) !=
             FileSystemEntityType.directory ||
         (FileStat.statSync(candidate).mode & 0x1ff) != 0x1c0) {
