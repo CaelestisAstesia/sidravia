@@ -61,7 +61,8 @@ type networkSnapshotSink interface {
 	ApplySystemNetworkSnapshot(context.Context, environment.Snapshot) error
 }
 
-type automaticLoginPerformer interface {
+type startupActions interface {
+	RecoverCredentials(context.Context) error
 	PerformAutomaticLogin(context.Context, func(app.AutomaticLoginCredentialEvent)) error
 }
 
@@ -77,7 +78,7 @@ type ipcShutdownBoundary interface {
 type composedRuntime struct {
 	observer       environment.Observer
 	snapshotSink   networkSnapshotSink
-	automaticLogin automaticLoginPerformer
+	startup        startupActions
 	shutdown       shutdownBoundary
 	ipcShutdown    ipcShutdownBoundary
 	hostCfg        host.Config
@@ -358,7 +359,7 @@ func composeObjectGraphWithLaunchOptions(
 	return &composedRuntime{
 		observer:       observer,
 		snapshotSink:   application,
-		automaticLogin: application,
+		startup:        application,
 		shutdown:       application,
 		ipcShutdown:    srv,
 		hostCfg:        hostCfg,

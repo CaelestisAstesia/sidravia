@@ -335,9 +335,11 @@ func (shutdown *fakeShutdown) Wait() {
 	shutdown.order = append(shutdown.order, "wait")
 }
 
-// fakeAutomaticLoginPerformer is a no-op automaticLoginPerformer for tests
+// fakeAutomaticLoginPerformer is a no-op startupActions for tests
 // that do not exercise automatic login behavior.
 type fakeAutomaticLoginPerformer struct{}
+
+func (fakeAutomaticLoginPerformer) RecoverCredentials(context.Context) error { return nil }
 
 func (*fakeAutomaticLoginPerformer) PerformAutomaticLogin(context.Context, func(app.AutomaticLoginCredentialEvent)) error {
 	return nil
@@ -359,12 +361,12 @@ func newLifecycleRuntimeWithAutomaticLogin(
 	sink *fakeSnapshotSink,
 	shutdown *fakeShutdown,
 	logger *slog.Logger,
-	performer automaticLoginPerformer,
+	performer startupActions,
 ) *composedRuntime {
 	return &composedRuntime{
 		observer:       observer,
 		snapshotSink:   sink,
-		automaticLogin: performer,
+		startup:        performer,
 		shutdown:       shutdown,
 		hostRunner:     hostRunner.run,
 		logger:         logger,

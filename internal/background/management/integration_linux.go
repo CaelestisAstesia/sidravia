@@ -18,8 +18,7 @@ func RunIntegration(ctx context.Context, directory string, action shellintegrati
 	if action == shellintegration.RemoveMSIIntegration {
 		return shellintegration.Run(directory, action, "")
 	}
-	release, err := startgate.AcquireRun()
-	if err != nil {
+	if err := startgate.CheckRun(); err != nil {
 		code := productlayout.Diagnostic(err)
 		if code == "" {
 			code = "installation_busy"
@@ -27,7 +26,6 @@ func RunIntegration(ctx context.Context, directory string, action shellintegrati
 		return shellintegration.Result{Version: 1, Capabilities: []string{}},
 			&shellintegration.Failure{Code: code, Cause: err}
 	}
-	defer release()
 
 	if action == shellintegration.LayoutStatus {
 		return installationStatus(directory)

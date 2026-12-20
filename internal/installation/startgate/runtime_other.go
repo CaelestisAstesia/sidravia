@@ -1,14 +1,14 @@
-//go:build !linux && !windows
+//go:build !linux
 
 package startgate
 
-// AcquireRun preserves installed-platform short startup admission. Those
-// installers coordinate normal process exit separately from this gate.
-func AcquireRun() (func(), error) {
+// CheckRun performs a short admission check. Only AcquireStart gives
+// callers a lease that outlives the check.
+func CheckRun() error {
 	release, err := AcquireStart()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	release()
-	return func() {}, nil
+	return nil
 }

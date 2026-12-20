@@ -25,19 +25,15 @@ func main() {
 	} else if !readOnly {
 		ctx = logging.OpenCommand(ctx, os.Stderr, "updater")
 	}
-	release := func() {}
 	if !readOnly {
-		lease, err := startgate.AcquireRun()
-		if err != nil {
+		if err := startgate.CheckRun(); err != nil {
 			logging.Process(ctx).Warn("维护期间更新命令未启动", "event", "update_admission_failed", "phase", "admission", "reason_code", "maintenance_active")
 			json.NewEncoder(os.Stdout).Encode(map[string]any{"schemaVersion": 1, "ok": false, "code": "maintenance_active", "message": "安装或更新正在进行，请稍后重试。"})
 			cancel()
 			os.Exit(1)
 		}
-		release = lease
 	}
 	code := update.Run(ctx, args, sidravia.ProductVersion, BuildID, os.Stdout)
-	release()
 	cancel()
 	os.Exit(code)
 }

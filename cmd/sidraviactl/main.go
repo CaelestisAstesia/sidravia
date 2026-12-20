@@ -38,10 +38,8 @@ func main() {
 		logger.Info("已核对卸载后的用户登记", "event", "package_cleanup_finished")
 		return
 	}
-	releaseRun := func() {}
 	if !(len(os.Args) > 2 && os.Args[1] == "update" && invocation.ReadOnly(os.Args[2:])) {
-		release, err := startgate.AcquireRun()
-		if err != nil {
+		if err := startgate.CheckRun(); err != nil {
 			code := layout.Diagnostic(err)
 			if code == "" {
 				code = "maintenance_active"
@@ -55,17 +53,8 @@ func main() {
 			}
 			os.Exit(1)
 		}
-		// An updater child takes over coordination; retaining this caller's
-		// lease would prevent that child from ever obtaining execution admission.
-		if len(os.Args) > 1 && os.Args[1] == "update" && !invocation.CheckInCTL(os.Args[2:]) {
-			release()
-		} else {
-			releaseRun = release
-		}
 	}
-	code := run(os.Args[1:], os.Stderr)
-	releaseRun()
-	os.Exit(code)
+	os.Exit(run(os.Args[1:], os.Stderr))
 }
 
 func run(args []string, stderr io.Writer) int {

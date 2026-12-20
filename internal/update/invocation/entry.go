@@ -3,7 +3,7 @@ package invocation
 
 import "runtime"
 
-// CheckInCTL keeps the GUI's check child as the sole process holding admission.
+// CheckInCTL runs discovery in the existing CTL process without launching the updater.
 func CheckInCTL(args []string) bool {
 	return len(args) > 0 && args[0] == "check" && (runtime.GOOS == "linux" || runtime.GOOS == "windows")
 }

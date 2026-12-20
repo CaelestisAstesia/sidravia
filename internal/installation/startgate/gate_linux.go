@@ -87,14 +87,14 @@ func acquirePortableStart(directory string) (func(), error) {
 	return func() {}, nil
 }
 
-func AcquireRun() (func(), error) {
+func CheckRun() error {
 	release, err := AcquireStart()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	release()
 	for _, name := range []string{launchcontract.EnvRecoveryOperation, launchcontract.EnvRecoveryToken, launchcontract.EnvRecoveryConfiguration} {
 		os.Unsetenv(name)
 	}
-	return func() {}, nil
+	return nil
 }

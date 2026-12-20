@@ -2,4 +2,4 @@
 
 package startgate
 
-func AcquireDaemonRun() (func(), error) { return AcquireRun() }
+func CheckDaemonRun() error { return CheckRun() }

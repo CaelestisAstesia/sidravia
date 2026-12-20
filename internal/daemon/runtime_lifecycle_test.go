@@ -311,6 +311,7 @@ func (w blockedTerminalLog) Write(p []byte) (int, error) {
 }
 
 type waitingCredentialPerformer struct {
+	fakeAutomaticLoginPerformer
 	waiting  chan struct{}
 	returned chan struct{}
 }
@@ -335,7 +336,7 @@ func TestRuntimeClosesIPCAndWalletWaitBeforeWritingTerminalLog(t *testing.T) {
 	rt.hostCfg.Token = strings.Repeat("b", 64)
 	rt.hostCfg.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	wallet := waitingCredentialPerformer{waiting: make(chan struct{}), returned: make(chan struct{})}
-	rt.automaticLogin = wallet
+	rt.startup = wallet
 	fixture.observer.addSnapshot(environment.NewSnapshot(1, time.Unix(100, 0), nil))
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	done := runRuntime(rt, ctx)

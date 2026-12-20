@@ -18,11 +18,10 @@ import (
 // runPipeStream is a private GUI child. Neither endpoint nor credentials
 // come from arguments. Only IPC frames may appear on stdout.
 func runPipeStream(action, expected string) int {
-	release, err := startgate.AcquireRun()
-	if err != nil {
+	if err := startgate.CheckRun(); err != nil {
 		return 20
 	}
-	defer release()
+
 	for _, file := range []*os.File{os.Stdin, os.Stdout} {
 		info, err := file.Stat()
 		if err != nil || info.Mode()&os.ModeNamedPipe == 0 {
@@ -32,6 +31,7 @@ func runPipeStream(action, expected string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	var stream net.Conn
+	var err error
 	switch action {
 	case "user-stream":
 		stream, err = daemonctl.OpenApplicationStream(ctx, daemonctl.Identity{BuildID: BuildID, ProductVersion: sidravia.ProductVersion}, expected)

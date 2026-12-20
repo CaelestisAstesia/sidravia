@@ -21,14 +21,11 @@ func main() {
 		if len(os.Args) != 2 {
 			os.Exit(2)
 		}
-		release, err := startgate.AcquireRun()
-		if err != nil {
+		if err := startgate.CheckRun(); err != nil {
 			fmt.Fprintln(os.Stderr, "安装维护期间无法打开日志目录。")
 			os.Exit(1)
 		}
-		err = logdirectory.Open()
-		release()
-		if err != nil {
+		if err := logdirectory.Open(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

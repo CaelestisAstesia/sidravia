@@ -101,11 +101,10 @@ func desktopRequest(args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	release, err := startgate.AcquireRun()
-	if err != nil {
+	if err := startgate.CheckRun(); err != nil {
 		return "maintenance_active", err
 	}
-	defer release()
+
 	generation, err := daemonctl.VerifyDesktopOwner(*owner)
 	if err != nil {
 		return "", err

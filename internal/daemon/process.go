@@ -23,13 +23,12 @@ func Run(productVersion, buildID string) int {
 }
 
 func runProcess(ctx context.Context, productVersion, buildID string, runService func() int) (code int) {
-	acquire := startgate.AcquireDaemonRun
+	check := startgate.CheckDaemonRun
 	if runService != nil {
 		// The service never consumes a user's MSI recovery permit.
-		acquire = startgate.AcquireRun
+		check = startgate.CheckRun
 	}
-	releaseStart, startErr := acquire()
-	if startErr != nil {
+	if startErr := check(); startErr != nil {
 		if code := productlayout.Diagnostic(startErr); code != "" {
 			fmt.Fprintf(os.Stderr, "无法确认程序布局（%s）。请检查安装是否完整。\n", code)
 		} else if errors.Is(startErr, startgate.ErrSessionRecoverySuperseded) {
@@ -39,7 +38,6 @@ func runProcess(ctx context.Context, productVersion, buildID string, runService 
 		}
 		return 1
 	}
-	defer releaseStart()
 	installation, err := productlayout.CurrentInstallation()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "无法确认程序布局（%s）。请检查安装是否完整。\n", productlayout.ErrorCode(err))

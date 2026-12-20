@@ -74,14 +74,13 @@ func runService(ctx context.Context, args []string, out io.Writer) int {
 	if err != nil {
 		return write("invalid_client_identity", 1)
 	}
-	release, err := startgate.AcquireRun()
-	if err != nil {
+	if err := startgate.CheckRun(); err != nil {
 		if code := layout.Diagnostic(err); code != "" {
 			return write(code, 1)
 		}
 		return write("installation_busy", 1)
 	}
-	defer release()
+
 	result, err := management.RunService(ctx, identity, request)
 	response.State = result.State
 	if err == nil {

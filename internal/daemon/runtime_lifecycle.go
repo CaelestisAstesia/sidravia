@@ -233,7 +233,7 @@ func (rt *composedRuntime) closeAndWait(initiator error) error {
 
 func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-chan environment.Snapshot, hostReady <-chan struct{}, credentialLog *automaticLoginCredentialLog) error {
 	automaticLoginPerformed := false
-	credentialsRecovered := false
+	recoveryStarted := false
 	loginCtx, cancelLogin := context.WithCancel(ctx)
 	var login sync.WaitGroup
 	defer func() {
@@ -263,15 +263,13 @@ func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-ch
 				slog.Uint64("revision", snapshot.Revision),
 				slog.Int("interface_count", len(snapshot.Interfaces())),
 			)
-			if !credentialsRecovered {
-				credentialsRecovered = true
-				if recovery, ok := rt.automaticLogin.(interface{ RecoverCredentials(context.Context) error }); ok {
-					login.Go(func() {
-						if err := recovery.RecoverCredentials(loginCtx); err != nil && loginCtx.Err() == nil {
-							rt.logger.Warn("凭据清理待重试", slog.String("event", "credential_cleanup_pending"))
-						}
-					})
-				}
+			if !recoveryStarted {
+				recoveryStarted = true
+				login.Go(func() {
+					if err := rt.startup.RecoverCredentials(loginCtx); err != nil && loginCtx.Err() == nil {
+						rt.logger.Warn("凭据清理待重试", slog.String("event", "credential_cleanup_pending"))
+					}
+				})
 			}
 			if !automaticLoginPerformed && !rt.launchOptions.SkipAutoLogin {
 				select {
@@ -284,7 +282,7 @@ func (rt *composedRuntime) deliverSnapshots(ctx context.Context, snapshotCh <-ch
 				}
 				automaticLoginPerformed = true
 				login.Go(func() {
-					if err := rt.automaticLogin.PerformAutomaticLogin(loginCtx, func(event app.AutomaticLoginCredentialEvent) {
+					if err := rt.startup.PerformAutomaticLogin(loginCtx, func(event app.AutomaticLoginCredentialEvent) {
 						credentialLog.record(event)
 						if event.Phase == "waiting" {
 							rt.logger.Info("自动登录正在等待凭据", "event", "automatic_login_credential_waiting", "reason_code", event.ReasonCode)

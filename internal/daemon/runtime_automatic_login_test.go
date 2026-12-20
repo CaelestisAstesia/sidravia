@@ -17,10 +17,19 @@ import (
 )
 
 type countingAutomaticLoginPerformer struct {
-	mu     sync.Mutex
-	count  int
-	called chan struct{}
-	err    error
+	mu         sync.Mutex
+	count      int
+	recoveries int
+	called     chan struct{}
+	err        error
+}
+
+func (p *countingAutomaticLoginPerformer) RecoverCredentials(ctx context.Context) error {
+	p.mu.Lock()
+	p.recoveries++
+	p.mu.Unlock()
+	<-ctx.Done()
+	return nil
 }
 
 func (p *countingAutomaticLoginPerformer) PerformAutomaticLogin(context.Context, func(app.AutomaticLoginCredentialEvent)) error {
@@ -83,6 +92,29 @@ func TestDeliverSnapshotsInvokesAutomaticLoginOnceAfterFirstSnapshot(t *testing.
 	cancel()
 	if err := waitForRuntimeResult(t, result); err != nil {
 		t.Fatalf("runtime error = %v", err)
+	}
+}
+
+func TestCredentialRecoveryRunsOnceWithAutoLoginDisabled(t *testing.T) {
+	observer, hostRunner, sink := newFakeObserver(), newFakeHostRunner(), newFakeSnapshotSink()
+	performer := &countingAutomaticLoginPerformer{}
+	rt := newLifecycleRuntimeWithAutomaticLogin(observer, hostRunner, sink, &fakeShutdown{}, discardLogger(), performer)
+	rt.launchOptions.SkipAutoLogin = true
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	result := runRuntime(rt, ctx)
+	for i := 1; i <= 2; i++ {
+		observer.addSnapshot(environment.NewSnapshot(uint64(i), time.Unix(int64(i), 0), nil))
+	}
+	waitForSinkSnapshots(t, sink, 2)
+	cancel()
+	if err := waitForRuntimeResult(t, result); err != nil {
+		t.Fatal(err)
+	}
+	performer.mu.Lock()
+	defer performer.mu.Unlock()
+	if performer.count != 0 || performer.recoveries != 1 {
+		t.Fatalf("login=%d recovery=%d", performer.count, performer.recoveries)
 	}
 }
 

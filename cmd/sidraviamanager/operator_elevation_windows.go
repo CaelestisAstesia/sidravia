@@ -81,11 +81,10 @@ func installedOperatorManager(action string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	release, err := startgate.AcquireRun()
-	if err != nil {
+	if err := startgate.CheckRun(); err != nil {
 		return "", false
 	}
-	defer release()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	result, err := management.RunService(ctx, identity, servicecommand.Request{Action: "status"})
