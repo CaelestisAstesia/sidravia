@@ -2,6 +2,8 @@ package configstore
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"slices"
 	"time"
@@ -40,6 +42,16 @@ func (catalog *Catalog) CredentialStorage(ctx context.Context, id connectionconf
 	return StoragePlaintext, nil
 }
 
+// Portable copies share the serialized reference, never the wallet item.
+// The path identifies a storage scope, not an access-control boundary.
+func (catalog *Catalog) walletReference(ref credentialstore.Reference) credentialstore.Reference {
+	if catalog.walletScope == "" {
+		return ref
+	}
+	digest := sha256.Sum256([]byte("sidravia-portable\x00" + catalog.path + "\x00" + string(ref)))
+	return credentialstore.Reference(hex.EncodeToString(digest[:16]))
+}
+
 // credentialReference snapshots an owned reference without holding the catalog
 // lock while a wallet event or explicit unlock interaction is pending.
 func (catalog *Catalog) credentialReference(ctx context.Context, id connectionconfig.ID, expectedVersion string) (credentialstore.Reference, error) {
@@ -73,7 +85,7 @@ func (catalog *Catalog) WaitCredentialChange(ctx context.Context, id connectionc
 	if !ok {
 		return credentialstore.CodeUnsupported
 	}
-	if err := watcher.WaitForChange(ctx, ref); err != nil || expectedVersion == "" {
+	if err := watcher.WaitForChange(ctx, catalog.walletReference(ref)); err != nil || expectedVersion == "" {
 		return knownCredentialStatus(err)
 	}
 	_, err = catalog.credentialReference(ctx, id, expectedVersion)
@@ -99,6 +111,12 @@ func (catalog *Catalog) saveCredential(ctx context.Context, candidate map[connec
 		return catalog.commitCatalog(ctx, candidate, catalog.credentialCleanup, allowUnprotected, ordinary)
 	}
 
+	if catalog.walletScope != "" && mode == "" {
+		mode = StoragePlaintext
+		if catalog.records[id].reference != "" {
+			mode = StorageKeyring
+		}
+	}
 	if mode != StoragePlaintext && catalog.uncertainCredentialWrites() >= maxUncertainCredentialWrites {
 		recoveryErr := catalog.recoverCredentials(ctx)
 		if catalog.uncertainCredentialWrites() >= maxUncertainCredentialWrites {
@@ -118,12 +136,12 @@ func (catalog *Catalog) saveCredential(ctx context.Context, candidate map[connec
 		if err != nil {
 			return err
 		}
-		reserved := appendCredentialCleanup(cleanup, ref, true)
+		reserved := catalog.appendCredentialCleanup(cleanup, ref, true)
 		if err := catalog.commitCatalog(ctx, catalog.records, reserved, false); err != nil {
 			return err
 		}
 		secret := []byte(password)
-		putErr := catalog.backend.Put(ctx, ref, secret)
+		putErr := catalog.backend.Put(ctx, catalog.walletReference(ref), secret)
 		clear(secret)
 		switch {
 		case putErr == nil:
@@ -132,7 +150,7 @@ func (catalog *Catalog) saveCredential(ctx context.Context, candidate map[connec
 		case errors.Is(putErr, credentialstore.CodeNoProvider):
 			// Existing references are evidence that this environment
 			// depends on a keyring, even when its provider is absent now.
-			if catalog.keyringOnly || catalog.hasKeyringReferences() {
+			if catalog.walletScope != "" || catalog.keyringOnly || catalog.hasKeyringReferences() {
 				return errors.Join(credentialstore.CodeUnavailable, catalog.discardCredentialReservation(ctx, cleanup))
 			}
 			// A healthy environment with no provider allows protected
@@ -152,7 +170,7 @@ func (catalog *Catalog) saveCredential(ctx context.Context, candidate map[connec
 	}
 
 	candidate[id] = record
-	retired := appendCredentialCleanup(cleanup, catalog.records[id].reference, false)
+	retired := catalog.appendCredentialCleanup(cleanup, catalog.records[id].reference, false)
 	if err := catalog.commitCatalog(ctx, candidate, retired, false, ordinary); err != nil {
 		if noProvider {
 			return errors.Join(err, catalog.discardCredentialReservation(ctx, cleanup))

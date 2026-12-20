@@ -22,6 +22,7 @@ import (
 	"sidravia/internal/connection/credential"
 	"sidravia/internal/document"
 	"sidravia/internal/document/securefile"
+	"sidravia/internal/installation/layout"
 )
 
 const catalogFileSizeLimit int64 = 1 * 1024 * 1024
@@ -58,6 +59,8 @@ type Catalog struct {
 	fallbackHash       [sha256.Size]byte
 	fallbackExists     bool
 	backend            credentialstore.Backend
+	walletScope        string
+	foreignCleanup     []credentialCleanup
 	keyringOnly        bool
 	credentialCleanup  []credentialCleanup
 	cleanupCursor      int
@@ -65,7 +68,7 @@ type Catalog struct {
 }
 
 func OpenCatalog(ctx context.Context, store securefile.SensitiveStore, path string) (*Catalog, error) {
-	return openCatalog(ctx, store, path, nil, "")
+	return openCatalog(ctx, store, path, nil, "", false)
 }
 
 // OpenCatalogWithCredentials opens the current format at its private path.
@@ -74,7 +77,7 @@ func OpenCatalogWithCredentials(ctx context.Context, store securefile.SensitiveS
 	if backend == nil {
 		return nil, catalogInvalidArgument(nil)
 	}
-	return openCatalog(ctx, store, path, backend, "")
+	return openCatalog(ctx, store, path, backend, "", false)
 }
 
 // OpenKeyringOnlyCatalog requires a private catalog containing only credential
@@ -99,13 +102,20 @@ func requireKeyring(catalog *Catalog) (*Catalog, error) {
 
 // OpenActiveCatalog is for the daemon only. Inspection and cleanup always
 // open exactly one specified path, without fallback.
-func OpenActiveCatalog(ctx context.Context, store securefile.SensitiveStore, path, previous string, backend credentialstore.Backend, service bool) (*Catalog, error) {
+func OpenActiveCatalog(ctx context.Context, store securefile.SensitiveStore, paths layout.Layout, backend credentialstore.Backend, service bool) (*Catalog, error) {
+	path, previous := paths.ConfigurationsPath, paths.PreviousCatalog(service)
+	if service && paths.Mode != layout.ModeInstalled {
+		return nil, catalogInvalidArgument(nil)
+	}
 	if backend == nil || !filepath.IsAbs(previous) || previous == path {
 		return nil, catalogInvalidArgument(nil)
 	}
-	c, err := openCatalog(ctx, store, path, backend, previous)
-	if err != nil || !service {
-		return c, err
+	c, err := openCatalog(ctx, store, path, backend, previous, paths.Mode == layout.ModePortable)
+	if err != nil {
+		return nil, err
+	}
+	if !service {
+		return c, nil
 	}
 	if c.displacedAlpha != nil {
 		return nil, document.NewFailure(document.FailurePermissionDenied, nil)
@@ -113,7 +123,7 @@ func OpenActiveCatalog(ctx context.Context, store securefile.SensitiveStore, pat
 	return requireKeyring(c)
 }
 
-func openCatalog(ctx context.Context, store securefile.SensitiveStore, path string, backend credentialstore.Backend, previous string) (*Catalog, error) {
+func openCatalog(ctx context.Context, store securefile.SensitiveStore, path string, backend credentialstore.Backend, previous string, portable bool) (*Catalog, error) {
 	if store == nil || !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return nil, catalogInvalidArgument(nil)
 	}
@@ -171,7 +181,22 @@ func openCatalog(ctx context.Context, store securefile.SensitiveStore, path stri
 		record.version = version
 		records[id] = record
 	}
-	catalog := &Catalog{store: store, path: path, displacedAlpha: displaced, records: records, backend: backend, credentialCleanup: cleanup}
+	catalog := &Catalog{store: store, path: path, displacedAlpha: displaced, records: records, backend: backend}
+	if portable {
+		digest := sha256.Sum256([]byte(path))
+		catalog.walletScope = hex.EncodeToString(digest[:16])
+	}
+	// A moved catalog may contain unfinished operations from the old
+	// directory. Preserve those on disk without scheduling them here.
+	for _, entry := range cleanup {
+		if entry.Scope == catalog.walletScope {
+			catalog.credentialCleanup = append(catalog.credentialCleanup, entry)
+		} else if portable {
+			catalog.foreignCleanup = append(catalog.foreignCleanup, entry)
+		} else {
+			return nil, document.NewFailure(document.FailureInvalidDocument, nil)
+		}
+	}
 	if previous != "" && (displaced != nil || fallback) {
 		catalog.fallbackPath = previous
 		catalog.fallbackHash = sha256.Sum256(data)
@@ -478,7 +503,7 @@ func (catalog *Catalog) Delete(ctx context.Context, id connectionconfig.ID, expe
 	if catalog.backend == nil {
 		return catalog.commitCatalog(ctx, candidate, catalog.credentialCleanup, option.AllowInsecureStorage, ordinary)
 	}
-	cleanup := appendCredentialCleanup(catalog.credentialCleanup, record.reference, false)
+	cleanup := catalog.appendCredentialCleanup(catalog.credentialCleanup, record.reference, false)
 	if err := catalog.commitCatalog(ctx, candidate, cleanup, false, ordinary); err != nil {
 		return err
 	}
@@ -514,7 +539,7 @@ func (catalog *Catalog) Resolve(ctx context.Context, id connectionconfig.ID) (co
 	}
 	password := record.password
 	if record.reference != "" {
-		secret, err := catalog.backend.Read(ctx, record.reference)
+		secret, err := catalog.backend.Read(ctx, catalog.walletReference(record.reference))
 		if err != nil {
 			return connectionconfig.Configuration{}, credential.AuthenticationCredential{}, knownCredentialStatus(err)
 		}
@@ -560,6 +585,31 @@ func (catalog *Catalog) commitCatalog(ctx context.Context, candidate map[connect
 	return catalog.commitWithOrdinary(ctx, candidate, cleanup, ordinary, allow)
 }
 
+// checkFallback guards the transition from a previous file before
+// replacing the catalog or retiring any of its pending credentials.
+func (catalog *Catalog) checkFallback(ctx context.Context) error {
+	if catalog.fallbackPath == "" {
+		return nil
+	}
+	source, exists, err := catalog.store.Read(ctx, catalog.fallbackPath, catalogFileSizeLimit)
+	if err != nil {
+		return err
+	}
+	if exists != catalog.fallbackExists || sha256.Sum256(source) != catalog.fallbackHash {
+		return document.NewFailure(document.FailureConflict, nil)
+	}
+	// Replace only the validated obsolete file seen at open, or an
+	// absent target. Never preserve a second permanent plaintext copy.
+	current, exists, err := catalog.store.Read(ctx, catalog.path, catalogFileSizeLimit)
+	if err != nil {
+		return err
+	}
+	if exists != (catalog.displacedAlpha != nil) || (exists && sha256.Sum256(current) != *catalog.displacedAlpha) {
+		return document.NewFailure(document.FailureConflict, nil)
+	}
+	return nil
+}
+
 func (catalog *Catalog) commitWithOrdinary(ctx context.Context, candidate map[connectionconfig.ID]catalogRecord, cleanup []credentialCleanup, ordinary *OrdinaryAutomation, allow bool) error {
 	for id, record := range candidate {
 		old, exists := catalog.records[id]
@@ -578,7 +628,11 @@ func (catalog *Catalog) commitWithOrdinary(ctx context.Context, candidate map[co
 		}
 		allow = false
 	}
-	data, err := encodeCatalogDocument(candidate, cleanup, ordinary)
+	pending := cleanup
+	if len(catalog.foreignCleanup) > 0 {
+		pending = slices.Concat(cleanup, catalog.foreignCleanup)
+	}
+	data, err := encodeCatalogDocument(candidate, pending, ordinary)
 	if err != nil {
 		return err
 	}
@@ -587,21 +641,8 @@ func (catalog *Catalog) commitWithOrdinary(ctx context.Context, candidate map[co
 		return document.NewFailure(document.FailureSizeLimitExceeded, nil)
 	}
 	if catalog.fallbackPath != "" {
-		source, exists, err := catalog.store.Read(ctx, catalog.fallbackPath, catalogFileSizeLimit)
-		if err != nil {
+		if err := catalog.checkFallback(ctx); err != nil {
 			return err
-		}
-		if exists != catalog.fallbackExists || sha256.Sum256(source) != catalog.fallbackHash {
-			return document.NewFailure(document.FailureConflict, nil)
-		}
-		// Replace only the validated obsolete file seen at open, or an
-		// absent target. Never preserve a second permanent plaintext copy.
-		current, exists, err := catalog.store.Read(ctx, catalog.path, catalogFileSizeLimit)
-		if err != nil {
-			return err
-		}
-		if exists != (catalog.displacedAlpha != nil) || (exists && sha256.Sum256(current) != *catalog.displacedAlpha) {
-			return document.NewFailure(document.FailureConflict, nil)
 		}
 	} else if ordinary != nil && !catalog.ordinary.Load().explicit && len(catalog.migrationOriginal) == 0 {
 		original, exists, err := catalog.store.Read(ctx, catalog.path, catalogFileSizeLimit)

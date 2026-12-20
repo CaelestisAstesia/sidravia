@@ -8,7 +8,7 @@ import 'gui_settings_storage_stub.dart'
     if (dart.library.io) 'gui_settings_storage_io.dart'
     as platform;
 
-Future<GuiSettingsStore> productionGuiSettingsStore({
+Future<({GuiSettingsStore store, bool portable})> productionGuiSettings({
   String namespace = '',
 }) async {
   final description = platform.usesDesktopLayoutDescription

@@ -16,7 +16,7 @@ func newConfigCommand(deps commandDependencies) *cobra.Command {
 
 	var create configcmd.CreateOptions
 	createCommand := &cobra.Command{Use: "create", Short: "创建认证配置", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		if !validPasswordStorageFlag(create.PasswordStorage) {
+		if cmd.Flags().Changed("password-storage") && !validPasswordStorageFlag(create.PasswordStorage) {
 			return errCommandUsage
 		}
 		create.ProtocolOverrideFileSet = cmd.Flags().Changed("protocol-override-file")
@@ -39,7 +39,7 @@ func newConfigCommand(deps commandDependencies) *cobra.Command {
 	createCommand.Flags().StringVar(&create.Profile, "profile", "", "Profile ID")
 	createCommand.Flags().StringVar(&create.Username, "username", "", "账号")
 	createCommand.Flags().BoolVar(&create.PasswordStdin, "password-stdin", false, "从 stdin 读取密码")
-	createCommand.Flags().StringVar(&create.PasswordStorage, "password-storage", "keyring", "密码存储方式（keyring 或 plaintext）")
+	createCommand.Flags().StringVar(&create.PasswordStorage, "password-storage", "", "密码存储方式（keyring 或 plaintext）")
 	createCommand.Flags().BoolVar(&create.AllowInsecure, "allow-insecure-storage", false, "允许未保护存储")
 	createCommand.Flags().BoolVar(&create.AutoLogin, "auto-login", false, "自动登录")
 	createCommand.Flags().BoolVar(&create.AutoReconnect, "auto-reconnect", true, "自动重连")
@@ -109,15 +109,15 @@ func newConfigCommand(deps commandDependencies) *cobra.Command {
 	updateCommand.Flags().BoolVar(&update.ClearProtocolOverride, "clear-protocol-override", false, "清除已保存的协议上下文 Override；保存后结束旧 Session，不会自动连接")
 
 	var password configcmd.PasswordOptions
-	passwordCommand := &cobra.Command{Use: "set-password <configuration-id>", Short: "更新认证密码", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
-		if !validPasswordStorageFlag(password.PasswordStorage) {
+	passwordCommand := &cobra.Command{Use: "set-password <configuration-id>", Short: "更新认证密码", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed("password-storage") && !validPasswordStorageFlag(password.PasswordStorage) {
 			return errCommandUsage
 		}
 		password.ID = args[0]
 		return wrapCommandOperation(deps.configSetPassword(password))
 	}}
 	passwordCommand.Flags().BoolVar(&password.PasswordStdin, "password-stdin", false, "从 stdin 读取密码")
-	passwordCommand.Flags().StringVar(&password.PasswordStorage, "password-storage", "keyring", "密码存储方式（keyring 或 plaintext）")
+	passwordCommand.Flags().StringVar(&password.PasswordStorage, "password-storage", "", "密码存储方式（keyring 或 plaintext）")
 	passwordCommand.Flags().BoolVar(&password.AllowInsecure, "allow-insecure-storage", false, "允许未保护存储")
 
 	var yes, allowRemove bool

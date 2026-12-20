@@ -217,7 +217,7 @@ sidraviactl auth start --session SESSION_ID
 
 **修改认证输入可能结束旧会话。** 账号、机构、网卡绑定或协议覆写实际变化后，旧会话会退役，需要重新连接；调用 `set-password` 即使输入相同密码，也会清理旧会话。仅修改显示名称或自动连接偏好，不会立即替换当前会话。
 
-`config create` 和 `config set-password` 默认使用 `--password-storage keyring`，可指定 `--password-storage plaintext` 保存为明文。保存与备份前请了解[数据与隐私](privacy.md#账号与密码)。
+便携版 `config create` 默认保存明文密码，`config set-password` 默认沿用原保存方式。普通安装版默认使用系统密钥环。可指定 `--password-storage keyring` 或 `--password-storage plaintext`，Windows 系统服务只支持密钥环。保存与备份前请了解[数据与隐私](privacy.md#账号与密码)。
 
 ## 创建参数、脚本与多配置
 

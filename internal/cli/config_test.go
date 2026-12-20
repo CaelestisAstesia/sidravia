@@ -37,3 +37,22 @@ func TestUpdateAndRemoveExposeExplicitInsecureStorageConsent(t *testing.T) {
 		t.Fatal("remove consent lost")
 	}
 }
+
+func TestPasswordStorageDelegatesOnlyOmittedFlags(t *testing.T) {
+	for _, args := range [][]string{{"config", "create"}, {"config", "set-password", "daily"}} {
+		for _, mode := range []string{"", "keyring", "plaintext"} {
+			got := "not called"
+			deps := commandDependencies{output: &bytes.Buffer{}, configCreate: func(o configcmd.CreateOptions) error { got = o.PasswordStorage; return nil }, configSetPassword: func(o configcmd.PasswordOptions) error { got = o.PasswordStorage; return nil }}
+			input := args
+			if mode != "" {
+				input = append(input, "--password-storage", mode)
+			}
+			if err := runCommand(input, deps); err != nil || got != mode {
+				t.Fatalf("%v: got %q, err %v", input, got, err)
+			}
+			if err := runCommand(append(args, "--password-storage="), deps); err == nil {
+				t.Fatal("explicit empty storage accepted")
+			}
+		}
+	}
+}

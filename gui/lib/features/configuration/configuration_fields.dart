@@ -93,11 +93,11 @@ extension _ConfigurationFields on ConfigurationPageState {
           savedStorage: _savedPasswordStorage,
           storage: _passwordStorage,
           onStorageChanged: _supportsPasswordStorage
-              ? (value) => update(() => _passwordStorage = value)
+              ? (value) => update(() => _storageChoice = value)
               : null,
           onCancel: () => update(() {
             _passwordError = null;
-            _passwordStorage = ConfigurationPasswordStorage.keyring;
+            _storageChoice = null;
           }),
         ),
         NetworkBindingSection(

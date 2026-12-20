@@ -71,13 +71,18 @@ type catalogDocumentOutput struct {
 
 func (entry *credentialCleanup) UnmarshalJSON(data []byte) error {
 	var wire struct {
+		Scope          json.RawMessage           `json:"portableScope"`
 		Reference      credentialstore.Reference `json:"reference"`
 		WriteUncertain json.RawMessage           `json:"writeUncertain"`
 	}
-	if err := decodeCatalogObject(data, &wire, []string{"reference", "writeUncertain"}); err != nil {
+	if err := decodeCatalogObject(data, &wire, []string{"reference", "writeUncertain", "portableScope"}); err != nil {
 		return err
 	}
 	if !wire.Reference.Valid() {
+		return persistence.NewFailure(persistence.FailureInvalidDocument, nil)
+	}
+	var scope credentialstore.Reference
+	if len(wire.Scope) != 0 && (json.Unmarshal(wire.Scope, &scope) != nil || !scope.Valid()) {
 		return persistence.NewFailure(persistence.FailureInvalidDocument, nil)
 	}
 	var uncertain *bool
@@ -86,7 +91,7 @@ func (entry *credentialCleanup) UnmarshalJSON(data []byte) error {
 			return persistence.NewFailure(persistence.FailureInvalidDocument, nil)
 		}
 	}
-	*entry = credentialCleanup{Reference: wire.Reference, WriteUncertain: uncertain != nil && *uncertain}
+	*entry = credentialCleanup{Scope: string(scope), Reference: wire.Reference, WriteUncertain: uncertain != nil && *uncertain}
 	return nil
 }
 

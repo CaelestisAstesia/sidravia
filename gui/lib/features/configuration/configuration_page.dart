@@ -56,8 +56,12 @@ class ConfigurationPageState extends State<ConfigurationPage> {
       const NetworkBindingPolicy.automatic();
   bool _credentialStored = false, _prompting = false;
   ConfigurationPasswordStorage? _savedPasswordStorage;
-  ConfigurationPasswordStorage _passwordStorage =
-      ConfigurationPasswordStorage.keyring;
+  ConfigurationPasswordStorage? _storageChoice;
+  ConfigurationPasswordStorage get _passwordStorage =>
+      _storageChoice ??
+      (widget.controller.portable
+          ? _savedPasswordStorage ?? ConfigurationPasswordStorage.plaintext
+          : ConfigurationPasswordStorage.keyring);
   String? _saveResult;
   final _overrideText = OverrideTextController();
   String? _version, _savedOverride, _overrideError;
@@ -273,7 +277,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
       _originalBinding = _binding;
       _credentialStored = config.credentialStored;
       _savedPasswordStorage = config.passwordStorage;
-      _passwordStorage = ConfigurationPasswordStorage.keyring;
+      _storageChoice = null;
       _password.clear();
       _clearOverride = _overrideEdited = _saveUnconfirmed = _targetChanged =
           false;
@@ -481,6 +485,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
     _originalBinding = _binding;
     _credentialStored = c?.credentialStored ?? false;
     _savedPasswordStorage = c?.passwordStorage;
+    _storageChoice = null;
     _hydrated = true;
   }
 
@@ -814,7 +819,11 @@ class ConfigurationPageState extends State<ConfigurationPage> {
             ? '保存会清除协议覆写并结束关联的旧会话。学校配置或协议仍不可用。'
             : '更改协议覆写会结束关联的旧会话。仅保存后不会自动连接。',
       if (savesPassword)
-        storage == ConfigurationPasswordStorage.plaintext
+        widget.controller.portable
+            ? (storage == ConfigurationPasswordStorage.plaintext
+                  ? '密码将以明文保存在便携目录中，复制目录也会复制密码。'
+                  : '密钥环密码仅供当前目录使用。移动或复制目录后需重新输入。')
+            : storage == ConfigurationPasswordStorage.plaintext
             ? '密码将以明文保存在权限受限的配置文件中。'
             : '若确认当前环境没有系统密钥环，密码将以明文保存在权限受限的配置文件中。',
     ];
@@ -892,9 +901,7 @@ class ConfigurationPageState extends State<ConfigurationPage> {
             'institutionProfileId': profile,
           if (_creating || username != _originalUsername) 'username': username,
           if (_creating || password.isNotEmpty) 'password': password,
-          if (savesPassword &&
-              storage == ConfigurationPasswordStorage.plaintext)
-            'passwordStorage': storage.name,
+          if (savesPassword) 'passwordStorage': storage.name,
           if (_creating || _binding != _originalBinding)
             'networkBindingPolicy': _binding.toJson(),
           if (_creating) 'autoLogin': false,

@@ -136,9 +136,9 @@ void main() {
         final appearance = app.appearance!;
         appearance.value = ThemeMode.dark;
         await appearance.settled;
-        final restored = await (await productionGuiSettingsStore(
+        final restored = await (await productionGuiSettings(
           namespace: namespace,
-        )).read();
+        )).store.read();
         expect(restored!.appearanceMode, GuiAppearanceMode.dark);
         const window = MethodChannel('sidravia/window');
         await tester.pump();

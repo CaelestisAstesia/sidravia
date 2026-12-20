@@ -3,7 +3,7 @@ import 'package:sidravia_gui/preferences/gui_settings.dart';
 bool get usesDesktopLayoutDescription => false;
 
 bool get needsPrivateGuiDirectory => false;
-GuiSettingsStore createPlatformGuiSettingsStore({
+({GuiSettingsStore store, bool portable}) createPlatformGuiSettingsStore({
   String namespace = '',
   String? privateDirectory,
   String? desktopDescription,

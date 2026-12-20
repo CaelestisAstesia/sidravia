@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"sidravia/internal/connection/configstore/credentialstore"
+	"sidravia/internal/document"
 	"sidravia/internal/document/securefile"
 	"sidravia/internal/installation/layout"
 )
@@ -61,11 +63,11 @@ func TestActiveCatalogFallback(t *testing.T) {
 				}
 			}
 			if tc == "alpha collision" {
-				if _, err := OpenActiveCatalog(ctx, store, active, previous, backend, true); err == nil {
+				if _, err := OpenActiveCatalog(ctx, store, layout.Layout{ConfigurationsPath: active, Mode: layout.ModeInstalled}, backend, true); err == nil {
 					t.Fatal("service accepted desktop alpha")
 				}
 			}
-			c, err := OpenActiveCatalog(ctx, store, active, previous, backend, false)
+			c, err := OpenActiveCatalog(ctx, store, layout.Layout{ConfigurationsPath: active, Mode: layout.ModeInstalled}, backend, false)
 			if tc == "future" || tc == "corrupt" {
 				if err == nil {
 					t.Fatal("unexpected fallback")
@@ -122,7 +124,7 @@ func TestActiveCatalogFallback(t *testing.T) {
 			if err != nil || !bytes.Equal(before, saved) {
 				t.Fatal("fallback modified")
 			}
-			reopened, err := OpenActiveCatalog(ctx, store, active, previous, backend, false)
+			reopened, err := OpenActiveCatalog(ctx, store, layout.Layout{ConfigurationsPath: active, Mode: layout.ModeInstalled}, backend, false)
 			if err != nil || reopened.OrdinaryAutomation().AutoLogin || !reopened.OrdinaryAutomation().AutoReconnect {
 				t.Fatal("did not prefer active catalog", err)
 			}
@@ -146,7 +148,7 @@ func TestAlphaReplacementOnlyOnSuccessfulDesktopCommit(t *testing.T) {
 	ctx := t.Context()
 	root := t.TempDir()
 	target := filepath.Join(root, layout.ConfigurationsFileName)
-	previous := filepath.Join(root, layout.PreviousConfigurationsFileName)
+
 	original := legacyCatalogFixture()
 	if err := os.WriteFile(target, original, 0600); err != nil {
 		t.Fatal(err)
@@ -157,7 +159,7 @@ func TestAlphaReplacementOnlyOnSuccessfulDesktopCommit(t *testing.T) {
 	}
 	store := &interruptedAlphaStore{SecureStore: secure, failure: errors.New("interrupted")}
 	_, _, wallet, _ := newCredentialCatalogTest(t)
-	c, err := OpenActiveCatalog(ctx, store, target, previous, wallet, false)
+	c, err := OpenActiveCatalog(ctx, store, layout.Layout{ConfigurationsPath: target, Mode: layout.ModeInstalled}, wallet, false)
 	if err != nil || len(c.records) != 0 {
 		t.Fatal("unexpected alpha import", err)
 	}
@@ -173,11 +175,176 @@ func TestAlphaReplacementOnlyOnSuccessfulDesktopCommit(t *testing.T) {
 	if _, err = c.UpdateOrdinaryAutomation(ctx, update, false); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := OpenActiveCatalog(ctx, store, target, previous, wallet, false)
+	reopened, err := OpenActiveCatalog(ctx, store, layout.Layout{ConfigurationsPath: target, Mode: layout.ModeInstalled}, wallet, false)
 	if err != nil || !reopened.HasOrdinaryAutomation() || len(reopened.records) != 0 {
 		t.Fatal("retry did not settle", err)
 	}
 	if _, err = os.Stat(filepath.Join(root, layout.AlphaBackupName)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("unexpected permanent backup", err)
+	}
+}
+
+func TestPortableCredentialScopeAndDefaults(t *testing.T) {
+	ctx := t.Context()
+	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, wallet, _ := newCredentialCatalogTest(t)
+	open := func(path string) *Catalog {
+		c, err := OpenActiveCatalog(ctx, store, layout.Layout{Mode: layout.ModePortable, ConfigurationsPath: path}, wallet, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	source := filepath.Join(t.TempDir(), layout.ConfigurationsFileName)
+	copyPath := filepath.Join(t.TempDir(), layout.ConfigurationsFileName)
+	c := open(source)
+	if _, err = c.Create(ctx, credentialConfig(), "plain", false); err != nil {
+		t.Fatal(err)
+	}
+	assertStoredPassword(t, open(source), StoragePlaintext, "plain")
+	if wallet.putCalls != 0 {
+		t.Fatal("unexpected wallet write")
+	}
+	wallet.putErr = credentialstore.CodeNoProvider
+	if _, err = c.SetPasswordWithStorage(ctx, "campus", "secret", false, StorageKeyring); !errors.Is(err, credentialstore.CodeUnavailable) {
+		t.Fatal(err)
+	}
+	assertStoredPassword(t, open(source), StoragePlaintext, "plain")
+	wallet.putErr = nil
+	if _, err = c.SetPasswordWithStorage(ctx, "campus", "secret", false, StorageKeyring); err != nil {
+		t.Fatal(err)
+	}
+	assertStoredPassword(t, open(source), StorageKeyring, "secret")
+	original := wallet.lastWritten
+	data, err := os.ReadFile(source)
+	if err != nil || bytes.Contains(data, []byte("secret")) || bytes.Contains(data, []byte(original)) {
+		t.Fatal("portable keyring scope leaked")
+	}
+	if err = os.WriteFile(copyPath, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	other := open(copyPath)
+	if _, _, err = other.Resolve(ctx, "campus"); !errors.Is(err, credentialstore.CodeMissing) {
+		t.Fatal("copy reused original", err)
+	}
+	wallet.onDelete = func(ref credentialstore.Reference) {
+		if ref == original {
+			t.Fatal("copy retired original")
+		}
+	}
+	if _, err = other.SetPassword(ctx, "campus", "replacement", false); err != nil {
+		t.Fatal(err)
+	}
+	assertStoredPassword(t, open(copyPath), StorageKeyring, "replacement")
+	assertStoredPassword(t, open(source), StorageKeyring, "secret")
+	if err = other.Delete(ctx, "campus", currentCatalogVersion(t, other, "campus")); err != nil {
+		t.Fatal(err)
+	}
+	if len(wallet.items) != 1 || string(wallet.items[original]) != "secret" {
+		t.Fatal("unexpected wallet state")
+	}
+}
+
+func TestRecoveryChecksFallbackBeforeDeleting(t *testing.T) {
+	ctx := t.Context()
+	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, wallet, _ := newCredentialCatalogTest(t)
+	paths := layout.Layout{Mode: layout.ModeInstalled, ConfigurationsPath: filepath.Join(t.TempDir(), layout.ConfigurationsFileName)}
+	previous := paths.PreviousCatalog(false)
+	c, err := OpenCatalogWithCredentials(ctx, store, previous, wallet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Create(ctx, credentialConfig(), "secret", false); err != nil {
+		t.Fatal(err)
+	}
+	active, err := os.ReadFile(previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wallet.deleteErr = credentialstore.CodeLocked
+	if err = c.Delete(ctx, "campus", currentCatalogVersion(t, c, "campus")); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := OpenActiveCatalog(ctx, store, paths, wallet, false)
+	if err != nil || len(pending.credentialCleanup) != 1 {
+		t.Fatal("missing pending entry", err)
+	}
+	if err = os.WriteFile(paths.ConfigurationsPath, active, 0600); err != nil {
+		t.Fatal(err)
+	}
+	wallet.deleteErr = nil
+	wallet.onDelete = func(credentialstore.Reference) { t.Fatal("deleted before checking for conflicting file") }
+	if err = pending.RecoverCredentials(ctx); !credentialTestDocumentFailure(err, document.FailureConflict) {
+		t.Fatal(err)
+	}
+	reopened, err := OpenActiveCatalog(ctx, store, paths, wallet, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStoredPassword(t, reopened, StorageKeyring, "secret")
+}
+
+func TestPortableCopiedReservationsDoNotBlockNewWrites(t *testing.T) {
+	ctx := t.Context()
+	store, err := securefile.NewSecureStore(securefile.SecureStoreOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, wallet, _ := newCredentialCatalogTest(t)
+	open := func(dir string) *Catalog {
+		paths := layout.Layout{Mode: layout.ModePortable, ConfigurationsPath: filepath.Join(dir, layout.ConfigurationsFileName)}
+		c, err := OpenActiveCatalog(ctx, store, paths, wallet, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	original, copyDir := t.TempDir(), t.TempDir()
+	source := open(original)
+	// A pre-scope reservation must remain inert even at the original path.
+	const legacy credentialstore.Reference = "0123456789abcdef0123456789abcdef"
+	entries := []credentialCleanup{{Reference: legacy, WriteUncertain: true}}
+	for range maxUncertainCredentialWrites {
+		ref, err := newConfigurationVersion()
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries = source.appendCredentialCleanup(entries, credentialstore.Reference(ref), true)
+	}
+	if err = source.commitCatalog(ctx, source.records, entries, false); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(source.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(copyDir, layout.ConfigurationsFileName), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	wallet.onDelete = func(credentialstore.Reference) { t.Fatal("scheduled a foreign reservation") }
+	other := open(copyDir)
+	if err = other.RecoverCredentials(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = other.CreateWithStorage(ctx, credentialConfig(), "replacement", CreateOptions{StorageMode: StorageKeyring}); err != nil {
+		t.Fatal(err)
+	}
+	if len(open(copyDir).foreignCleanup) != len(entries) {
+		t.Fatal("dropped original journal")
+	}
+	originalCatalog := open(original)
+	if len(originalCatalog.foreignCleanup) != 1 || originalCatalog.foreignCleanup[0].Reference != legacy {
+		t.Fatal("legacy reservation became active")
+	}
+	wallet.onDelete = nil
+	if _, err = originalCatalog.CreateWithStorage(ctx, credentialConfig(), "original", CreateOptions{StorageMode: StorageKeyring}); !errors.Is(err, ErrCredentialCleanupPending) {
+		t.Fatal("lost original uncertain write limit", err)
 	}
 }

@@ -32,6 +32,7 @@ typedef IpcConnector = Future<SidraviaIpcClient> Function(
 class GuiController extends ChangeNotifier {
   GuiController({
     required this.bootstrapper,
+    this.portable = false,
     this.connector = connectWebSocketIpc,
     this.pollDelay = const Duration(seconds: 3),
     this.stopTimeout = const Duration(seconds: 4),
@@ -40,6 +41,7 @@ class GuiController extends ChangeNotifier {
   }) : presentationClock = presentationClock ?? ConnectionClock();
 
   final GuiBootstrapper bootstrapper;
+  final bool portable;
   final IpcConnector connector;
   final Duration pollDelay;
   final Duration stopTimeout;

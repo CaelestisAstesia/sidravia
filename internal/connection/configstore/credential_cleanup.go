@@ -18,6 +18,7 @@ const maxUncertainCredentialWrites = 32
 // outcome is uncertain, a single negative lookup cannot prove a late put
 // will not finish. Retired, previously committed entries have no such race.
 type credentialCleanup struct {
+	Scope          string                    `json:"portableScope,omitempty"`
 	Reference      credentialstore.Reference `json:"reference"`
 	WriteUncertain bool                      `json:"writeUncertain,omitempty"`
 }
@@ -32,11 +33,11 @@ func (catalog *Catalog) uncertainCredentialWrites() int {
 	return total
 }
 
-func appendCredentialCleanup(cleanup []credentialCleanup, ref credentialstore.Reference, writeUncertain bool) []credentialCleanup {
+func (catalog *Catalog) appendCredentialCleanup(cleanup []credentialCleanup, ref credentialstore.Reference, writeUncertain bool) []credentialCleanup {
 	if ref == "" {
 		return cleanup
 	}
-	return append(slices.Clone(cleanup), credentialCleanup{Reference: ref, WriteUncertain: writeUncertain})
+	return append(slices.Clone(cleanup), credentialCleanup{Scope: catalog.walletScope, Reference: ref, WriteUncertain: writeUncertain})
 }
 
 // CredentialCleanupWake coalesces notifications of durable cleanup work.
@@ -67,7 +68,7 @@ func (catalog *Catalog) WaitForCredentialCleanupChange(ctx context.Context) erro
 	if !ok || ref == "" {
 		return credentialstore.CodeUnsupported
 	}
-	return knownCredentialStatus(watcher.WaitForChange(ctx, ref))
+	return knownCredentialStatus(watcher.WaitForChange(ctx, catalog.walletReference(ref)))
 }
 
 func (catalog *Catalog) RecoverCredentials(ctx context.Context) error {
@@ -134,7 +135,7 @@ func (catalog *Catalog) commitClear(ctx context.Context, owners map[credentialst
 	}
 	for _, record := range catalog.records {
 		if record.reference != "" && owners[record.reference] == catalog {
-			pending = append(pending, credentialCleanup{Reference: record.reference})
+			pending = append(pending, credentialCleanup{Scope: catalog.walletScope, Reference: record.reference})
 		}
 	}
 	return catalog.commitCatalog(ctx, make(map[connectionconfig.ID]catalogRecord), pending, false)
@@ -184,11 +185,14 @@ func (catalog *Catalog) recoverCredentialBatch(ctx context.Context, limit int, p
 			outcome = errors.Join(outcome, ctx.Err())
 			break
 		}
+		if err := catalog.checkFallback(ctx); err != nil {
+			return errors.Join(outcome, err)
+		}
 		index := catalog.cleanupCursor % len(current)
 		entry := current[index]
 		catalog.cleanupCursor = index + 1
 		attempted++
-		err := knownCredentialStatus(catalog.backend.Delete(ctx, entry.Reference))
+		err := knownCredentialStatus(catalog.backend.Delete(ctx, catalog.walletReference(entry.Reference)))
 		switch {
 		case err == nil || !entry.WriteUncertain && errors.Is(err, credentialstore.CodeMissing):
 			done[entry.Reference] = true

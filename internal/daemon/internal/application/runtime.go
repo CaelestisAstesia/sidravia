@@ -57,9 +57,12 @@ func Open(
 			service.InstitutionProfilesDirectory != paths.Profiles {
 			return nil, fmt.Errorf("sidraviad: invalid Windows service data layout: %w", launchcontract.ErrInvalidOptions)
 		}
-		configurations, err = configstore.OpenActiveCatalog(ctx, store, paths.Configurations, service.PreviousCatalog(true), credentialstore.New(*service), true)
+		configurations, err = configstore.OpenActiveCatalog(ctx, store, *service, credentialstore.New(*service), true)
 	} else if paths.CredentialLayout != nil {
-		configurations, err = configstore.OpenActiveCatalog(ctx, store, paths.Configurations, paths.CredentialLayout.PreviousCatalog(false), credentialstore.New(*paths.CredentialLayout), false)
+		if paths.CredentialLayout.ConfigurationsPath != paths.Configurations {
+			return nil, fmt.Errorf("sidraviad: inconsistent credential layout")
+		}
+		configurations, err = configstore.OpenActiveCatalog(ctx, store, *paths.CredentialLayout, credentialstore.New(*paths.CredentialLayout), false)
 	} else {
 		configurations, err = configstore.OpenCatalog(ctx, store, paths.Configurations)
 	}

@@ -98,7 +98,7 @@ GuiSettingsLocation resolveLinuxGuiSettings({
   );
 }
 
-GuiSettingsStore createPlatformGuiSettingsStore({
+({GuiSettingsStore store, bool portable}) createPlatformGuiSettingsStore({
   String namespace = '',
   String? privateDirectory,
   String? desktopDescription,
@@ -124,10 +124,13 @@ GuiSettingsStore createPlatformGuiSettingsStore({
       File(executable).parent.path,
       Platform.isWindows ? 'sidraviamanager.exe' : 'sidraviamanager',
     );
-    return FileGuiSettingsStore(
-      location.path,
-      coordinateCleanup: location.mode == 'installed' && namespace.isEmpty,
-      confirmWrite: () => _confirmLayout(manager, location.mode),
+    return (
+      portable: location.mode == 'portable',
+      store: FileGuiSettingsStore(
+        location.path,
+        coordinateCleanup: location.mode == 'installed' && namespace.isEmpty,
+        confirmWrite: () => _confirmLayout(manager, location.mode),
+      ),
     );
   }
   if (needsPrivateGuiDirectory &&
@@ -139,7 +142,10 @@ GuiSettingsStore createPlatformGuiSettingsStore({
     final root = namespace.isEmpty
         ? privateDirectory
         : '$privateDirectory/namespaces/$namespace';
-    return FileGuiSettingsStore('$root/preferences.json');
+    return (
+      portable: false,
+      store: FileGuiSettingsStore('$root/preferences.json'),
+    );
   }
   throw UnsupportedError(
     'GUI preference storage is unsupported on this platform',

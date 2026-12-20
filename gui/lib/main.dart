@@ -36,10 +36,11 @@ Future<void> main([List<String> args = const []]) async {
   if (namespace == null) exit(2);
   // GuiPreferences restoration is independent of bootstrap/IPC readiness.
   late final GuiPreferences appearance;
+  var portable = false;
   try {
-    appearance = GuiPreferences(
-      store: await productionGuiSettingsStore(namespace: namespace),
-    );
+    final settings = await productionGuiSettings(namespace: namespace);
+    portable = settings.portable;
+    appearance = GuiPreferences(store: settings.store);
   } on Object {
     appearance = GuiPreferences(store: UnavailableGuiSettingsStore());
   }
@@ -71,6 +72,7 @@ Future<void> main([List<String> args = const []]) async {
   runApp(
     SidraviaApp(
       controller: GuiController(
+        portable: portable,
         connector: platform.connectIpc,
         bootstrapper: platform.supportsLocalBootstrap
             ? ProcessGuiBootstrap(

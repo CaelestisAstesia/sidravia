@@ -388,7 +388,10 @@ func decodeConfigurationList(data []byte) (contract.ConfigurationListResult, err
 }
 
 func writePasswordStorageNotice(deps dependencies, mode string) error {
-	notice := "默认使用系统密钥环。确认环境没有系统密钥环时，密码将以明文保存在受文件权限保护的配置文件中。\n"
+	notice := "便携版新配置默认在程序目录内保存明文密码，修改密码时沿用原保存方式。安装版默认使用系统密钥环，无密钥环服务时普通用户版可能保存明文。\n"
+	if mode == "keyring" {
+		notice = "使用系统密钥环。便携版移动或复制后需要重新输入密码，普通用户安装版没有密钥环服务时可能保存明文。\n"
+	}
 	if mode == "plaintext" {
 		notice = "密码将以明文保存在受文件权限保护的配置文件中。\n"
 	}

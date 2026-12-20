@@ -470,7 +470,7 @@ void main() {
       await tester.pumpAndSettle();
       await _tap(tester, find.text('保存修改'));
       await _tap(tester, find.text('保存'));
-      expect(client.submission!.containsKey('passwordStorage'), isFalse);
+      expect(client.submission!['passwordStorage'], 'keyring');
       expect(client.passwordStorage, ConfigurationPasswordStorage.keyring);
       await _openConfiguration(tester);
       expect(find.text('已保存密码（系统密钥环）'), findsOneWidget);
@@ -481,6 +481,73 @@ void main() {
       client.dispose();
     }
   });
+
+  for (final (useWallet, dark) in [
+    (false, false),
+    (true, false),
+    (false, true),
+    (true, true),
+  ]) {
+    testWidgets(
+      'portable password choice and warning keyring=$useWallet dark=$dark',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = dark
+            ? const Size(360, 680)
+            : const Size(960, 720);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final client = _OverrideClient()..exists = false;
+        final controller = GuiController(
+          portable: true,
+          bootstrapper: OfflineDemoBootstrap(),
+          connector: (_) async => client,
+        );
+        await controller.start();
+        try {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: dark ? ThemeData.dark() : ThemeData.light(),
+              home: SidraviaShell(controller: controller),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await _openConfiguration(tester);
+          expect(find.text('本地明文存储'), findsOneWidget);
+          if (useWallet) {
+            await _tap(
+              tester,
+              find.byKey(const ValueKey('password-storage-switch')),
+            );
+          }
+          await tester.enterText(find.byType(TextField).first, 'student01');
+          await tester.enterText(
+            find.byType(TextField).last,
+            'synthetic-password',
+          );
+          await tester.pumpAndSettle();
+          await _tap(tester, find.text('保存修改'));
+          expect(
+            find.textContaining(useWallet ? '移动或复制目录后需重新输入' : '复制目录也会复制密码'),
+            findsOneWidget,
+          );
+          await _tap(tester, find.text('保存'));
+          expect(
+            client.submission!['passwordStorage'],
+            useWallet ? 'keyring' : 'plaintext',
+          );
+          await _openConfiguration(tester);
+          await _tap(tester, find.text('更改'));
+          expect(find.text(useWallet ? '系统密钥环' : '本地明文存储'), findsOneWidget);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await controller.close();
+          controller.dispose();
+          client.dispose();
+        }
+      },
+    );
+  }
 
   testWidgets('default password storage reports fallback from the receipt', (
     tester,
@@ -502,7 +569,7 @@ void main() {
       await tester.pumpAndSettle();
       await _tap(tester, find.text('保存修改'));
       await _tap(tester, find.text('保存'));
-      expect(client.submission!.containsKey('passwordStorage'), isFalse);
+      expect(client.submission!['passwordStorage'], 'keyring');
       expect(controller.notice, '系统密钥环不可用，密码已用明文保存在权限受限的配置文件中。');
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
