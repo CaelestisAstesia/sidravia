@@ -18,7 +18,9 @@ Windows 和 Linux 的 `sidraviactl update check` 在 CTL 进程内检查更新�
 
 GUI 与 CTL 通过本机 IPC 调用后台。客户端不直接改写后台配置文件；维护工具不拥有认证会话。
 
-通信契约在 `internal/ipc/contract` 中定义。排查连接问题时，先区分后台管理方式和实际传输。Linux 使用的 Unix 域套接字、Windows 系统服务的命名管道以及本机回环 WebSocket 有不同的端点和身份检查。传输建立成功后还需核对连接的后台实例。
+通信契约在 `internal/ipc/contract` 中定义。桌面 GUI 和 CTL 按操作系统选择本机传输。Linux 使用 Unix 域套接字，Windows 使用命名管道。应用管理、独立后台和系统服务共用各自系统的传输方式，原生连接失败时不会切换到回环 WebSocket。
+
+应用管理和独立后台通过私有运行记录识别当前进程，并在同一连接上验证后台实例。Linux 用户服务沿用这套验证。Windows 系统服务另外核对服务控制管理器登记的进程、服务身份和获授权的管理者。保留的回环 WebSocket 监听用于迁移期的旧工具。
 
 ## 对象与状态归属
 

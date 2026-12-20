@@ -20,7 +20,7 @@ func listenLinuxCandidate(ctx context.Context, cfg Config) (*localHost, error) {
 		return nil, fmt.Errorf("host: listen native IPC: %w", err)
 	}
 	host := startLocal(ctx, listener, func(ctx context.Context, raw net.Conn) (transport.Connection, error) {
-		return unixsocket.AcceptGeneration(ctx, raw, cfg.Token, cfg.BuildID)
+		return transport.AcceptGeneration(ctx, raw, cfg.Token, cfg.BuildID)
 	}, cfg)
 	host.unixSocket = listener.Addr().String()
 	return host, nil

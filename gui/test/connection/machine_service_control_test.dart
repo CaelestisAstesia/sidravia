@@ -260,8 +260,10 @@ void main() {
     tester,
   ) async {
     final manager = OperatorManager()..running = false;
-    final controller = GuiController(bootstrapper: manager)
-      ..bindUserService(manager);
+    final controller = GuiController(
+      bootstrapper: manager,
+      connector: (_) => fail('unexpected IPC connection'),
+    )..bindUserService(manager);
     await controller.start();
     await tester.pump();
     final home = controller.connectionPresentation;

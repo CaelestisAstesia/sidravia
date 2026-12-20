@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 import 'package:sidravia_gui/ipc/message_ipc_client.dart';
 import 'package:sidravia_gui/ipc/web_socket_ipc_client.dart';
+import 'package:sidravia_gui/platform/ipc/windows_pipe_ipc.dart';
 import 'package:sidravia_gui/main.dart' as production;
 
 // Only the owned portable bundle prepared by windows_gui_ipc_acceptance.ps1 is allowed.
@@ -64,9 +66,31 @@ void main() {
       expect(boot.value, isA<ApplicationBootstrap>());
       final desktop = boot.value as ApplicationBootstrap;
       expect(desktop.daemonPid, initial.daemon.pid);
+      expect(desktop.endpoint.scheme, 'npipe');
+      final generation = desktop.endpoint.path.substring(1);
+      final stale =
+          (generation.startsWith('0') ? '1' : '0') + generation.substring(1);
+      final denied = await Process.run('${root.path}/sidraviad.exe', [
+        'gui',
+        'user-stream',
+        stale,
+      ], stdoutEncoding: null);
+      expect(denied.exitCode, 15);
+      expect(denied.stdout, isEmpty);
+      final pipe = await connectWindowsPipeIpc(desktop);
+      try {
+        expect((await pipe.daemonStatus()).pid, desktop.daemonPid);
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        expect((await pipe.daemonStatus()).pid, desktop.daemonPid);
+      } finally {
+        await pipe.close();
+      }
+      events.add('user-pipe/stale-generation-rejected/idle-round-trip');
+      // Legacy authentication must still reject invalid credentials and builds.
+      final legacy = jsonDecode(await runtime.readAsString()) as Map;
       for (final invalidBuild in [false, true]) {
         final rejected = GuiBootstrap(
-          endpoint: desktop.endpoint,
+          endpoint: Uri.parse(legacy['endpoint'] as String),
           token: invalidBuild ? desktop.token : '0' * 64,
           productVersion: boot.value!.productVersion,
           buildId: invalidBuild ? 'r6-mismatch' : boot.value!.buildId,
@@ -211,7 +235,7 @@ void main() {
       final faultController = GuiController(
         bootstrapper: c.bootstrapper,
         connector: (value) async => _StopAfterMutation(
-          await connectWebSocketIpc(value),
+          await connectWindowsPipeIpc(value),
           () => _until(tester, () => !runtime.existsSync()),
         ),
         pollDelay: const Duration(days: 1),
@@ -287,7 +311,9 @@ void main() {
         'daemon-restart/new-pid/acknowledged-mutation-restored/false-round-trip/new-session-generation',
       );
       final persistedBoot = await c.bootstrapper.bootstrap();
-      final persistedControl = await connectWebSocketIpc(persistedBoot.value!);
+      final persistedControl = await connectWindowsPipeIpc(
+        persistedBoot.value!,
+      );
       try {
         await persistedControl.daemonStop();
       } finally {
@@ -330,7 +356,7 @@ void main() {
         if (!await controller.exitAndDisconnect() && runtime.existsSync()) {
           final result = await controller.bootstrapper.bootstrap();
           if (result.isSuccess) {
-            final client = await connectWebSocketIpc(result.value!);
+            final client = await connectWindowsPipeIpc(result.value!);
             try {
               await client.daemonStop();
             } finally {

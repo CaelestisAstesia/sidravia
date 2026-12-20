@@ -8,15 +8,14 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
-	"os/signal"
-	"syscall"
 
 	"golang.org/x/sys/windows"
 
 	"sidravia/internal/background/instancelock"
 	"sidravia/internal/background/winservice"
 	"sidravia/internal/document/securefile"
+	"sidravia/internal/ipc/transport"
+	"sidravia/internal/ipc/userpipe"
 )
 
 // Run starts the daemon host on Windows.
@@ -71,45 +70,17 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer listener.Close()
 
-	info, err := publishRuntimeInfo(ctx, cfg, listener, store, "")
+	if cfg.ServeLocal == nil {
+		return &startupFailure{"ipc_listen", errors.New("host: missing native handler")}
+	}
+	pipe, err := userpipe.Listen(sid, cfg.Token)
 	if err != nil {
-		return &startupFailure{"ipc_publish", err}
+		return &startupFailure{"ipc_listen", fmt.Errorf("host: listen user pipe: %w", err)}
 	}
-
-	// Ensure runtime info cleanup on all exit paths.
-	defer cleanupRuntimeInfo(cfg.RuntimeInfoPath, info, store, os.Remove)
-
-	if cfg.OnReady != nil {
-		cfg.OnReady()
-	}
-
-	// Start HTTP server.
-	server := &http.Server{
-		Handler: cfg.Handler,
-	}
-	serverErr := make(chan error, 1)
-	go func() {
-		serverErr <- server.Serve(listener)
-	}()
-
-	// Wait for shutdown signal.
-	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	select {
-	case <-sigCtx.Done():
-	case err := <-serverErr:
-		if err != nil && err != http.ErrServerClosed {
-			return fmt.Errorf("host: server: %w", err)
-		}
-	}
-
-	// Graceful shutdown.
-	if err := shutdownHTTPServer(server.Shutdown); err != nil {
-		return err
-	}
-
-	return nil
+	local := startLocal(ctx, pipe, func(ctx context.Context, raw net.Conn) (transport.Connection, error) {
+		return transport.AcceptGeneration(ctx, raw, cfg.Token, cfg.BuildID)
+	}, cfg)
+	return servePublished(ctx, cfg, local, listener, store, func(server *http.Server) error { return shutdownHTTPServer(server.Shutdown) })
 }
 
 // Service startup requires the authorized pipe. Never publish a user runtime

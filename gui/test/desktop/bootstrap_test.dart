@@ -16,6 +16,39 @@ void main() {
   const valid =
       '{"schemaVersion":1,"endpoint":"ws://127.0.0.1:4711/ipc","token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","productVersion":"0.2.0-dev","buildId":"fixture","daemonPid":42,"mode":"desktop"}';
 
+  final windowsValid = valid.replaceFirst(
+    'ws://127.0.0.1:4711/ipc',
+    'npipe:///${'a' * 64}',
+  );
+
+  test('desktop IPC is selected by system across application modes', () {
+    for (final mode in ['desktop', 'headless', 'systemd']) {
+      final web = valid.replaceFirst('desktop', mode);
+      final unix = web.replaceFirst(
+        'ws://127.0.0.1:4711/ipc',
+        'unix:///run/user/1000/sidravia/endpoint.sock',
+      );
+      final pipe = windowsValid.replaceFirst('desktop', mode);
+      for (final transport in [
+        ApplicationTransport.unix,
+        ApplicationTransport.namedPipe,
+      ]) {
+        expect(
+          decodeGuiBootstrap(web, transport: transport).isSuccess,
+          isFalse,
+        );
+        expect(
+          decodeGuiBootstrap(unix, transport: transport).isSuccess,
+          transport == ApplicationTransport.unix,
+        );
+        expect(
+          decodeGuiBootstrap(pipe, transport: transport).isSuccess,
+          transport == ApplicationTransport.namedPipe && mode != 'systemd',
+        );
+      }
+    }
+  });
+
   test('service restart failure accepts only sanitized levels and exit 17', () {
     const document =
         '{"schemaVersion":1,"error":{"code":"service_restart_unconfirmed","message":"用户服务日志等级未确认。已保存等级为 debug，实际运行等级为 后台已停止。请检查用户服务状态后重试。"}}';
@@ -48,7 +81,10 @@ void main() {
     const endpoint = 'unix:///run/user/1000/sidravia/endpoint.sock';
     expect(decodeGuiBootstrap(withEndpoint(endpoint)).isSuccess, isFalse);
     expect(
-      (decodeGuiBootstrap(withEndpoint(endpoint), allowUnix: true).value
+      (decodeGuiBootstrap(
+                withEndpoint(endpoint),
+                transport: ApplicationTransport.unix,
+              ).value
               as ApplicationBootstrap)
           .endpoint
           .toString(),
@@ -61,7 +97,10 @@ void main() {
       'unix:///run/user/1000/endpoint.sock?unexpected=1',
     ]) {
       expect(
-        decodeGuiBootstrap(withEndpoint(rejected), allowUnix: true).isSuccess,
+        decodeGuiBootstrap(
+          withEndpoint(rejected),
+          transport: ApplicationTransport.unix,
+        ).isSuccess,
         isFalse,
         reason: rejected,
       );
@@ -185,7 +224,7 @@ void main() {
   });
 
   test('uses sibling control executable, exact argv, and owner PID', () async {
-    final child = _Process.completed(0, stdout: utf8.encode(valid));
+    final child = _Process.completed(0, stdout: utf8.encode(windowsValid));
     String? executable;
     List<String>? arguments;
     final bootstrap = ProcessGuiBootstrap(
@@ -257,7 +296,7 @@ void main() {
           '${Platform.pathSeparator}fixture${Platform.pathSeparator}Sidravia.exe',
       launch: (_, args, _) async {
         launches.add(args);
-        return _Process.completed(0, stdout: utf8.encode(valid));
+        return _Process.completed(0, stdout: utf8.encode(windowsValid));
       },
     );
     expect((await bootstrap.bootstrap()).isSuccess, isTrue);
@@ -296,7 +335,7 @@ void main() {
         isWindows: () => true,
         launch: (_, _, _) async {
           launched = true;
-          return _Process.completed(0, stdout: utf8.encode(valid));
+          return _Process.completed(0, stdout: utf8.encode(windowsValid));
         },
       ).bootstrap();
       expect(result.failure?.code, 'bootstrap_failed');
@@ -363,7 +402,7 @@ void main() {
     child.exits.complete(0);
     await Future<void>.delayed(Duration.zero);
     expect(child.readersClosed, isFalse);
-    child.stdoutController.add(utf8.encode(valid));
+    child.stdoutController.add(utf8.encode(windowsValid));
     await child.closeReaders();
     expect((await pending).isSuccess, isTrue);
   });
@@ -411,7 +450,7 @@ void main() {
   test('nonzero exit discards stdout and decodes only strict stderr', () async {
     final child = _Process.completed(
       12,
-      stdout: utf8.encode(valid),
+      stdout: utf8.encode(windowsValid),
       stderr: utf8.encode(
         '{"schemaVersion":1,"error":{"code":"mode_conflict","message":"其他运行模式正在使用后台服务"}}',
       ),

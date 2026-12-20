@@ -5,7 +5,7 @@ import 'dart:io';
 
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
-import 'package:sidravia_gui/ipc/web_socket_ipc_client.dart';
+import 'package:sidravia_gui/platform/ipc/unix_socket_ipc.dart';
 import 'package:sidravia_gui/platform/settings/gui_settings_storage_io.dart';
 import 'package:sidravia_gui/platform/installation/linux_installation_manager.dart';
 import 'package:sidravia_gui/platform/installation/installation_manager.dart';
@@ -57,9 +57,9 @@ Future<void> main(List<String> args) async {
     return;
   }
   final info = jsonDecode(runtime.readAsStringSync()) as Map<String, dynamic>;
-  final client = await connectWebSocketIpc(
+  final client = await connectUnixSocketIpc(
     GuiBootstrap(
-      endpoint: Uri.parse(info['endpoint'] as String),
+      endpoint: Uri(scheme: 'unix', path: info['unixSocket'] as String),
       token: info['token'] as String,
       productVersion: info['productVersion'] as String,
       buildId: info['buildId'] as String,
@@ -80,6 +80,7 @@ Future<void> main(List<String> args) async {
         exported.productVersion != info['productVersion']) {
       throw StateError('diagnostic export contract lost');
     }
+    // Exercise the removed method independently on the legacy endpoint.
     final removed = await WebSocket.connect(
       info['endpoint'] as String,
       headers: {

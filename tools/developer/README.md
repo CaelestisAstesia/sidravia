@@ -61,10 +61,13 @@ whose source or build inputs changed.
 
 ## Windows desktop IPC acceptance
 
-`tools/developer/windows_gui_ipc_acceptance.ps1 -OwnedRoot <prepared-x64-sandbox>`
+`tools/developer/windows_gui_ipc_acceptance.ps1 -OwnedRoot <prepared-sandbox>`
 runs Release GUI/backend IPC smoke, native close-to-tray and explicit exit, and
 the Flutter Windows integration test. `-Stage Smoke|Exit|Integration` selects
-one phase. The default All builds the production Release bundle. Running Smoke
+one phase. Use a native Flutter SDK and matching binaries in a separate sandbox
+for each x86_64 or ARM64 host. Smoke checks the GUI relay process and the
+legacy WebSocket snapshot separately. Integration exercises real pipe traffic,
+stale generation rejection and idle reuse. The default All builds the production Release bundle. Running Smoke
 or Exit alone requires an existing Release bundle from a prior build. The harness uses the existing sandbox ownership marker and loopback
 profile. The Flutter test stays under `gui/integration_test/`; the native exit
 harness stays under `gui/tool/` so Flutter can build its alternate entry point.

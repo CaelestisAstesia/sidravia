@@ -5,20 +5,27 @@ import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/ipc/message_connection.dart';
 import 'package:sidravia_gui/ipc/message_ipc_client.dart';
-import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 import 'package:sidravia_gui/ipc/stream_framing.dart';
 
-/// A private child owns the verified service handle for this connection.
-Future<SidraviaIpcClient> connectWindowsServiceIpc(
-  WindowsServiceBootstrap bootstrap,
-) async {
-  return MessageIpcClient.connect(
-    () => _ServiceAttempt(bootstrap.serviceGeneration),
-  );
+/// A private child owns the verified pipe handle for this connection.
+Future<MessageIpcClient> connectWindowsPipeIpc(GuiBootstrap bootstrap) async {
+  final (action, generation) = switch (bootstrap) {
+    WindowsServiceBootstrap() => (
+      'service-stream',
+      bootstrap.serviceGeneration,
+    ),
+    ApplicationBootstrap()
+        when bootstrap.endpoint.scheme == 'npipe' &&
+            RegExp(r'^/[0-9a-f]{64}$').hasMatch(bootstrap.endpoint.path) =>
+      ('user-stream', bootstrap.endpoint.path.substring(1)),
+    _ => throw const IpcTransportException('ipc_handshake_failed'),
+  };
+  return MessageIpcClient.connect(() => _PipeAttempt(action, generation));
 }
 
-class _ServiceAttempt implements IpcConnectionAttempt {
-  _ServiceAttempt(this.generation);
+class _PipeAttempt implements IpcConnectionAttempt {
+  _PipeAttempt(this.action, this.generation);
+  final String action;
   final String generation;
   bool _canceled = false;
 
@@ -38,10 +45,10 @@ class _ServiceAttempt implements IpcConnectionAttempt {
     }
     final process = await Process.start(executable, [
       'gui',
-      'service-stream',
+      action,
       generation,
     ]);
-    final connection = _ServiceMessages(process);
+    final connection = _PipeMessages(process);
     if (_canceled) {
       await connection.close();
       throw const IpcTransportException('ipc_canceled');
@@ -55,8 +62,8 @@ class _ServiceAttempt implements IpcConnectionAttempt {
   }
 }
 
-class _ServiceMessages implements IpcMessageConnection {
-  _ServiceMessages(this._child) {
+class _PipeMessages implements IpcMessageConnection {
+  _PipeMessages(this._child) {
     _child.stderr.drain<void>().ignore();
     _child.stdin.done.ignore();
   }
@@ -76,7 +83,7 @@ class _ServiceMessages implements IpcMessageConnection {
   Future<void> close() => _closing ??= _stop();
 
   Future<void> _stop() async {
-    // EOF asks the relay to close its service pipe. Don't wait for a blocked
+    // EOF asks the relay to close its pipe. Don't wait for a blocked
     // stdin flush before starting the deadline for process termination.
     _child.stdin.close().ignore();
     const limit = Duration(seconds: 2);

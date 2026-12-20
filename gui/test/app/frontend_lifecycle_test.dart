@@ -184,6 +184,7 @@ void main() {
   testWidgets('unsupported platform offers no IPC retry', (tester) async {
     final controller = GuiController(
       bootstrapper: const UnsupportedGuiBootstrapper(),
+      connector: (_) => fail('unexpected IPC connection'),
     );
     await controller.start();
     await _mount(tester, controller);

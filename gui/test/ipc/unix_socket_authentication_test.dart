@@ -19,7 +19,7 @@ void main() {
       );
       expect(accepted, isFalse);
       expect(sent, hasLength(1));
-      expect(sent.single, matches(r'^sidravia-unix-v2\n[0-9a-f]{64}$'));
+      expect(sent.single, matches(r'^sidravia-local-v2\n[0-9a-f]{64}$'));
       expect(sent.single, isNot(contains(token)));
     },
     skip: !Platform.isLinux,

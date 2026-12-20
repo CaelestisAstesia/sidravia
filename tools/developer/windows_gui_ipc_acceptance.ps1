@@ -9,6 +9,14 @@ $OwnedRoot = [IO.Path]::GetFullPath($OwnedRoot)
 if (!(Test-Path (Join-Path $OwnedRoot 'R6-OWNED.txt'))) { throw 'Missing owned sandbox marker' }
 if ((Get-Content (Join-Path $OwnedRoot 'R6-OWNED.txt') -Raw).Trim() -ne 'sidravia-r6-20261006') { throw 'Wrong sandbox owner' }
 $Gui = Join-Path $OwnedRoot 'gui'
+$nativeArch = [Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITEW6432')
+if (!$nativeArch) { $nativeArch = [Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE') }
+$flutterArch = switch ($nativeArch) {
+  'AMD64' { 'x64' }
+  'ARM64' { 'arm64' }
+  default { throw "Unsupported native Windows architecture: $nativeArch" }
+}
+$runner = Join-Path $Gui "build\windows\$flutterArch\runner"
 $Evidence = Join-Path $OwnedRoot 'evidence'
 New-Item -ItemType Directory -Force $Evidence | Out-Null
 $previousNamespace = $env:SIDRAVIA_NAMESPACE
@@ -48,7 +56,7 @@ function Wait-Condition([scriptblock]$Condition, [string]$Label) {
     [Threading.Thread]::Sleep(25)
   }
 }
-function Invoke-Ipc($Info, [string]$Method) {
+function Invoke-LegacyIpc($Info, [string]$Method) {
   $socket = New-Object Net.WebSockets.ClientWebSocket
   $socket.Options.SetRequestHeader('Authorization', "Bearer $($Info.token)")
   $socket.Options.SetRequestHeader('Sidravia-Build-ID', $Info.buildId)
@@ -87,23 +95,32 @@ function Run-ReleaseSmoke([string]$Bundle, [string]$Namespace) {
       $owner = Start-Process -FilePath $program -PassThru
       Wait-Condition { Test-Path $runtime } 'release daemon runtime ready'
       $info = Get-Content $runtime -Raw | ConvertFrom-Json
-      $status = Invoke-Ipc $info 'daemon.status'
+      # Observe the real GUI-owned relay, independently of the legacy snapshot.
+      $hash = [Security.Cryptography.SHA256]::Create()
+      try {
+        $generationId = [BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($info.token))).Replace('-', '').ToLowerInvariant()
+      } finally { $hash.Dispose() }
+      $relayFilter = "Name='sidraviad.exe' AND ParentProcessId=$($owner.Id)"
+      $relayPattern = "gui user-stream $generationId$"
+      Wait-Condition { Get-CimInstance Win32_Process -Filter $relayFilter | Where-Object { $_.CommandLine -match $relayPattern } } 'GUI user pipe relay'
+      $status = Invoke-LegacyIpc $info 'daemon.status'
       if ($status.mode -ne 'desktop' -or $status.desktopOwnerPid -ne $owner.Id -or $status.pid -ne $info.pid) { throw 'Wrong desktop owner or daemon identity' }
       $daemon = Get-Process -Id $status.pid
       if ([IO.Path]::GetFullPath($daemon.Path) -ne [IO.Path]::GetFullPath((Join-Path $Bundle 'sidraviad.exe'))) { throw 'Unowned daemon process' }
-      $profiles = Invoke-Ipc $info 'profile.list'
-      $configurations = Invoke-Ipc $info 'configuration.list'
-      $sessions = Invoke-Ipc $info 'session.list'
+      $profiles = Invoke-LegacyIpc $info 'profile.list'
+      $configurations = Invoke-LegacyIpc $info 'configuration.list'
+      $sessions = Invoke-LegacyIpc $info 'session.list'
       if ($profiles.profiles.Count -ne 1 -or $profiles.profiles[0].institutionProfileId -ne 'r6-loopback' -or $configurations.configurations.Count -ne 0 -or $sessions.sessions.Count -ne 0) { throw 'Release snapshot namespace mismatch' }
       $second = Start-Process -FilePath $program -PassThru
       if (!$second.WaitForExit(10000) -or $second.ExitCode -ne 0) { throw 'Second GUI failed to activate existing instance' }
-      $again = Invoke-Ipc $info 'daemon.status'
+      $again = Invoke-LegacyIpc $info 'daemon.status'
       if ($again.pid -ne $daemon.Id -or $again.desktopOwnerPid -ne $owner.Id) { throw 'Second GUI changed daemon lifetime' }
-      $passes += @{generation=$generation;guiPid=$owner.Id;daemonPid=$daemon.Id;version=$status.productVersion;build=$status.buildId;mode=$status.mode;realIPC=$true;secondInstance=$true}
+      $passes += @{generation=$generation;guiPid=$owner.Id;daemonPid=$daemon.Id;version=$status.productVersion;build=$status.buildId;mode=$status.mode;architecture=$flutterArch;userPipeRelay=$true;legacySnapshot=$true;secondInstance=$true}
       # Own exact process object only; exercises daemon's GUI crash watcher.
       Stop-Process -InputObject $owner
       if (!$owner.WaitForExit(10000) -or !$daemon.WaitForExit(20000)) { throw 'Owned process exit failed' }
       Wait-Condition { !(Test-Path $runtime) } 'owner crash runtime cleanup'
+      Wait-Condition { !(Get-CimInstance Win32_Process -Filter $relayFilter | Where-Object { $_.CommandLine -match $relayPattern }) } 'GUI relay cleanup'
       $owner=$null; $daemon=$null
     }
     $passes | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $Evidence 'release-smoke.json') -Encoding UTF8
@@ -127,7 +144,7 @@ function Assert-Sentinels([string]$Bundle) {
   }
 }
 function Run-ExitSmoke {
-  $release = Join-Path $Gui 'build\windows\x64\runner\Release'
+  $release = Join-Path $runner 'Release'
   $preserved = Join-Path $OwnedRoot 'production-release'
   if (!(Test-Path $preserved)) { Copy-Item $release $preserved -Recurse }
   Invoke-Flutter @('build','windows','--release','-t','tool/windows_desktop_exit_harness.dart') 'exit-harness-build'
@@ -161,7 +178,7 @@ try {
   if ($Stage -eq 'All' -or $Stage -eq 'Integration') {
   Invoke-Flutter @('pub','get') 'pub-get'
   Invoke-Flutter @('build','windows','--debug','-t','lib/main.dart') 'debug-build'
-  $debug = Join-Path $Gui 'build\windows\x64\runner\Debug'
+  $debug = Join-Path $runner 'Debug'
   $env:SIDRAVIA_NAMESPACE = 'r6-local-20261006'
   Prepare-Bundle $debug $env:SIDRAVIA_NAMESPACE
   Invoke-Flutter @('test','integration_test/windows_gui_ipc_test.dart','-d','windows') 'production-integration'
@@ -170,7 +187,7 @@ try {
   if ($Stage -eq 'All') { Invoke-Flutter @('build','windows','--release','-t','lib/main.dart') 'release-build' }
   }
   if ($Stage -eq 'All' -or $Stage -eq 'Smoke') {
-    $bundle = Join-Path $Gui 'build\windows\x64\runner\Release'
+    $bundle = Join-Path $runner 'Release'
     if ($Stage -eq 'Smoke' -and (Test-Path (Join-Path $OwnedRoot 'production-release'))) {
       $bundle = Join-Path $OwnedRoot 'production-release'
     }

@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:ffi/ffi.dart';
 
-const _version = 'sidravia-unix-v2';
+const _version = 'sidravia-local-v2';
 const _sha256 = 2; // G_CHECKSUM_SHA256.
 final _hex = RegExp(r'^[0-9a-f]{64}$');
 final _glib = DynamicLibrary.open('libglib-2.0.so.0');

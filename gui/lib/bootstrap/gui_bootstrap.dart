@@ -166,9 +166,11 @@ class UnsupportedGuiBootstrapper implements GuiBootstrapper {
       const GuiBootstrapResult.failure(GuiBootstrapFailure.unsupportedPlatform);
 }
 
+enum ApplicationTransport { webSocket, unix, namedPipe }
+
 GuiBootstrapResult decodeGuiBootstrap(
   String source, {
-  bool allowUnix = false,
+  ApplicationTransport transport = ApplicationTransport.webSocket,
   bool allowWindowsService = false,
 }) {
   try {
@@ -256,19 +258,23 @@ GuiBootstrapResult decodeGuiBootstrap(
       return const GuiBootstrapResult.failure(GuiBootstrapFailure.failed);
     }
     final localWebSocket =
-        !allowUnix &&
+        transport == ApplicationTransport.webSocket &&
         endpoint.scheme == 'ws' &&
         endpoint.path == '/ipc' &&
         endpoint.port > 0 &&
         endpoint.port <= 65535 &&
         _isLoopback(endpoint.host);
     final localUnixSocket =
-        allowUnix &&
+        transport == ApplicationTransport.unix &&
         endpoint.scheme == 'unix' &&
         endpoint.host.isEmpty &&
         !endpoint.hasPort &&
         endpoint.path.startsWith('/');
-    if (!localWebSocket && !localUnixSocket) {
+    final localPipe =
+        mode != 'systemd' &&
+        transport == ApplicationTransport.namedPipe &&
+        RegExp(r'^npipe:///[0-9a-f]{64}$').hasMatch(endpointValue);
+    if (!localWebSocket && !localUnixSocket && !localPipe) {
       return const GuiBootstrapResult.failure(GuiBootstrapFailure.failed);
     }
     return GuiBootstrapResult.success(

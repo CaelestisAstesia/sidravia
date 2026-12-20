@@ -169,7 +169,9 @@ class ProcessGuiBootstrap
       }
       return decodeGuiBootstrap(
         utf8.decode(stdout, allowMalformed: false),
-        allowUnix: _isLinux(),
+        transport: _isLinux()
+            ? ApplicationTransport.unix
+            : ApplicationTransport.namedPipe,
         allowWindowsService:
             _isWindows() &&
             operation == 'bootstrap' &&

@@ -168,6 +168,7 @@ void main() {
   ) async {
     final controller = GuiController(
       bootstrapper: const UnsupportedGuiBootstrapper(),
+      connector: (_) => fail('unexpected IPC connection'),
     );
     try {
       await tester.pumpWidget(
@@ -189,6 +190,7 @@ void main() {
   ) async {
     final controller = GuiController(
       bootstrapper: const UnsupportedGuiBootstrapper(),
+      connector: (_) => fail('unexpected IPC connection'),
     );
     final shellKey = GlobalKey<SidraviaShellState>();
     try {
@@ -269,6 +271,7 @@ void main() {
   testWidgets('shell forwards log opener to diagnostics', (tester) async {
     final controller = GuiController(
       bootstrapper: const UnsupportedGuiBootstrapper(),
+      connector: (_) => fail('unexpected IPC connection'),
     );
     final key = GlobalKey<SidraviaShellState>();
     var calls = 0;

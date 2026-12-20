@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/ipc/service_status.dart';
-import 'package:sidravia_gui/platform/ipc/windows_service_ipc.dart';
+import 'package:sidravia_gui/platform/ipc/windows_pipe_ipc.dart';
 
 // AOT has no Flutter owner channel. Supply the same process FILETIME as the
 // desktop runner to the installed bootstrap command.
@@ -74,7 +74,7 @@ Future<void> main() async {
   if (rejected.exitCode != 13 || (rejected.stdout as List<int>).isNotEmpty) {
     throw StateError('Service generation mismatch was not rejected');
   }
-  final client = await connectWindowsServiceIpc(boot);
+  final client = await connectWindowsPipeIpc(boot);
   try {
     await readServiceStatus(client, boot);
     final current = await readServiceStatus(client, boot);

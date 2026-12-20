@@ -437,7 +437,10 @@ void main() {
 
   testWidgets('unsupported bootstrap never starts retry timer', (tester) async {
     final boot = _Unsupported();
-    final c = GuiController(bootstrapper: boot);
+    final c = GuiController(
+      bootstrapper: boot,
+      connector: (_) => fail('unexpected IPC connection'),
+    );
     await c.start();
     expect(c.state, GuiConnectionState.unsupported);
     await tester.pump(const Duration(minutes: 2));

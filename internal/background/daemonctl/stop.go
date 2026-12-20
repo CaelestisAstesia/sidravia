@@ -96,7 +96,7 @@ func stoppedIPC(ctx context.Context, deps dependencies, identity Identity, info 
 	defer cancel()
 	connection, err := deps.connect(pollCtx, info, identity)
 	if err != nil {
-		// The loopback listener's explicit refusal confirms IPC is gone. A
+		// An explicitly absent endpoint confirms IPC is gone. A
 		// timeout, authentication failure or malformed reply remains unknown.
 		return connectionRefused(err), err
 	}

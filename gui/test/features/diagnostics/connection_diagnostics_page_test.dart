@@ -34,6 +34,7 @@ void main() {
   ) async {
     final controller = GuiController(
       bootstrapper: const UnsupportedGuiBootstrapper(),
+      connector: (_) => fail('unexpected IPC connection'),
     );
     controller.bindUserService(_ManagedLogs());
     await controller.refreshUserService();
@@ -68,6 +69,7 @@ void main() {
   ) async {
     final controller = GuiController(
       bootstrapper: const UnsupportedGuiBootstrapper(),
+      connector: (_) => fail('unexpected IPC connection'),
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -91,6 +93,7 @@ void main() {
   ) async {
     final controller = GuiController(
       bootstrapper: const UnsupportedGuiBootstrapper(),
+      connector: (_) => fail('unexpected IPC connection'),
     );
     await tester.pumpWidget(
       MaterialApp(

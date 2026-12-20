@@ -4,4 +4,4 @@ package main
 
 func runWindowsService([]string) (int, bool) { return 0, false }
 
-func runServiceStream(string) int { return 2 }
+func runPipeStream(string, string) int { return 2 }

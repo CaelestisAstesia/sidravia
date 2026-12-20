@@ -14,8 +14,8 @@ import (
 
 // GUI helpers never take the serving process's instance lock.
 func runDesktop(args []string) int {
-	if len(args) == 2 && args[0] == "service-stream" {
-		return runServiceStream(args[1])
+	if len(args) == 2 && (args[0] == "service-stream" || args[0] == "user-stream") {
+		return runPipeStream(args[0], args[1])
 	}
 	code, err := desktopRequest(args)
 	if err == nil {

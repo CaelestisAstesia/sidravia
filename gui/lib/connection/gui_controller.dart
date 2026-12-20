@@ -14,7 +14,6 @@ import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/ipc/ipc_models.dart';
 import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
 import 'package:sidravia_gui/ipc/service_status.dart';
-import 'package:sidravia_gui/ipc/web_socket_ipc_client.dart';
 import 'package:sidravia_gui/ipc/state_models.dart';
 import 'package:sidravia_gui/ipc/state_subscription.dart';
 import 'package:sidravia_gui/platform/installation/installation_manager.dart';
@@ -33,7 +32,7 @@ class GuiController extends ChangeNotifier {
   GuiController({
     required this.bootstrapper,
     this.portable = false,
-    this.connector = connectWebSocketIpc,
+    required this.connector,
     this.pollDelay = const Duration(seconds: 3),
     this.stopTimeout = const Duration(seconds: 4),
     this.reconnectDelay = const Duration(seconds: 1),

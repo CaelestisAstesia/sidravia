@@ -8,9 +8,8 @@ import 'package:sidravia_gui/bootstrap/gui_bootstrap.dart';
 import 'package:sidravia_gui/bootstrap/process_gui_bootstrap.dart';
 import 'package:sidravia_gui/desktop/desktop_presence.dart';
 import 'package:sidravia_gui/ipc/sidravia_ipc_client.dart';
-import 'package:sidravia_gui/ipc/web_socket_ipc_client.dart';
 import 'package:sidravia_gui/platform/ipc/unix_socket_ipc.dart';
-import 'package:sidravia_gui/platform/ipc/windows_service_ipc.dart';
+import 'package:sidravia_gui/platform/ipc/windows_pipe_ipc.dart';
 
 bool supportsNativeWindowFrame(TargetPlatform platform) =>
     !kIsWeb &&
@@ -36,13 +35,11 @@ class SidraviaPlatform {
   final DesktopPresence desktopPresence;
 
   Future<SidraviaIpcClient> connectIpc(GuiBootstrap bootstrap) {
+    if (kind == SidraviaPlatformKind.windows) {
+      return connectWindowsPipeIpc(bootstrap);
+    }
     if (bootstrap is WindowsServiceBootstrap) {
-      if (kind != SidraviaPlatformKind.windows) {
-        return Future.error(
-          const FormatException('Unexpected service platform'),
-        );
-      }
-      return connectWindowsServiceIpc(bootstrap);
+      return Future.error(const FormatException('Unexpected service platform'));
     }
     if (kind == SidraviaPlatformKind.android) {
       return connectAndroidIpc(bootstrap);
@@ -55,7 +52,7 @@ class SidraviaPlatform {
       }
       return connectUnixSocketIpc(bootstrap);
     }
-    return connectWebSocketIpc(bootstrap);
+    return Future.error(UnsupportedError('Unsupported IPC platform'));
   }
 
   bool get supportsDesktopPresence =>
