@@ -108,13 +108,15 @@ func (prior WorkerRequest) retireWorker(dir *os.Root) (bool, error) {
 	}
 	for _, f := range files {
 		switch f.Name() {
-		case spec, "sidravia-msi-worker.exe", "worker.log", "installation.log", "cleanup.log":
+		case spec:
+			info, err := dir.Lstat(spec)
+			if err != nil || !info.Mode().IsRegular() {
+				return false, err
+			}
+		case "sidravia-msi-worker.exe", "worker.log", "installation.log", "cleanup.log":
+			continue
 		default:
 			return false, nil
-		}
-		info, err := dir.Lstat(f.Name())
-		if err != nil || !info.Mode().IsRegular() {
-			return false, err
 		}
 	}
 	f, err := dir.Open(spec)
@@ -134,6 +136,20 @@ func (prior WorkerRequest) retireWorker(dir *os.Root) (bool, error) {
 		op.Installation != prior.Installation || !candidatecache.SamePackage(&op.Candidate, &prior.Candidate) ||
 		!bytes.Equal(op.Manifest, prior.Manifest) || !bytes.Equal(op.Signature, prior.Signature) {
 		return false, nil
+	}
+	// On Windows even Lstat can fail for an exclusively held log. Only
+	// report that failure once the request proves this workspace is ours.
+	for _, entry := range files {
+		if entry.Name() == spec {
+			continue
+		}
+		info, err := dir.Lstat(entry.Name())
+		if err != nil {
+			return true, err
+		}
+		if !info.Mode().IsRegular() {
+			return false, nil
+		}
 	}
 	// Remove the executable first (Windows denies deletion while running).
 	// Keep the request as the retry key until every other leaf is gone.
