@@ -1,10 +1,10 @@
 # 协议上报覆写（Override）
 
-Sidravia 的 Dr.COM 协议实现允许在连接配置中指定部分**认证报文上报字段**与兼容参数。这是面向已知网络环境的高级功能，通常连接网络无需调整这些设置。GUI 在「连接配置 → 高级 → 协议上报覆写」中编辑 JSON，通过「保存修改」提交。覆写随各条连接配置保存在 `configurations.json` 内，无需另建文件。进入连接配置列表后，使用目标配置右侧的「编辑」。
+Sidravia 的 Dr.COM 协议实现允许在连接配置中指定部分**认证报文上报字段**与兼容参数。这是面向已知网络环境的高级功能，通常连接网络无需调整这些设置。GUI 在「连接配置 → 高级 → 协议上报覆写」中编辑 JSON，通过「保存修改」提交。覆写随各条连接配置保存在 `configurations.json` 内，无需另建文件。宽屏下点击左侧的目标配置，在右侧编辑。窄屏下使用对应配置的「编辑」。
 
 ## 适用范围与边界
 
-覆写文件中的设置仅影响协议允许的输入，例如向服务器报告的主机名、部分 IP/MAC 字段或 D520 兼容常量。它**不会修改** Windows/Linux 的真实网卡配置、IP、MAC、DNS、路由，也不会改变 UDP socket 的实际源地址。
+每份连接配置中的覆写仅影响协议允许的输入，例如向服务器报告的主机名、部分 IP/MAC 字段或 D520 兼容常量。它**不会修改** Windows/Linux 的真实网卡配置、IP、MAC、DNS、路由，也不会改变 UDP socket 的实际源地址。
 
 以下内容**不能**通过 Override 改变：账号密码、受信认证服务器及端口、固定本地端口策略、协议算法、超时、心跳与重试策略，以及执行期间生成的认证材料、盐值或保活尾部。`reportedIPv4` 等字段不是 `--interface-id` / `--local-ipv4` 的替代品。
 
@@ -73,12 +73,12 @@ DNS 和 DHCP 字段还拒绝组播及 `255.255.255.255`，但允许 `0.0.0.0`。
 
 ## 保存、替换与清除覆写
 
-以下用 `daily` 代表一份已存在的 Configuration ID；请替换为自己的 ID。
+以下示例在程序目录的 PowerShell 中运行。请将 `daily` 换成已有的配置 ID，将 `.\override.json` 换成准备好的 JSON 文件路径。
 
 保存到已有配置：
 
 ```powershell
-.\sidraviactl.exe config update daily --protocol-override-file .\d520-override.json
+.\sidraviactl.exe config update daily --protocol-override-file .\override.json
 .\sidraviactl.exe config show daily
 .\sidraviactl.exe auth start --config daily
 ```

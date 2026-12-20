@@ -10,9 +10,9 @@ Sidravia 将认证核心与用户界面分开。GUI 面向日常使用，CTL 提
 | `sidraviactl` | 命令行意图收集、结果呈现，以及 GUI 启动所需的受限桥接 |
 | `sidraviad` | 配置和凭据、网络观察、认证会话与协议执行 |
 | `sidraviamanager` | 管理当前用户的命令入口、登录自启和受支持的后台服务方式 |
-| `sidraviaupdater` | Windows 当前用户 MSI 安装版的下载、校验、更新交接和故障恢复 |
+| `sidraviaupdater` | Windows 用户安装版的下载、校验、更新交接和故障恢复 |
 
-Windows 和 Linux 的 `sidraviactl update check` 在 CTL 进程内检查更新。Windows 当前用户 MSI 更新需用户确认，更新器会核对发布者、安装包摘要和已安装文件。Windows 系统版通过同范围安装包升级。Linux 的 RPM 和 DEB 由系统包管理器维护。便携版检查可用更新后由用户替换。见[更新说明](advance.md#更新检查与下载)。
+Windows 和 Linux 的 `sidraviactl update check` 在 CTL 进程内检查更新。Windows 用户安装版更新需用户确认，更新器会核对发布者、安装包摘要和已安装文件。Windows 系统安装版通过同范围安装包升级。Linux 的 RPM 和 DEB 由系统包管理器维护。便携版检查可用更新后由用户替换。见[更新说明](advance.md#更新检查与下载)。
 
 本文描述当前源码职责，各发行版的支持范围以对应说明为准。Linux 核心包也包含管理工具，支持能力由安装形态和平台决定。系统集成见 [维护工具说明](manager.md)。
 

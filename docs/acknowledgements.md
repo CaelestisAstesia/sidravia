@@ -8,7 +8,7 @@ Sidravia 采用 [GNU Affero General Public License v3](../LICENSE)。使用、�
 
 ## 字体
 
-普通 GUI 使用平台默认字体与系统回退字体。界面图标使用 Material Icons，许可见[随包声明](../gui/assets/fonts/MaterialIcons-LICENSE.txt)。
+普通 GUI 使用平台默认字体与系统回退字体。文档截图使用 HarmonyOS Sans SC，程序不随包提供该字体。界面图标使用 Material Icons，许可见[随包声明](../gui/assets/fonts/MaterialIcons-LICENSE.txt)。
 
 运行状态快照使用 Source Code Pro Regular（SIL Open Font License 1.1），许可证见
 [SourceCodePro-LICENSE.md](../gui/assets/fonts/SourceCodePro-LICENSE.md)。随包文件保留原始字体，

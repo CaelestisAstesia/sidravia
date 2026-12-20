@@ -6,7 +6,7 @@
 
 Windows 示例使用 PowerShell，假定当前目录为完整解压或安装后的程序目录，以 `.\sidraviactl.exe` 运行。已加入用户 PATH 时，可直接输入 `sidraviactl`。Linux 便携包使用 `./sidraviactl`，RPM 和 DEB 安装后可直接使用 `sidraviactl`。Linux GUI 的自启和 PATH 设置见[便携版说明](linux-portable.md)，Linux 使用 `integration service` 管理 systemd 用户服务。PATH 和桌面自启的 CTL 命令仅供 Windows 使用。
 
-`CONFIGURATION_ID`、`SESSION_ID`、`USER`、`NEW_USER`、`INTERFACE_ID` 和 `LOCAL_IPV4` 是示例中的占位值。分别换成实际配置 ID、会话 ID、校园账号、修改后的账号、网卡 ID、本地 IPv4 地址。交互式输入密码时不会回显；不要把密码直接写进命令行参数。
+`CONFIGURATION_ID`、`SESSION_ID`、`USER`、`NEW_USER`、`INTERFACE_ID` 和 `LOCAL_IPV4` 是示例中的占位值。分别换成实际配置 ID、会话 ID、登录账号、修改后的账号、网卡 ID、本地 IPv4 地址。交互式输入密码时不会回显；不要把密码直接写进命令行参数。
 
 [后台与命令副作用](#后台与命令副作用) · [认证参数](#认证启动参数) · [配置参数](#更新密码与删除参数) · [MGR 完整参考](manager.md) · [协议覆写](override.md)
 
@@ -399,26 +399,26 @@ Dr.COM 支持通过 `--protocol-override-file PATH` 调整实现明确允许的�
 
 ## 更新检查与下载
 
-检查使用 GitHub Releases，CTL 以 JSON 输出结果。便携版可使用 `update check` 查找本包型的新版本，并从发行页下载后按[便携版更新步骤](guide.md#更新移动与卸载)迁移配置。RPM 和 DEB 使用系统包管理器安装新版。Windows 当前用户安装版支持程序内下载和发起安装。
+检查使用 GitHub Releases，CTL 以 JSON 输出结果。便携版可使用 `update check` 查找本包型的新版本，并从发行页下载后按[便携版更新步骤](installation.md#更新或移动便携版)迁移配置。RPM 和 DEB 使用系统包管理器安装新版。Windows 用户安装版支持程序内下载和发起安装。
 
-便携版检查成功后会尝试清理当前目录对应的旧版更新下载缓存，不会替换程序文件。Windows 当前用户版在下次程序内升级前，会尝试清理上次已结束的安装工作目录和日志。如需排查安装问题，请在再次升级前保存日志。
+便携版检查成功后会尝试清理当前目录对应的旧版更新下载缓存，不会替换程序文件。Windows 用户安装版在下次程序内升级前，会尝试清理上次已结束的安装工作目录和日志。如需排查安装问题，请在再次升级前保存日志。
 
 | 命令 | 用途 |
 | --- | --- |
 | `update version` | 查询版本与构建标识 |
 | `update check` | 检查匹配平台、包型和通道的版本 |
-| `update status` | Windows 当前用户安装版查询缓存及安装执行状态 |
-| `update download --candidate ID` | Windows 当前用户安装版在程序运行时下载并校验指定候选 |
-| `update apply --candidate ID --confirm` | Windows 当前用户安装版确认应用已准备的更新 |
+| `update status` | Windows 用户安装版查询缓存及安装执行状态 |
+| `update download --candidate ID` | Windows 用户安装版在程序运行时下载并校验指定候选 |
+| `update apply --candidate ID --confirm` | Windows 用户安装版确认应用已准备的更新 |
 | `update recover --confirm` | 按更新记录重试已提交更新的旧产品清理 |
 
-可在检查时用 `--channel stable|preview` 选择通道。Windows 当前用户安装版检查、下载和应用使用同一通道，候选编号取自检查结果。包型默认按当前布局选择。Linux 系统安装包检查时优先使用 HTTPS 代理环境变量；没有显式设置时可用桌面代理，Fedora 需安装 `libproxy-bin`，Debian 需安装 `libproxy-tools`。两种代理来源均遵守 `NO_PROXY`。
+可在检查时用 `--channel stable|preview` 选择通道。Windows 用户安装版检查、下载和应用使用同一通道，候选编号取自检查结果。包型默认按当前布局选择。Linux 系统安装包检查时优先使用 HTTPS 代理环境变量；没有显式设置时可用桌面代理，Fedora 需安装 `libproxy-bin`，Debian 需安装 `libproxy-tools`。两种代理来源均遵守 `NO_PROXY`。
 
 ### Windows 安装版
 
-Windows x64 系统安装版请使用同范围的 `-system-setup.msi` 手动升级，具体步骤见[更新、移动与卸载](guide.md#更新移动与卸载)。以下应用内更新流程适用于当前用户安装版。
+Windows 系统安装版请使用同范围的 `-system-setup.msi` 手动升级，具体步骤见[更新现有安装](installation.md#更新现有安装)。以下应用内更新流程适用于用户安装版。
 
-应用从 GitHub 检查当前架构的新版 MSI，使用程序内的发布者公钥核验发行清单和整包。卸载旧版与离线替换见[使用指南](guide.md#更新移动与卸载)。
+应用从 GitHub 检查当前架构的新版 MSI，使用程序内的发布者公钥核验发行清单和整包。卸载旧版与离线替换见[安装维护与迁移指南](installation.md#更新现有安装)。
 
 先运行 `update check`，再用候选 ID 执行：
 

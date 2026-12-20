@@ -14,14 +14,14 @@ sudo dnf install gtk3 libayatana-appindicator-gtk3 webkit2gtk4.1 libsecret
 
 GTK 3、GLib、glibc、libstdc++、Wayland 等系统库也需可用。中文界面使用系统字体；缺字时可安装 `google-noto-sans-cjk-vf-fonts`。随包字体与许可见[许可证与致谢](acknowledgements.md#字体)。
 
-核心便携包没有图形组件。GUI 与核心版都通过系统 libsecret 和 Secret Service 使用密钥环。GUI 与核心均提供 amd64 和 arm64 制品，选择与本机匹配的架构和发行说明中列明的运行环境。
+核心便携包没有图形组件。GUI 与核心版都通过系统 libsecret 和 Secret Service 使用密钥环。图形界面版和核心版均提供 x86_64（`amd64`）与 ARM64（`arm64`）制品，选择与本机匹配的架构和发行说明中列明的运行环境。
 
 ## 解压与启动
 
 完整解压到当前用户可写的固定目录。Linux 便携包统一使用 `.tar.xz`。请把下面的变量值改成实际下载文件名。
 
 ```sh
-archive='sidravia-v0.7.0-alpha.2-linux-amd64-gui-portable.tar.xz'
+archive='sidravia-v0.8.0-alpha.1-linux-amd64-gui-portable.tar.xz'
 mkdir -p "$HOME/Applications"
 tar -xf "$archive" -C "$HOME/Applications"
 ```
@@ -54,11 +54,11 @@ GUI 的用户 PATH 设置在 `~/.local/bin` 创建本安装的 `sidraviactl`、`
 
 移动或删除前，在旧位置关闭已启用的桌面自启及 PATH 登记，并正常退出 GUI。使用 [systemd 用户服务](#systemd-用户服务) 时，按下节步骤停止服务并在移动后更新登记。确定移除时，在删除目录前运行 `./sidraviactl integration service unregister`。应用管理模式下还需确认后台已结束。
 
-手动升级时，完整解压新版到新目录，在两端都退出后只转移需要保留的私有数据，不能覆盖正在运行的目录。配置迁移步骤见[使用指南](guide.md#更新移动与卸载)。
+手动升级时，完整解压新版到新目录，在两端都退出后只转移需要保留的私有数据，不能覆盖正在运行的目录。配置迁移步骤见[安装维护与迁移指南](installation.md#更新或移动便携版)。
 
 GUI 包的名称含 `-linux-<架构>-gui-portable`，仅核心包以 `-core-portable` 区分。归档扩展名以该版本发行页为准。可检查适用的新版本，并从发行页下载后解压到新目录，见[更新检查与下载](advance.md#更新检查与下载)。
 
-其他发行版、桌面环境和 X11 尚待验证。通知、登录自启和校园认证请在实际使用环境中检查。
+其他发行版、桌面环境和 X11 尚待验证。通知、登录自启和网络认证请在实际使用环境中检查。
 
 ## systemd 用户服务
 
@@ -84,7 +84,7 @@ GUI 包的名称含 `-linux-<架构>-gui-portable`，仅核心包以 `-core-port
 遇到系统权限拒绝时，请在可授权的桌面会话操作或请管理员使用 `loginctl`。
 
 手动移动目录或更换安装前，退出 GUI，再从旧目录运行 `./sidraviactl integration service stop`。
-移动整个目录，或先按[便携版更新步骤](guide.md#更新移动与卸载)把需要保留的配置复制到新安装。
+移动整个目录，或先按[便携版更新步骤](installation.md#更新或移动便携版)把需要保留的配置复制到新安装。
 从目标目录运行 `./sidraviactl integration service replace` 更新登记，需要继续运行时再执行
 `./sidraviactl integration service start`。
 更换中断后可从任一参与安装运行 `sidraviactl integration service recover`，恢复原登记和原启用状态。若旧安装已移除，可用 `sidraviactl integration service discard --yes` 停止后台、解除登记并清除中断记录。各安装的数据会保留。
@@ -100,4 +100,4 @@ GUI 包的名称含 `-linux-<架构>-gui-portable`，仅核心包以 `-core-port
 运行 `systemctl --user daemon-reload`，通过 `systemctl --user show -p LoadState,ActiveState sidravia.service`
 确认已移除。账号数据与日志仍在原便携目录，由用户决定是否删除。
 
-需要使用旧版时，先从当前目录正常退出，撤销系统登记并移除当前便携副本，再将旧包完整解压到独立目录。先备份需要保留的资料。请在旧版重新配置，不要将新版数据复制到旧目录。
+不支持降级。

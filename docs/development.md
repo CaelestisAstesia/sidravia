@@ -45,24 +45,30 @@ python3 tools/developer/dev.py linux --check-gui --flutter /absolute/path/to/flu
 
 ## 构建发行包
 
-发行包构建要求干净的源码提交与尚不存在的输出目录。请填写候选版本，并把以下 Windows 工具路径换成本机路径。
+发行包构建要求干净的源码提交与尚不存在的输出目录。产品版本来自仓库根目录的 [VERSION](../VERSION)。更改版本只需修改此文件。以下命令在仓库根目录执行，请将 Windows 工具路径换成本机路径。
 
 ```bash
-python3 tools/developer/dev.py windows --package --version 0.8.0-alpha.1 --windows-python 'C:\Python314\python.exe'
+python3 tools/developer/dev.py windows --package --windows-python 'C:\Python314\python.exe'
 ```
 
-该入口从当前检出编译 Windows GUI 和 Core，构建并检查便携包。MSI 在 Fedora 构建环境中用固定 Wixl 从目标架构的 Windows 构建输入制包，由 Package 工作流连接两步。以下命令从 Linux x86_64 干净检出构建核心便携包，版本号仅作示例。
+该入口从当前检出编译 Windows GUI 和 Core，构建并检查便携包。MSI 在 Fedora 构建环境中用固定 Wixl 从目标架构的 Windows 构建输入制包，由 Package 工作流连接两步。以下命令从 Linux x86_64 干净检出构建核心便携包。
 
 ```bash
 mkdir -p dist
-python3 tools/developer/dev.py package --version 0.8.0-alpha.1 --output dist/linux-amd64
+python3 tools/developer/dev.py package --output dist/linux-amd64
 ```
 
-同一入口支持 `--target linux-arm64` 和 `--target windows-arm64`，应分别使用尚不存在的输出目录。核心包可交叉编译。GUI 构建需匹配架构的 Flutter 和原生插件。分发矩阵包括 Windows 双架构 ZIP／MSI、Linux 双架构便携包、Fedora RPM 和 Debian DEB；逐架构实跑结果以对应候选回执为准。
+需要同时构建 Linux 图形界面和核心便携包时，使用以下命令。两包共享核心程序，分别生成和验证 XZ 归档。
+
+```bash
+python3 tools/developer/dev.py linux --package --with-core --output dist/linux-pair
+```
+
+核心包入口 `dev.py package` 支持 `--target linux-arm64` 和 `--target windows-arm64`，应分别使用尚不存在的输出目录。核心包可交叉编译。GUI 构建需匹配架构的 Flutter 和原生插件。分发矩阵包括 Windows 双架构 ZIP／MSI、Linux 双架构便携包、Fedora RPM 和 Debian DEB；逐架构实跑结果以对应候选回执为准。
 
 输出目录的父目录需存在。以上入口不会安装程序、启动 GUI、真实认证、签名或发布。包内容、哈希与 help smoke 检查也不能代替实际安装和网络验证。
 
-手动触发 [Package 工作流](../.github/workflows/package.yml)时，填写不带 `v` 的版本号。Windows 的 x86_64（制品标识为 `amd64`）和 ARM64 都生成当前用户版 `-setup.msi`、系统版 `-system-setup.msi` 及便携归档。核对制品时同时检查架构、安装范围和构建身份。Core、GUI 和各平台制品共用同一个分发构建入口。
+手动触发 [Package 工作流](../.github/workflows/package.yml)时，选择要构建的分支，工作流从该提交读取版本。Windows 的 x86_64（制品标识为 `amd64`）和 ARM64 都生成用户安装版 `-setup.msi`、系统安装版 `-system-setup.msi` 及便携归档。核对制品时同时检查架构、安装范围和构建身份。Core、GUI 和各平台制品共用同一个分发构建入口。
 
 ## 代码入口
 

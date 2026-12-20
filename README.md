@@ -1,34 +1,44 @@
 # Sidravia
 
-**网络接入认证客户端**
+[![最新版本（含预发行版）](https://img.shields.io/github/v/release/CaelestisAstesia/sidravia?include_prereleases&label=Version)](https://github.com/CaelestisAstesia/sidravia/releases)
+[![Verify](https://github.com/CaelestisAstesia/sidravia/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/CaelestisAstesia/sidravia/actions/workflows/verify.yml)
+[![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
 
-Sidravia 是一个开源的网络认证客户端，提供图形界面和命令行工具，支持登录自启、自动认证、断线重连和日志诊断。
-
-「吉林大学」默认使用 Dr.COM 5.2.1。需要使用 5.2.0 时，在连接配置中选择「吉林大学（兼容版）」并保存。
-
-Sidravia 使用共享的 Go 认证核心与 Flutter 桌面界面，面向 Windows 和 Linux。提供 Windows 和 Linux 的 x64、ARM64 制品。Linux 桌面依赖与安装方式见下方各平台指南。
+Sidravia 是适用于 Windows 和 Linux 的开源网络认证客户端，支持自动认证、断线重连和多份连接配置。你可以在图形界面中管理连接，也可以通过命令行运行独立后台或同时管理多路认证。
 
 [下载](https://github.com/CaelestisAstesia/sidravia/releases) · [快速开始](docs/quick-start.md) · [使用指南](docs/guide.md) · [变更日志](CHANGELOG.md)
 
-## 使用
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img src="docs/images/dashboard-light.png" alt="Sidravia 仪表盘的宽屏和窄屏视图，展示连接状态、网卡、连接时长和账户统计。图中均为演示数据。">
+</picture>
 
-请从[发行页](https://github.com/CaelestisAstesia/sidravia/releases)选择对应版本、系统和架构的安装包。下文链接指向当前开发版手册，已发布版本的功能以对应发行说明为准。
+## 下载安装
 
-GUI 包同时提供图形界面和核心工具，支持保存及切换多份连接配置。只需使用终端或脚本时可选核心包。需要同时运行多路认证时，使用[命令行多会话](docs/advance.md#多会话与组合清单)。
+Windows 和 Linux 均提供 x86_64 和 ARM64 版本。初次使用推荐选择带图形界面的包，其中已包含命令行工具。
 
-支持从 0.6.0-alpha.1 起正向升级。0.8.0-alpha.1 只保留兼容数据，请在升级前自行备份。更早的版本需卸载后重新安装和配置。返回旧版也需先卸载当前版本再重新安装，旧版不支持读取新版数据。升级前请查看[更新说明](docs/guide.md#更新移动与卸载)。
+- **Windows** 推荐用户安装版。需要由 Windows 服务独立运行认证后台时，选择系统安装版。
+- **Linux** 可选择 [Fedora RPM](docs/linux-rpm.md) 或 [Debian DEB](docs/linux-deb.md)。
+- 两个平台都提供便携版。**便携版新配置默认在程序目录内明文保存密码**，请妥善保管目录和备份。
+
+具体文件名见[选包说明](docs/quick-start.md#下载与安装)。本仓库的手册对应当前源码，已发布版本请以对应发行说明为准。
+
+**升级到 0.8.0-alpha.1 前请自行备份。** 本次升级只保留兼容数据，不支持降级。详见[安装维护与迁移指南](docs/installation.md)。
+
+## 协议与机构支持
+
+| 连接配置中的机构 | 认证协议 | 适用情况 |
+| --- | --- | --- |
+| 吉林大学 | Dr.COM 5.2.1 | 默认选择 |
+| 吉林大学（兼容版） | Dr.COM 5.2.0 | 需要使用旧协议时选择 |
+
+其他网络即使使用同一认证产品，也可能需要不同的参数或协议适配。详见[协议说明](docs/protocols.md)。
 
 ## 文档
 
-- [Linux 便携版](docs/linux-portable.md) · [Fedora RPM](docs/linux-rpm.md) · [Debian DEB](docs/linux-deb.md)介绍运行依赖、系统集成和包管理。
-- [使用指南](docs/guide.md)：连接设置、托盘、自启和公告。
-- [常见问题](docs/troubleshooting.md)：连不上、断线与问题反馈。
-- [数据与隐私](docs/privacy.md)：密码保存位置、日志和卸载数据。
-- [命令行高级使用](docs/advance.md)：配置管理、认证操作、诊断与脚本。
-- [系统维护工具](docs/manager.md)介绍用户命令、登录自启和后台服务的管理。
-- [协议上报覆写](docs/override.md)：字段格式、保存和清除覆写。
-
-开发相关：[构建与测试](docs/development.md) · [架构](docs/architecture.md) · [协议适配](docs/protocols.md)
+- [使用指南](docs/guide.md) · [常见问题](docs/troubleshooting.md) · [数据与隐私](docs/privacy.md)
+- [命令行高级使用](docs/advance.md) · [多会话与组合清单](docs/advance.md#多会话与组合清单) · [系统维护工具](docs/manager.md) · [协议上报覆写](docs/override.md)
+- [构建与测试](docs/development.md) · [架构](docs/architecture.md) · [设计原则](docs/development/design.md)
 
 ## 反馈与贡献
 
